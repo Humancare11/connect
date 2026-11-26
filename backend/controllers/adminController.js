@@ -869,7 +869,14 @@ const migrateDoctorIds = async (req, res) => {
 // GET /api/admin/approved-doctors — approved doctors with phone for "Our Doctors" table
 const getApprovedDoctors = async (req, res) => {
   try {
+    // Payout, identity document and personal details never leave the server from this list.
+    // pendingProfileChanges / profileUpdateSnapshot can repeat any of them, so they are dropped too.
     const enrollments = await Enrollment.find({ approvalStatus: "approved" })
+      .select(
+        "-accountNumber -bankName -accountHolderName -ifscCode -stripeAccountId -paypalId -payoutEmail " +
+        "-idProof -degreeFile -medicalLicense -medicalLicenseFile -malpracticeInsuranceFile -signatureKey " +
+        "-dob -address -pendingProfileChanges -profileUpdateSnapshot",
+      )
       .populate("doctorId", "name email doctorId isEnrolled")
       .sort({ updatedAt: -1 })
       .lean();
