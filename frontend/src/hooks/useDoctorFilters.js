@@ -9,7 +9,28 @@ export function doctorDisplayName(row) {
 
 const norm = (v) => String(v || "").trim().toLowerCase();
 
-// State is stored as an ISO code; fall back to the raw value if it can't be resolved.
+const lc = (v) => String(v || "").trim().toLowerCase();
+
+// Records hold either the ISO code or the full name ("US" / "United States"), so
+// both are reduced to the ISO code. Unrecognised values are kept as typed.
+const COUNTRY_BY_CODE_OR_NAME = new Map(
+  Country.getAllCountries().flatMap((c) => [[lc(c.isoCode), c.isoCode], [lc(c.name), c.isoCode]]),
+);
+const countryKey = (v) => COUNTRY_BY_CODE_OR_NAME.get(lc(v)) || String(v || "").trim();
+
+const statesByCountry = new Map();
+function statesOf(code) {
+  if (!statesByCountry.has(code)) statesByCountry.set(code, State.getStatesOfCountry(code));
+  return statesByCountry.get(code);
+}
+
+// `country` must already be a countryKey() result.
+function stateKey(country, v) {
+  const hit = statesOf(country).find((s) => lc(s.isoCode) === lc(v) || lc(s.name) === lc(v));
+  return hit?.isoCode || String(v || "").trim();
+}
+
+// Fall back to the raw value if the state can't be resolved.
 function stateLabel(country, code) {
   if (!code) return "";
   const s = country ? State.getStateByCodeAndCountry(code, country) : null;
@@ -59,14 +80,16 @@ export default function useDoctorFilters(rows) {
     const states = new Map();
     const cities = new Map();
     list.forEach((r) => {
-      if (r.country) countries.set(r.country, countryLabel(r.country));
+      const country = countryKey(r.country);
+      if (country) countries.set(country, countryLabel(country));
       (r.languagesKnown || []).forEach((l) => {
         const k = norm(l);
         if (k && !languages.has(k)) languages.set(k, String(l).trim());
       });
-      if (filters.country && r.country === filters.country && r.state) {
-        states.set(r.state, stateLabel(r.country, r.state));
-        if (filters.state && r.state === filters.state && r.city) {
+      if (filters.country && country === filters.country && r.state) {
+        const state = stateKey(country, r.state);
+        states.set(state, stateLabel(country, state));
+        if (filters.state && state === filters.state && r.city) {
           const k = norm(r.city);
           if (!cities.has(k)) cities.set(k, String(r.city).trim());
         }
@@ -94,9 +117,9 @@ export default function useDoctorFilters(rows) {
       const city = norm(filters.city);
       return list.filter((r) => {
         if (q && !norm(doctorDisplayName(r)).includes(q)) return false;
-        if (filters.country && r.country !== filters.country) return false;
+        if (filters.country && countryKey(r.country) !== filters.country) return false;
         if (lang && !(r.languagesKnown || []).some((l) => norm(l) === lang)) return false;
-        if (filters.state && r.state !== filters.state) return false;
+        if (filters.state && stateKey(countryKey(r.country), r.state) !== filters.state) return false;
         if (city && norm(r.city) !== city) return false;
         if (min !== null || max !== null) {
           const fee = r.consultantFees;
