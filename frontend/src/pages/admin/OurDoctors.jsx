@@ -11,19 +11,6 @@ function getCountryName(isoCode) {
   return country?.name || isoCode;
 }
 
-function slugifyDoctorName(name) {
-  return (
-    (name || "")
-      .replace(/^Dr\.?\s*/i, "")
-      .toLowerCase()
-      .trim()
-      .replace(/[^a-z0-9\s-]/g, "")
-      .replace(/\s+/g, "-")
-      .replace(/-+/g, "-")
-      .replace(/^-|-$/g, "") || "doctor"
-  );
-}
-
 /* ── Main Page ──────────────────────────────────────────────────────────────── */
 export default function OurDoctors() {
   const [doctors, setDoctors] = useState([]);
