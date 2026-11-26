@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Country } from "country-state-city";
 import api from "../../api";
-import useDoctorFilters from "../../hooks/useDoctorFilters";
+import useDoctorFilters, { normalizeName, stripDrPrefix } from "../../hooks/useDoctorFilters";
 import DoctorFilters from "../../components/admin/DoctorFilters";
 import "./AdminDashboard.css";
 
@@ -55,7 +55,7 @@ export default function OurDoctors() {
     const q = search.trim().toLowerCase();
     const matchSearch =
       !q ||
-      name.toLowerCase().includes(q) ||
+      normalizeName(name).includes(normalizeName(q)) ||
       email.toLowerCase().includes(q) ||
       id.includes(q);
     const matchFilter = filter === "all" || d.specialization === filter;
@@ -147,10 +147,11 @@ export default function OurDoctors() {
               </thead>
               <tbody>
                 {displayed.map((d, idx) => {
-                  const name =
+                  const name = stripDrPrefix(
                     `${d.firstName || ""} ${d.surname || ""}`.trim() ||
                     d.doctorId?.name ||
-                    "—";
+                    "—",
+                  ).replace(/\s+/g, " ");
                   const email = d.email || d.doctorId?.email || "";
                   const phone = [d.countryCode, d.phoneNumber]
                     .filter(Boolean)

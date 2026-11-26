@@ -9,6 +9,10 @@ export function doctorDisplayName(row) {
 
 const norm = (v) => String(v || "").trim().toLowerCase();
 
+// Some names are saved with their own "Dr" / "Dr." and the tables add one on top.
+export const stripDrPrefix = (v) => String(v || "").trim().replace(/^(dr(\.\s*|\s+))+/i, "");
+export const normalizeName = (v) => stripDrPrefix(v).replace(/\s+/g, " ").trim().toLowerCase();
+
 const lc = (v) => String(v || "").trim().toLowerCase();
 
 // Records hold either the ISO code or the full name ("US" / "United States"), so
@@ -110,13 +114,13 @@ export default function useDoctorFilters(rows) {
 
   const applyFilters = useCallback(
     (list) => {
-      const q = norm(debouncedName);
+      const q = normalizeName(debouncedName);
       const min = filters.minPrice === "" ? null : Number(filters.minPrice);
       const max = filters.maxPrice === "" ? null : Number(filters.maxPrice);
       const lang = norm(filters.language);
       const city = norm(filters.city);
       return list.filter((r) => {
-        if (q && !norm(doctorDisplayName(r)).includes(q)) return false;
+        if (q && !normalizeName(doctorDisplayName(r)).includes(q)) return false;
         if (filters.country && countryKey(r.country) !== filters.country) return false;
         if (lang && !(r.languagesKnown || []).some((l) => norm(l) === lang)) return false;
         if (filters.state && stateKey(countryKey(r.country), r.state) !== filters.state) return false;
