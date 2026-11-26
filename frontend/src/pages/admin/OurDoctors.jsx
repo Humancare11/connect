@@ -126,6 +126,12 @@ export default function OurDoctors() {
           }}
         />
 
+        {!loading && !error && (
+          <p className="adp-sub" aria-live="polite" style={{ padding: "10px 22px 0" }}>
+            Showing {displayed.length} of {doctors.length} doctors
+          </p>
+        )}
+
         {loading ? (
           <div className="adp-loading">
             <div className="adp-spinner" />
