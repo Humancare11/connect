@@ -116,7 +116,15 @@ export default function OurDoctors() {
           </div>
         </div>
 
-        <DoctorFilters {...doctorFilters} />
+        <DoctorFilters
+          {...doctorFilters}
+          active={doctorFilters.active || search !== "" || filter !== "all"}
+          reset={() => {
+            doctorFilters.reset();
+            setSearch("");
+            setFilter("all");
+          }}
+        />
 
         {loading ? (
           <div className="adp-loading">
