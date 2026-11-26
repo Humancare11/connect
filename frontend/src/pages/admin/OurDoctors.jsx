@@ -39,9 +39,11 @@ export default function OurDoctors() {
       .finally(() => setLoading(false));
   }, []);
 
-  const specializations = [
-    ...new Set(doctors.map((d) => d.specialization).filter(Boolean)),
-  ].sort();
+  const specCounts = doctors.reduce((counts, d) => {
+    if (d.specialization) counts[d.specialization] = (counts[d.specialization] || 0) + 1;
+    return counts;
+  }, {});
+  const specializations = Object.keys(specCounts).sort();
 
   const displayed = doctorFilters.applyFilters(doctors).filter((d) => {
     const name =
@@ -73,24 +75,20 @@ export default function OurDoctors() {
 
       <div className="adp-card">
         <div className="adp-card-header">
-          {/* Specialization tabs */}
-          <div className="adp-tabs">
-            <button
-              className={`adp-tab ${filter === "all" ? "active" : ""}`}
-              onClick={() => setFilter("all")}
-            >
-              All <span className="adp-tab-count">{doctors.length}</span>
-            </button>
-            {specializations.slice(0, 5).map((sp) => (
-              <button
-                key={sp}
-                className={`adp-tab ${filter === sp ? "active" : ""}`}
-                onClick={() => setFilter(sp)}
-              >
-                {sp}
-              </button>
+          {/* Specialization */}
+          <select
+            className="adp-filter-input"
+            aria-label="Specialization"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+          >
+            <option value="all">All specializations ({doctors.length})</option>
+            {specializations.map((sp) => (
+              <option key={sp} value={sp}>
+                {sp} ({specCounts[sp]})
+              </option>
             ))}
-          </div>
+          </select>
 
           {/* Search */}
           <div className="adp-search">
