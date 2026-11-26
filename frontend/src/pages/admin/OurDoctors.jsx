@@ -28,6 +28,7 @@ function slugifyDoctorName(name) {
 export default function OurDoctors() {
   const [doctors, setDoctors] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
   const doctorFilters = useDoctorFilters(doctors);
@@ -35,7 +36,10 @@ export default function OurDoctors() {
     api
       .get("/api/admin/approved-doctors")
       .then((res) => setDoctors(res.data || []))
-      .catch(console.error)
+      .catch((err) => {
+        console.error(err);
+        setError(true);
+      })
       .finally(() => setLoading(false));
   }, []);
 
@@ -118,6 +122,11 @@ export default function OurDoctors() {
           <div className="adp-loading">
             <div className="adp-spinner" />
             <p>Loading doctors…</p>
+          </div>
+        ) : error ? (
+          <div className="adp-empty" role="alert">
+            <h3>Could not load doctors</h3>
+            <p>Please refresh the page and try again.</p>
           </div>
         ) : displayed.length === 0 ? (
           <div className="adp-empty">
