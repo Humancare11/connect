@@ -1,4 +1,13 @@
 export default function DoctorFilters({ filters, setFilter, reset, options, active }) {
+  const min = filters.minPrice === "" ? null : Number(filters.minPrice);
+  const max = filters.maxPrice === "" ? null : Number(filters.maxPrice);
+  const feeError =
+    min < 0 || max < 0
+      ? "Fee cannot be negative."
+      : min !== null && max !== null && min > max
+        ? "Min fee cannot be more than max fee."
+        : "";
+
   return (
     <div className="adp-filters" role="search" aria-label="Doctor filters">
       <input
@@ -80,6 +89,11 @@ export default function DoctorFilters({ filters, setFilter, reset, options, acti
       <button type="button" className="adp-btn adp-btn--view" onClick={reset} disabled={!active}>
         Clear filters
       </button>
+      {feeError && (
+        <p role="alert" style={{ width: "100%", margin: 0, fontSize: 12, color: "#b91c1c" }}>
+          {feeError}
+        </p>
+      )}
     </div>
   );
 }
