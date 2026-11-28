@@ -5,6 +5,7 @@ const DirectCallAlert = require("../models/DirectCallAlert");
 const User = require("../models/User");
 const Doctor = require("../models/Doctor");
 const { buildIceResponse } = require("../utils/iceServers");
+const { describePrecheck } = require("../utils/precallChecks");
 const { encryptPin, decryptPin, generatePin } = require("../utils/directPinCrypto");
 
 const MIN_EXPIRY_HOURS = 1;
@@ -531,6 +532,8 @@ function describeEvent(event) {
       return `${who} turned the ${event.detail?.isMicOff ? "mic off" : "mic on"}, camera ${event.detail?.isCamOff ? "off" : "on"}`;
     case "network_quality":
       return `${who}'s connection quality: ${event.detail?.quality || "unknown"}${describeRoute(event.detail)}`;
+    case "precall_check":
+      return `${who}'s pre-call check: ${describePrecheck(event.detail?.checks)}`;
     case "manual_retry":
       return `${who} tapped Retry to reconnect`;
     case "auto_reconnect":

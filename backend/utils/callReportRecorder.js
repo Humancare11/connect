@@ -21,7 +21,7 @@ const INFERRED_CONNECTED_MIN_SEC = 15;
 const DENIED_EVENT_MIN_GAP_MS = 30_000;
 // Recovery steps a participant's client reports. Capped per participant so a
 // noisy client can never push the server's own events out of the report.
-const CLIENT_EVENT_TYPES = ["manual_retry", "ice_restart", "pc_rebuild", "ice_failed"];
+const CLIENT_EVENT_TYPES = ["manual_retry", "ice_restart", "pc_rebuild", "ice_failed", "precall_check"];
 const CLIENT_EVENT_MIN_GAP_MS = 5_000;
 const CLIENT_EVENT_MAX_PER_ROLE = 40;
 
@@ -33,6 +33,7 @@ const STATS_FOLD_MIN_GAP_MS = 25_000;
 const STATS_FLUSH_MS = 60_000;
 
 const { sanitizeStatsSample, createPendingStats } = require("./callStatsAggregator");
+const { sanitizePrecheck } = require("./precallChecks");
 
 const ROLES = ["doctor", "patient"];
 const other = (role) => (role === "doctor" ? "patient" : "doctor");
@@ -293,10 +294,12 @@ function createCallReportRecorder({ CallReport, logger = console, now = () => Da
   }
 
   // A recovery step reported by a participant's client (informational only).
-  function onClientEvent({ appointmentId, role, type, reason }) {
+  function onClientEvent({ appointmentId, role, type, reason, checks }) {
     const id = String(appointmentId || "");
     const st = states.get(id);
     if (!st || !ROLES.includes(role) || !CLIENT_EVENT_TYPES.includes(type)) return undefined;
+    const precheck = type === "precall_check" ? sanitizePrecheck(checks) : null;
+    if (type === "precall_check" && !precheck) return undefined;
     const rr = st.roles[role];
     const t = now();
     rr.clientEvents = rr.clientEvents || { count: 0, lastAt: {} };
@@ -306,7 +309,8 @@ function createCallReportRecorder({ CallReport, logger = console, now = () => Da
     rr.clientEvents.lastAt[type] = t;
     const cleanReason = typeof reason === "string" ? reason.replace(/[^a-z_]/gi, "").slice(0, 40) : "";
     const update = newUpdate(t, st.kind);
-    addEvent(update, t, type, role, cleanReason ? { reason: cleanReason } : undefined);
+    const detail = precheck ? { checks: precheck } : cleanReason ? { reason: cleanReason } : undefined;
+    addEvent(update, t, type, role, detail);
     return write(id, update, { upsert: false });
   }
 

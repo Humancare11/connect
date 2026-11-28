@@ -19,6 +19,8 @@ import { iceRecoveryBudgetRefilled } from "../utils/iceRecoveryBudget";
 import { createRestartRequestBackoff } from "../utils/retryBackoff";
 import { buildCallStatsSample } from "../utils/callStatsSample";
 import { flagEnabled } from "../utils/featureFlags";
+import PreCallCheck from "../components/PreCallCheck";
+import { usePrecallCheck } from "../utils/usePrecallCheck";
 import {
   REMOTE_VIDEO_CHECK_MS,
   createRemoteVideoWatch,
@@ -327,6 +329,7 @@ const MEDIA_STALL_COOLDOWN_MS = 25000;
 const AUTO_REBUILD_MAX_COUNT = 3;
 const AUTO_REBUILD_WINDOW_MS = 60000;
 const KEEP_LIVE_CALL_ENABLED = flagEnabled(import.meta.env.VITE_RTC_KEEP_LIVE_CALL);
+const PRECALL_CHECK_ENABLED = flagEnabled(import.meta.env.VITE_RTC_PRECALL_CHECK);
 const isPcConnected = (peer) =>
   !!peer &&
   (peer.connectionState === "connected" ||
@@ -1179,6 +1182,10 @@ export default function DirectVideoCall() {
         setPreviewMicOn(stream.getAudioTracks().length > 0);
         setPreviewCamOn(stream.getVideoTracks().length > 0);
         setPreviewError("");
+        setPrecallMedia({
+          camera: stream.getVideoTracks().length > 0,
+          microphone: stream.getAudioTracks().length > 0,
+        });
         startMicMeter(stream);
       }
     };
@@ -1197,6 +1204,7 @@ export default function DirectVideoCall() {
         setPreviewError(
           "Camera/microphone access is taking too long. Check permissions and try again, or join without them.",
         );
+        setPrecallMedia({ camera: false, microphone: false });
         // Don't abandon it — adopt it if it eventually arrives instead of
         // leaving a live stream nobody ever attaches.
         mediaPromise.then(adopt).catch((err) => {
@@ -1207,7 +1215,10 @@ export default function DirectVideoCall() {
       try {
         adopt(await mediaPromise);
       } catch (err) {
-        if (!cancelled) setPreviewError(mediaErrorMessage(err));
+        if (!cancelled) {
+          setPreviewError(mediaErrorMessage(err));
+          setPrecallMedia({ camera: false, microphone: false });
+        }
       }
     })();
 
@@ -1228,6 +1239,31 @@ export default function DirectVideoCall() {
     };
   }, [stage, previewAttempt, roomId]);
 
+  // Pre-call check on the pre-join screen. It never gates "Join now".
+  const [precallServers, setPrecallServers] = useState(null);
+  const [precallMedia, setPrecallMedia] = useState(null);
+  const precallSummaryRef = useRef(null);
+  const precallRoomJoinedRef = useRef(false);
+  const sendPrecheck = useCallback(() => {
+    if (!precallRoomJoinedRef.current || !precallSummaryRef.current || !socket.connected) return;
+    socket.emit("direct-precall-check", { roomId, checks: precallSummaryRef.current });
+    precallSummaryRef.current = null;
+  }, [roomId]);
+  const keepPrecheck = useCallback(
+    (checks) => {
+      precallSummaryRef.current = checks;
+      sendPrecheck();
+    },
+    [sendPrecheck],
+  );
+  const precallRelay = usePrecallCheck({
+    enabled: PRECALL_CHECK_ENABLED,
+    iceServers: precallServers,
+    media: precallMedia,
+    inApp: inAppBrowser.isInApp,
+    onComplete: keepPrecheck,
+  });
+
   // ── Step 2b: pre-join network check ────────────────────────────────────────
   // Independent of the media preview above and of Step 3's own ICE-config
   // fetch (which only runs after joining) — this is purely informational,
@@ -1243,6 +1279,7 @@ export default function DirectVideoCall() {
       .then((res) => {
         if (cancelled) return;
         const latencyMs = Date.now() - startedAt;
+        setPrecallServers(res.data?.iceServers || []);
         const noTurn = res.data?.warning === "no_turn";
         setNetworkCheck({
           status: noTurn ? "warning" : "ok",
@@ -3710,6 +3747,8 @@ export default function DirectVideoCall() {
       joinDenyAttemptRef.current = 0;
       window.clearTimeout(joinRetryTimerRef.current);
       setJoinRetryPhase(null);
+      precallRoomJoinedRef.current = true;
+      sendPrecheck();
       handleRoomJoined(payload);
     };
 
@@ -4402,6 +4441,10 @@ export default function DirectVideoCall() {
             >
               {networkCheck.msg}
             </p>
+          )}
+
+          {PRECALL_CHECK_ENABLED && (
+            <PreCallCheck className="dvcall-precall" media={precallMedia} relay={precallRelay} />
           )}
 
           <form className="dvcall-prejoin-form" onSubmit={joinMeeting}>

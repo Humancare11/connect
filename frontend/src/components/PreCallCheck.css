@@ -1,0 +1,64 @@
+.hc-precall {
+  box-sizing: border-box;
+  width: min(360px, calc(100% - 24px));
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.78);
+  color: #e2e8f0;
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: left;
+}
+
+.hc-precall ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hc-precall__row {
+  display: flex;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.hc-precall__row > span:first-child {
+  flex: 0 0 12px;
+  font-weight: 700;
+}
+
+.hc-precall__row--ok > span:first-child {
+  color: #4ade80;
+}
+
+.hc-precall__row--warn {
+  color: #fcd34d;
+}
+
+.hc-precall__inapp {
+  margin-bottom: 8px;
+  color: #fcd34d;
+}
+
+.hc-precall__inapp p {
+  margin: 0 0 6px;
+}
+
+.hc-precall__inapp div {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.hc-precall__inapp a,
+.hc-precall__inapp button {
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(252, 211, 77, 0.6);
+  background: transparent;
+  color: #fde68a;
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}

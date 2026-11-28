@@ -28,6 +28,9 @@ import {
   offerBlocker,
   restartRequestAction,
 } from "../utils/negotiationRules";
+import PreCallCheck from "../components/PreCallCheck";
+import { detectInAppBrowser } from "../utils/inAppBrowser";
+import { usePrecallCheck } from "../utils/usePrecallCheck";
 import {
   REMOTE_VIDEO_CHECK_MS,
   createRemoteVideoWatch,
@@ -601,6 +604,7 @@ const isPcConnected = (peer) =>
 const WEB_CLIENT_CAPABILITIES = { peerRebuild: true, iceRestart: true };
 const DOCTOR_ICE_RESTART_ENABLED = flagEnabled(import.meta.env.VITE_RTC_DOCTOR_ICE_RESTART);
 const KEEP_LIVE_CALL_ENABLED = flagEnabled(import.meta.env.VITE_RTC_KEEP_LIVE_CALL);
+const PRECALL_CHECK_ENABLED = flagEnabled(import.meta.env.VITE_RTC_PRECALL_CHECK);
 // Doctor-side downgrade for a peer that lacks peerRebuild (an older mobile
 // build): instead of rebuilding the doctor's pc — which that peer could not
 // follow, since it can't apply an answer carrying a new DTLS fingerprint —
@@ -1735,10 +1739,10 @@ export default function VideoCall() {
   // Recovery steps for the admin call report. Sent once the room join is
   // accepted; a few are kept while signaling is down.
   const reportCallEvent = useCallback(
-    (type, reason) => {
+    (type, reason, extra) => {
       if (!appointmentId) return;
       const queue = callEventQueueRef.current;
-      queue.push({ appointmentId, type, ...(reason ? { reason } : {}) });
+      queue.push({ appointmentId, type, ...(reason ? { reason } : {}), ...extra });
       if (queue.length > 10) queue.shift();
       if (socket.connected && roomJoinAcceptedRef.current) {
         queue.splice(0).forEach((payload) => socket.emit("call-event", payload));
@@ -1751,6 +1755,30 @@ export default function VideoCall() {
     roomJoinAcceptedRef.current = true;
     callEventQueueRef.current.splice(0).forEach((payload) => socket.emit("call-event", payload));
   }, []);
+
+  // Pre-call check, shown on the waiting screen; joining never waits for it.
+  const [inAppBrowser] = useState(() => detectInAppBrowser());
+  const [precallMedia, setPrecallMedia] = useState(null);
+  useEffect(() => {
+    // Once the first camera/microphone request has settled, either way.
+    if (precallMedia || !(isReady || camError)) return;
+    const tracks = localStreamRef.current?.getTracks() || [];
+    setPrecallMedia({
+      camera: tracks.some((t) => t.kind === "video" && t.readyState === "live"),
+      microphone: tracks.some((t) => t.kind === "audio" && t.readyState === "live"),
+    });
+  }, [isReady, camError, precallMedia]);
+  const reportPrecheck = useCallback(
+    (checks) => reportCallEvent("precall_check", undefined, { checks }),
+    [reportCallEvent],
+  );
+  const precallRelay = usePrecallCheck({
+    enabled: PRECALL_CHECK_ENABLED,
+    iceServers: iceConfig?.iceServers,
+    media: precallMedia,
+    inApp: inAppBrowser.isInApp,
+    onComplete: reportPrecheck,
+  });
 
   const logVideoEvent = useCallback(
     (event, details = {}) => {
@@ -6453,6 +6481,14 @@ export default function VideoCall() {
                       : "Both participants are ready. Video starting soon."
                     : "Share the appointment link with the other person to begin."}
                 </p>
+                {PRECALL_CHECK_ENABLED && !hasConnectedOnceRef.current && (
+                  <PreCallCheck
+                    className="hc-vc__precall"
+                    media={precallMedia}
+                    relay={precallRelay}
+                    inApp={inAppBrowser}
+                  />
+                )}
               </div>
             )}
 

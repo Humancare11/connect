@@ -6,6 +6,7 @@
 // timeline - plus a small summary. Pure; no I/O.
 const { describeClientLabel } = require("./clientDescriptor");
 const { summarizeStats, connectionTypeLabel } = require("./callStatsAggregator");
+const { describePrecheck } = require("./precallChecks");
 
 const ROLE_LABEL = { doctor: "Doctor", patient: "Patient" };
 const who = (role) => ROLE_LABEL[role] || "Someone";
@@ -66,6 +67,8 @@ function describeEvent(event) {
       return `${name}'s video connection was rebuilt${d.reason ? ` (${d.reason.replace(/_/g, " ")})` : ""}`;
     case "ice_failed":
       return `${name}'s network path failed`;
+    case "precall_check":
+      return `${name}'s pre-call check: ${describePrecheck(d.checks)}`;
     default:
       return `${name}: ${event.type}`;
   }
