@@ -19,6 +19,9 @@ import { iceRecoveryBudgetRefilled } from "../utils/iceRecoveryBudget";
 import { createRestartRequestBackoff } from "../utils/retryBackoff";
 import { buildCallStatsSample } from "../utils/callStatsSample";
 import { flagEnabled } from "../utils/featureFlags";
+import AudioOnlyOffer from "../components/AudioOnlyOffer";
+import { isAdaptiveVideoEnabled } from "../utils/adaptiveVideo";
+import { useAdaptiveVideo } from "../utils/useAdaptiveVideo";
 import PreCallCheck from "../components/PreCallCheck";
 import { usePrecallCheck } from "../utils/usePrecallCheck";
 import {
@@ -330,6 +333,9 @@ const AUTO_REBUILD_MAX_COUNT = 3;
 const AUTO_REBUILD_WINDOW_MS = 60000;
 const KEEP_LIVE_CALL_ENABLED = flagEnabled(import.meta.env.VITE_RTC_KEEP_LIVE_CALL);
 const PRECALL_CHECK_ENABLED = flagEnabled(import.meta.env.VITE_RTC_PRECALL_CHECK);
+const ADAPTIVE_VIDEO_ENABLED = isAdaptiveVideoEnabled(import.meta.env.VITE_RTC_ADAPTIVE_VIDEO);
+// This page sets no sender limits of its own: the browser's defaults come back.
+const FULL_CAMERA_TUNING = {};
 const isPcConnected = (peer) =>
   !!peer &&
   (peer.connectionState === "connected" ||
@@ -4048,6 +4054,13 @@ export default function DirectVideoCall() {
     };
   }, [stage]);
 
+  // Weak network: a smaller outgoing picture.
+  const adaptiveVideo = useAdaptiveVideo({
+    enabled: ADAPTIVE_VIDEO_ENABLED,
+    pcRef,
+    full: FULL_CAMERA_TUNING,
+  });
+
   const toggleSwap = useCallback(() => {
     const next = !isSwappedRef.current;
     // Update the ref synchronously (as toggleMic/toggleCam do) so a rapid
@@ -4681,6 +4694,16 @@ export default function DirectVideoCall() {
                 (manualReconnecting): the tap itself clears reconnectStalled,
                 which used to make the banner — and its "Reconnecting…"
                 button — vanish the instant it was pressed. */}
+            {adaptiveVideo.offerAudioOnly && camOn && (
+              <AudioOnlyOffer
+                onAccept={() => {
+                  adaptiveVideo.dismiss();
+                  toggleCam();
+                }}
+                onDismiss={adaptiveVideo.dismiss}
+              />
+            )}
+
             {videoPaused && (
               <div className="hc-vc__reconnect-stalled-notice hc-vc__video-paused" role="status">
                 <span>

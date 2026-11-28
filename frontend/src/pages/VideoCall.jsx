@@ -28,6 +28,9 @@ import {
   offerBlocker,
   restartRequestAction,
 } from "../utils/negotiationRules";
+import AudioOnlyOffer from "../components/AudioOnlyOffer";
+import { isAdaptiveVideoEnabled } from "../utils/adaptiveVideo";
+import { useAdaptiveVideo } from "../utils/useAdaptiveVideo";
 import PreCallCheck from "../components/PreCallCheck";
 import { detectInAppBrowser } from "../utils/inAppBrowser";
 import { usePrecallCheck } from "../utils/usePrecallCheck";
@@ -503,6 +506,14 @@ const BITRATE_PROFILE = {
   voiceAudio: Number(import.meta.env.VITE_RTC_AUDIO_BITRATE || 64_000),
 };
 
+const ADAPTIVE_VIDEO_ENABLED = isAdaptiveVideoEnabled(import.meta.env.VITE_RTC_ADAPTIVE_VIDEO);
+// The camera's normal tuning, restored after a weak spell.
+const FULL_CAMERA_TUNING = {
+  maxBitrate: BITRATE_PROFILE.cameraVideo,
+  maxFramerate: 30,
+  degradationPreference: "maintain-resolution",
+};
+
 const ICE_RESTART_DELAY_MS = Number(
   import.meta.env.VITE_RTC_ICE_RESTART_DELAY_MS || 2500,
 );
@@ -871,7 +882,7 @@ const ensureRecvOnlyTransceivers = (pc) => {
 
 const tuneSenderQuality = async (
   sender,
-  { maxBitrate, maxFramerate, maintainResolution = false } = {},
+  { maxBitrate, maxFramerate, scaleResolutionDownBy, maintainResolution = false } = {},
 ) => {
   if (!sender?.track || !sender.getParameters || !sender.setParameters) return;
   try {
@@ -884,6 +895,7 @@ const tuneSenderQuality = async (
     const encoding = params.encodings[0];
     if (typeof maxBitrate === "number") encoding.maxBitrate = maxBitrate;
     if (typeof maxFramerate === "number") encoding.maxFramerate = maxFramerate;
+    if (typeof scaleResolutionDownBy === "number") encoding.scaleResolutionDownBy = scaleResolutionDownBy;
     if (maintainResolution) {
       params.degradationPreference = "maintain-resolution";
       if (typeof encoding.scaleResolutionDownBy !== "number") {
@@ -5235,6 +5247,17 @@ export default function VideoCall() {
     };
   }, [assignStreams]);
 
+  // Weak network: a smaller outgoing picture, never while sharing the screen.
+  const adaptiveVideo = useAdaptiveVideo({
+    enabled: ADAPTIVE_VIDEO_ENABLED,
+    pcRef,
+    full: FULL_CAMERA_TUNING,
+    isSuspended: () =>
+      screenSharingRef.current ||
+      screenShareStartInProgressRef.current ||
+      screenShareStopInProgressRef.current,
+  });
+
   // ── Call timer ────────────────────────────────────────────────────
   useEffect(() => {
     if (inCall) {
@@ -5345,6 +5368,7 @@ export default function VideoCall() {
         await tuneSenderQuality(sender, {
           maxBitrate: BITRATE_PROFILE.cameraVideo,
           maxFramerate: 30,
+          scaleResolutionDownBy: 1,
           maintainResolution: true,
         });
       }
@@ -5443,6 +5467,7 @@ export default function VideoCall() {
       await tuneSenderQuality(sender, {
         maxBitrate: BITRATE_PROFILE.screenShareVideo,
         maxFramerate: 30,
+        scaleResolutionDownBy: 1,
         maintainResolution: true,
       });
 
@@ -5552,6 +5577,7 @@ export default function VideoCall() {
       await tuneSenderQuality(sender, {
         maxBitrate: BITRATE_PROFILE.screenShareVideo,
         maxFramerate: 30,
+        scaleResolutionDownBy: 1,
         maintainResolution: true,
       });
       screenStreamRef.current = pendingScreen;
@@ -6490,6 +6516,16 @@ export default function VideoCall() {
                   />
                 )}
               </div>
+            )}
+
+            {adaptiveVideo.offerAudioOnly && !isCamOff && !isScreenSharing && (
+              <AudioOnlyOffer
+                onAccept={() => {
+                  adaptiveVideo.dismiss();
+                  toggleCamera();
+                }}
+                onDismiss={adaptiveVideo.dismiss}
+              />
             )}
 
             {videoPaused && (

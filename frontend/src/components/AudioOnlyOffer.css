@@ -1,0 +1,43 @@
+.hc-audio-only {
+  position: fixed;
+  left: 50%;
+  bottom: 110px;
+  transform: translateX(-50%);
+  z-index: 1200;
+  box-sizing: border-box;
+  width: min(420px, calc(100vw - 24px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(17, 24, 39, 0.95);
+  color: #fff;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.hc-audio-only__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.hc-audio-only button {
+  border: 0;
+  border-radius: 8px;
+  padding: 8px 14px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.hc-audio-only__accept {
+  background: #fff;
+  color: #111827;
+  font-weight: 600;
+}
+
+.hc-audio-only__dismiss {
+  background: transparent;
+  color: #d1d5db;
+}
