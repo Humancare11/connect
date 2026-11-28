@@ -57,6 +57,7 @@ const { createCallReportRecorder } = require("./utils/callReportRecorder");
 const { appClientMemory } = require("./utils/appClientMemory");
 const { sanitizeCapabilities } = require("./utils/clientCapabilities");
 const { sanitizeTurnHost } = require("./utils/turnHost");
+const { resolveBindHost } = require("./utils/bindHost");
 const { RELAY_PROTOCOLS, ICE_TYPES } = require("./utils/callStatsAggregator");
 const { describeJoinClient, describeClientLabel, observeUserAgent } = require("./utils/clientDescriptor");
 const { parseTrustProxy } = require("./utils/clientIp");
@@ -3525,8 +3526,9 @@ validateRuntimeConfig();
 
 startServer()
   .then(() => {
-    server.listen(PORT, "0.0.0.0", () => {
-      console.log(`Server running on port ${PORT}`);
+    const host = resolveBindHost();
+    server.listen(PORT, host, () => {
+      console.log(`Server running on port ${PORT} (${host})`);
     });
   })
   .catch((err) => {
