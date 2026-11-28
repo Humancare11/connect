@@ -4,8 +4,7 @@ const DirectRoomEvent = require("../models/DirectRoomEvent");
 const DirectCallAlert = require("../models/DirectCallAlert");
 const User = require("../models/User");
 const Doctor = require("../models/Doctor");
-const { TURN_REGIONS, buildStunServers } = require("../utils/iceServerRegions");
-const { generateTurnCredentials } = require("../utils/turnCredentials");
+const { buildIceResponse } = require("../utils/iceServers");
 const { encryptPin, decryptPin, generatePin } = require("../utils/directPinCrypto");
 
 const MIN_EXPIRY_HOURS = 1;
@@ -348,39 +347,13 @@ const getDirectVideoRoomIceServers = async (req, res) => {
       return res.status(404).json({ msg: "This meeting link is invalid or has expired." });
     }
 
-    const iceServers = buildStunServers();
-    let ttlSeconds = null;
-    let turnAdded = false;
-    for (const region of TURN_REGIONS) {
-      if (!region.secret) {
-        console.warn("[direct-video-room] A TURN region has urls configured but no matching secret — skipping it.");
-        continue;
-      }
-      const creds = generateTurnCredentials({ identifier: req.params.roomId, secret: region.secret });
-      if (!creds) continue;
-
-      iceServers.push({
-        urls: region.urls,
-        username: creds.username,
-        credential: creds.credential,
-        credentialType: "password",
-      });
-      turnAdded = true;
-      ttlSeconds = ttlSeconds === null ? creds.ttlSeconds : Math.min(ttlSeconds, creds.ttlSeconds);
-    }
-
-    if (!turnAdded) {
-      console.warn("[direct-video-room] No usable TURN region — serving STUN-only ICE config. Calls across strict NATs will fail.");
-    }
-
-    // `warning` lets the guest client surface a "relay unavailable" notice
-    // instead of silently spinning on "Connecting…" when strict-NAT traversal
-    // has no chance. STUN-only is still returned so permissive networks work.
-    res.status(200).json({
-      iceServers,
-      ttlSeconds: ttlSeconds || 0,
-      ...(turnAdded ? {} : { warning: "no_turn" }),
-    });
+    res.status(200).json(
+      await buildIceResponse({
+        identifier: req.params.roomId,
+        cacheKey: `room:${req.params.roomId}`,
+        logTag: "direct-video-room",
+      }),
+    );
   } catch (error) {
     console.error("getDirectVideoRoomIceServers error:", error);
     res.status(500).json({ msg: "Failed to fetch ICE server configuration." });

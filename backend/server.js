@@ -57,6 +57,7 @@ const { createCallReportRecorder } = require("./utils/callReportRecorder");
 const { appClientMemory } = require("./utils/appClientMemory");
 const { sanitizeCapabilities } = require("./utils/clientCapabilities");
 const { sanitizeTurnHost } = require("./utils/turnHost");
+const { turnProviderWarning } = require("./utils/cloudflareTurn");
 const { resolveBindHost } = require("./utils/bindHost");
 const { RELAY_PROTOCOLS, ICE_TYPES } = require("./utils/callStatsAggregator");
 const { describeJoinClient, describeClientLabel, observeUserAgent } = require("./utils/clientDescriptor");
@@ -283,6 +284,10 @@ function validateRuntimeConfig() {
         "secondary TURN region; only one is set, so it will be ignored."
     );
   }
+
+  // Cloudflare TURN is optional extra relay capacity: a bad setting only warns.
+  const providerWarning = turnProviderWarning();
+  if (providerWarning) console.warn(`[config] ${providerWarning}`);
 
   if (process.env.NODE_ENV === "uat" && !process.env.HTTPS) {
     console.warn("[config] UAT should set HTTPS=true so auth cookies use SameSite=None; Secure.");
