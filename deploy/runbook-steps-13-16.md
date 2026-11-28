@@ -159,7 +159,7 @@ The zip is built on your PC (`d:\Humancare connect\uat-web-steps13-16.zip`) and 
 ```bash
 . ~/deploy-steps13-16.vars
 cd ~
-sha256sum uat-web-steps13-16.zip        # must match the checksum in the build report
+sha256sum uat-web-steps13-16.zip        # 6b511efc6ecc37bef09976b7c6662643c1bababc85eb26156b62f55388d521d7 (built 29 Nov 2026 from c09463c2)
 rm -rf ~/uat-web-steps13-16 && mkdir ~/uat-web-steps13-16
 unzip -q uat-web-steps13-16.zip -d ~/uat-web-steps13-16
 ls ~/uat-web-steps13-16/index.html ~/uat-web-steps13-16/200.html
