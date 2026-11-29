@@ -76,6 +76,7 @@ minutes**.
 ## Output
 
 - `test-results/<test-title>-doctor.log` / `-patient.log` (direct call: `-host` / `-guest`) — every console line from each page
+- `test-results/failures/<run>/<spec>--<title>/` — saved automatically for every failed test: one console log per page, `backend.log` (local servers' output) and `error.txt`. Kept across runs; delete when no longer needed. Do not pass `--reporter`: it replaces the configured reporters and `backend.log` is not written
 - `test-results/summary.md` — pass/fail table (also printed at the end)
 - `test-results/html-report/` — `npm run report`
 
