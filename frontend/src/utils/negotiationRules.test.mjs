@@ -1,8 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  FIRST_OFFER_DELAYS_MS,
+  PEER_REBUILD_MAX_COUNT,
+  RATE_LIMITED_RETRY_DELAYS_MS,
   canRequestPeerRestart,
   doctorNeedsPatientRebuild,
+  firstOfferDelay,
+  isPeerDrivenRebuild,
   offerBlocker,
   restartRequestAction,
 } from "./negotiationRules.js";
@@ -57,4 +62,26 @@ test("only a doctor with a never-negotiated connection in a running call asks fo
   assert.equal(doctorNeedsPatientRebuild({ ...base, hasRemoteDescription: true }), false);
   // Built to answer the patient's own offer: asking again would loop.
   assert.equal(doctorNeedsPatientRebuild({ ...base, offerReceived: true }), false);
+});
+
+test("rebuilds that answer the peer are told apart from this side's own recovery", () => {
+  for (const reason of ["fingerprint_changed", "answer_fingerprint_changed", "sdp_error", "peer_requested"]) {
+    assert.equal(isPeerDrivenRebuild(reason), true, reason);
+  }
+  for (const reason of ["media_never_connected", "media_stall", "stale_resumed", "failed", "orphaned_answer:offerid_mismatch"]) {
+    assert.equal(isPeerDrivenRebuild(reason), false, reason);
+  }
+  // Room for a person refreshing again and again.
+  assert.ok(PEER_REBUILD_MAX_COUNT >= 10);
+});
+
+test("a missing first offer is chased after 10s, then less often, for ever", () => {
+  assert.equal(firstOfferDelay(0), 10_000);
+  assert.deepEqual([1, 2, 3].map(firstOfferDelay), FIRST_OFFER_DELAYS_MS.slice(1));
+  assert.equal(firstOfferDelay(50), 30_000);
+});
+
+test("a refused event is resent later, past the server's 10s window by the last try", () => {
+  assert.ok(RATE_LIMITED_RETRY_DELAYS_MS.length >= 3);
+  assert.ok(RATE_LIMITED_RETRY_DELAYS_MS.reduce((sum, d) => sum + d, 0) > 10_000);
 });

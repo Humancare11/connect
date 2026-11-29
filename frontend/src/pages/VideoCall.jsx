@@ -27,6 +27,10 @@ import {
   doctorNeedsPatientRebuild,
   offerBlocker,
   restartRequestAction,
+  PEER_REBUILD_MAX_COUNT,
+  RATE_LIMITED_RETRY_DELAYS_MS,
+  firstOfferDelay,
+  isPeerDrivenRebuild,
 } from "../utils/negotiationRules";
 import AudioOnlyOffer from "../components/AudioOnlyOffer";
 import { isAdaptiveVideoEnabled } from "../utils/adaptiveVideo";
@@ -1056,6 +1060,10 @@ export default function VideoCall() {
   // AUTO_REBUILD_MAX_COUNT / AUTO_REBUILD_WINDOW_MS. Manual Retry and the
   // "peer left and came back" (!existingPc) case never read/write it.
   const autoRebuildTimestampsRef = useRef([]);
+  // Rebuilds that answered the peer's new connection have their own budget, and
+  // one that is over it is run later instead of being dropped.
+  const peerRebuildTimestampsRef = useRef([]);
+  const peerRebuildRetryTimerRef = useRef(null);
   // The offer that revealed a stale pc, kept across the effect re-run
   // ({ payload, at }) and replayed onto the fresh pc once its listeners are
   // registered. Latest one wins.
@@ -2491,20 +2499,28 @@ export default function VideoCall() {
         return "downgraded_ice_restart";
       }
 
+      const peerDriven = isPeerDrivenRebuild(reason);
+      const history = peerDriven ? peerRebuildTimestampsRef : autoRebuildTimestampsRef;
       if (!manual && countsTowardLimit) {
         const now = Date.now();
-        autoRebuildTimestampsRef.current = autoRebuildTimestampsRef.current.filter(
-          (t) => now - t < AUTO_REBUILD_WINDOW_MS,
-        );
-        if (autoRebuildTimestampsRef.current.length >= AUTO_REBUILD_MAX_COUNT) {
+        history.current = history.current.filter((t) => now - t < AUTO_REBUILD_WINDOW_MS);
+        const max = peerDriven ? PEER_REBUILD_MAX_COUNT : AUTO_REBUILD_MAX_COUNT;
+        if (history.current.length >= max) {
           log("BLOCKED_rate_limit", {
-            recentCount: autoRebuildTimestampsRef.current.length,
+            recentCount: history.current.length,
             windowMs: AUTO_REBUILD_WINDOW_MS,
           });
           // Stop auto-rebuilding and fall back to the existing manual-Retry
           // banner rather than looping forever.
           stashOffer();
           setReconnectStalled(true);
+          if (peerDriven) {
+            window.clearTimeout(peerRebuildRetryTimerRef.current);
+            peerRebuildRetryTimerRef.current = window.setTimeout(
+              () => void requestPcRebuildRef.current(reason, options),
+              history.current[0] + AUTO_REBUILD_WINDOW_MS - now + 100,
+            );
+          }
           return "blocked";
         }
       }
@@ -2574,7 +2590,8 @@ export default function VideoCall() {
         pcRebuildSafetyTimerRef.current = null;
         pcRebuildInProgressRef.current = false;
       }, REBUILD_IN_PROGRESS_SAFETY_MS);
-      if (!manual && countsTowardLimit) autoRebuildTimestampsRef.current.push(Date.now());
+      if (!manual && countsTowardLimit) history.current.push(Date.now());
+      window.clearTimeout(peerRebuildRetryTimerRef.current);
       cancelPeerRebuildWait("rebuild_started");
       window.clearTimeout(orphanedAnswerCheckTimerRef.current);
       orphanedAnswerCheckTimerRef.current = null;
@@ -3045,8 +3062,9 @@ export default function VideoCall() {
               makingOffer: makingOfferRef.current,
             }) === "wait";
 
-          if (ownRestartWaits) {
-            // Try again on the next tick.
+          if (ownRestartWaits || (isDoctor && !pc.remoteDescription)) {
+            // Try again on the next tick. (With no session there is nothing to
+            // restart: the first-offer watch asks for one.)
           } else if (iceRecoveryAttemptsRef.current >= ICE_MAX_RECOVERY_ATTEMPTS) {
             logVideoEvent("ice_recovery_exhausted", {
               connectionState: pc.connectionState,
@@ -4110,6 +4128,79 @@ export default function VideoCall() {
       await createAndSendOffer({ iceRestart: true });
     };
 
+    // The doctor's way of asking for an offer on a connection that has none. A
+    // client that cannot follow a rebuild is asked for an ICE restart.
+    const askPatientForSession = () => {
+      const event = peerCapabilitiesRef.current?.peerRebuild ? "request-peer-rebuild" : "ice-restart-request";
+      socket.emit(event, { appointmentId });
+      return event;
+    };
+
+    // A connection with no session ("new") has nothing else that recovers it:
+    // ICE restarts need one. While both sides are able to negotiate and none
+    // exists, the patient offers and the doctor asks, with growing gaps.
+    let noSessionSince = null;
+    let firstOfferTries = 0;
+    const firstOfferTimer = window.setInterval(() => {
+      const able =
+        mounted &&
+        !completedRef.current &&
+        pc.signalingState !== "closed" &&
+        !pc.remoteDescription &&
+        peerPresentRef.current &&
+        isReadyRef.current &&
+        mediaSettled &&
+        socket.connected;
+      if (!able) {
+        noSessionSince = null;
+        return;
+      }
+      const now = Date.now();
+      if (noSessionSince === null) noSessionSince = now;
+      if (now - noSessionSince < firstOfferDelay(firstOfferTries)) return;
+      noSessionSince = now;
+      firstOfferTries += 1;
+      logVideoEvent("first_offer_overdue", { attempts: firstOfferTries, signalingState: pc.signalingState });
+      if (isDoctor) askPatientForSession();
+      // An unanswered offer past its deadline is rolled back and replaced there.
+      else void createAndSendOffer({ iceRestart: false });
+    }, 1000);
+
+    // The server refused an event as rate limited: send it again, later.
+    let rateLimitedTimer = null;
+    let rateLimitedTries = 0;
+    const handleSignalingError = ({ event, code } = {}) => {
+      if (!mounted || code !== "rate_limited" || rateLimitedTimer) return;
+      if (event !== "request-peer-rebuild" && event !== "video-offer") return;
+      const delay = RATE_LIMITED_RETRY_DELAYS_MS[rateLimitedTries];
+      if (!delay) return;
+      rateLimitedTries += 1;
+      const refusedAt = Date.now();
+      rateLimitedTimer = window.setTimeout(() => {
+        rateLimitedTimer = null;
+        if (!mounted || pc.signalingState === "closed" || !socket.connected) return;
+        if (event === "video-offer") {
+          if (pc.signalingState !== "have-local-offer" || !pendingOfferIdRef.current) return;
+          socket.emit("video-offer", { appointmentId, offer: pc.localDescription, offerId: pendingOfferIdRef.current });
+        } else if (lastPeerOfferAtRef.current < refusedAt) {
+          socket.emit("request-peer-rebuild", { appointmentId });
+        }
+        logVideoEvent("rate_limited_event_resent", { event, attempts: rateLimitedTries });
+      }, delay);
+    };
+
+    // A rebuild request that arrived too soon after the last one is looked at
+    // again instead of being forgotten.
+    let deferredPeerRequestTimer = null;
+    const deferPeerRebuild = (delayMs) => {
+      if (deferredPeerRequestTimer) return;
+      deferredPeerRequestTimer = window.setTimeout(() => {
+        deferredPeerRequestTimer = null;
+        if (!mounted || pcRef.current !== pc || isPcConnected(pc)) return;
+        void requestPcRebuild("peer_requested");
+      }, delayMs);
+    };
+
     // The other participant asked us to rebuild our pc (see the doctor-side
     // handshake in requestPcRebuild). Subject to the same coalescing and
     // automatic-rebuild rate limit as every other trigger, plus two "already
@@ -4148,10 +4239,12 @@ export default function VideoCall() {
         retryDebugLog(role, appointmentId, "request-peer-rebuild:IGNORED_pc_already_fresh", {
           pcAgeMs,
         });
+        deferPeerRebuild(REBUILD_GRACE_MS - pcAgeMs + 500);
         return;
       }
       if (cooldownActive) {
         retryDebugLog(role, appointmentId, "request-peer-rebuild:IGNORED_cooldown", {});
+        deferPeerRebuild(3000);
         return;
       }
       void requestPcRebuild("peer_requested");
@@ -4387,10 +4480,7 @@ export default function VideoCall() {
           })
         ) {
           askedPatientRebuildForRef.current = existingPc;
-          // A client that cannot follow a rebuild is asked for an ICE restart.
-          const event = peerCapabilitiesRef.current?.peerRebuild ? "request-peer-rebuild" : "ice-restart-request";
-          socket.emit(event, { appointmentId });
-          logVideoEvent("rejoin_new_session_requested", { event });
+          logVideoEvent("rejoin_new_session_requested", { event: askPatientForSession() });
         }
 
         // Merely disconnected after a resume: the restart offer / request below
@@ -4695,6 +4785,7 @@ export default function VideoCall() {
     socket.on("duplicate-session", handleDuplicateSession);
     socket.on("appointment-access-revoked", handleAccessRevoked);
     socket.on("request-peer-rebuild", handlePeerRebuildRequest);
+    socket.on("signaling-error", handleSignalingError);
     socket.on("camera-state", handleCameraState);
 
     const joinRoom = () => {
@@ -5121,6 +5212,12 @@ export default function VideoCall() {
       socket.off("duplicate-session", handleDuplicateSession);
       socket.off("appointment-access-revoked", handleAccessRevoked);
       socket.off("request-peer-rebuild", handlePeerRebuildRequest);
+      socket.off("signaling-error", handleSignalingError);
+      window.clearInterval(firstOfferTimer);
+      window.clearTimeout(rateLimitedTimer);
+      window.clearTimeout(deferredPeerRequestTimer);
+      // A rebuild supersedes a postponed one; leaving the call cancels it.
+      window.clearTimeout(peerRebuildRetryTimerRef.current);
       socket.off("camera-state", handleCameraState);
       pc.ontrack = null;
       pc.onicecandidate = null;

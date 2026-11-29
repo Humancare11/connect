@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import socket from "../socket";
 import api from "../api";
+import { PEER_REBUILD_MAX_COUNT, isPeerDrivenRebuild } from "../utils/negotiationRules";
 import {
   STUN_ONLY_CONFIG,
   sanitizeIceServers,
@@ -781,6 +782,8 @@ export default function DirectVideoCall() {
   // AUTO_REBUILD_WINDOW_MS — see requestPcRebuild. Manual Retry
   // (forceReconnect) never reads or writes this.
   const autoRebuildTimestampsRef = useRef([]);
+  // Rebuilds answering the peer's new connection: see negotiationRules.js.
+  const peerRebuildTimestampsRef = useRef([]);
   // Debounces handleAnswer's "orphaned answer" recheck (see
   // scheduleOrphanedAnswerRecheck) — only one pending recheck at a time; a
   // newer orphaned answer reschedules rather than stacking a second timer.
@@ -1961,15 +1964,15 @@ export default function DirectVideoCall() {
       const { offerToReplay, manual = false } = options;
       const role = isInitiatorRef.current ? "initiator" : "guest";
 
+      const peerDriven = isPeerDrivenRebuild(reason);
+      const history = peerDriven ? peerRebuildTimestampsRef : autoRebuildTimestampsRef;
       if (!manual) {
         const now = Date.now();
-        autoRebuildTimestampsRef.current = autoRebuildTimestampsRef.current.filter(
-          (t) => now - t < AUTO_REBUILD_WINDOW_MS,
-        );
-        if (autoRebuildTimestampsRef.current.length >= AUTO_REBUILD_MAX_COUNT) {
+        history.current = history.current.filter((t) => now - t < AUTO_REBUILD_WINDOW_MS);
+        if (history.current.length >= (peerDriven ? PEER_REBUILD_MAX_COUNT : AUTO_REBUILD_MAX_COUNT)) {
           retryDebugLog(role, roomId, "requestPcRebuild:BLOCKED_rate_limit", {
             reason,
-            recentCount: autoRebuildTimestampsRef.current.length,
+            recentCount: history.current.length,
             windowMs: AUTO_REBUILD_WINDOW_MS,
           });
           // Stop auto-rebuilding and fall back to the existing manual-Retry
@@ -1993,7 +1996,7 @@ export default function DirectVideoCall() {
       }
 
       peerRebuildInProgressRef.current = true;
-      if (!manual) autoRebuildTimestampsRef.current.push(Date.now());
+      if (!manual) history.current.push(Date.now());
       retryDebugLog(role, roomId, "requestPcRebuild:START", { reason, manual });
       try {
         cancelOrphanedAnswerRecheck();

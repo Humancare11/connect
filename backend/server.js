@@ -756,11 +756,10 @@ const callConnectedLimiter = makeSocketLimiter({ windowMs: 5000, max: 3 });
 const callStatsLimiter = makeSocketLimiter({ windowMs: 2000, max: 2 });
 const callWatchLimiter = makeSocketLimiter({ windowMs: 5000, max: 10 });
 const callEventLimiter = makeSocketLimiter({ windowMs: 5000, max: 8 });
-// A rebuild request is a rare recovery signal (the client side already caps
-// itself at a few automatic rebuilds per minute) — 3 per 10s is ample headroom
-// for a legitimate manual-Retry + automatic-watchdog overlap while still
-// stopping a misbehaving client from making the peer rebuild in a loop.
-const peerRebuildRequestLimiter = makeSocketLimiter({ windowMs: 10000, max: 3 });
+// Sent once for every new connection the other side must offer to, so quick
+// refreshes and rejoins (plus Retry taps) send several in a row; 3 per 10s
+// refused them. Still ends a client looping on it.
+const peerRebuildRequestLimiter = makeSocketLimiter({ windowMs: 10000, max: 10 });
 const telemetryLimiter = makeSocketLimiter({ windowMs: 1000, max: 10 });
 const directChatLimiter = makeSocketLimiter({ windowMs: 1000, max: 5 });
 // max: 6, matching videoSdpLimiter above. Direct Video Call guests are

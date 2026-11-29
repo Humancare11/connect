@@ -50,3 +50,28 @@ export const doctorNeedsPatientRebuild = ({
   offerReceived,
 }) =>
   Boolean(isDoctor && resumedCall && !offerReceived && !hasRemoteDescription && signalingState === "stable");
+
+// Rebuilds that answer the OTHER side having a new connection (it refreshed or
+// rebuilt). Each one is legitimate, so they must not share the small budget that
+// stops a side from looping on its own trouble: a few refreshes used it up, the
+// next offer was dropped, and the call never connected.
+export const PEER_REBUILD_REASONS = [
+  "fingerprint_changed",
+  "answer_fingerprint_changed",
+  "sdp_error",
+  "peer_requested",
+];
+export const PEER_REBUILD_MAX_COUNT = 15; // per window; still ends a runaway loop
+
+export const isPeerDrivenRebuild = (reason) => PEER_REBUILD_REASONS.includes(reason);
+
+// A connection that still has no session this long after both sides could
+// negotiate gets an offer (patient) or asks for one (doctor), then again with
+// growing gaps. Nothing else is needed to get out of "new".
+export const FIRST_OFFER_DELAYS_MS = [10000, 15000, 20000, 30000];
+export const firstOfferDelay = (tries) =>
+  FIRST_OFFER_DELAYS_MS[Math.min(tries, FIRST_OFFER_DELAYS_MS.length - 1)];
+
+// A signaling event the server refused as rate limited is sent again after
+// these waits (the longest outlasts the server's window).
+export const RATE_LIMITED_RETRY_DELAYS_MS = [3000, 6000, 12000];
