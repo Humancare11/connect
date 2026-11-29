@@ -18,6 +18,10 @@ test("PM2 runs server.js directly in production, one forked instance", () => {
   assert.deepEqual(app.env, { NODE_ENV: "production" }, "no other values or secrets belong in this file");
 });
 
+test("PM2 puts a date, time and offset on every log line", () => {
+  assert.equal(ecosystem.apps[0].log_date_format, "YYYY-MM-DD HH:mm:ss.SSS Z");
+});
+
 test("PM2 waits longer than the graceful shutdown's own forced-exit timeout", () => {
   const source = fs.readFileSync(path.join(BACKEND_DIR, "utils/gracefulShutdown.js"), "utf8");
   const forcedExitMs = Number(source.match(/timeoutMs = (\d+)/)[1]);
