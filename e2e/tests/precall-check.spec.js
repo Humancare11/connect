@@ -1,7 +1,7 @@
 // Pre-call check (appointment waiting screen, guest pre-join): it warns, and
 // never blocks or delays joining.
-import { request } from "@playwright/test";
-import { ADMIN_STATE, DOCTOR_STATE, PATIENT_STATE } from "../global-setup.js";
+import { DOCTOR_STATE, PATIENT_STATE } from "../global-setup.js";
+import { adminGet } from "../helpers/adminApi.js";
 import { LOCAL_MONGO_URI } from "../helpers/env.js";
 import { createDirectRoom, createFreshAppointment } from "../helpers/directRoomSeed.js";
 import { expect, newParty, test, waitForVideoFlowing } from "../helpers/harness.js";
@@ -19,13 +19,8 @@ const freshAppointment = () =>
   });
 
 async function precheckLines(baseURL, appointmentId) {
-  const admin = await request.newContext({ baseURL, storageState: ADMIN_STATE });
-  try {
-    const report = await (await admin.get(`/api/call-reports/${appointmentId}`)).json();
-    return (report.timeline || []).filter((e) => e.type === "precall_check").map((e) => e.summary);
-  } finally {
-    await admin.dispose();
-  }
+  const report = await adminGet(baseURL, `/api/call-reports/${appointmentId}`);
+  return (report.timeline || []).filter((e) => e.type === "precall_check").map((e) => e.summary);
 }
 
 test.describe("pre-call check", () => {

@@ -7,8 +7,8 @@
 // server which is stopped for the outage, cutting media as well. Needs
 // E2E_TURN_DIR (see README, "Relay / TURN scenarios").
 import fs from "node:fs";
-import { request } from "@playwright/test";
-import { ADMIN_STATE, DOCTOR_STATE, PATIENT_STATE } from "../global-setup.js";
+import { DOCTOR_STATE, PATIENT_STATE } from "../global-setup.js";
+import { adminGet } from "../helpers/adminApi.js";
 import { LOCAL_MONGO_URI } from "../helpers/env.js";
 import { createFreshAppointment } from "../helpers/directRoomSeed.js";
 import {
@@ -90,7 +90,6 @@ test.describe("rejoin after the leave grace", () => {
       // permissions: [] — see helpers/relayCall.js
       const doctor = await newParty(browser, "doctor", DOCTOR_STATE, baseURL, { permissions: [] });
       const patient = await newParty(browser, "patient", PATIENT_STATE, baseURL, { permissions: [] });
-      const admin = await request.newContext({ baseURL, storageState: ADMIN_STATE });
       try {
         await forceRelayOnly(doctor.context);
         await forceRelayOnly(patient.context);
@@ -131,8 +130,10 @@ test.describe("rejoin after the leave grace", () => {
 
         expect.soft((await rebuilds(doctor)) - before.doctor, "doctor rebuilds (console)").toBeLessThanOrEqual(1);
         expect.soft((await rebuilds(patient)) - before.patient, "patient rebuilds (console)").toBeLessThanOrEqual(1);
-        const report = await (await admin.get(`/api/call-reports/${appointmentId}`)).json();
+        const report = await adminGet(baseURL, `/api/call-reports/${appointmentId}`);
         const since = (report.timeline || []).filter((e) => new Date(e.at).getTime() >= before.at);
+        // An empty report would make the rebuild limits below pass unchecked.
+        expect(since.length, "the call report recorded the outage").toBeGreaterThan(0);
         console.log(`[rejoin ${name}] report:`, since.map((e) => `${e.type}/${e.role}`).join(", "));
         for (const role of ["doctor", "patient"]) {
           expect
@@ -144,7 +145,6 @@ test.describe("rejoin after the leave grace", () => {
         const tag = `rejoin-${seconds}s${cameraDelayMs ? "-slowcam" : ""}`;
         fs.writeFileSync(`test-results/${tag}-doctor.log`, await doctor.logs.text());
         fs.writeFileSync(`test-results/${tag}-patient.log`, await patient.logs.text());
-        await admin.dispose();
         await doctor.context.close();
         await patient.context.close();
       }
