@@ -22,11 +22,37 @@ export const GATED_EVENTS = [
   "call-connected",
 ];
 
+// After "not_in_room": rejoin after these gaps. The budget refills once a
+// minute has passed without needing it.
+export const REJOIN_DELAYS_MS = [500, 2000, 5000, 10_000, 20_000];
+export const REJOIN_QUIET_MS = 60_000;
+// What was sent this long before the first rejection is sent again.
+export const RESEND_WINDOW_MS = 5000;
+const MAX_REMEMBERED = 150;
+
+export function createRejoinBudget({ now = () => Date.now() } = {}) {
+  let used = 0;
+  let lastAt = 0;
+  return {
+    // The delay before the next rejoin, or null when there are none left.
+    next() {
+      const at = now();
+      if (at - lastAt > REJOIN_QUIET_MS) used = 0;
+      if (used >= REJOIN_DELAYS_MS.length) return null;
+      lastAt = at;
+      used += 1;
+      return REJOIN_DELAYS_MS[used - 1];
+    },
+  };
+}
+
 export function createSignalingGate({ emit, currentSocketId, now = () => Date.now() }) {
   let confirmedId = "";
   // Moves on every close, so a late confirmation of an earlier join is ignored.
   let epoch = 0;
   let queue = [];
+  // Recently sent, oldest first: the server may turn out to have refused it.
+  let sent = [];
 
   const isOpen = () => Boolean(confirmedId) && confirmedId === currentSocketId();
 
@@ -35,6 +61,9 @@ export function createSignalingGate({ emit, currentSocketId, now = () => Date.no
     // was made for (rebuilt, rolled back, answered).
     if (item.isCurrent && !item.isCurrent()) return false;
     emit(item.event, item.payload);
+    if (item.event !== "ice-candidate") sent = sent.filter((s) => s.item.event !== item.event);
+    sent.push({ item, sentAt: now() });
+    if (sent.length > MAX_REMEMBERED) sent.shift();
     item.onSent?.();
     return true;
   };
@@ -85,6 +114,19 @@ export function createSignalingGate({ emit, currentSocketId, now = () => Date.no
   function reset() {
     close();
     queue = [];
+    sent = [];
+  }
+
+  // Puts what was sent since `since` back in front of the queue, to go out at
+  // the next confirmation (if still current). A newer queued item wins.
+  function requeueSince(since) {
+    const again = sent
+      .filter((s) => s.sentAt >= since)
+      .map((s) => ({ ...s.item, at: now() }))
+      .filter((item) => item.event === "ice-candidate" || !queue.some((q) => q.event === item.event));
+    sent = sent.filter((s) => s.sentAt < since);
+    queue = [...again, ...queue];
+    return again.length;
   }
 
   return {
@@ -92,6 +134,7 @@ export function createSignalingGate({ emit, currentSocketId, now = () => Date.no
     confirm,
     close,
     reset,
+    requeueSince,
     isOpen,
     epochNow: () => epoch,
     pending: () => queue.map((item) => item.event),

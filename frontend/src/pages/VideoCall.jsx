@@ -38,7 +38,14 @@ import { useAdaptiveVideo } from "../utils/useAdaptiveVideo";
 import PreCallCheck from "../components/PreCallCheck";
 import { detectInAppBrowser } from "../utils/inAppBrowser";
 import { usePrecallCheck } from "../utils/usePrecallCheck";
-import { JOIN_CONFIRM_TIMEOUT_MS, candidateIsCurrent, createSignalingGate } from "../utils/signalingGate";
+import {
+  GATED_EVENTS,
+  JOIN_CONFIRM_TIMEOUT_MS,
+  RESEND_WINDOW_MS,
+  candidateIsCurrent,
+  createRejoinBudget,
+  createSignalingGate,
+} from "../utils/signalingGate";
 import {
   REMOTE_VIDEO_CHECK_MS,
   createRemoteVideoWatch,
@@ -1660,6 +1667,9 @@ export default function VideoCall() {
     }),
   );
   const joinConfirmTimerRef = useRef(null);
+  const [rejoinBudget] = useState(() => createRejoinBudget());
+  // The server closed the appointment's room: rejoining would only be refused.
+  const roomClosedRef = useRef(false);
 
   const performCleanup = useCallback(() => {
     if (completedRef.current) return;
@@ -2712,6 +2722,7 @@ export default function VideoCall() {
 
     let mounted = true;
     completedRef.current = false;
+    roomClosedRef.current = false;
     pendingRemoteCandidatesRef.current = [];
     ignoreOfferRef.current = false;
     settingRemoteAnswerPendingRef.current = false;
@@ -4241,11 +4252,41 @@ export default function VideoCall() {
       else void createAndSendOffer({ iceRestart: false });
     }, 1000);
 
+    // The server says this socket is not in the room although it was told it
+    // was: join again, then resend. Not after this session was replaced or the
+    // call ended - two tabs would keep evicting each other.
+    let rejoinTimer = null;
+    const handleNotInRoom = (event) => {
+      // Stats and call events are only used to notice it early.
+      if (!GATED_EVENTS.includes(event) && event !== "call-stats" && event !== "call-event") return;
+      // Not open: a join is already on its way.
+      if (rejoinTimer || completedRef.current || roomClosedRef.current || !signalGate.isOpen()) return;
+      const delay = rejoinBudget.next();
+      if (delay === null) {
+        logVideoEvent("signaling_rejoin_exhausted", { event });
+        return;
+      }
+      signalGate.close();
+      signalGate.requeueSince(Date.now() - RESEND_WINDOW_MS);
+      logVideoEvent("signaling_not_in_room_rejoining", { event, delayMs: delay });
+      rejoinTimer = window.setTimeout(() => {
+        rejoinTimer = null;
+        if (!mounted || completedRef.current || roomClosedRef.current || !socket.connected) return;
+        joinedSocketIdRef.current = "";
+        emitOnlineAndJoinRoom();
+      }, delay);
+    };
+
     // The server refused an event as rate limited: send it again, later.
     let rateLimitedTimer = null;
     let rateLimitedTries = 0;
     const handleSignalingError = ({ event, code } = {}) => {
-      if (!mounted || code !== "rate_limited" || rateLimitedTimer) return;
+      if (!mounted) return;
+      if (code === "not_in_room") {
+        handleNotInRoom(event);
+        return;
+      }
+      if (code !== "rate_limited" || rateLimitedTimer) return;
       if (event !== "request-peer-rebuild" && event !== "video-offer") return;
       const delay = RATE_LIMITED_RETRY_DELAYS_MS[rateLimitedTries];
       if (!delay) return;
@@ -4835,6 +4876,7 @@ export default function VideoCall() {
     // Denied" screen for the exact same event.
     const handleAccessRevoked = ({ msg, reason } = {}) => {
       if (!mounted) return;
+      roomClosedRef.current = true;
       if (reason === "completed" || reason === "cancelled") return;
       performCleanup();
       setSessionEnded(true);
@@ -5289,6 +5331,8 @@ export default function VideoCall() {
       socket.off("signaling-error", handleSignalingError);
       window.clearInterval(firstOfferTimer);
       window.clearTimeout(rateLimitedTimer);
+      // A rebuild keeps the pending rejoin's purpose: the new effect joins again.
+      window.clearTimeout(rejoinTimer);
       window.clearTimeout(deferredPeerRequestTimer);
       // A rebuild supersedes a postponed one; leaving the call cancels it.
       window.clearTimeout(peerRebuildRetryTimerRef.current);
@@ -5365,6 +5409,7 @@ export default function VideoCall() {
     appt,
     canJoinConsultation,
     confirmJoin,
+    rejoinBudget,
     sendRequest,
     signalGate,
     appointmentId,

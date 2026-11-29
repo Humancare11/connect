@@ -2,8 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   MAX_QUEUED_CANDIDATES,
+  REJOIN_DELAYS_MS,
+  REJOIN_QUIET_MS,
   SIGNAL_TTL_MS,
   candidateIsCurrent,
+  createRejoinBudget,
   createSignalingGate,
 } from "./signalingGate.js";
 
@@ -98,6 +101,45 @@ test("candidates are capped, and reset forgets everything", () => {
   gate.reset();
   gate.confirm("a");
   assert.deepEqual(state.sent, []);
+});
+
+test("after a refusal, what was recently sent goes out again, in order, if still current", () => {
+  const { state, gate } = setup();
+  gate.confirm("a");
+  gate.send("camera-state", "long ago");
+  state.now += 30_000;
+  let offerCurrent = true;
+  const marked = [];
+  gate.send("video-offer", "o", { isCurrent: () => offerCurrent, onSent: () => marked.push("offer") });
+  gate.send("ice-candidate", "c1");
+  gate.send("ice-candidate", "c2");
+  gate.send("request-peer-rebuild", "r1");
+  state.sent.length = 0;
+  gate.close();
+  gate.send("request-peer-rebuild", "r2");
+  assert.equal(gate.requeueSince(state.now - 1000), 3);
+  assert.deepEqual(state.sent, []);
+  gate.confirm("a");
+  assert.deepEqual(state.sent, [["video-offer", "o"], ["ice-candidate", "c1"], ["ice-candidate", "c2"], ["request-peer-rebuild", "r2"]]);
+  assert.deepEqual(marked, ["offer", "offer"]);
+
+  state.sent.length = 0;
+  offerCurrent = false;
+  gate.close();
+  gate.requeueSince(state.now - 1000);
+  gate.confirm("a");
+  assert.deepEqual(events(state), ["ice-candidate", "ice-candidate", "request-peer-rebuild"]);
+});
+
+test("rejoins back off, stop, and are allowed again after a quiet minute", () => {
+  let now = 1_000_000;
+  const budget = createRejoinBudget({ now: () => now });
+  assert.deepEqual(REJOIN_DELAYS_MS.map(() => budget.next()), REJOIN_DELAYS_MS);
+  assert.equal(budget.next(), null);
+  now += REJOIN_QUIET_MS - 1;
+  assert.equal(budget.next(), null);
+  now += 2;
+  assert.equal(budget.next(), REJOIN_DELAYS_MS[0]);
 });
 
 test("a candidate is current only while its ufrag is in the local description", () => {

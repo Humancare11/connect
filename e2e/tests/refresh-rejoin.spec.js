@@ -88,7 +88,10 @@ test.describe("refresh and rejoin", () => {
       await expect
         .poll(() => call.doctor.logs.count(/first_offer_overdue/), { timeout: 30_000 })
         .toBeGreaterThan(0);
-      expect(await call.patient.logs.count(/first_offer_overdue/)).toBeGreaterThan(0);
+      // Its own 1s timer may fire just after the doctor's.
+      await expect
+        .poll(() => call.patient.logs.count(/first_offer_overdue/), { timeout: 15_000 })
+        .toBeGreaterThan(0);
       await call.patient.page.evaluate(() => { window.__dropOffers = false; });
       await call.bothFlowing("once offers get through");
     } finally {
