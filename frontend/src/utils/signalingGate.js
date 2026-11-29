@@ -1,0 +1,107 @@
+// Holds call signaling until the server has confirmed that this socket is in
+// the room. Without it, socket.io sends everything queued while offline before
+// the "connect" handler can rejoin, and the server drops it as not_in_room.
+//
+// "Confirmed" belongs to one socket connection, not to one peer connection: a
+// rebuild of the peer connection keeps the socket in the room.
+
+export const SIGNAL_TTL_MS = 60_000;
+export const MAX_QUEUED_CANDIDATES = 100;
+// How long to wait for a join to be confirmed before sending it again, and
+// then before sending anyway (a server without the acknowledgement).
+export const JOIN_CONFIRM_TIMEOUT_MS = 8000;
+
+// Signaling the server refuses from a socket that is not in the room.
+export const GATED_EVENTS = [
+  "video-offer",
+  "video-answer",
+  "ice-candidate",
+  "ice-restart-request",
+  "request-peer-rebuild",
+  "camera-state",
+  "call-connected",
+];
+
+export function createSignalingGate({ emit, currentSocketId, now = () => Date.now() }) {
+  let confirmedId = "";
+  // Moves on every close, so a late confirmation of an earlier join is ignored.
+  let epoch = 0;
+  let queue = [];
+
+  const isOpen = () => Boolean(confirmedId) && confirmedId === currentSocketId();
+
+  const deliver = (item) => {
+    // `isCurrent` is false once the item no longer matches the connection it
+    // was made for (rebuilt, rolled back, answered).
+    if (item.isCurrent && !item.isCurrent()) return false;
+    emit(item.event, item.payload);
+    item.onSent?.();
+    return true;
+  };
+
+  // Returns "sent", "queued" or "stale".
+  function send(event, payload, { isCurrent, onSent, id } = {}) {
+    const item = { event, payload, isCurrent, onSent, id, at: now() };
+    if (isOpen()) return deliver(item) ? "sent" : "stale";
+    if (event === "ice-candidate") {
+      queue.push(item);
+      const candidates = queue.filter((q) => q.event === event);
+      if (candidates.length > MAX_QUEUED_CANDIDATES) queue.splice(queue.indexOf(candidates[0]), 1);
+      return "queued";
+    }
+    // One of each other kind: the newest wins. The same offer sent again keeps
+    // its place, ahead of its candidates.
+    const index = queue.findIndex((q) => q.event === event);
+    const queued = queue[index];
+    // A plain resend must not lose the first send's checks and callback.
+    if (index >= 0 && id !== undefined && queued.id === id) {
+      queue[index] = { ...item, isCurrent: isCurrent || queued.isCurrent, onSent: onSent || queued.onSent };
+    } else {
+      if (index >= 0) queue.splice(index, 1);
+      queue.push(item);
+    }
+    return "queued";
+  }
+
+  // `forEpoch` is what epochNow() returned when the join was sent.
+  function confirm(socketId, forEpoch = epoch) {
+    if (!socketId || socketId !== currentSocketId() || forEpoch !== epoch) return false;
+    confirmedId = socketId;
+    const waiting = queue;
+    queue = [];
+    for (const item of waiting) {
+      if (now() - item.at <= SIGNAL_TTL_MS) deliver(item);
+    }
+    return true;
+  }
+
+  // The socket left the room, or may have: hold from now on.
+  function close() {
+    confirmedId = "";
+    epoch += 1;
+  }
+
+  // The call is over: nothing queued may be sent later.
+  function reset() {
+    close();
+    queue = [];
+  }
+
+  return {
+    send,
+    confirm,
+    close,
+    reset,
+    isOpen,
+    epochNow: () => epoch,
+    pending: () => queue.map((item) => item.event),
+  };
+}
+
+// True while `candidate` belongs to the description the connection has now (a
+// restart or rebuild changes the ufrag).
+export function candidateIsCurrent(candidate, localSdp) {
+  const ufrag = candidate?.usernameFragment;
+  if (!ufrag) return true;
+  return String(localSdp || "").split(/\r?\n/).includes(`a=ice-ufrag:${ufrag}`);
+}

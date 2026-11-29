@@ -38,6 +38,7 @@ import { useAdaptiveVideo } from "../utils/useAdaptiveVideo";
 import PreCallCheck from "../components/PreCallCheck";
 import { detectInAppBrowser } from "../utils/inAppBrowser";
 import { usePrecallCheck } from "../utils/usePrecallCheck";
+import { JOIN_CONFIRM_TIMEOUT_MS, candidateIsCurrent, createSignalingGate } from "../utils/signalingGate";
 import {
   REMOTE_VIDEO_CHECK_MS,
   createRemoteVideoWatch,
@@ -1650,6 +1651,16 @@ export default function VideoCall() {
   }, [activeRole]);
 
   // ── Reliable cleanup: stop tracks + notify peers ───
+  // Call signaling waits here until the server has confirmed this socket is in
+  // the room (see utils/signalingGate.js).
+  const [signalGate] = useState(() =>
+    createSignalingGate({
+      emit: (event, payload) => socket.emit(event, payload),
+      currentSocketId: () => (socket.connected ? socket.id : ""),
+    }),
+  );
+  const joinConfirmTimerRef = useRef(null);
+
   const performCleanup = useCallback(() => {
     if (completedRef.current) return;
     completedRef.current = true;
@@ -1664,6 +1675,8 @@ export default function VideoCall() {
     statsTimerRef.current = null;
     sendFinalCallStatsRef.current();
     socket.emit("leave-appointment-room", { appointmentId });
+    clearTimeout(joinConfirmTimerRef.current);
+    signalGate.reset();
     localStreamRef.current?.getTracks().forEach((t) => t.stop());
     screenStreamRef.current?.getTracks().forEach((t) => {
       t.onended = null;
@@ -1716,7 +1729,7 @@ export default function VideoCall() {
     screenShareStartInProgressRef.current = false;
     screenShareStopInProgressRef.current = false;
     socketAuthRefreshedRef.current = false;
-  }, [appointmentId]);
+  }, [appointmentId, signalGate]);
 
   const canJoinConsultation = useMemo(() => {
     return appt?.status === "confirmed";
@@ -1970,6 +1983,34 @@ export default function VideoCall() {
     };
   }, [appointmentId]);
 
+  useEffect(() => {
+    socket.on("disconnect", signalGate.close);
+    return () => {
+      socket.off("disconnect", signalGate.close);
+      clearTimeout(joinConfirmTimerRef.current);
+      signalGate.reset();
+    };
+  }, [signalGate]);
+
+  const confirmJoin = useCallback(
+    (socketId, epoch) => {
+      if (!signalGate.confirm(socketId, epoch)) return;
+      clearTimeout(joinConfirmTimerRef.current);
+      flushCallEvents();
+    },
+    [signalGate, flushCallEvents],
+  );
+
+  // Call-level requests (restart, rebuild, camera state) stay valid across a
+  // rebuild, but not once the call is over or the peer has left.
+  const sendRequest = useCallback(
+    (event, extra) =>
+      signalGate.send(event, { appointmentId, ...extra }, {
+        isCurrent: () => !completedRef.current && (event === "camera-state" || peerPresentRef.current),
+      }),
+    [appointmentId, signalGate],
+  );
+
   const emitOnlineAndJoinRoom = useCallback(() => {
     if (!socket.connected || !isReadyRef.current) return false;
     if (joinedSocketIdRef.current === socket.id) return true;
@@ -1992,7 +2033,7 @@ export default function VideoCall() {
       });
     }
 
-    socket.emit("join-appointment-room", {
+    const joinPayload = {
       appointmentId,
       userId: activeUserId,
       role: activeRole,
@@ -2007,10 +2048,33 @@ export default function VideoCall() {
       // For the admin call report. The server derives browser + OS from the
       // User-Agent it observes; this only declares the platform.
       clientInfo: { platform: "web" },
-    });
+    };
+    const socketId = socket.id;
+    const epoch = signalGate.epochNow();
+    const requestJoin = () =>
+      socket.emit("join-appointment-room", joinPayload, (result) => {
+        if (result?.ok) confirmJoin(socketId, epoch);
+      });
+    requestJoin();
+    clearTimeout(joinConfirmTimerRef.current);
+    if (!signalGate.isOpen()) {
+      // No confirmation: ask once more, then carry on as before (a server
+      // without the acknowledgement; "not_in_room" is handled separately).
+      const stillWaiting = () => socket.connected && socket.id === socketId && !signalGate.isOpen() && !completedRef.current;
+      joinConfirmTimerRef.current = window.setTimeout(() => {
+        if (!stillWaiting()) return;
+        logVideoEvent("appointment_room_join_unconfirmed", { socketId, action: "resend" });
+        requestJoin();
+        joinConfirmTimerRef.current = window.setTimeout(() => {
+          if (!stillWaiting()) return;
+          logVideoEvent("appointment_room_join_unconfirmed", { socketId, action: "send_anyway" });
+          confirmJoin(socketId, epoch);
+        }, JOIN_CONFIRM_TIMEOUT_MS);
+      }, JOIN_CONFIRM_TIMEOUT_MS);
+    }
     logVideoEvent("appointment_room_join_requested", { socketId: socket.id });
     return true;
-  }, [appointmentId, doctorId, isDoctor, logVideoEvent, userId]);
+  }, [appointmentId, confirmJoin, doctorId, isDoctor, logVideoEvent, signalGate, userId]);
 
   // Re-attempts the room join on the live socket (local media untouched). When
   // `refreshAuth` is set the session cookie is refreshed first and the socket
@@ -2459,7 +2523,7 @@ export default function VideoCall() {
           return "coalesced";
         }
         if (socket.connected) {
-          socket.emit("ice-restart-request", { appointmentId });
+          sendRequest("ice-restart-request");
           retryDebugLog(role, appointmentId, "requestPcRebuild:old_peer_ice_restart_request_SENT", {
             reason,
             recheckInMs: OLD_PEER_ICE_RESTART_RECHECK_MS,
@@ -2534,7 +2598,7 @@ export default function VideoCall() {
               stashOffer();
               return "coalesced";
             }
-            socket.emit("request-peer-rebuild", { appointmentId });
+            sendRequest("request-peer-rebuild");
             retryDebugLog(role, appointmentId, "request-peer-rebuild:SENT", {
               reason,
               manual,
@@ -2566,7 +2630,7 @@ export default function VideoCall() {
           }
           // Manual doctor Retry: ask the patient to rebuild too, but don't
           // make the person who just tapped Retry wait for it.
-          socket.emit("request-peer-rebuild", { appointmentId });
+          sendRequest("request-peer-rebuild");
           retryDebugLog(role, appointmentId, "request-peer-rebuild:SENT", {
             reason,
             manual,
@@ -2608,7 +2672,7 @@ export default function VideoCall() {
       if (!manual) reportCallEvent("pc_rebuild", reason);
       return "started";
     },
-    [appointmentId, cancelPeerRebuildWait, isDoctor, reportCallEvent],
+    [appointmentId, cancelPeerRebuildWait, isDoctor, reportCallEvent, sendRequest],
   );
 
   useEffect(() => {
@@ -2783,6 +2847,14 @@ export default function VideoCall() {
         : OFFER_ANSWER_TIMEOUT_MS;
     };
 
+    const sendOffer = (offerId, onSent) =>
+      signalGate.send("video-offer", { appointmentId, offer: pc.localDescription, offerId }, {
+        id: offerId,
+        isCurrent: () =>
+          pcRef.current === pc && pc.signalingState === "have-local-offer" && pendingOfferIdRef.current === offerId,
+        onSent,
+      });
+
     const createAndSendOffer = async ({ iceRestart = false } = {}) => {
       if (!mounted || pc.signalingState === "closed" || makingOfferRef.current)
         return false;
@@ -2851,7 +2923,8 @@ export default function VideoCall() {
         await pc.setLocalDescription(offer);
         const offerId = makeOfferId();
         pendingOfferIdRef.current = offerId;
-        pendingOfferSentAtRef.current = Date.now();
+        // 0 while it waits for the join: not "unanswered" until it is sent.
+        pendingOfferSentAtRef.current = 0;
         // TEMPORARY (RETRY_DEBUG)
         retryDebugLog(isDoctor ? "doctor" : "patient", appointmentId, "createAndSendOffer:offer_sent", {
           offerId,
@@ -2859,73 +2932,73 @@ export default function VideoCall() {
           isManualReconnect: manualReconnectRef.current,
           dtlsFingerprint: retryDebugExtractFingerprint(pc.localDescription?.sdp),
         });
-        socket.emit("video-offer", {
-          appointmentId,
-          offer: pc.localDescription,
-          offerId,
-        });
+        const armAnswerTimeout = () => {
+          if (pendingOfferIdRef.current !== offerId) return;
+          pendingOfferSentAtRef.current = Date.now();
+          // Self-heal if this specific offer never gets answered (dropped
+          // signaling message, peer mid-reconnect, replayed/rejected stale
+          // answer, etc.) — otherwise pc stays wedged in "have-local-offer"
+          // forever, since nothing else ever rolls back our own offer.
+          //
+          // The wait is widened on high-latency links: OFFER_ANSWER_TIMEOUT_MS
+          // is sized for a typical connection, but on a slow/high-RTT network
+          // (mobile, international) that alone can fire before the answer had
+          // any realistic chance to arrive. When a recent RTT sample exists,
+          // require at least 3x it (plus headroom for signaling + SDP
+          // processing), capped so a temporarily degraded link can't wedge
+          // retry logic behind a multi-minute wait.
+          const measuredRtt = lastRttMsRef.current;
+          const effectiveOfferAnswerTimeoutMs = computeOfferAnswerTimeout();
+
+          clearTimeout(offerAnswerTimeoutRef.current);
+          offerAnswerTimeoutRef.current = window.setTimeout(() => {
+            offerAnswerTimeoutRef.current = null;
+            if (!mounted || pc.signalingState === "closed") return;
+            if (pendingOfferIdRef.current !== offerId) return; // already resolved or superseded
+            if (pc.signalingState !== "have-local-offer") {
+              pendingOfferIdRef.current = null;
+              return;
+            }
+            logVideoEvent("offer_answer_timeout_rollback", {
+              offerId,
+              signalingState: pc.signalingState,
+              timeoutMs: effectiveOfferAnswerTimeoutMs,
+              measuredRtt,
+            });
+            logger.warn(
+              "No answer received for offer %s within %dms (rtt=%s) — rolling back to retry.",
+              offerId,
+              effectiveOfferAnswerTimeoutMs,
+              measuredRtt ?? "unknown",
+            );
+            pc.setLocalDescription({ type: "rollback" })
+              .then(() => {
+                pendingOfferIdRef.current = null;
+                pendingOfferSentAtRef.current = 0;
+                // Retry directly rather than via scheduleIceRestart(): that
+                // helper bails out early whenever pc.connectionState already
+                // reads "connected" — which is exactly the misleading state
+                // this timeout is designed to catch (the underlying
+                // connectionState can lag well behind reality; a timed-out
+                // offer is itself strong evidence something needs
+                // renegotiating regardless of what connectionState currently
+                // reports). createAndSendOffer's own guards (mounted,
+                // signalingState, isReadyRef) still apply, so this can't fire
+                // against a closed/torn-down pc.
+                void createAndSendOffer({ iceRestart: true });
+              })
+              .catch((err) => {
+                pendingOfferIdRef.current = null;
+                logger.error("Rollback after offer-answer timeout failed:", err);
+              });
+          }, effectiveOfferAnswerTimeoutMs);
+        };
+        sendOffer(offerId, armAnswerTimeout);
         if (iceRestart)
           logVideoEvent("ice_restart_offer_sent", {
             signalingState: pc.signalingState,
           });
 
-        // Self-heal if this specific offer never gets answered (dropped
-        // signaling message, peer mid-reconnect, replayed/rejected stale
-        // answer, etc.) — otherwise pc stays wedged in "have-local-offer"
-        // forever, since nothing else ever rolls back our own offer.
-        //
-        // The wait is widened on high-latency links: OFFER_ANSWER_TIMEOUT_MS
-        // is sized for a typical connection, but on a slow/high-RTT network
-        // (mobile, international) that alone can fire before the answer had
-        // any realistic chance to arrive. When a recent RTT sample exists,
-        // require at least 3x it (plus headroom for signaling + SDP
-        // processing), capped so a temporarily degraded link can't wedge
-        // retry logic behind a multi-minute wait.
-        const measuredRtt = lastRttMsRef.current;
-        const effectiveOfferAnswerTimeoutMs = computeOfferAnswerTimeout();
-
-        clearTimeout(offerAnswerTimeoutRef.current);
-        offerAnswerTimeoutRef.current = window.setTimeout(() => {
-          offerAnswerTimeoutRef.current = null;
-          if (!mounted || pc.signalingState === "closed") return;
-          if (pendingOfferIdRef.current !== offerId) return; // already resolved or superseded
-          if (pc.signalingState !== "have-local-offer") {
-            pendingOfferIdRef.current = null;
-            return;
-          }
-          logVideoEvent("offer_answer_timeout_rollback", {
-            offerId,
-            signalingState: pc.signalingState,
-            timeoutMs: effectiveOfferAnswerTimeoutMs,
-            measuredRtt,
-          });
-          logger.warn(
-            "No answer received for offer %s within %dms (rtt=%s) — rolling back to retry.",
-            offerId,
-            effectiveOfferAnswerTimeoutMs,
-            measuredRtt ?? "unknown",
-          );
-          pc.setLocalDescription({ type: "rollback" })
-            .then(() => {
-              pendingOfferIdRef.current = null;
-              pendingOfferSentAtRef.current = 0;
-              // Retry directly rather than via scheduleIceRestart(): that
-              // helper bails out early whenever pc.connectionState already
-              // reads "connected" — which is exactly the misleading state
-              // this timeout is designed to catch (the underlying
-              // connectionState can lag well behind reality; a timed-out
-              // offer is itself strong evidence something needs
-              // renegotiating regardless of what connectionState currently
-              // reports). createAndSendOffer's own guards (mounted,
-              // signalingState, isReadyRef) still apply, so this can't fire
-              // against a closed/torn-down pc.
-              void createAndSendOffer({ iceRestart: true });
-            })
-            .catch((err) => {
-              pendingOfferIdRef.current = null;
-              logger.error("Rollback after offer-answer timeout failed:", err);
-            });
-        }, effectiveOfferAnswerTimeoutMs);
 
         return true;
       } catch (err) {
@@ -3003,7 +3076,7 @@ export default function VideoCall() {
       )
         return;
       if (!restartBackoffRef.current.tryAcquire()) return;
-      socket.emit("ice-restart-request", { appointmentId });
+      sendRequest("ice-restart-request");
       logVideoEvent("ice_restart_requested_from_peer", {
         connectionState: pc.connectionState,
         iceConnectionState: pc.iceConnectionState,
@@ -3255,7 +3328,7 @@ export default function VideoCall() {
           // doesn't mistake our silence for a stall needing a rebuild.
           window.setTimeout(() => {
             if (!mounted) return;
-            socket.emit("camera-state", { appointmentId, isCamOff: true });
+            sendRequest("camera-state", { isCamOff: true });
           }, 500);
           if (!isDoctor && peerJoinedRef.current) {
             window.setTimeout(() => {
@@ -3392,7 +3465,10 @@ export default function VideoCall() {
       if (e.candidate) {
         const candidateInfo = describeIceCandidate(e.candidate.candidate);
         logVideoEvent("ice_candidate_gathered", candidateInfo);
-        socket.emit("ice-candidate", { appointmentId, candidate: e.candidate });
+        const { candidate } = e;
+        signalGate.send("ice-candidate", { appointmentId, candidate }, {
+          isCurrent: () => pcRef.current === pc && candidateIsCurrent(candidate, pc.localDescription?.sdp),
+        });
       } else {
         logVideoEvent("ice_gathering_complete", {});
       }
@@ -3409,7 +3485,7 @@ export default function VideoCall() {
       // "connected" (admin call report: "connected" vs "both joined but no media").
       if (!callConnectedReportedRef.current && socket.connected) {
         callConnectedReportedRef.current = true;
-        socket.emit("call-connected", { appointmentId });
+        signalGate.send("call-connected", { appointmentId });
       }
       retryDebugLog(isDoctor ? "doctor" : "patient", appointmentId, "markPeerConnectionHealthy:called", {
         connectionState: pc.connectionState,
@@ -3882,10 +3958,9 @@ export default function VideoCall() {
         retryDebugLog(retryDebugRole, appointmentId, "handleOffer:answer_sent", {
           offerId: incomingOfferId || null,
         });
-        socket.emit("video-answer", {
-          appointmentId,
-          answer: pc.localDescription,
-          offerId: incomingOfferId,
+        signalGate.send("video-answer", { appointmentId, answer: pc.localDescription, offerId: incomingOfferId }, {
+          isCurrent: () =>
+            pcRef.current === pc && pc.signalingState === "stable" && lastReceivedOfferIdRef.current === incomingOfferId,
         });
         if (!inCallRef.current) {
           setInCall(true);
@@ -4132,7 +4207,7 @@ export default function VideoCall() {
     // client that cannot follow a rebuild is asked for an ICE restart.
     const askPatientForSession = () => {
       const event = peerCapabilitiesRef.current?.peerRebuild ? "request-peer-rebuild" : "ice-restart-request";
-      socket.emit(event, { appointmentId });
+      sendRequest(event);
       return event;
     };
 
@@ -4181,9 +4256,9 @@ export default function VideoCall() {
         if (!mounted || pc.signalingState === "closed" || !socket.connected) return;
         if (event === "video-offer") {
           if (pc.signalingState !== "have-local-offer" || !pendingOfferIdRef.current) return;
-          socket.emit("video-offer", { appointmentId, offer: pc.localDescription, offerId: pendingOfferIdRef.current });
+          sendOffer(pendingOfferIdRef.current);
         } else if (lastPeerOfferAtRef.current < refusedAt) {
-          socket.emit("request-peer-rebuild", { appointmentId });
+          sendRequest("request-peer-rebuild");
         }
         logVideoEvent("rate_limited_event_resent", { event, attempts: rateLimitedTries });
       }, delay);
@@ -4225,11 +4300,7 @@ export default function VideoCall() {
         // goes out again unchanged - a second, different offer (after a
         // rollback) cannot be applied by a peer that did get the first.
         if (pc.signalingState === "have-local-offer" && pendingOfferIdRef.current) {
-          socket.emit("video-offer", {
-            appointmentId,
-            offer: pc.localDescription,
-            offerId: pendingOfferIdRef.current,
-          });
+          sendOffer(pendingOfferIdRef.current);
         } else {
           void createAndSendOffer({ iceRestart: false });
         }
@@ -4641,6 +4712,7 @@ export default function VideoCall() {
     };
     const handleChatHistory = (payload) => {
       // The server only sends history after accepting a join.
+      confirmJoin(socket.id, signalGate.epochNow());
       flushCallEvents();
       joinDenyAttemptRef.current = 0;
       setJoinRetryPhase(null);
@@ -5188,6 +5260,8 @@ export default function VideoCall() {
       ) {
         sendFinalCallStatsRef.current();
         socket.emit("leave-appointment-room", { appointmentId });
+        clearTimeout(joinConfirmTimerRef.current);
+        signalGate.reset();
       }
       socket.off("connect", joinRoom);
       socket.off("disconnect", handleSocketDisconnect);
@@ -5290,6 +5364,9 @@ export default function VideoCall() {
   }, [
     appt,
     canJoinConsultation,
+    confirmJoin,
+    sendRequest,
+    signalGate,
     appointmentId,
     assignStreams,
     playAssignedVideos,
@@ -5920,7 +5997,7 @@ export default function VideoCall() {
       // REBUILD_GRACE_MS), this still lets its own media watchdog notice
       // "connected but silent" and self-heal, instead of staying suppressed
       // forever by a now-stale "camera off" signal.
-      socket.emit("camera-state", { appointmentId, isCamOff: false });
+      sendRequest("camera-state", { isCamOff: false });
 
       emitOnlineAndJoinRoom();
 
@@ -5934,10 +6011,10 @@ export default function VideoCall() {
           "retryMediaPermissions",
         );
         await pc.setLocalDescription(answer);
-        socket.emit("video-answer", {
-          appointmentId,
-          answer: pc.localDescription,
-          offerId: lastReceivedOfferIdRef.current,
+        const answeredOfferId = lastReceivedOfferIdRef.current;
+        signalGate.send("video-answer", { appointmentId, answer: pc.localDescription, offerId: answeredOfferId }, {
+          isCurrent: () =>
+            pcRef.current === pc && pc.signalingState === "stable" && lastReceivedOfferIdRef.current === answeredOfferId,
         });
       } else if (!isDoctor && peerJoinedRef.current) {
         // Media was denied/absent on the first attempt, so the patient — the
@@ -5974,7 +6051,7 @@ export default function VideoCall() {
         // patient to rebuild (the same request-peer-rebuild handshake the
         // manual reconnect Retry already uses): its fresh offer lets our
         // now-attached tracks get answered properly this time.
-        socket.emit("request-peer-rebuild", { appointmentId });
+        sendRequest("request-peer-rebuild");
         retryDebugLog("doctor", appointmentId, "retryMediaPermissions:requested_peer_rebuild", {});
       }
     } catch (err) {
@@ -5990,6 +6067,8 @@ export default function VideoCall() {
     }
   }, [
     appointmentId,
+    sendRequest,
+    signalGate,
     attachLocalMediaStream,
     verifyLocalPlaybackLiveness,
     emitOnlineAndJoinRoom,
