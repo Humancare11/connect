@@ -107,7 +107,8 @@ export async function readInbound(page) {
     const pcs = (window.__e2e && window.__e2e.pcs) || [];
     let idx = -1;
     for (let i = pcs.length - 1; i >= 0; i--) {
-      if (pcs[i].signalingState !== "closed") {
+      // A connection without media is the pre-call relay test, not the call.
+      if (pcs[i].signalingState !== "closed" && pcs[i].getTransceivers().length) {
         idx = i;
         break;
       }
@@ -259,7 +260,7 @@ export async function assertFramesFlowing(page, durationMs, { maxStallMs = 6_000
 export async function simulateStall(page) {
   const evalPromise = page.evaluate(() => {
     const pcs = window.__e2e.pcs;
-    const pc = [...pcs].reverse().find((p) => p.signalingState !== "closed");
+    const pc = [...pcs].reverse().find((p) => p.signalingState !== "closed" && p.getTransceivers().length);
     if (!pc) throw new Error("no open RTCPeerConnection to stall");
     for (const key of ["connectionState", "iceConnectionState"]) {
       Object.defineProperty(pc, key, { configurable: true, get: () => "disconnected" });

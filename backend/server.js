@@ -57,6 +57,9 @@ const { createCallReportRecorder } = require("./utils/callReportRecorder");
 const { appClientMemory } = require("./utils/appClientMemory");
 const { sanitizeCapabilities } = require("./utils/clientCapabilities");
 const { sanitizeTurnHost } = require("./utils/turnHost");
+const { turnProviderWarning } = require("./utils/cloudflareTurn");
+const { sanitizePrecheck } = require("./utils/precallChecks");
+const { resolveBindHost } = require("./utils/bindHost");
 const { RELAY_PROTOCOLS, ICE_TYPES } = require("./utils/callStatsAggregator");
 const { describeJoinClient, describeClientLabel, observeUserAgent } = require("./utils/clientDescriptor");
 const { parseTrustProxy } = require("./utils/clientIp");
@@ -282,6 +285,10 @@ function validateRuntimeConfig() {
         "secondary TURN region; only one is set, so it will be ignored."
     );
   }
+
+  // Cloudflare TURN is optional extra relay capacity: a bad setting only warns.
+  const providerWarning = turnProviderWarning();
+  if (providerWarning) console.warn(`[config] ${providerWarning}`);
 
   if (process.env.NODE_ENV === "uat" && !process.env.HTTPS) {
     console.warn("[config] UAT should set HTTPS=true so auth cookies use SameSite=None; Secure.");
@@ -2493,7 +2500,7 @@ io.on("connection", (socket) => {
   });
 
   // A recovery step (retry tapped, ICE restart, rebuild, failure) for the report.
-  socket.on("call-event", ({ appointmentId, type, reason } = {}) => {
+  socket.on("call-event", ({ appointmentId, type, reason, checks } = {}) => {
     if (!appointmentId) return rejectSignal(socket, "call-event", "invalid_payload");
     if (!isSocketInAppointmentRoom(socket, appointmentId)) return rejectSignal(socket, "call-event", "not_in_room");
     if (!callEventLimiter.allow(socket.id)) return undefined;
@@ -2502,6 +2509,7 @@ io.on("connection", (socket) => {
       role: callReportRole(socketUsers.get(socket.id)?.role || socket.userRole),
       type,
       reason,
+      checks,
     });
     return undefined;
   });
@@ -3251,6 +3259,18 @@ io.on("connection", (socket) => {
     });
   });
 
+  // The guest's pre-call check, for the admin report: pass / fail only.
+  socket.on("direct-precall-check", ({ roomId, checks } = {}) => {
+    if (!roomId) return rejectSignal(socket, "direct-precall-check", "invalid_payload");
+    if (!isSocketInDirectRoom(socket, roomId)) return rejectSignal(socket, "direct-precall-check", "not_in_room");
+    if (!directMediaStateLimiter.allow(socket.id)) return rejectSignal(socket, "direct-precall-check", "rate_limited");
+    const precheck = sanitizePrecheck(checks);
+    if (!precheck) return rejectSignal(socket, "direct-precall-check", "invalid_payload");
+    const meta = directRoomSockets.get(socket.id);
+    logDirectRoom("precall_check", { roomId, guestId: meta?.guestId, socketId: socket.id, checks: precheck });
+    return undefined;
+  });
+
   // Phase 4: the one reliable server-side signal that a call actually
   // connected (vs. two participants who joined but never got a peer
   // connection up) — see directCallAlerts.js's "never_connected" trigger,
@@ -3525,8 +3545,9 @@ validateRuntimeConfig();
 
 startServer()
   .then(() => {
-    server.listen(PORT, "0.0.0.0", () => {
-      console.log(`Server running on port ${PORT}`);
+    const host = resolveBindHost();
+    server.listen(PORT, host, () => {
+      console.log(`Server running on port ${PORT} (${host})`);
     });
   })
   .catch((err) => {

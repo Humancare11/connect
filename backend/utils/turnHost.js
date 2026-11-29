@@ -2,6 +2,9 @@
 // RTC_TURN_URLS* is ever stored; anything else a client sends becomes "other",
 // so a report can never hold an IP address or arbitrary text.
 const { TURN_REGIONS } = require("./iceServerRegions");
+const { isCloudflareEnabled } = require("./cloudflareTurn");
+
+const CLOUDFLARE_TURN_HOST = "turn.cloudflare.com";
 
 // "turns:host.example:443?transport=tcp" | "host.example" -> "host.example"
 function hostOfIceUrl(value) {
@@ -9,8 +12,13 @@ function hostOfIceUrl(value) {
   return match ? match[1].toLowerCase() : "";
 }
 
-const configuredTurnHosts = (regions = TURN_REGIONS) =>
-  new Set(regions.flatMap((region) => region.urls.map(hostOfIceUrl)).filter(Boolean));
+const configuredTurnHosts = (regions = TURN_REGIONS, env = process.env) =>
+  new Set(
+    [
+      ...regions.flatMap((region) => region.urls.map(hostOfIceUrl)),
+      isCloudflareEnabled(env) ? CLOUDFLARE_TURN_HOST : "",
+    ].filter(Boolean),
+  );
 
 function sanitizeTurnHost(value, hosts = configuredTurnHosts()) {
   if (typeof value !== "string" || !value.trim()) return "";
