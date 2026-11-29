@@ -20,7 +20,10 @@ Do UAT first, test it, then production. Run production outside calling hours: th
 
 ## 0. Before anything: the commits must be on the server's branch
 
-At the time of writing, steps 13-16 exist **only on the local branch `videocall-updated`** (last code commit `c09463c2`). They are not pushed or merged, so `git pull` on a server will not bring them. Push and merge into `uat` (for UAT) and later `main` (for production) first. Section A5 / B5 checks that the commit really arrived.
+- **UAT: ready.** `origin/uat` has steps 13-16 (pushed 29 Nov 2026, `013b68eb`).
+- **PRODUCTION: not ready.** `origin/main` is still `c2a35cb0`, so `git pull` there brings nothing. Merge into `main` first, after UAT is accepted.
+
+Section A5 / B5 checks that the commit really arrived.
 
 ---
 
@@ -30,7 +33,7 @@ At the time of writing, steps 13-16 exist **only on the local branch `videocall-
 
 ```bash
 cd ~/connect
-git branch --show-current
+git branch --show-current    # expected: uat
 git log --oneline -1
 git status --short
 node -v                      # must be v18 or newer
@@ -64,10 +67,12 @@ Every later block starts with `. ~/deploy-steps13-16.vars`, so it works in a new
 
 Safe on its own: the old backend listens on every interface.
 
+Seen on this server (29 Nov 2026): **4** `proxy_pass http://localhost:5000` lines under `/etc/nginx/conf.d/`, for `uat.` and `uat-api.` (one is the `/socket.io/` one), and node on `0.0.0.0:5000`.
+
 ```bash
 . ~/deploy-steps13-16.vars
-sudo grep -RnE "localhost:5000" /etc/nginx/
-ss -ltnp | grep ':5000'
+sudo grep -RnE "localhost:5000" /etc/nginx/          # expected: 4 lines, all in conf.d
+ss -ltnp | grep ':5000'                              # expected: 0.0.0.0:5000
 ```
 
 If the first command prints nothing, check what nginx uses with `sudo nginx -T 2>/dev/null | grep -nE "proxy_pass|upstream|:5000"` and skip to A4. Otherwise:
@@ -75,7 +80,7 @@ If the first command prints nothing, check what nginx uses with `sudo nginx -T 2
 ```bash
 for f in $(sudo grep -RlE "localhost:5000" /etc/nginx/conf.d/); do sudo sed -i --follow-symlinks -E 's/\blocalhost:5000\b/127.0.0.1:5000/g' "$f"; echo "edited $f"; done
 sudo grep -RnE "localhost:5000" /etc/nginx/          # must print nothing
-sudo grep -RnE "127\.0\.0\.1:5000" /etc/nginx/
+sudo grep -RnE "127\.0\.0\.1:5000" /etc/nginx/       # expected: 4 lines, including the socket.io one
 sudo nginx -t && sudo systemctl reload nginx
 curl -sS https://uat-api.humancareconnect.co/api/health; echo
 ```
@@ -183,7 +188,7 @@ curl -s -o /dev/null -w '%{http_code}\n' https://uat-api.humancareconnect.co/api
 
 Run `pm2 describe` again after a minute: `restarts` must not be climbing.
 
-From your own PC (not the server), the port must not answer:
+From your own PC (not the server), the port must not answer (the UAT security group has not been checked; if this answered before the change, it must stop now):
 
 ```bash
 curl -m 5 http://<UAT public IP>:5000/api/health          # must time out or be refused
@@ -284,10 +289,12 @@ cat ~/deploy-steps13-16.vars && ls -l "$B"
 
 ### B3. nginx: BOTH site files
 
+Seen on this server (29 Nov 2026): **6** `proxy_pass http://localhost:5000;` lines, 3 in each of the two files, and node on `0.0.0.0:5000`.
+
 ```bash
-sudo grep -RnE "localhost:5000" /etc/nginx/
+sudo grep -RnE "localhost:5000" /etc/nginx/           # expected: 3 lines in each of the two enabled files
 ls -l /etc/nginx/sites-enabled/
-ss -ltnp | grep ':5000'
+ss -ltnp | grep ':5000'                               # expected: 0.0.0.0:5000
 ```
 
 ```bash
@@ -298,7 +305,7 @@ sudo nginx -t && sudo systemctl reload nginx
 curl -sS https://humancareconnect.co/api/health; echo
 ```
 
-Both files must show `127.0.0.1:5000` lines. A leftover match in `sites-available` that is not enabled is harmless. If `nginx -t` fails, go to B10 "nginx" and do not reload.
+Each file must show 3 `127.0.0.1:5000` lines. A leftover match in `sites-available` that is not enabled is harmless. If `nginx -t` fails, go to B10 "nginx" and do not reload.
 
 ### B4. Backend env
 
@@ -373,7 +380,7 @@ curl -s -o /dev/null -w '%{http_code}\n' https://humancareconnect.co/api/rtc/ice
 curl -sI https://humancareconnect.co/ | head -1           # HTTP/2 200
 ```
 
-From your own PC: `curl -m 5 http://<production public IP>:5000/api/health` must time out or be refused.
+The AWS security group already has port 5000 closed, so an outside `curl` times out with or without this change. The `ss` line above is the real check of the new binding.
 
 ### B9. Manual test
 
@@ -428,8 +435,8 @@ Then repeat B8.
 
 ## Not verified
 
-These commands were written from the repository and your server description. They were **not** run on either server. Confirm in particular:
+These commands were written from the repository, your server description and your nginx / `ss` output of 29 Nov 2026. They were **not** run on either server (the only things done on UAT were the zip upload and its checksum, which matched). Confirm in particular:
 
 - which env file each PM2 process reads (A1 / B1);
 - that the web root is a plain copy of `frontend/dist`;
-- the nginx file contents (`sudo nginx -T`), and that the AWS security group does not need port 5000 open for anything.
+- on UAT, that the AWS security group does not need port 5000 open for anything (production: port 5000 is closed).
