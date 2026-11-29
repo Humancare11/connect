@@ -21,9 +21,28 @@ Do UAT first, test it, then production. Run production outside calling hours: th
 ## 0. Before anything: the commits must be on the server's branch
 
 - **UAT: ready.** `origin/uat` has steps 13-16 (pushed 29 Nov 2026, `013b68eb`).
-- **PRODUCTION: not ready.** `origin/main` is still `c2a35cb0`, so `git pull` there brings nothing. Merge into `main` first, after UAT is accepted.
+- **PRODUCTION: deployed** 29 Nov 2026, `main` `1c1b4376` (see "Record" below).
 
 Section A5 / B5 checks that the commit really arrived.
+
+---
+
+## Lessons from production (29 Nov 2026)
+
+- **Which env file:** the production backend reads `backend/.env.production` (`NODE_ENV=production`); UAT reads `backend/.env`. Secrets and Cloudflare keys go in that file. Verify them by value **length** only, never by printing them.
+- **umask:** do secret-file edits inside a subshell, `( umask 077; ... )`. A plain `umask 077` stayed active in the shell, so the next `npm run build:prod` wrote files nginx could not read and the site returned **403**. Fix: `umask 022 && chmod -R a+rX /var/www/connect`.
+- **File ownership:** some files under `/var/www/connect/doctors` belonged to another user, so `rsync` failed. Run `sudo chown -R ubuntu:ubuntu /var/www/connect` before it.
+- **Cloudflare keys:** after setting them, check that `generate-ice-servers` returns **201** (B8). Empty or wrong values do not stop the backend: it carries on with coturn only.
+
+## Record: production deploy of `1c1b4376` (29 Nov 2026)
+
+1. Backups (B2).
+2. `git pull` (B5).
+3. Cloudflare keys copied from UAT to production through a pipe on the PC (PowerShell), with `tr -d '\r'` on the receiving side. Value lengths verified: **32** (key id) and **64** (API token). `generate-ice-servers` returned **201**.
+4. `pm2 restart humancareconnect-backend --kill-timeout 12000`.
+5. `npm run build:prod`.
+6. `sudo chown -R ubuntu:ubuntu /var/www/connect`, then `rsync -a ~/connect/frontend/dist/ /var/www/connect/`, then `umask 022 && chmod -R a+rX /var/www/connect`.
+7. CloudFront invalidation `/*`.
 
 ---
 
@@ -42,14 +61,14 @@ pm2 jlist | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for
 ls -1 backend/.env*
 ```
 
-The last `pm2` line prints no secrets. Use it to find which env file the backend reads: `NODE_ENV=uat` (or args `run start:uat`) means `backend/.env.uat`; `production` means `.env.production`; anything else means `.env`.
+The last `pm2` line prints no secrets. UAT reads `backend/.env`. Confirm it with this line: `NODE_ENV=uat` (or args `run start:uat`) would mean `backend/.env.uat`, and `production` would mean `.env.production`.
 
 ### A2. Backups
 
 Set `ENV_FILE` to the file found in A1.
 
 ```bash
-ENV_FILE="$HOME/connect/backend/.env.uat"
+ENV_FILE="$HOME/connect/backend/.env"
 B="$HOME/deploy-backup-steps13-16-$(date +%F-%H%M)"
 mkdir -p "$B/nginx" && chmod 700 "$B"
 OLD=$(git -C ~/connect rev-parse HEAD)
@@ -122,7 +141,7 @@ EOF
 Then run it **on its own line** and answer the three prompts. Paste the token only at the hidden prompt:
 
 ```bash
-. ~/deploy-steps13-16.vars; bash ~/set-turn-env.sh "$ENV_FILE"
+. ~/deploy-steps13-16.vars; ( umask 077; bash ~/set-turn-env.sh "$ENV_FILE" )
 ```
 
 Verify without printing the token, then remove the script:
@@ -130,7 +149,8 @@ Verify without printing the token, then remove the script:
 ```bash
 . ~/deploy-steps13-16.vars
 grep -E '^TURN_PROVIDER=' "$ENV_FILE"
-for k in CLOUDFLARE_TURN_KEY_ID CLOUDFLARE_TURN_API_TOKEN; do grep -qE "^$k=.+" "$ENV_FILE" && echo "$k is set" || echo "$k missing"; done
+# Names and value lengths only. Expected: 32 for the key id, 64 for the token (33 / 65 means a stray carriage return).
+awk '/^CLOUDFLARE_TURN_(KEY_ID|API_TOKEN)=/{i=index($0,"="); print substr($0,1,i-1), length($0)-i}' "$ENV_FILE"
 ls -l "$ENV_FILE"
 rm ~/set-turn-env.sh
 ```
@@ -360,7 +380,9 @@ curl -sS http://127.0.0.1:5000/api/health; echo
 Only after that prints `API Running...`:
 
 ```bash
-sudo cp -r ~/connect/frontend/dist/. /var/www/connect/
+sudo chown -R ubuntu:ubuntu /var/www/connect
+rsync -a ~/connect/frontend/dist/ /var/www/connect/
+umask 022 && chmod -R a+rX /var/www/connect
 ```
 
 Invalidate CloudFront (needs AWS CLI credentials with `cloudfront:CreateInvalidation`; otherwise use the console: distribution `E84JWW65B82QH`, Invalidations, path `/*`):
@@ -381,6 +403,17 @@ curl -sI https://humancareconnect.co/ | head -1           # HTTP/2 200
 ```
 
 The AWS security group already has port 5000 closed, so an outside `curl` times out with or without this change. The `ss` line above is the real check of the new binding.
+
+With `TURN_PROVIDER=cloudflare`, check the keys themselves. This prints only the HTTP status, which must be **201**:
+
+```bash
+cd ~/connect/backend && node -e 'require("dotenv").config({path:".env.production"}); const e=process.env;
+fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${e.CLOUDFLARE_TURN_KEY_ID}/credentials/generate-ice-servers`,
+ {method:"POST",headers:{Authorization:`Bearer ${e.CLOUDFLARE_TURN_API_TOKEN}`,"Content-Type":"application/json"},body:JSON.stringify({ttl:600})})
+ .then(r=>console.log(r.status), x=>console.log(x.name))'
+```
+
+If it is not 201, the backend log shows `using coturn only` (missing settings at start-up, or `[turn] Cloudflare credentials unavailable`).
 
 ### B9. Manual test
 
@@ -435,7 +468,7 @@ Then repeat B8.
 
 ## Not verified
 
-These commands were written from the repository, your server description and your nginx / `ss` output of 29 Nov 2026. They were **not** run on either server (the only things done on UAT were the zip upload and its checksum, which matched). Confirm in particular:
+These commands were written from the repository, your server description and your nginx / `ss` output of 29 Nov 2026. The "Record" section is what was reported as done on production. The command blocks were **not** run as written by their author, including the new length check and the 201 check. Confirm in particular:
 
 - which env file each PM2 process reads (A1 / B1);
 - that the web root is a plain copy of `frontend/dist`;
