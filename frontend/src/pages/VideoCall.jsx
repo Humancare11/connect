@@ -2183,7 +2183,7 @@ export default function VideoCall() {
       const previousStream = localStreamRef.current;
       stream.getVideoTracks().forEach((track) => {
         track.enabled = !isCamOffRef.current;
-        setTrackHint(track, "detail");
+        setTrackHint(track, "motion");
       });
       stream.getAudioTracks().forEach((track) => {
         track.enabled = !isMutedRef.current;
@@ -5456,7 +5456,7 @@ export default function VideoCall() {
     const sender = getVideoSender(pc);
 
     if (camTrack) {
-      setTrackHint(camTrack, "detail");
+      setTrackHint(camTrack, "motion");
     }
 
     if (sender) {
