@@ -18,6 +18,8 @@ module.exports = {
       autorestart: true,
       // Longer than the 10s after which graceful shutdown forces its own exit.
       kill_timeout: 12000,
+      // Date, time and offset on every line of the out and error logs.
+      log_date_format: "YYYY-MM-DD HH:mm:ss.SSS Z",
       env: { NODE_ENV: "production" },
     },
   ],

@@ -2,7 +2,9 @@
 // TLS, and are camera / microphone available? Informational only - nothing here
 // ever blocks or delays joining. Only pass / fail is reported.
 
-export const RELAY_TIMEOUT_MS = 5000;
+// A relay allocation over TCP or TLS to a distant region, after a slow DNS
+// answer, can take several seconds. Nothing waits for this result.
+export const RELAY_TIMEOUT_MS = 10000;
 export const TRANSPORTS = ["udp", "tcp", "tls"];
 
 const transportOf = (url) => {
@@ -43,6 +45,11 @@ export function gathersRelayCandidate(
     try {
       pc = new PeerConnection({ iceServers, iceTransportPolicy: "relay" });
       timer = setTimeout(() => finish(false), timeoutMs);
+      // Why a relay failed, for whoever opens the console: 401 = the server
+      // refused the credentials, 701 = it could not be reached at all.
+      pc.onicecandidateerror = (event) => {
+        console.warn("[precall] relay error", { url: event.url, code: event.errorCode, text: event.errorText });
+      };
       pc.onicecandidate = (event) => {
         if (!event.candidate) finish(false);
         else if (/ typ relay/.test(event.candidate.candidate || "")) finish(true);

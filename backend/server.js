@@ -756,11 +756,10 @@ const callConnectedLimiter = makeSocketLimiter({ windowMs: 5000, max: 3 });
 const callStatsLimiter = makeSocketLimiter({ windowMs: 2000, max: 2 });
 const callWatchLimiter = makeSocketLimiter({ windowMs: 5000, max: 10 });
 const callEventLimiter = makeSocketLimiter({ windowMs: 5000, max: 8 });
-// A rebuild request is a rare recovery signal (the client side already caps
-// itself at a few automatic rebuilds per minute) — 3 per 10s is ample headroom
-// for a legitimate manual-Retry + automatic-watchdog overlap while still
-// stopping a misbehaving client from making the peer rebuild in a loop.
-const peerRebuildRequestLimiter = makeSocketLimiter({ windowMs: 10000, max: 3 });
+// Sent once for every new connection the other side must offer to, so quick
+// refreshes and rejoins (plus Retry taps) send several in a row; 3 per 10s
+// refused them. Still ends a client looping on it.
+const peerRebuildRequestLimiter = makeSocketLimiter({ windowMs: 10000, max: 10 });
 const telemetryLimiter = makeSocketLimiter({ windowMs: 1000, max: 10 });
 const directChatLimiter = makeSocketLimiter({ windowMs: 1000, max: 5 });
 // max: 6, matching videoSdpLimiter above. Direct Video Call guests are
@@ -802,6 +801,13 @@ function rejectSignal(socket, event, code) {
   if (!signalingErrorLimiter.allow(socket.id)) return undefined;
   socket.emit("signaling-error", { event, code, msg: "That request was not accepted (" + code + ")." });
   return undefined;
+}
+
+// One line each time a socket asks for, gets, or loses its place in an
+// appointment room, so a later "not_in_room" can be explained. Socket ids and
+// fixed codes only: no user, appointment or personal data.
+function logRoomMembership(event, socketId, detail = "") {
+  console.log(`[room] ${event} socket=${socketId}${detail ? ` ${detail}` : ""}`);
 }
 
 const SOCKET_LIMITERS = [
@@ -1131,6 +1137,7 @@ function evictDoctorFromAppointmentRoom(appointmentId, doctorUserId) {
       });
       peerSocket.leave(room);
       socketRooms.delete(peerSocket.id);
+      logRoomMembership("evicted", peerSocket.id, "why=doctor_removed");
     }
   }
 }
@@ -1168,6 +1175,7 @@ function evictAllFromAppointmentRoom(appointmentId, { reason } = {}) {
     });
     peerSocket.leave(room);
     socketRooms.delete(peerSocket.id);
+    logRoomMembership("evicted", peerSocket.id, "why=appointment_closed");
   }
 }
 
@@ -2085,8 +2093,16 @@ io.on("connection", (socket) => {
     }
   });
 
-  socket.on("join-appointment-room", async ({ appointmentId, userId, role, token, capabilities, clientInfo } = {}) => {
+  socket.on("join-appointment-room", async ({ appointmentId, userId, role, token, capabilities, clientInfo } = {}, ack) => {
+    // Tells a client that passed a callback when its signaling will be accepted
+    // (or that it will not be). Older clients send none.
+    const answerJoin = (ok, reason) => {
+      if (typeof ack === "function") ack(ok ? { ok: true } : { ok: false, reason });
+      if (!ok) logRoomMembership("join_denied", socket.id, `reason=${reason}`);
+    };
+    logRoomMembership("join_requested", socket.id);
     if (!appointmentId) {
+      answerJoin(false, "invalid_appointment");
       socket.emit("room-access-denied", { msg: "No appointment was specified.", reason: "invalid_appointment" });
       return;
     }
@@ -2095,6 +2111,7 @@ io.on("connection", (socket) => {
     const access = await canSocketAccessAppointment(socket, appointmentId, { userId, role, token });
 
     if (!access.allowed) {
+      answerJoin(false, normalizeDenyReason(access.reason));
       socket.emit("room-access-denied", {
         msg: deniedMessage(access.reason, access.identity?.role),
         reason: normalizeDenyReason(access.reason),
@@ -2164,8 +2181,13 @@ io.on("connection", (socket) => {
     // video-offer/answer/ice-candidate and chat message is silently dropped.
     // Repair it unconditionally in both cases before returning.
     if (socket.rooms.has(room)) {
-      leaveOtherAppointmentRooms(socket, appointmentId, roomState);
+      if (leaveOtherAppointmentRooms(socket, appointmentId, roomState).length) {
+        logRoomMembership("left", socket.id, "how=switched_call");
+      }
       socketRooms.set(socket.id, appointmentId);
+      // Before any event below, so the client has it when "peer-joined" arrives.
+      answerJoin(true);
+      logRoomMembership("joined", socket.id, "how=rejoin");
       appointmentLeaveTimers.cancel(appointmentLeaveKey(appointmentId, access.identity.userId));
       recordJoinForReport();
 
@@ -2237,21 +2259,27 @@ io.on("connection", (socket) => {
           peerSocket.leave(room);
           socketRooms.delete(sid);
           peerSocket.emit("duplicate-session", { msg: "Another consultation session was started elsewhere." });
+          logRoomMembership("evicted", sid, `why=duplicate_session by=${socket.id}`);
           break;
         }
       }
     }
 
     if (uniqueUsersInRoom.size >= 2 && !alreadyInRoom) {
+      answerJoin(false, "room_full");
       socket.emit("room-access-denied", { msg: "This call room is full.", reason: "room_full" });
       return;
     }
 
     // One call at a time: leave any earlier appointment room, so its events (a late participant-left, ICE, ...)
     // can never reach this call.
-    leaveOtherAppointmentRooms(socket, appointmentId, roomState);
+    if (leaveOtherAppointmentRooms(socket, appointmentId, roomState).length) {
+      logRoomMembership("left", socket.id, "how=switched_call");
+    }
     socket.join(room);
     socketRooms.set(socket.id, appointmentId);
+    answerJoin(true);
+    logRoomMembership("joined", socket.id, "how=new");
     appointmentLeaveTimers.cancel(appointmentLeaveKey(appointmentId, socketUserId));
     recordJoinForReport();
 
@@ -2320,6 +2348,7 @@ io.on("connection", (socket) => {
       how: "explicit",
     });
     leaveAppointmentRoom(socket, appointmentId, roomState);
+    logRoomMembership("left", socket.id, "how=explicit");
   });
 
   socket.on(
@@ -2633,6 +2662,7 @@ io.on("connection", (socket) => {
       });
 
       socketRooms.delete(socket.id);
+      logRoomMembership("left", socket.id, "how=disconnect");
     }
 
     socketUsers.delete(socket.id);
