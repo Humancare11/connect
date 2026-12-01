@@ -1,6 +1,7 @@
 // One command for every call test:   npm run test:calls            (from e2e/)
 //                                    npm run test:calls -- --quick  (without the long Playwright suite)
 //                                    npm run test:calls -- --list   (only show what would run)
+//                                    npm run test:calls -- --only=Playwright   (one group)
 // Everything uses in-memory or throwaway local databases. Needs: dependencies installed in backend/, frontend/ and e2e/, Chromium,
 // and (for the Playwright suite) mongod on PATH or in MONGOD_BIN, with ports 5000, 5173 and 27018 free. A long run: stay on power.
 import crypto from "node:crypto";
@@ -52,13 +53,29 @@ const GROUPS = [
   },
 ];
 
-// Per-run secrets for the throwaway stack; nothing is written to disk, and a value already set is left alone.
+// Per-run secrets and dummy settings for the throwaway stack (a checkout has no backend/.env, and the backend will not start
+// without these); nothing is written to disk, and a value already set is left alone. No real service is configured.
 const env = { ...process.env };
+const b64 = () => crypto.randomBytes(32).toString("base64");
 env.JWT_SECRET ||= crypto.randomBytes(48).toString("hex");
+env.CHAT_ENCRYPTION_KEY ||= b64();
+env.PHI_ENCRYPTION_KEY ||= b64();
+env.EMAIL_ENCRYPTION_KEY ||= b64();
+env.DIRECT_PIN_ENC_KEY ||= crypto.randomBytes(32).toString("hex");
+env.DIRECT_SESSION_SECRET ||= crypto.randomBytes(24).toString("hex");
+env.RTC_TURN_URLS ||= "turn:127.0.0.1:3478?transport=udp";
+env.TURN_STATIC_AUTH_SECRET ||= crypto.randomBytes(12).toString("hex");
+env.STRIPE_SECRET_KEY ||= "sk_test_dummy_0000000000";
+env.STRIPE_WEBHOOK_SECRET ||= "whsec_dummy";
+env.AWS_S3_BUCKET ||= "dummy-bucket";
+env.AWS_REGION ||= "us-east-1";
 for (const key of ["MONGODB_URI", "DATABASE_URL"]) delete env[key];
 
+// --only=<text> runs just the groups whose name contains the text, e.g. --only=Playwright
+const only = [...args].find((a) => a.startsWith("--only="))?.slice(7).toLowerCase();
 const results = [];
 for (const group of GROUPS) {
+  if (only && !group.name.toLowerCase().includes(only)) continue;
   const missing = group.files.filter((file) => !fs.existsSync(path.join(root, group.cwd, file)));
   if (missing.length) {
     results.push([group.name, `FAIL (missing: ${missing.join(", ")})`]);
