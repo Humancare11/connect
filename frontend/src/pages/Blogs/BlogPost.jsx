@@ -90,7 +90,9 @@ export default function BlogPost() {
   const title = blog.metaTitle || blog.title;
   const description = blog.metaDescription || blog.description;
   const url = `${SITE_ORIGIN}/${blog.slug}`;
-  const image = blog.image ? blogImageSrc(blog.image) : "";
+  // With a same-origin API this is a relative path; social previews and structured data need a full address.
+  const imageSrc = blog.image ? blogImageSrc(blog.image) : "";
+  const image = imageSrc.startsWith("/api/") ? SITE_ORIGIN + imageSrc : imageSrc;
   const articleJsonLd = JSON.stringify({
     "@context": "https://schema.org",
     "@type": "Article",

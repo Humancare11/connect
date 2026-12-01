@@ -1,5 +1,6 @@
 import axios from "axios";
 import { isBinaryPayload } from "./utils/binaryPayload";
+import { createUploadUrlNormalizer } from "./utils/uploadUrls";
 import { dispatchSessionActivity, SESSION_EXPIRED_EVENT } from "./utils/session";
 
 // URLs that must never trigger the reactive refresh-and-retry flow below:
@@ -219,40 +220,10 @@ api.interceptors.response.use(
   }
 );
 
-const _apiBase = (import.meta.env.VITE_API_URL || "").replace(/\/+$/, "");
-const UPLOAD_URL_RE = /^(https?:\/\/[^/]+)\/(?:api\/)?(uploads\/.+)$/;
-const UPLOAD_PATH_RE = /^\/(?:api\/)?(uploads\/.+)$/;
-const STRUCTURED_UPLOAD_KEY_RE = /^(uploads|doctors|patients|employee-tasks)\/.+$/;
-const RAW_UPLOAD_KEY_FIELDS = new Set(["key", "storageKey"]);
-const _apiOrigin = (() => {
-  try { return new URL(_apiBase).origin; } catch { return ""; }
-})();
-
-function _deepNormalizeUrls(data, fieldName = "") {
-  if (!data) return data;
-  if (typeof data === "string") {
-    if (RAW_UPLOAD_KEY_FIELDS.has(fieldName)) return data;
-    if (STRUCTURED_UPLOAD_KEY_RE.test(data)) return `${_apiBase}/api/uploads/${data}`;
-
-    const pathMatch = UPLOAD_PATH_RE.exec(data);
-    if (pathMatch) return `${_apiBase}/api/${pathMatch[pathMatch.length - 1]}`;
-
-    const urlMatch = UPLOAD_URL_RE.exec(data);
-    if (urlMatch) {
-      try {
-        if (new URL(data).origin === _apiOrigin) return `${_apiBase}/api/${urlMatch[urlMatch.length - 1]}`;
-      } catch { /* keep original value */ }
-    }
-    return data;
-  }
-  if (Array.isArray(data)) return data.map((item) => _deepNormalizeUrls(item, fieldName));
-  if (typeof data === "object") {
-    const out = {};
-    for (const [k, v] of Object.entries(data)) out[k] = _deepNormalizeUrls(v, k);
-    return out;
-  }
-  return data;
-}
+const _deepNormalizeUrls = createUploadUrlNormalizer(
+  import.meta.env.VITE_API_URL,
+  typeof window !== "undefined" ? window.location.origin : "",
+);
 
 export function normalizeFileUrl(url) {
   return _deepNormalizeUrls(url);
