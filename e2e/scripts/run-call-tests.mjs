@@ -11,7 +11,10 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const args = new Set(process.argv.slice(2));
+const args = new Set((process.argv.indexOf("--", 2) === -1 ? process.argv.slice(2) : process.argv.slice(2, process.argv.indexOf("--", 2))));
+// anything after a lone "--" goes to Playwright, e.g.  npm run test:calls -- --only=Playwright -- --grep "m2"
+const dash = process.argv.indexOf("--", 2);
+const passThrough = dash === -1 ? [] : process.argv.slice(dash + 1);
 const node = (...rest) => [process.execPath, "--test", "--test-force-exit", ...rest];
 const names = (dir, list, suffix) => list.map((name) => `${dir}/${name}${suffix}`);
 
@@ -49,7 +52,7 @@ const GROUPS = [
     long: true,
     files: ["playwright.config.js"],
     // never pass --reporter: it would replace the reporters that save the failure logs
-    command: () => [process.execPath, path.join("node_modules", "@playwright", "test", "cli.js"), "test"],
+    command: () => [process.execPath, path.join("node_modules", "@playwright", "test", "cli.js"), "test", ...passThrough],
   },
 ];
 

@@ -139,7 +139,7 @@ test.describe("direct call — admin panel", () => {
 
       // The bell badge and dropdown pick it up too.
       await admin.page.goto("/admin-dashboard/direct-video-consultation/calls", { waitUntil: "domcontentloaded" });
-      await admin.page.getByRole("button", { name: "Direct call alerts" }).click();
+      await admin.page.getByRole("button", { name: /^Notifications/ }).click();
       // .first(): other tests in this run may have raised their own
       // room_full alert too — the dropdown lists the most recent 20 across
       // all rooms, so more than one "Meeting full" label can be on the page

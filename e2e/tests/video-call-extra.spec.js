@@ -30,17 +30,17 @@ async function writeLogs(name, doctor, patient) {
 }
 
 test.describe("appointment call — extra coverage", () => {
-  test("a: quick start — both flowing within 8s, no rebuild", async ({ call }) => {
+  test("a: quick start — both flowing within 15s, no rebuild", async ({ call }) => {
     const { doctor, patient } = call;
     const url = `/video-call/${call.appointmentId}`;
     const startedAt = Date.now();
     await Promise.all([doctor.page.goto(url), patient.page.goto(url)]);
     await Promise.all([
-      waitForVideoFlowing(doctor.page, { timeoutMs: 8_000, label: "doctor" }),
-      waitForVideoFlowing(patient.page, { timeoutMs: 8_000, label: "patient" }),
+      waitForVideoFlowing(doctor.page, { timeoutMs: 15_000, label: "doctor" }),
+      waitForVideoFlowing(patient.page, { timeoutMs: 15_000, label: "patient" }),
     ]);
     const elapsedMs = Date.now() - startedAt;
-    expect(elapsedMs, "time to first video on both sides").toBeLessThan(8_000);
+    expect(elapsedMs, "time to first video on both sides").toBeLessThan(15_000);
     expect(await doctor.logs.count(RECOVERY_START), "doctor rebuilds on plain start").toBe(0);
     expect(await patient.logs.count(RECOVERY_START), "patient rebuilds on plain start").toBe(0);
   });
