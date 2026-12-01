@@ -9,6 +9,7 @@ import { LanguageButton, TranscriptButton } from "../../../../src/features/trans
 import LanguagePanel from "../../../../src/features/translation/LanguagePanel.jsx";
 import TranscriptPanel from "../../../../src/features/translation/TranscriptPanel.jsx";
 import TranscriptionOverlay from "../../../../src/features/translation/TranscriptionOverlay.jsx";
+import TranscriptionBoundary from "../../../../src/features/translation/TranscriptionBoundary.jsx";
 
 const params = new URLSearchParams(location.search);
 const role = params.get("role") === "doctor" ? "doctor" : "patient";
@@ -65,6 +66,10 @@ function App() {
   });
   window.__hc.state = () => tr.state;
   window.__hc.actions = tr.actions;
+  // The test can make the overlay crash while it renders, to check that nothing else goes down with it.
+  const [broken, setBroken] = useState(false);
+  window.__hc.breakOverlay = () => setBroken(true);
+  const overlayState = broken ? Object.defineProperty({ ...tr.state }, "subtitle", { get() { throw new Error("overlay crash (test)"); } }) : tr.state;
 
   // Like the call screen: the microphone exists whatever the flag says.
   useEffect(() => {
@@ -90,7 +95,11 @@ function App() {
             </>
           )}
         </div>
-        {tr.active && <TranscriptionOverlay state={tr.state} actions={tr.actions} role={role} ownLanguageCode="en" />}
+        {tr.active && (
+          <TranscriptionBoundary phase={tr.state.phase}>
+            <TranscriptionOverlay state={overlayState} actions={tr.actions} role={role} ownLanguageCode="en" />
+          </TranscriptionBoundary>
+        )}
       </div>
       {tr.active && panel === "language" && <LanguagePanel open onClose={() => setPanel(null)} state={tr.state} actions={tr.actions} />}
       {tr.active && panel === "transcript" && <TranscriptPanel open onClose={() => setPanel(null)} state={tr.state} />}

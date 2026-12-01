@@ -755,7 +755,8 @@ export function createTranscriptionEngine({
       if (pipeline) pipeline.setMuted(on);
     },
 
-    swapMicStream(stream) { if (pipeline) pipeline.swapStream(stream); },
+    // Called from the middle of the call's own media setup, so it never throws.
+    swapMicStream(stream) { try { if (pipeline) pipeline.swapStream(stream); } catch { /* the call goes on; the stall detector reports it */ } },
     // The call screen tells whether the call itself is connected: the heartbeat and the "nothing is arriving" check only run then.
     setCallConnected(on) {
       const value = Boolean(on);

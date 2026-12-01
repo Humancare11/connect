@@ -35,6 +35,13 @@ test("every piece of transcript UI is behind tr.active", () => {
   assert.equal(count(/<TranscriptButton/g), 1);
 });
 
+test("every piece of transcript UI has its own error boundary, so it cannot take the call screen down", () => {
+  for (const component of ["TranscriptionOverlay", "LanguagePanel", "TranscriptPanel"]) {
+    assert.match(src, new RegExp(`<TranscriptionBoundary[^\\n]*>\\n\\s+<${component}\\b`), component);
+  }
+  assert.match(src, /<TranscriptionBoundary phase=\{tr\.state\.phase\}>\n\s+<TranscriptionOverlay/, "the overlay keeps the Transcribing badge");
+});
+
 test("desktop bar gets the buttons, phones get them in the More drawer (and not twice)", () => {
   assert.equal(count(/\{!mobileControls && transcriptBtns\}/g), 1);
   assert.match(src, /\{notesBtn\}\n\s+\{transcriptBtns\}\n\s+<\/CallMoreMenu>/);

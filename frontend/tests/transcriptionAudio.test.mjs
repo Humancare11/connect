@@ -128,6 +128,33 @@ test("a swapped mic track is read behind the same sink: no restart, no gap", () 
   pipe.stop();
 });
 
+test("a swap to a stream the browser refuses (no stream, camera only) never throws, and the next real mic is read again", () => {
+  const { audio, written, pipe, feed } = micSetup();
+  pipe.start();
+  const create = audio.createMediaStreamSource.bind(audio);
+  audio.createMediaStreamSource = (stream) => {
+    if (!stream || !stream.getAudioTracks().length) throw new Error("InvalidStateError"); // what Chromium does
+    return create(stream);
+  };
+  for (const bad of [null, undefined, { getAudioTracks: () => [] }]) assert.doesNotThrow(() => pipe.swapStream(bad));
+  assert.equal(audio.sources[0].to, null, "the old source is not left connected");
+  const next = fakeStream();
+  pipe.swapStream(next);
+  assert.equal(audio.sources.at(-1).stream, next);
+  assert.equal(audio.sources.at(-1).to, audio.proc);
+  feed();
+  assert.equal(written.length, 1);
+  pipe.stop();
+});
+
+test("starting with a context that refuses the mic does not throw either", () => {
+  const { audio, pipe } = micSetup();
+  audio.createMediaStreamSource = () => { throw new Error("InvalidStateError"); };
+  assert.doesNotThrow(() => pipe.start());
+  assert.doesNotThrow(() => pipe.swapStream(fakeStream()));
+  assert.doesNotThrow(() => pipe.stop());
+});
+
 // ------------------------------------------------------------------------------------------------------ pipeline: stalls
 test("no audio for 2 seconds while not muted is a stall: it is reported, recovery is tried, and the gap is recorded when audio returns", async () => {
   const { clock, audio, gaps, stalls, pipe, feed } = micSetup({ audio: { state: "suspended" } });

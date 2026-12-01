@@ -212,6 +212,54 @@ describe("live transcript in two real browser tabs", { skip: skipReason || false
     await context.close();
   });
 
+  test("a crashing overlay is contained: the rest of the call screen keeps working and the Transcribing badge stays", async () => {
+    const before = pageErrors.length;
+    const { context, open } = await newCall();
+    const doctor = await open("doctor");
+    await doctor.getByText("This call is being transcribed.").waitFor();
+    await hc(doctor, "window.__hc.breakOverlay()");
+    await doctor.getByText("This call is being transcribed.").waitFor({ state: "detached" }); // the overlay is gone
+    assert.equal(await doctor.getByText("Transcribing", { exact: true }).count(), 1, "the badge is still shown");
+    await doctor.locator("#mute").click(); // the call's own controls still work
+    assert.equal(await doctor.locator("#mute").innerText(), "Unmute");
+    await doctor.waitForFunction(() => window.__hc.state().muted === true);
+    assert.equal(pageErrors.length, before, pageErrors.slice(before).join("\n"));
+    await context.close();
+  });
+
+  test("a mic swap to a camera-only stream in the real browser never throws, and audio flows again after the next mic", async () => {
+    const { context, open } = await newCall();
+    const page = await open("doctor", "&flag=off");
+    const result = await page.evaluate(async () => {
+      const { createMicPipeline } = await import("/src/features/translation/micPipeline.js");
+      const mic = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const canvas = document.createElement("canvas");
+      canvas.getContext("2d");
+      const cameraOnly = canvas.captureStream(5);
+      const ctx = new AudioContext();
+      await ctx.resume();
+      let chunks = 0;
+      const waitFor = async (n) => { const end = performance.now() + 15000; while (chunks < n && performance.now() < end) await new Promise((r) => setTimeout(r, 100)); };
+      const pipe = createMicPipeline({ ctx, stream: mic, sink: () => { chunks += 1; } });
+      pipe.start();
+      await waitFor(2);
+      let browserThrows = false;
+      try { ctx.createMediaStreamSource(cameraOnly); } catch { browserThrows = true; }
+      let threw = "";
+      try { pipe.swapStream(cameraOnly); } catch (e) { threw = e.name; }
+      const atSwap = chunks;
+      pipe.swapStream(await navigator.mediaDevices.getUserMedia({ audio: true }));
+      await waitFor(atSwap + 3);
+      const out = { browserThrows, threw, before: atSwap, after: chunks - atSwap };
+      pipe.stop(); await ctx.close();
+      return out;
+    });
+    assert.equal(result.browserThrows, true, "the browser really does refuse a stream without audio");
+    assert.equal(result.threw, "", JSON.stringify(result));
+    assert.ok(result.before >= 2 && result.after >= 3, JSON.stringify(result));
+    await context.close();
+  });
+
   test("no page error in any test", () => {
     assert.deepEqual(pageErrors, []);
   });

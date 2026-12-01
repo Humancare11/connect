@@ -12,6 +12,7 @@ import { LanguageButton, TranscriptButton } from "../features/translation/Contro
 import LanguagePanel from "../features/translation/LanguagePanel";
 import TranscriptPanel from "../features/translation/TranscriptPanel";
 import TranscriptionOverlay from "../features/translation/TranscriptionOverlay";
+import TranscriptionBoundary from "../features/translation/TranscriptionBoundary";
 import useMobileCallControls from "../hooks/useMobileCallControls";
 import { useAuth } from "../context/AuthContext";
 import { useDoctorAuth } from "../context/DoctorAuthContext";
@@ -7050,12 +7051,14 @@ export default function VideoCall() {
           />
 
           {tr.active && (
-            <TranscriptionOverlay
-              state={tr.state}
-              actions={tr.actions}
-              role={isDoctor ? "doctor" : "patient"}
-              ownLanguageCode={String((typeof navigator !== "undefined" && navigator.language) || "en").split("-")[0].toLowerCase()}
-            />
+            <TranscriptionBoundary phase={tr.state.phase}>
+              <TranscriptionOverlay
+                state={tr.state}
+                actions={tr.actions}
+                role={isDoctor ? "doctor" : "patient"}
+                ownLanguageCode={String((typeof navigator !== "undefined" && navigator.language) || "en").split("-")[0].toLowerCase()}
+              />
+            </TranscriptionBoundary>
           )}
 
           {/* Peer joined toast */}
@@ -7068,9 +7071,15 @@ export default function VideoCall() {
         </div>
 
         {tr.active && trPanel === "language" && (
-          <LanguagePanel open onClose={() => setTrPanel(null)} state={tr.state} actions={tr.actions} />
+          <TranscriptionBoundary>
+            <LanguagePanel open onClose={() => setTrPanel(null)} state={tr.state} actions={tr.actions} />
+          </TranscriptionBoundary>
         )}
-        {tr.active && trPanel === "transcript" && <TranscriptPanel open onClose={() => setTrPanel(null)} state={tr.state} />}
+        {tr.active && trPanel === "transcript" && (
+          <TranscriptionBoundary>
+            <TranscriptPanel open onClose={() => setTrPanel(null)} state={tr.state} />
+          </TranscriptionBoundary>
+        )}
 
         {/* ── Chat panel ───────────────────────────────────────── */}
         {chatOpen && (

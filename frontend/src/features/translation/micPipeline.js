@@ -133,8 +133,13 @@ export function createMicPipeline({
   function connectSource(mediaStream) {
     if (src) { try { src.disconnect(); } catch { /* already gone */ } }
     if (!proc) return; // the worklet is still loading: it connects the current stream when ready
-    src = ctx.createMediaStreamSource(mediaStream);
-    src.connect(proc);
+    src = null;
+    // A stream with no microphone (camera only, or none) makes the browser throw here. Nothing to read then: the stall detector records
+    // the gap, and the next swapped-in microphone is connected as usual. It must never reach the call's own code.
+    try {
+      src = ctx.createMediaStreamSource(mediaStream);
+      src.connect(proc);
+    } catch { /* no audio to read */ }
   }
 
   // Old way (also the fallback): a ScriptProcessorNode on the page's main thread.
