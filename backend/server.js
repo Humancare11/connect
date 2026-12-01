@@ -818,9 +818,14 @@ const directPinVerifyLimiter = makeSocketLimiter({ windowMs: 10000, max: 8 });
 // Log the reason server-side and tell the sender, capped so a flooding client
 // can't turn the replies into amplification.
 const signalingErrorLimiter = makeSocketLimiter({ windowMs: 1000, max: 3 });
+// Live transcription refusals have their own limit, so a burst of refused
+// captions can never use up the replies that explain a wedged call.
+const transcriptionErrorLimiter = makeSocketLimiter({ windowMs: 1000, max: 3 });
+const TRANSCRIPTION_EVENTS = new Set(["caption", "lang-changed", "tr-status"]);
 function rejectSignal(socket, event, code) {
   console.warn("[socket] signaling event rejected", { event, code, socketId: socket.id });
-  if (!signalingErrorLimiter.allow(socket.id)) return undefined;
+  const limiter = TRANSCRIPTION_EVENTS.has(event) ? transcriptionErrorLimiter : signalingErrorLimiter;
+  if (!limiter.allow(socket.id)) return undefined;
   socket.emit("signaling-error", { event, code, msg: "That request was not accepted (" + code + ")." });
   return undefined;
 }
@@ -835,6 +840,7 @@ function logRoomMembership(event, socketId, detail = "") {
 const SOCKET_LIMITERS = [
   callConnectedLimiter,
   signalingErrorLimiter,
+  transcriptionErrorLimiter,
   chatMessageLimiter,
   videoSdpLimiter,
   iceCandidateLimiter,

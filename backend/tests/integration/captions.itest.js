@@ -135,6 +135,18 @@ describe("live captions, feature ON", () => {
     closeAll(doctor, patient);
   });
 
+  test("refused captions have their own reply limit: they can never hide a call signaling error", async () => {
+    const outsider = await stack.connect({ token: stack.tokens.patient.accessToken }); // never joins the room
+    const id = String(stack.ids.appointmentId);
+    for (let i = 0; i < 20; i++) outsider.emit("caption", caption(id, { id: `refused-${i}` }));
+    outsider.emit("video-offer", { appointmentId: id, offer: { type: "offer", sdp: "v=0" } });
+    const err = await stack.waitFor(outsider, "signaling-error", { predicate: (e) => e.event === "video-offer" });
+    assert.equal(err.code, "not_in_room");
+    await sleep(300);
+    assert.ok(got(outsider, "signaling-error").filter((e) => e.event === "caption").length <= 3, "caption refusals are still capped");
+    closeAll(outsider);
+  });
+
   test("the real server log never contains a word of any caption, refused or relayed (only event name + code)", async () => {
     const logs = stack.logs();
     assert.equal(logs.includes(SECRET), false, "caption text found in the server log");
