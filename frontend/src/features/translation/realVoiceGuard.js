@@ -9,7 +9,7 @@
 //   createElementMuter   sets element.muted (NOT the WebRTC track, and not volume: an iPhone ignores volume but respects muted) and puts the
 //                        element back exactly as it found it.
 //   createLevelMeter   how loud the other person's stream is right now, to know they are speaking (null = cannot be measured).
-import { NONE, canTranscribeLanguage, getLanguage, languageBase, voiceForLanguage } from "./languages.js";
+import { NONE, getLanguage, voiceForLanguage } from "./languages.js";
 
 export const TICK_MS = 500;
 export const HEARTBEAT_MS = 3500; // the speaker's device says "I am alive" this often while its recognizer runs

@@ -39,7 +39,7 @@ const UNLOCK_BAD_RUN = 2; // while locked: this many no-match / unclear / empty 
 const LOCKED_SILENT_RESULT_MS = 5000; // while locked: a loud microphone with no result at all for this long unlocks at once
 // Short greetings and fillers never decide the language ("Hello" is heard as Hindi, "haan" as English...). Compared lower-cased, without punctuation.
 const GREETINGS = new Set(["hello", "hallo", "hi", "hey", "hii", "ok", "okay", "k", "yes", "yeah", "yep", "no", "nope", "thanks", "thank", "you", "bye", "good", "morning", "evening", "afternoon", "please", "sorry", "namaste", "namaskar", "haan", "han", "ha", "haa", "ji", "nahi", "nahin", "theek", "thik", "accha", "achha", "hmm", "hm", "um", "uh", "ah", "oh", "हैलो", "हेलो", "हैलो।", "हाय", "हां", "हाँ", "हा", "जी", "नहीं", "नही", "ठीक", "अच्छा", "नमस्ते", "नमस्कार", "ओके", "धन्यवाद", "शुक्रिया"]);
-const wordsOf = (text) => String(text || "").toLowerCase().replace(/[.,!?;:।"'()\-]/g, " ").split(/\s+/).filter(Boolean);
+const wordsOf = (text) => String(text || "").toLowerCase().replace(/[.,!?;:।"'()-]/g, " ").split(/\s+/).filter(Boolean);
 function lockWeight(text, durationMs) {
   const words = wordsOf(text);
   const chars = String(text || "").replace(/\s+/g, "").length;
@@ -147,9 +147,7 @@ export function createTranscriptionEngine({
   let speechStart = null; // the other person has been speaking since (null = quiet)
   let lastLoudAt = -Infinity;
   let waitingUntil = 0;
-  let stalledLatch = false;
   let voiceFailedUntil = 0;
-  let unclearUntil = 0;
   let lastLevelAvailable = false;
   let peerStatus = "ok"; // the other person's recognizer health, as they reported it
   let callConnected = false; // the call itself is connected (the other person's media is flowing), told by the call screen

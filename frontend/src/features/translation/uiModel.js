@@ -1,5 +1,5 @@
 // What the translation screens show, worked out from the engine state. Pure functions, so they are tested without a browser.
-import { LANGUAGE_LIST, NONE, UNSUPPORTED_SPEECH_NOTE, canTranscribeLanguage, getLanguage, isTranscribableLocale, languageBase, searchLanguages } from "./languages.js";
+import { LANGUAGE_LIST, NONE, UNSUPPORTED_SPEECH_NOTE, getLanguage, isTranscribableLocale, languageBase, searchLanguages } from "./languages.js";
 
 export const REAL_VOICE_LABEL = "Real voice (no translation)";
 export const REAL_VOICE_HELP = "You hear the other person's own voice. No subtitles, no translated voice.";

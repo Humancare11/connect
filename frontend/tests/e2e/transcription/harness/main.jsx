@@ -74,7 +74,6 @@ function App() {
     if (!(tr.active && ready)) return;
     tr.actions.start();
     setTimeout(() => channel.postMessage({ event: "peer-joined", payload: {}, from: role }), 50); // the server tells the others I joined
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tr.active, ready]);
   useEffect(() => { tr.actions.setMuted(muted); }, [muted, tr.actions]);
 

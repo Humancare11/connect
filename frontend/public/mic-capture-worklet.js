@@ -1,4 +1,5 @@
 // Runs on the audio thread (AudioWorklet). Used by src/features/translation/micPipeline.js - keep the name in sync with WORKLET_NAME.
+/* global AudioWorkletProcessor, registerProcessor */
 // Collects the 128-frame blocks the browser hands over into chunks of options.processorOptions.chunk samples (default 4096) and posts them.
 class HcMicCapture extends AudioWorkletProcessor {
   constructor(options) {
