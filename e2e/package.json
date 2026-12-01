@@ -7,7 +7,9 @@
   "scripts": {
     "test": "playwright test",
     "test:headed": "playwright test --headed",
-    "report": "playwright show-report test-results/html-report"
+    "report": "playwright show-report test-results/html-report",
+    "test:calls": "node scripts/run-call-tests.mjs",
+    "lint:baseline": "node scripts/lint-baseline.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.55.0",
