@@ -108,6 +108,10 @@ function suite(label, flagOn, aloneOnly = false) {
           "--use-fake-device-for-media-stream",
           "--autoplay-policy=no-user-gesture-required",
           "--disable-features=WebRtcHideLocalIpsWithMdns",
+          // No test traffic may reach analytics or visitor tracking (the dev server serves the real index.html): same rule as
+          // e2e/playwright.config.js. Google Tag Manager and the LiveChat widget cannot be resolved at all.
+          "--host-resolver-rules=" +
+            ["googletagmanager.com", "livechatinc.com"].flatMap((host) => [`MAP ${host} ~NOTFOUND`, `MAP *.${host} ~NOTFOUND`]).join(", "),
         ],
       });
       doctorPage = await newPlayer("doctor");
