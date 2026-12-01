@@ -1,3 +1,4 @@
+/* eslint-disable react-refresh/only-export-components -- a test page, never hot-reloaded */
 // Tests only. The REAL call pages inside the REAL providers, plus a few handles a browser test needs and the app does not offer:
 // replace the signed-in user / doctor OBJECT (same content) through the providers' own update functions, and see every peer
 // connection and every outgoing socket event. Opened as /tests/e2e/videoCall/harness/index.html?path=/video-call/<id>&query=...
