@@ -18,12 +18,15 @@ test("apiBaseOf removes trailing slashes and tolerates empty values", () => {
   assert.equal(apiBaseOf(undefined), "");
 });
 
-test("the production API URL gives a single-slash config URL", () => {
+test("the production build calls the API on the page's own domain", () => {
   const env = fs.readFileSync(path.resolve(LC, "..", "..", "..", ".env.production"), "utf8");
-  const raw = /^VITE_API_URL=(.*)$/m.exec(env)?.[1]?.trim();
-  assert.ok(raw, "VITE_API_URL is set in .env.production");
-  const url = `${apiBaseOf(raw)}/api/livechat/config`;
-  assert.ok(!url.replace("https://", "").includes("//"), url);
+  const value = (name) => new RegExp(`^${name}=(.*)$`, "m").exec(env)?.[1]?.trim();
+  // A full address here would make the login cookie third-party on the other domain.
+  assert.equal(value("VITE_API_URL"), "");
+  assert.equal(value("VITE_SOCKET_URL"), "");
+  // The build-time data fetch still needs a full address.
+  assert.equal(value("PRERENDER_API_URL"), "https://humancareconnect.co");
+  assert.equal(`${apiBaseOf(value("VITE_API_URL"))}/api/livechat/config`, "/api/livechat/config");
 });
 
 test("the widget loader and the chat hook both use apiBaseOf for VITE_API_URL", () => {

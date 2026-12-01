@@ -1245,7 +1245,7 @@ function PhotoEditor({ value, doctorId, editable, onChange, initials }) {
   const [preview, setPreview] = useState("");
   const [uploading, setUploading] = useState(false);
   const directUrl = normalizeFileUrl(value);
-  const showDirect = directUrl && /^https?:\/\//i.test(directUrl);
+  const showDirect = directUrl && /^(https?:\/\/|\/api\/)/i.test(directUrl);
   useEffect(
     () => () => {
       if (preview) URL.revokeObjectURL(preview);

@@ -1031,7 +1031,8 @@ function AdminPhotoUpload({ currentUrl, onChange, enrollmentId }) {
   const isDirectUrl =
     normalizedLocalUrl &&
     (normalizedLocalUrl.startsWith("http://") ||
-      normalizedLocalUrl.startsWith("https://"));
+      normalizedLocalUrl.startsWith("https://") ||
+      normalizedLocalUrl.startsWith("/api/"));
   const imgSrc = preview || (isDirectUrl ? normalizedLocalUrl : null);
 
   return (
@@ -1278,7 +1279,7 @@ function AdminDocUpload({
   const hasFile = Boolean(localUrl);
   const isUrl =
     fileUrl &&
-    (fileUrl.startsWith("http://") || fileUrl.startsWith("https://"));
+    (fileUrl.startsWith("http://") || fileUrl.startsWith("https://") || fileUrl.startsWith("/api/"));
   const fileType = hasFile ? getFileType(localUrl) : "other";
   const isImage = fileType === "image";
   const isPdf = fileType === "pdf";
