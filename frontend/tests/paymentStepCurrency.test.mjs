@@ -52,7 +52,7 @@ test("both payment pages use the step, not the raw stage, and the step is keyed"
 let vite;
 let renderStep;
 before(async () => {
-  vite = await createServer({ root: ROOT, server: { middlewareMode: true }, appType: "custom", logLevel: "error" });
+  vite = await createServer({ root: ROOT, server: { middlewareMode: true }, optimizeDeps: { noDiscovery: true, include: [] }, appType: "custom", logLevel: "error" });
   const [{ default: AppProviders }, form] = await Promise.all([
     vite.ssrLoadModule("/src/AppProviders.jsx"),
     vite.ssrLoadModule("/src/pages/AppointmentBookingForm.jsx"),

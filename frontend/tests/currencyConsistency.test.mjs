@@ -47,7 +47,7 @@ test("booking selection: no price table (the request failed) is unavailable in t
 let vite;
 let render;
 before(async () => {
-  vite = await createServer({ root: ROOT, server: { middlewareMode: true }, appType: "custom", logLevel: "error" });
+  vite = await createServer({ root: ROOT, server: { middlewareMode: true }, optimizeDeps: { noDiscovery: true, include: [] }, appType: "custom", logLevel: "error" });
   ({ render } = await vite.ssrLoadModule("/src/entry-server.jsx"));
 }, { timeout: 120000 });
 after(async () => {

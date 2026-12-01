@@ -18,7 +18,7 @@ before(async () => {
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   base = `http://127.0.0.1:${server.address().port}`;
-  vite = await createServer({ configFile: false, logLevel: "silent", appType: "custom", server: { middlewareMode: true } });
+  vite = await createServer({ configFile: false, logLevel: "silent", appType: "custom", server: { middlewareMode: true }, optimizeDeps: { noDiscovery: true, include: [] } });
   mod = await vite.ssrLoadModule("/src/api/searchAnalyticsApi.js");
   rawApi = (await vite.ssrLoadModule("/src/api.js")).default;
 });

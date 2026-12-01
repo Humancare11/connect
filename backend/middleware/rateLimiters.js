@@ -213,6 +213,56 @@ const mailboxCheckLimiter = buildUserLimiter({
   message:  "Too many mailbox checks. Please wait a minute and try again.",
 });
 
+// Live transcript: GET /api/speech-token. A call refreshes its token about every 9 minutes, so 20 per 10 minutes per
+// signed-in person is far above real use (a few reconnects) and still bounds a script. Per user.
+const speechTokenStore = new Map();
+const speechTokenLimiter = buildUserLimiter({
+  store:    speechTokenStore,
+  windowMs: 10 * 60 * 1000,
+  max:      20,
+  message:  "Too many speech-token requests. Please wait {min} minutes and try again.",
+});
+
+// Live transcript: POST /api/appointments/:id/transcript-notice. A person posts it once when the notice is shown, again only after a
+// reload or reconnect, so 30 per 10 minutes per signed-in person is far above real use. Per user.
+const transcriptNoticeStore = new Map();
+const transcriptNoticeLimiter = buildUserLimiter({
+  store:    transcriptNoticeStore,
+  windowMs: 10 * 60 * 1000,
+  max:      30,
+  message:  "Too many requests. Please wait {min} minutes and try again.",
+});
+
+// Live transcript lines: POST /api/appointments/:id/transcript. A browser sends a small batch every few seconds while its owner talks
+// (plus a final flush and retries), so 600 per 10 minutes per signed-in person is well above real use and still bounds a script. Per user.
+const transcriptWriteStore = new Map();
+const transcriptWriteLimiter = buildUserLimiter({
+  store:    transcriptWriteStore,
+  windowMs: 10 * 60 * 1000,
+  max:      600,
+  message:  "Too many transcript uploads. Please wait {min} minutes and try again.",
+});
+
+// Reading or deleting a transcript (GET / DELETE /api/appointments/:id/transcript): a person opens a transcript a few times, never
+// hundreds. Every one of these is also written to the audit log. Per user.
+const transcriptReadStore = new Map();
+const transcriptReadLimiter = buildUserLimiter({
+  store:    transcriptReadStore,
+  windowMs: 10 * 60 * 1000,
+  max:      120,
+  message:  "Too many transcript requests. Please wait {min} minutes and try again.",
+});
+
+// Live transcript settings: GET /api/transcription/config. The call screen asks once when it opens, so 60 per 10 minutes per signed-in
+// person is far above real use. Per user.
+const transcriptionConfigStore = new Map();
+const transcriptionConfigLimiter = buildUserLimiter({
+  store:    transcriptionConfigStore,
+  windowMs: 10 * 60 * 1000,
+  max:      60,
+  message:  "Too many requests. Please wait {min} minutes and try again.",
+});
+
 // The public Direct Video Room endpoints (GET /:roomId/status and
 // /:roomId/ice-servers) carry no login or email, so they're keyed by
 // IP + roomId — different rooms behind one office NAT don't share a bucket.
@@ -382,4 +432,9 @@ module.exports = {
   emailSendLimiter,
   marketingTestLimiter,
   mailboxCheckLimiter,
+  speechTokenLimiter,
+  transcriptNoticeLimiter,
+  transcriptWriteLimiter,
+  transcriptReadLimiter,
+  transcriptionConfigLimiter,
 };

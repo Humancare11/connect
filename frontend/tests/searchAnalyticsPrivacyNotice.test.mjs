@@ -13,7 +13,7 @@ import { PRIVACY_CHECK_INCOMPLETE_HELP, privacyCheckIncomplete } from "../src/pa
 let vite;
 let mod;
 before(async () => {
-  vite = await createServer({ configFile: false, logLevel: "silent", appType: "custom", server: { middlewareMode: true }, plugins: [(await import("@vitejs/plugin-react")).default()] });
+  vite = await createServer({ configFile: false, logLevel: "silent", appType: "custom", server: { middlewareMode: true }, optimizeDeps: { noDiscovery: true, include: [] }, plugins: [(await import("@vitejs/plugin-react")).default()] });
   mod = await vite.ssrLoadModule("/src/pages/admin/SearchAnalytics.jsx");
 });
 after(async () => {

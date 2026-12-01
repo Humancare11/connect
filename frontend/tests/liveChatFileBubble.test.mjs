@@ -101,7 +101,7 @@ test("the bubble renders for the team too (wk- classes): picture, PDF card, and 
   const { createServer } = await import("vite");
   const React = (await import("react")).default;
   const { renderToStaticMarkup } = await import("react-dom/server");
-  const server = await createServer({ root: path.resolve(src, ".."), server: { middlewareMode: true }, appType: "custom", logLevel: "error" });
+  const server = await createServer({ root: path.resolve(src, ".."), server: { middlewareMode: true }, optimizeDeps: { noDiscovery: true, include: [] }, appType: "custom", logLevel: "error" });
   try {
     const { default: FileBubble } = await server.ssrLoadModule("/src/features/livechat/FileBubble.jsx");
     const render = (file) => renderToStaticMarkup(React.createElement(FileBubble, { file, getUrl: async () => "x", onOpen() {}, onDownload() {}, prefix: "wk" }));

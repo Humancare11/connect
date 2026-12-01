@@ -51,6 +51,9 @@ const { normalizeDenyReason } = require("./utils/roomDenyReason");
 const { createGraceTimerRegistry } = require("./utils/graceTimers");
 const { createGracefulShutdown, registerShutdownSignals, isServerShutdownDisconnect } = require("./utils/gracefulShutdown");
 const { installSocketErrorGuard } = require("./utils/socketErrorGuard");
+const { installSocketInputGuard } = require("./utils/socketInputGuard");
+const { rejectOperatorInput } = require("./middleware/rejectOperatorInput");
+const { asObjectIdString } = require("./utils/inputGuards");
 const { createPresenceDownTracker } = require("./utils/presenceDown");
 const CallReport = require("./models/CallReport");
 const { createCallReportRecorder } = require("./utils/callReportRecorder");
@@ -253,6 +256,9 @@ function validateRuntimeConfig() {
     process.exit(1);
   }
 
+  // PHI encryption key: warns when it is missing (JWT fallback), refuses only when PHI_KEY_REQUIRED=true. See utils/phiKeyCheck.js.
+  if (!require("./utils/phiKeyCheck").runPhiKeyCheck()) process.exit(1);
+
   // TURN is required (not just STUN) because STUN alone cannot relay media
   // for peers behind symmetric/restrictive NAT — see backend/routes/rtc.js
   // and backend/utils/turnCredentials.js for how these are consumed. Unlike
@@ -372,6 +378,8 @@ app.post("/api/razorpay/webhook", express.raw({ type: "*/*", limit: "1mb" }), re
 // Parsed here first; the general parser below skips a body that is already parsed.
 app.use("/api/admin/email-marketing", express.json({ limit: "3mb" }));
 app.use(express.json());
+// Refuses MongoDB operator keys ("$ne", "$gt", ...) and object/array values in id fields before any route sees them (utils/inputGuards.js).
+app.use(rejectOperatorInput);
 app.use(require("cookie-parser")());
 
 // Every response carries an X-Request-Id so a user-reported error (or a
@@ -628,6 +636,11 @@ app.use("/api/superadmin/email-marketing", require("./routes/superadminEmailMark
 // Registered first: the doctor's Visit Note signature has its own guard and multipart parser.
 app.use("/api/doctor/signature", require("./routes/doctorSignature"));
 app.use("/api/doctor", require("./routes/doctorAuth"));
+// Live transcript routes of one appointment (feature flag TRANSCRIPTION_ENABLED, default off). Mounted before the general appointments
+// router; it only answers its own sub-paths and passes everything else on.
+app.use("/api/appointments/:id", require("./routes/appointmentTranscript"));
+// What the call screen needs to know about the live transcript feature (flag on/off, notice or consent mode). Signed-in users only.
+app.use("/api/transcription/config", require("./routes/transcriptionConfig"));
 app.use("/api/appointments", require("./routes/appointments"));
 app.use("/api/call-reports", require("./routes/callReports"));
 app.use("/api/upload", require("./routes/upload"));
@@ -659,6 +672,8 @@ app.use(
 app.use("/api/direct-video-room", require("./routes/directVideoRoom"));
 app.use("/api/notifications", require("./routes/notifications"));
 app.use("/api/rtc", require("./routes/rtc"));
+// Live transcript / translation (feature flag TRANSCRIPTION_ENABLED, default off: this answers 404 while it is off).
+app.use("/api/speech-token", require("./routes/speechToken"));
 const searchRouter = require("./routes/search");
 app.use("/api/search", searchRouter);
 app.use("/api/search", searchRouter.handleSearchErrors);
@@ -751,6 +766,13 @@ const videoSdpLimiter = makeSocketLimiter({ windowMs: 1000, max: 6 });
 const iceCandidateLimiter = makeSocketLimiter({ windowMs: 1000, max: 60 });
 const iceRestartLimiter = makeSocketLimiter({ windowMs: 5000, max: 3 });
 const cameraStateLimiter = makeSocketLimiter({ windowMs: 1000, max: 5 });
+// Live transcript (flag TRANSCRIPTION_ENABLED): a speaker's browser sends a partial caption about 4 times a second plus the finals, so
+// 12 a second is well above real use; "which language I read" changes rarely (and is re-sent when the other person joins or reconnects).
+const captionLimiter = makeSocketLimiter({ windowMs: 1000, max: 12 });
+const langChangedLimiter = makeSocketLimiter({ windowMs: 5000, max: 8 });
+// tr-status: sent on changes AND as a heartbeat every ~3.5 s while a speaker's recognizer runs (the listener unmutes the real voice if
+// nothing arrives for ~6 s). About 2 per 5 s in normal use; 20 leaves room for bursts (a rejoin re-sends the status).
+const trStatusLimiter = makeSocketLimiter({ windowMs: 5000, max: 20 });
 const callConnectedLimiter = makeSocketLimiter({ windowMs: 5000, max: 3 });
 // call-stats: every 30s normally, every ~3s while an admin watches the report.
 const callStatsLimiter = makeSocketLimiter({ windowMs: 2000, max: 2 });
@@ -818,6 +840,9 @@ const SOCKET_LIMITERS = [
   iceCandidateLimiter,
   iceRestartLimiter,
   cameraStateLimiter,
+  captionLimiter,
+  langChangedLimiter,
+  trStatusLimiter,
   peerRebuildRequestLimiter,
   telemetryLimiter,
   directChatLimiter,
@@ -831,6 +856,21 @@ const SOCKET_LIMITERS = [
   directCallStatsLimiter,
   directPinVerifyLimiter,
 ];
+
+// Live captions and language changes between the two people of a call (see utils/speech/captionRelay.js). Off unless
+// TRANSCRIPTION_ENABLED=true; nothing in it logs a payload.
+const { createCaptionHandlers } = require("./utils/speech/captionRelay");
+const { isTranscriptionEnabled: isLiveTranscriptEnabled } = require("./utils/speech/config");
+const captionHandlers = createCaptionHandlers({
+  isEnabled: isLiveTranscriptEnabled,
+  isInRoom: (socket, appointmentId) => isSocketInAppointmentRoom(socket, appointmentId),
+  getSenderRole: (socket) => socketUsers.get(socket.id)?.role || socket.userRole,
+  allowLang: (socketId) => langChangedLimiter.allow(socketId),
+  allowCaption: (socketId) => captionLimiter.allow(socketId),
+  allowStatus: (socketId) => trStatusLimiter.allow(socketId),
+  relay: (socket, appointmentId, event, payload) => socket.to(appointmentRoomName(appointmentId)).emit(event, payload),
+  reject: rejectSignal,
+});
 
 app.get("/api/admin/active-users", verifyAdminToken, adminOnly, (req, res) => {
   res.json({ activeUsers: onlineUsers.size });
@@ -1105,6 +1145,27 @@ async function resolveSocketIdentity(socket, requested = {}) {
   }
 
   return null;
+}
+
+// The display name for chat messages sent over this socket: the signed-in user's own name (the same field the call page shows today),
+// "Doctor" / "Patient" when there is none (what the page falls back to). Looked up once per socket and person, then remembered.
+async function resolveChatSenderName(socket, role, userId) {
+  const fallback = role === "doctor" ? "Doctor" : "Patient";
+  const cached = socket.data && socket.data.chatSenderName;
+  if (cached && cached.userId === String(userId || "") && cached.role === role) return cached.name;
+  let name = "";
+  try {
+    const id = asObjectIdString(String(userId || ""));
+    if (id) {
+      const doc = await (role === "doctor" ? Doctor : User).findById(id).select("name").lean();
+      if (doc && typeof doc.name === "string") name = doc.name.trim().slice(0, 200);
+    }
+  } catch {
+    name = ""; // a failed lookup only means the fallback name is shown
+  }
+  const result = name || fallback;
+  if (socket.data) socket.data.chatSenderName = { userId: String(userId || ""), role, name: result };
+  return result;
 }
 
 function isSocketInAppointmentRoom(socket, appointmentId) {
@@ -1979,6 +2040,13 @@ app.set("recordExpectedDisconnectReason", (guestId, reason) => {
 io.on("connection", (socket) => {
   // Contain any handler error (null payload, DB failure, ...) to this socket.
   installSocketErrorGuard(socket);
+  // Every event payload is checked before its handler runs: ids must be real id strings, chat fields strings of a sane size (utils/socketInputGuard.js).
+  installSocketInputGuard(socket, {
+    onJoinRefused: (s) => {
+      logRoomMembership("join_requested", s.id);
+      logRoomMembership("join_denied", s.id, "reason=invalid_appointment");
+    },
+  });
 
   // Liveness probe: clients ack-ping after a resume/wake to find out whether
   // their socket is really still connected to this server.
@@ -2353,10 +2421,9 @@ io.on("connection", (socket) => {
 
   socket.on(
     "appointment-message",
-    ({
+    async ({
       appointmentId,
       senderId,
-      senderName,
       text,
       fileUrl,
       fileName,
@@ -2369,6 +2436,8 @@ io.on("connection", (socket) => {
       const liveIdentity = socketUsers.get(socket.id);
       const senderRole = liveIdentity?.role || socket.userRole || "user";
       const senderUserId = liveIdentity?.userId || socket.userId || senderId;
+      // The name shown next to a message is the signed-in person's own name, read here, never what the browser says it is.
+      const senderName = await resolveChatSenderName(socket, senderRole, senderUserId);
       const encrypted = encryptChatText(text || "");
       const hour = new Date().getHours();
       const fileKey = fileUrl ? keyFromStoredValue(fileUrl) : "";
@@ -2589,6 +2658,12 @@ io.on("connection", (socket) => {
       .to(appointmentRoomName(appointmentId))
       .emit("camera-state", { appointmentId: String(appointmentId), isCamOff: Boolean(isCamOff) });
   });
+
+  // Live transcript: "which language I read" and live captions, relayed to the other person in the call room. Ignored unless
+  // TRANSCRIPTION_ENABLED=true. See utils/speech/captionRelay.js for every rule (and the promise that no payload is ever logged).
+  socket.on("lang-changed", (payload) => captionHandlers.onLangChanged(socket, payload));
+  socket.on("caption", (payload) => captionHandlers.onCaption(socket, payload));
+  socket.on("tr-status", (payload) => captionHandlers.onStatus(socket, payload));
 
   // Asks the other participant to tear down and rebuild its own
   // RTCPeerConnection. In an appointment call the patient is the sole offerer,

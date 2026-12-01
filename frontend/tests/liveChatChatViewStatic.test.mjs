@@ -60,7 +60,7 @@ async function renderChat({ language, languageUnknown = false, readOnly = false,
   const { createServer } = await import("vite");
   const React = (await import("react")).default;
   const { renderToStaticMarkup } = await import("react-dom/server");
-  const server = await createServer({ root: path.resolve(LC, "..", "..", "..", ".."), server: { middlewareMode: true }, appType: "custom", logLevel: "error" });
+  const server = await createServer({ root: path.resolve(LC, "..", "..", "..", ".."), server: { middlewareMode: true }, optimizeDeps: { noDiscovery: true, include: [] }, appType: "custom", logLevel: "error" });
   try {
     const { default: ChatConversation } = await server.ssrLoadModule("/src/pages/admin/livechat/ChatConversation.jsx");
     const now = new Date().toISOString();

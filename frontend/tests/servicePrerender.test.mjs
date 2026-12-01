@@ -63,7 +63,7 @@ test("the slot keeps the USD price as hidden text behind the skeleton until the 
 let vite;
 let render;
 before(async () => {
-  vite = await createServer({ root: ROOT, server: { middlewareMode: true }, appType: "custom", logLevel: "error" });
+  vite = await createServer({ root: ROOT, server: { middlewareMode: true }, optimizeDeps: { noDiscovery: true, include: [] }, appType: "custom", logLevel: "error" });
   ({ render } = await vite.ssrLoadModule("/src/entry-server.jsx"));
 }, { timeout: 120000 });
 after(async () => {
