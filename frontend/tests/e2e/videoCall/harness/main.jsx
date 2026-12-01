@@ -28,6 +28,21 @@ window.__emits = [];
 socket.onAnyOutgoing((event) => window.__emits.push(event));
 window.__received = [];
 socket.onAny((event, payload) => window.__received.push({ event, reason: payload?.reason }));
+// send one of the app's own signaling events (e.g. "please restart ICE"), exactly as the other code paths do
+window.__send = (event, payload) => socket.emit(event, payload);
+// Make the live connection REPORT that it has lost its path (no events are fired, the network is untouched), because the app
+// only acts on a restart request when the connection looks unhealthy. __healthyAgain() removes the pretence.
+let pretending = null;
+window.__reportDisconnected = () => {
+  pretending = window.__pcs.findLast((pc) => pc.connectionState === "connected");
+  for (const name of ["connectionState", "iceConnectionState"]) Object.defineProperty(pretending, name, { configurable: true, get: () => "disconnected" });
+};
+window.__healthyAgain = () => {
+  if (!pretending) return;
+  delete pretending.connectionState;
+  delete pretending.iceConnectionState;
+  pretending = null;
+};
 // Signaling goes away for `ms` while peer-to-peer media is left alone: close the transport and let the client's own automatic
 // reconnect (so the app sees a real "reconnect") wait that long.
 window.__cutSignaling = (ms) => {
