@@ -8,10 +8,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { test as base, expect } from "@playwright/test";
 import { DOCTOR_STATE, PATIENT_STATE } from "../global-setup.js";
+import { failureDir } from "./failureDir.js";
 
 export { expect };
 
 const RESULTS_DIR = path.resolve("test-results");
+
+// Every party of the running test, so a failure can save all their logs.
+const parties = [];
 
 // ── RTCPeerConnection tracking ──────────────────────────────────────────────
 const TRACK_PCS = () => {
@@ -334,6 +338,8 @@ async function newParty(browser, role, storageState, baseURL, contextOptions = {
   // still reaps it.
   const realClose = context.close.bind(context);
   context.close = async (...args) => {
+    // Read the pending console arguments while the page still exists.
+    await Promise.race([logs.flush(), new Promise((r) => setTimeout(r, 5_000).unref())]);
     let timer;
     const timedOut = Symbol("context.close-timeout");
     const result = await Promise.race([
@@ -353,6 +359,7 @@ async function newParty(browser, role, storageState, baseURL, contextOptions = {
     }
   };
 
+  parties.push({ role, logs });
   return { role, context, page, logs };
 }
 
@@ -408,6 +415,22 @@ async function jsHeapUsed(page) {
 }
 
 export const test = base.extend({
+  // Runs for every test: on failure, saves each party's console log, whether
+  // or not the test writes logs itself.
+  failureLogs: [
+    async ({}, use, testInfo) => {
+      await use();
+      const seen = parties.splice(0);
+      if (testInfo.status === "skipped" || testInfo.status === testInfo.expectedStatus) return;
+      const dir = failureDir(testInfo.file, testInfo.title, testInfo.retry);
+      fs.mkdirSync(dir, { recursive: true });
+      for (const [i, party] of seen.entries()) {
+        fs.writeFileSync(path.join(dir, `${i + 1}-${party.role}.log`), await party.logs.text());
+      }
+    },
+    { auto: true },
+  ],
+
   // Two isolated logged-in parties (doctor + patient) for the appointment call.
   call: async ({ browser, baseURL }, use, testInfo) => {
     fs.mkdirSync(RESULTS_DIR, { recursive: true });

@@ -11,6 +11,9 @@ import {
 
 const { staging, baseURL } = resolveEnv();
 
+// One folder per run for the logs of failed tests (workers inherit this).
+process.env.E2E_RUN_ID ||= new Date().toISOString().slice(0, 19).replace(/:/g, "-");
+
 function portInUse(port) {
   return new Promise((resolve) => {
     const socket = net.connect({ port, host: "127.0.0.1" });
@@ -53,6 +56,7 @@ if (!staging && isMainProcess) {
     {
       command: "node server.js",
       cwd: "../backend",
+      stdout: "pipe", // so a failed test can keep the backend log
       url: `http://127.0.0.1:${LOCAL_PORTS.backend}/api/rtc/ice-servers`, // 401 == up
       timeout: 120_000,
       reuseExistingServer: false,
@@ -110,6 +114,7 @@ export default defineConfig({
   reporter: [
     ["list"],
     ["./reporters/summary-reporter.js"],
+    ["./reporters/failure-logs-reporter.js"],
     ["html", { outputFolder: "test-results/html-report", open: "never" }],
   ],
   use: {

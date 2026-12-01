@@ -708,6 +708,8 @@ export default function DirectVideoCall() {
   const isSwappedRef = useRef(false);
   const makingOfferRef = useRef(false);
   const ignoreOfferRef = useRef(false);
+  // Clears the flag above if the answer that would clear it never arrives.
+  const ignoreOfferResetTimerRef = useRef(null);
   const pendingCandidatesRef = useRef([]);
   // An offer that arrived before our RTCPeerConnection had finished being
   // built (setupPeerConnection awaits the ICE-server fetch). Replayed by
@@ -1727,6 +1729,9 @@ export default function DirectVideoCall() {
     orphanedAnswerCheckTimerRef.current = null;
     clearTimeout(manualReconnectCooldownTimerRef.current);
     manualReconnectCooldownTimerRef.current = null;
+    clearTimeout(ignoreOfferResetTimerRef.current);
+    ignoreOfferResetTimerRef.current = null;
+    ignoreOfferRef.current = false;
     pendingOfferIdRef.current = null;
     pendingRemoteOfferRef.current = null;
     pendingCandidatesRef.current = [];
@@ -1825,6 +1830,26 @@ export default function DirectVideoCall() {
     const clearOfferAnswerTimeout = () => {
       clearTimeout(offerAnswerTimeoutRef.current);
       offerAnswerTimeoutRef.current = null;
+    };
+
+    // The impolite side sets ignoreOfferRef when it ignores a colliding offer.
+    // onnegotiationneeded stays silent while it is set, so it must not outlive
+    // the collision, or media added later (Retry) is never offered. Cleared
+    // when our answer is applied (handleAnswer); the timer covers an answer
+    // that never arrives. Mirrors VideoCall.jsx's markIgnoredOffer.
+    const resetIgnoredOffer = () => {
+      clearTimeout(ignoreOfferResetTimerRef.current);
+      ignoreOfferResetTimerRef.current = null;
+      ignoreOfferRef.current = false;
+    };
+
+    const markIgnoredOffer = () => {
+      resetIgnoredOffer();
+      ignoreOfferRef.current = true;
+      ignoreOfferResetTimerRef.current = window.setTimeout(
+        resetIgnoredOffer,
+        ICE_RESTART_DELAY_MS * 2,
+      );
     };
 
     // Explicit SDP rollback, feature-detected. Older Safari / in-app WebViews
@@ -2027,7 +2052,7 @@ export default function DirectVideoCall() {
         pendingCandidatesRef.current = [];
         pendingOfferIdRef.current = null;
         makingOfferRef.current = false;
-        ignoreOfferRef.current = false;
+        resetIgnoredOffer();
         clearOfferAnswerTimeout();
         clearTimeout(iceRestartTimerRef.current);
         iceRestartTimerRef.current = null;
@@ -2161,7 +2186,8 @@ export default function DirectVideoCall() {
 
       const polite = !isInitiatorRef.current;
       const offerCollision = makingOfferRef.current || pc.signalingState !== "stable";
-      ignoreOfferRef.current = !polite && offerCollision && !peerFingerprintChanged;
+      if (!polite && offerCollision && !peerFingerprintChanged) markIgnoredOffer();
+      else resetIgnoredOffer();
 
       // TEMPORARY (RETRY_DEBUG): snapshot everything relevant at the moment
       // this offer arrived, before any of it is mutated below.
@@ -2408,6 +2434,9 @@ export default function DirectVideoCall() {
         await requestPcRebuild("answer_fingerprint_changed");
         return;
       }
+      // Before applying, not after: the browser may fire onnegotiationneeded as
+      // soon as the answer lands.
+      resetIgnoredOffer();
       try {
         await pc.setRemoteDescription(answer);
         // Real reconnect-logic state: the NEXT offer's or answer's fingerprint
@@ -2715,7 +2744,7 @@ export default function DirectVideoCall() {
       restartBackoffRef.current.reset();
       iceRecoveryAttemptsRef.current = 0;
       makingOfferRef.current = false;
-      ignoreOfferRef.current = false;
+      resetIgnoredOffer();
       // Invalidate any in-flight setup so it can't build a connection into
       // the now-empty room; the peer's rejoin starts a clean one — with a
       // freshly re-fetched ICE config so its TURN credentials aren't stale.

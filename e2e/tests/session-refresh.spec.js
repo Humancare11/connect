@@ -12,8 +12,7 @@
 // when NODE_ENV=production. Skips itself entirely if the override isn't
 // set, since these tests would otherwise wait out the real 15-minute
 // expiry.
-import { test, expect } from "@playwright/test";
-import { newParty, waitForVideoFlowing } from "../helpers/harness.js";
+import { test, expect, newParty, waitForVideoFlowing } from "../helpers/harness.js";
 import { DOCTOR_STATE, PATIENT_STATE, ADMIN_STATE } from "../global-setup.js";
 import { credentials } from "../helpers/env.js";
 

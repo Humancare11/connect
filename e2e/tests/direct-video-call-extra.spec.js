@@ -208,6 +208,39 @@ test.describe("direct call — extra coverage", () => {
     }
   });
 
+  // d1 with a fixed join order. d1 above joins both at once, so which side is the room's initiator (the first to join) is
+  // random. Only the initiator ignores a colliding offer, so a denied guest that joins first is the case that matters.
+  for (const [id, guestFirst] of [["d1-guest-first", true], ["d1-host-first", false]]) {
+    const who = guestFirst ? "denied guest joins first" : "host joins first";
+    test(`${id}: ${who} — manual Retry attaches the guest's media`, async ({ browser, baseURL }) => {
+      const roomId = await freshRoom();
+      const host = await newParty(browser, "host", null, baseURL);
+      const guest = await newParty(browser, "guest", null, baseURL);
+      await overrideGetUserMedia(guest.page, { kind: "deny" });
+      const joins = [
+        [guest, "Guest D1"],
+        [host, "Host D1"],
+      ];
+      if (!guestFirst) joins.reverse();
+      try {
+        const [[first, firstName], [second, secondName]] = joins;
+        await joinAsGuest(first, roomId, firstName);
+        await expect(first.page.locator(".hc-vc__waiting")).toBeVisible({ timeout: 20_000 });
+        await joinAsGuest(second, roomId, secondName);
+        await waitForVideoFlowing(guest.page, { timeoutMs: 20_000, label: "guest (recvonly)" });
+        await expect(host.page.locator(".hc-vc__waiting")).toBeHidden({ timeout: 20_000 });
+
+        await setGumMode(guest.page, { kind: "allow" });
+        await guest.page.locator(".hc-vc__local-audio-retry").click();
+        await waitForVideoFlowing(host.page, { timeoutMs: 20_000, label: "host (after guest grants media)" });
+      } finally {
+        await writeLogs(id, host, guest);
+        await host.context.close();
+        await guest.context.close();
+      }
+    });
+  }
+
   test("d2: guest permission prompt answered after 10s — call still connects, media attaches automatically", async ({
     browser,
     baseURL,
