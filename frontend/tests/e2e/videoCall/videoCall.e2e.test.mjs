@@ -163,7 +163,10 @@ function suite(label, flagOn, aloneOnly = false) {
           ctx.createScriptProcessor = (...a) => { usedScriptProcessor.n += 1; return orig(...a); };
           const pipe = createMicPipeline({ ctx, stream, sink: (ab) => { bytes += ab.byteLength; chunks += 1; } });
           pipe.start();
-          await new Promise((r) => setTimeout(r, 3000));
+          // The audio output of a headless browser can take several seconds to start (the context says "running" while its clock stands
+          // still), so wait for the audio itself, at most 15 s, instead of a fixed time.
+          const deadline = performance.now() + 15000;
+          while (chunks < 5 && performance.now() < deadline) await new Promise((r) => setTimeout(r, 100));
           const stats = pipe.stats();
           const peak = pipe.recentPeak(3000);
           pipe.stop();
