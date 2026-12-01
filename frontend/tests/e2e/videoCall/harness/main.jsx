@@ -26,6 +26,16 @@ window.RTCPeerConnection = class extends NativePeerConnection {
 };
 window.__emits = [];
 socket.onAnyOutgoing((event) => window.__emits.push(event));
+window.__received = [];
+socket.onAny((event, payload) => window.__received.push({ event, reason: payload?.reason }));
+// Signaling goes away for `ms` while peer-to-peer media is left alone: close the transport and let the client's own automatic
+// reconnect (so the app sees a real "reconnect") wait that long.
+window.__cutSignaling = (ms) => {
+  socket.io.reconnectionDelay(ms);
+  socket.io.reconnectionDelayMax(ms);
+  socket.io.randomizationFactor(0);
+  socket.io.engine.close();
+};
 
 function Handles() {
   const { user, updateUser } = useAuth();
