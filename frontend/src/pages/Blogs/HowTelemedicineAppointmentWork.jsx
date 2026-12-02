@@ -12,8 +12,6 @@ const PAGE_TITLE =
   "How Does a Telemedicine Appointment Work? Step-by-Step Guide";
 const PAGE_DESCRIPTION =
   "Learn how a telemedicine appointment works, what happens before, during, and after your online doctor consultation, and how to prepare for a successful virtual visit.";
-const PAGE_URL =
-  "https://humancareconnect.co/blog/how-does-a-telemedicine-appointment-work";
 const PAGE_IMAGE = telemedicineAppointment;
 
 const TOC_ITEMS = [

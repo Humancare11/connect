@@ -5,11 +5,12 @@ import TelehealthforHypertensionImg from "../../assets/BlogImages/Telehealth-for
 
 import "./telemedicine.css";
 import SEO from "../../components/Seo";
+import { SITE_ORIGIN, ORGANIZATION_ORIGIN } from "../../seo/routes";
 
 const PAGE_TITLE = "Telehealth for Hypertension: Treat High Blood Pressure Online";
 const PAGE_DESCRIPTION =
   "Learn how telehealth can help manage high blood pressure, review readings, discuss medications, get refills, and receive ongoing hypertension care online";
-const PAGE_URL = "https://humancareconnect.co/telehealth-for-hypertension";
+const PAGE_URL = `${SITE_ORIGIN}/telehealth-for-hypertension`;
 const PAGE_IMAGE = TelehealthforHypertensionImg;
 const PAGE_KEYWORDS =
   "telehealth for hypertension, treat high blood pressure online, online doctor for high blood pressure, hypertension telemedicine, blood pressure medication refill online, Humancare Connect";
@@ -76,14 +77,14 @@ const SCHEMA_DATA = {
       headline:
         "Telehealth for Hypertension: Can You Treat High Blood Pressure Online?",
       description: PAGE_DESCRIPTION,
-      image: "https://humancareconnect.co/single-logo.png",
+      image: `${ORGANIZATION_ORIGIN}/single-logo.png`,
       publisher: {
         "@type": "Organization",
         name: "Humancare Connect",
-        url: "https://humancareconnect.co",
+        url: ORGANIZATION_ORIGIN,
         logo: {
           "@type": "ImageObject",
-          url: "https://humancareconnect.co/single-logo.png",
+          url: `${ORGANIZATION_ORIGIN}/single-logo.png`,
         },
       },
       about: [
@@ -105,13 +106,13 @@ const SCHEMA_DATA = {
           "@type": "ListItem",
           position: 1,
           name: "Home",
-          item: "https://humancareconnect.co",
+          item: SITE_ORIGIN,
         },
         {
           "@type": "ListItem",
           position: 2,
           name: "Blogs",
-          item: "https://humancareconnect.co/blogs",
+          item: `${SITE_ORIGIN}/blogs`,
         },
         {
           "@type": "ListItem",

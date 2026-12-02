@@ -10,7 +10,6 @@ const PAGE_TITLE =
   "Are Online Doctors Real Doctors? Credentials, Qualifications & Safety Explained";
 const PAGE_DESCRIPTION =
   "Learn whether online doctors are real doctors, how their credentials are verified, the quality of virtual healthcare, and how to choose a trusted telemedicine provider.";
-const PAGE_URL = "https://humancareconnect.co/are-online-doctors-real-doctors";
 const PAGE_IMAGE = realDoctors;
 
 const TOC_ITEMS = [

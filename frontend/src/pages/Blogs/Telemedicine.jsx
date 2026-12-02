@@ -9,7 +9,6 @@ const PAGE_TITLE =
   "What Is Telemedicine? Meaning, Benefits, Types & How It Works";
 const PAGE_DESCRIPTION =
   "Discover what telemedicine is, how it works, its benefits, different types, limitations, costs, and how online healthcare is changing the future of medicine.";
-const PAGE_URL = "https://humancareconnect.co/blog/what-is-telemedicine";
 const PAGE_IMAGE = telemedicine;
 
 const TOC_ITEMS = [

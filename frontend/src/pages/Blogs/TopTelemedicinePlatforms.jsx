@@ -11,8 +11,6 @@ const PAGE_TITLE =
   "Top Telemedicine Platforms & Providers: Features, Benefits & Comparison";
 const PAGE_DESCRIPTION =
   "Discover the top telemedicine platforms, their key features, benefits, and how to choose the best virtual healthcare provider for your medical needs.";
-const PAGE_URL =
-  "https://humancareconnect.co/blog/choose-best-telemedicine-provider";
 const PAGE_IMAGE = topTelemedicinePlatforms;
 
 const TOC_ITEMS = [

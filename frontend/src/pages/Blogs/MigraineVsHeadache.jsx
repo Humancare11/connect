@@ -5,12 +5,13 @@ import MigraineVsHeadacheImg from "../../assets/BlogImages/Migrane-Vs-Headache.w
 
 import "./telemedicine.css";
 import SEO from "../../components/Seo";
+import { SITE_ORIGIN, ORGANIZATION_ORIGIN } from "../../seo/routes";
 
 const PAGE_TITLE = "Migraine vs Headache: Symptoms, Causes & Treatment";
 const PAGE_DESCRIPTION =
   "Learn the difference between migraine and headache, including symptoms, causes, triggers, treatment options, and when to see a doctor.";
 const PAGE_URL =
-  "https://humancareconnect.co/migraine-vs-headache-symptoms-causes-differences-and-treatment-options";
+  `${SITE_ORIGIN}/migraine-vs-headache-symptoms-causes-differences-and-treatment-options`;
 const PAGE_IMAGE = MigraineVsHeadacheImg;
 const PAGE_KEYWORDS =
   "migraine vs headache, difference between migraine and headache, migraine symptoms, headache symptoms, migraine causes, migraine triggers, migraine treatment, migraine relief, migraine with aura, Humancare Connect";
@@ -88,14 +89,14 @@ const SCHEMA_DATA = {
       headline:
         "Migraine vs. Headache: Symptoms, Causes, Differences & Treatment Options",
       description: PAGE_DESCRIPTION,
-      image: "https://humancareconnect.co/single-logo.png",
+      image: `${ORGANIZATION_ORIGIN}/single-logo.png`,
       publisher: {
         "@type": "Organization",
         name: "Humancare Connect",
-        url: "https://humancareconnect.co",
+        url: ORGANIZATION_ORIGIN,
         logo: {
           "@type": "ImageObject",
-          url: "https://humancareconnect.co/single-logo.png",
+          url: `${ORGANIZATION_ORIGIN}/single-logo.png`,
         },
       },
       about: [
@@ -117,13 +118,13 @@ const SCHEMA_DATA = {
           "@type": "ListItem",
           position: 1,
           name: "Home",
-          item: "https://humancareconnect.co",
+          item: SITE_ORIGIN,
         },
         {
           "@type": "ListItem",
           position: 2,
           name: "Blogs",
-          item: "https://humancareconnect.co/blogs",
+          item: `${SITE_ORIGIN}/blogs`,
         },
         {
           "@type": "ListItem",

@@ -10,7 +10,6 @@ const PAGE_TITLE =
   "The Future of Telemedicine: AI, Remote Monitoring & Digital Healthcare Trends";
 const PAGE_DESCRIPTION =
   "Explore the future of telemedicine, including artificial intelligence, remote patient monitoring, wearable devices, and digital healthcare innovations transforming patient care.";
-const PAGE_URL = "https://humancareconnect.co/blog/online-doctor-consultation";
 const PAGE_IMAGE = futureOfTelemedicine;
 
 const TOC_ITEMS = [

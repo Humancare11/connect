@@ -10,7 +10,6 @@ const PAGE_TITLE =
   " Online Doctor Consultation: Benefits, Process & When to Choose It";
 const PAGE_DESCRIPTION =
   "Learn how online doctor consultations work, their benefits, limitations, costs, and when virtual care is the right choice for your healthcare needs.";
-const PAGE_URL = "https://humancareconnect.co/blog/online-doctor-consultation";
 const PAGE_IMAGE = doctorConsultation;
 
 const TOC_ITEMS = [

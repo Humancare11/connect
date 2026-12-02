@@ -10,8 +10,6 @@ const PAGE_TITLE =
   " How to Choose the Best Telemedicine Provider: 10 Key Factors";
 const PAGE_DESCRIPTION =
   "Learn how to choose the best telemedicine provider by evaluating doctor qualifications, specialties, security, technology, patient support, and more.";
-const PAGE_URL =
-  "https://humancareconnect.co/blog/choose-best-telemedicine-provider";
 const PAGE_IMAGE = bestTelemedicineProvider;
 
 const TOC_ITEMS = [

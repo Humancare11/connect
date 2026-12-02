@@ -10,7 +10,6 @@ const PAGE_TITLE =
   "Is Telemedicine Safe? Privacy, Security & Patient Confidentiality Explained";
 const PAGE_DESCRIPTION =
   "Learn how telemedicine protects patient privacy, secures medical information, and maintains confidentiality. Understand telemedicine safety, risks, and best practices.";
-const PAGE_URL = "https://humancareconnect.co/blog/online-doctor-consultation";
 const PAGE_IMAGE = telemedicineSafe;
 
 const TOC_ITEMS = [

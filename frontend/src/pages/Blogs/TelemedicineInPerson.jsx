@@ -11,7 +11,6 @@ const PAGE_TITLE =
   "Telemedicine vs In-Person Doctor Visits: Key Differences, Pros & Cons";
 const PAGE_DESCRIPTION =
   "Compare telemedicine and in-person doctor visits, including benefits, limitations, costs, convenience, safety, and when each option is the right choice for your healthcare needs.";
-const PAGE_URL = "https://humancareconnect.co/blog/online-doctor-consultation";
 const PAGE_IMAGE = telemedicineVsInPersonDoctorVisits;
 
 const TOC_ITEMS = [

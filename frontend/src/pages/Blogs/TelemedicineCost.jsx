@@ -10,7 +10,6 @@ const PAGE_TITLE =
   "How Much Does Telemedicine Cost in the USA? Insurance, Pricing & Cost Factors";
 const PAGE_DESCRIPTION =
   "Understand the cost of telemedicine in the USA, including prices with and without insurance, factors affecting consultation fees, and ways to make virtual healthcare more affordable.";
-const PAGE_URL = "https://humancareconnect.co/telemedicine-cost-usa";
 const PAGE_IMAGE = telemedicineCost;
 
 const TOC_ITEMS = [
