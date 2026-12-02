@@ -736,6 +736,11 @@ export default function VideoCall() {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, chatOpen]);
 
+  // Who is signed in, as plain ids: the effect below must run again when the PERSON changes (or signs in/out), not when the context
+  // hands out a new object with the same content (a profile refresh): that reloaded the appointment and tore the live call down.
+  const doctorKey = doctor ? String(doctor._id ?? doctor.id ?? "signed-in") : "";
+  const userKey = user ? String(user._id ?? user.id ?? "signed-in") : "";
+
   // ── Fetch appointment ─────────────────────────────────────────────
   // Wait for auth contexts so we know the caller's role, then hit a
   // role-specific endpoint. The backend access check is participant-ID
@@ -781,8 +786,8 @@ export default function VideoCall() {
             : ["doctor", "user"];
 
       for (const role of roleAttempts) {
-        if (role === "doctor" && !doctor) continue;
-        if (role === "user" && !user) continue;
+        if (role === "doctor" && !doctorKey) continue;
+        if (role === "user" && !userKey) continue;
 
         try {
           const endpoint =
@@ -802,7 +807,7 @@ export default function VideoCall() {
       }
 
       if (cancelled) return;
-      if (!user && !doctor) {
+      if (!userKey && !doctorKey) {
         setApptError("Please login to access this appointment.");
       } else {
         setApptError(errMsg(lastError));
@@ -813,7 +818,7 @@ export default function VideoCall() {
     return () => {
       cancelled = true;
     };
-  }, [appointmentId, doctor, user, doctorLoading, userLoading, requestedRole]);
+  }, [appointmentId, doctorKey, userKey, doctorLoading, userLoading, requestedRole]);
 
   // ── Fetch ICE server config once the role is known ────────────────
   // A fresh, short-lived TURN credential is minted server-side on every

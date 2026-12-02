@@ -1,10 +1,7 @@
-// Characterization: what happens to a live call when the signed-in user / doctor object (and with it the appointment object) is
-// replaced mid-call. These tests pin TODAY's behaviour; they do not say it is right.
-//
-// KNOWN BUG, pinned here, not fixed: on the appointment call, replacing the user or doctor object - even with identical content -
-// reloads the appointment (VideoCall.jsx, effect on [appointmentId, doctor, user, ...]), and the new appointment object tears the
-// whole call down and sets it up again (main call effect depends on `appt`). The media stops for a few seconds on both sides.
-// When it is fixed, the appointment tests below must be changed to "nothing happens", like the direct call one.
+// What happens to a live call when the signed-in user / doctor object (and with it the appointment object) is replaced mid-call
+// (a profile refresh hands out a new object with the same content). It must change nothing: same connection, no leave, no rejoin.
+// History: until Phase T1 the appointment call tore itself down and set up again here (the appointment-load effect depended on the user
+// and doctor OBJECTS, VideoCall.jsx); it now depends on their ids, and these tests say "the call stays up", like the direct call.
 //
 // Run from frontend/:  node --test tests/e2e/videoCall/contextRefresh.e2e.test.mjs
 import { describe, test, before, after } from "node:test";
@@ -29,7 +26,7 @@ for (const side of ["patient", "doctor"]) {
     });
     after(async () => { await s?.stop(); });
 
-    test("TODAY (bug): the call is torn down and set up again, then recovers", async () => {
+    test("nothing happens: same connection, no leave, no rejoin, media keeps flowing", async () => {
       const mine = pages[side];
       const peer = pages[side === "patient" ? "doctor" : "patient"];
       const before = { mine: await snapshot(mine), peer: await snapshot(peer) };
@@ -37,17 +34,18 @@ for (const side of ["patient", "doctor"]) {
       const peerConnection = await liveConnection(peer);
 
       await mine.evaluate((who) => (who === "patient" ? window.__app.replaceUser() : window.__app.replaceDoctor()), side);
-      await mine.waitForFunction((i) => window.__pcs[i].signalingState === "closed", myConnection, { timeout: 10000 });
-      await Promise.all([waitConnected(mine), waitConnected(peer)]);
-      await sleep(3000);
+      await sleep(500);
+      await mine.evaluate((who) => (who === "patient" ? window.__app.replaceUser() : window.__app.replaceDoctor()), side);
+      await sleep(6000);
 
       const now = { mine: await snapshot(mine), peer: await snapshot(peer) };
-      assert.ok(now.mine.leaves > before.mine.leaves, "this side left the room");
-      assert.ok(now.mine.joins > before.mine.joins, "and joined it again");
-      assert.ok(now.mine.peerConnections > before.mine.peerConnections, "with a new peer connection");
-      assert.equal(await isClosed(peer, peerConnection), true, "the other side had to replace its connection too");
+      assert.equal(await isClosed(mine, myConnection), false, "this side's connection stays open");
+      assert.equal(await isClosed(peer, peerConnection), false, "the other side's connection stays open");
+      assert.equal(now.mine.peerConnections, before.mine.peerConnections, "no new peer connection");
+      assert.equal(now.peer.peerConnections, before.peer.peerConnections);
+      assert.equal(now.mine.leaves, before.mine.leaves, "no leave");
+      assert.equal(now.mine.joins, before.mine.joins, "no rejoin");
       assert.equal(now.mine.path, before.mine.path, "the page stays on the call");
-      assert.equal(now.mine.openPeerConnections >= 1, true);
       await Promise.all([waitMediaFlowing(mine), waitMediaFlowing(peer)]);
     });
   });
