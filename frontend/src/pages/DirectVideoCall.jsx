@@ -117,6 +117,8 @@ import {
   roleLabel,
   storeSessionToken,
 } from "../features/call/direct/helpers.js";
+import { createCallClock } from "../features/call/core/callClock.js";
+import CallTimer from "../features/call/core/CallTimer.jsx";
 import { PinInput } from "../features/call/direct/ui/PinInput.jsx";
 
 async function fetchDirectRoomIceConfig(roomId) {
@@ -258,7 +260,7 @@ export default function DirectVideoCall() {
   const [chatOpen, setChatOpen] = useState(false);
   const [messages, setMessages] = useState([]);
   const [chatText, setChatText] = useState("");
-  const [duration, setDuration] = useState(0);
+  const [callClock] = useState(createCallClock);
   const [chatSendCoolingDown, setChatSendCoolingDown] = useState(false);
   const [isOffline, setIsOffline] = useState(
     typeof navigator !== "undefined" ? !navigator.onLine : false,
@@ -359,7 +361,6 @@ export default function DirectVideoCall() {
   const mountedRef = useRef(true);
   const startedRef = useRef(false);
   const joinedRef = useRef(false);
-  const timerRef = useRef(null);
   const chatEndRef = useRef(null);
   const chatSendCooldownTimerRef = useRef(null);
   const pageRef = useRef(null);
@@ -952,16 +953,12 @@ export default function DirectVideoCall() {
   }, [stage, roomId]);
 
   const startCallTimer = useCallback(() => {
-    if (timerRef.current) return;
-    timerRef.current = setInterval(() => {
-      setDuration((d) => d + 1);
-    }, 1000);
-  }, []);
+    callClock.start();
+  }, [callClock]);
 
   const stopCallTimer = useCallback(() => {
-    clearInterval(timerRef.current);
-    timerRef.current = null;
-  }, []);
+    callClock.stop();
+  }, [callClock]);
 
   const stopStatsCollection = useCallback(() => {
     clearInterval(statsTimerRef.current);
@@ -4618,7 +4615,7 @@ export default function DirectVideoCall() {
           {connected && (
             <div className="hc-vc__timer">
               <FiClock />
-              <span>{fmtDuration(duration)}</span>
+              <CallTimer clock={callClock} format={fmtDuration} />
             </div>
           )}
           {!mobileControls && fullBtn}

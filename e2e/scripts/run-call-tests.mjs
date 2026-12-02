@@ -26,6 +26,7 @@ const GROUPS = [
     files: [
       ...names("src/utils", ["adaptiveVideo", "callRoute", "callStatsSample", "directPinRunner", "doctorIceRestart", "iceRecoveryBudget", "keepLiveCall", "localMediaRecovery", "negotiationRules", "precallCheck", "remoteVideoWatch", "retryBackoff", "roomDenyRetry", "rtcIceConfig", "signalingGate", "slowConnectNotice", "socketLiveness"], ".test.mjs"),
       "tests/transcriptionCallScreenWiring.test.mjs",
+      "src/features/call/core/callClock.test.mjs",
     ],
     command: (files) => node(...files),
   },
@@ -44,7 +45,7 @@ const GROUPS = [
   {
     name: "two-browser call tests",
     cwd: "frontend",
-    files: names("tests/e2e/videoCall", ["videoCall", "contextRefresh", "heldCall", "iceRestartGlare"], ".e2e.test.mjs"),
+    files: names("tests/e2e/videoCall", ["videoCall", "contextRefresh", "heldCall", "iceRestartGlare", "callTimer"], ".e2e.test.mjs"),
     command: (files) => node("--test-concurrency=1", "--test-timeout=300000", ...files),
   },
   {

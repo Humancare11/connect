@@ -161,6 +161,8 @@ import {
   makeOfferId,
   persistRole,
 } from "../features/call/appointment/helpers.js";
+import { createCallClock } from "../features/call/core/callClock.js";
+import CallTimer from "../features/call/core/CallTimer.jsx";
 import { InCallPrescriptionModal } from "../features/call/plugins/prescription/InCallPrescriptionModal.jsx";
 
 const logger = createLogger("video-call");
@@ -341,7 +343,6 @@ export default function VideoCall() {
   // camera/mic retry firing while a previous leave/rejoin's liveness check
   // is still mid-flight).
   const localLivenessCheckRef = useRef(false);
-  const callTimerRef = useRef(null);
   const iceRestartTimerRef = useRef(null);
   const connectionFailTimerRef = useRef(null);
   const statsTimerRef = useRef(null);
@@ -545,7 +546,7 @@ export default function VideoCall() {
     if (tr.active) trActionsRef.current.setCallConnected(isRemoteConnected);
   }, [tr.active, isRemoteConnected]);
   const [connectionState, setConnectionState] = useState("idle");
-  const [callDuration, setCallDuration] = useState(0);
+  const [callClock] = useState(createCallClock);
   const [isMuted, setIsMuted] = useState(false);
   const [isCamOff, setIsCamOff] = useState(false);
   const [isScreenSharing, setIsScreenSharing] = useState(false);
@@ -940,7 +941,7 @@ export default function VideoCall() {
     if (completedRef.current) return;
     completedRef.current = true;
 
-    clearInterval(callTimerRef.current);
+    callClock.stop();
     clearTimeout(iceRestartTimerRef.current);
     clearTimeout(connectionFailTimerRef.current);
     clearTimeout(ignoreOfferResetTimerRef.current);
@@ -1004,7 +1005,7 @@ export default function VideoCall() {
     screenShareStartInProgressRef.current = false;
     screenShareStopInProgressRef.current = false;
     socketAuthRefreshedRef.current = false;
-  }, [appointmentId, signalGate]);
+  }, [appointmentId, signalGate, callClock]);
 
   const canJoinConsultation = useMemo(() => {
     return appt?.status === "confirmed";
@@ -4670,7 +4671,7 @@ export default function VideoCall() {
       screenSharingRef.current = false;
       screenShareStartInProgressRef.current = false;
       screenShareStopInProgressRef.current = false;
-      clearInterval(callTimerRef.current);
+      callClock.stop();
       stopStatsCollection();
     };
   }, [
@@ -4692,6 +4693,7 @@ export default function VideoCall() {
     flushTelemetryQueue,
     flushCallEvents,
     stopStatsCollection,
+    callClock,
     performCleanup,
     requestPcRebuild,
     cancelPeerRebuildWait,
@@ -4748,15 +4750,12 @@ export default function VideoCall() {
   // ── Call timer ────────────────────────────────────────────────────
   useEffect(() => {
     if (inCall) {
-      callTimerRef.current = setInterval(
-        () => setCallDuration((d) => d + 1),
-        1000,
-      );
+      callClock.start();
     } else {
-      clearInterval(callTimerRef.current);
+      callClock.stop();
     }
-    return () => clearInterval(callTimerRef.current);
-  }, [inCall]);
+    return () => callClock.stop();
+  }, [inCall, callClock]);
 
   // ── Session keep-alive: a live call has no mouse/keyboard activity and
   // no other API traffic, so the inactivity timer (client + server) and the
@@ -6495,7 +6494,7 @@ export default function VideoCall() {
           {inCall && isDoctor && (
             <div className="hc-vc__timer">
               <FiClock />
-              <span>{fmtDuration(callDuration)}</span>
+              <CallTimer clock={callClock} format={fmtDuration} />
             </div>
           )}
           {!mobileControls && fullBtn}

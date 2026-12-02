@@ -82,8 +82,34 @@ export async function startCallStack({ graceMs } = {}) {
   const logs = [];
 
   // role: "doctor" | "patient" are signed in; anything else is a guest without a session
-  async function open(role, callPath, query = "") {
+  // countRenders: true counts, in window.__renders, how many times each React component function rendered (a stand-in for the
+  // React DevTools hook, installed before the app loads).
+  async function open(role, callPath, query = "", { countRenders = false } = {}) {
     const context = await browser.newContext({ viewport: { width: 1200, height: 800 }, permissions: ["camera", "microphone"] });
+    if (countRenders) {
+      await context.addInitScript(() => {
+        window.__renders = {};
+        const PERFORMED_WORK = 1;
+        window.__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
+          supportsFiber: true,
+          renderers: new Map(),
+          inject() { return 1; },
+          checkDCE() {},
+          onCommitFiberUnmount() {},
+          onPostCommitFiberRoot() {},
+          onCommitFiberRoot(_id, root) {
+            const stack = [root.current];
+            while (stack.length) {
+              const fiber = stack.pop();
+              if (fiber.sibling) stack.push(fiber.sibling);
+              if (fiber.child) stack.push(fiber.child);
+              const name = typeof fiber.type === "function" ? fiber.type.name : "";
+              if (name && fiber.flags & PERFORMED_WORK) window.__renders[name] = (window.__renders[name] || 0) + 1;
+            }
+          },
+        };
+      });
+    }
     if (role === "doctor" || role === "patient") {
       const res = await context.request.post(url + (role === "doctor" ? "/api/doctor/login" : "/api/auth/login"), { data: stack.creds[role] });
       if (!res.ok()) throw new Error(`${role} login failed: ${res.status()}`);
