@@ -60,7 +60,7 @@ function App() {
   const [ready, setReady] = useState(false);
   const [muted, setMuted] = useState(false);
   const [panel, setPanel] = useState(null);
-  const config = useMemo(() => ({ mode: "notice", noticeVersion: "v1" }), []);
+  const config = useMemo(() => ({ mode: params.get("mode") === "consent" ? "consent" : "notice", noticeVersion: "v1" }), []);
   const tr = useTranscription({
     active: flagOn,
     role,

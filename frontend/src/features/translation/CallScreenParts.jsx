@@ -11,6 +11,7 @@ import TranscriptionBoundary from "./TranscriptionBoundary.jsx";
 // The LANGUAGE and TRANSCRIPT buttons of the control bar. trPanel: "language" | "transcript" | null.
 export function TranscriptButtons({ handle, trPanel, setTrPanel }) {
   const state = useTranscriptionState(handle);
+  if (state.consent && state.consent.status !== "on") return null; // the buttons come with the transcript, not before
   return (
     <>
       <LanguageButton

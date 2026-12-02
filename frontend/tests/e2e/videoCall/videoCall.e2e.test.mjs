@@ -222,6 +222,11 @@ function suite(label, flagOn, aloneOnly = false) {
     test(flagOn ? "flag ON: the transcript controls are on the call screen, the call stays connected" : "flag OFF: no transcript controls and no transcript requests at all", async () => {
       const hasLanguage = async (page) => (await page.getByRole("button", { name: /language/i }).count()) > 0;
       if (flagOn) {
+        // the server's default mode is consent: both are asked, and the transcript controls come only after both say Yes
+        for (const page of [doctorPage, patientPage]) await page.getByText("Turn on translation and transcript?").waitFor({ timeout: 20000 });
+        assert.equal(await hasLanguage(doctorPage), false, "no controls before the yes");
+        assert.equal(await hasLanguage(patientPage), false);
+        for (const page of [doctorPage, patientPage]) await page.getByRole("button", { name: "Yes", exact: true }).click();
         await doctorPage.getByRole("button", { name: /language/i }).first().waitFor({ timeout: 20000 });
         assert.equal(await hasLanguage(patientPage), true);
       } else {

@@ -8,7 +8,7 @@ import { useMemo, useState } from "react";
 import { FiVolume2, FiX } from "react-icons/fi";
 import { LANGUAGE_LIST } from "./languages.js";
 import { SPEAKING_TEXT, TRANSLATING_TEXT, TRANSLATION_UNAVAILABLE } from "./realVoiceGuard.js";
-import { DIDNT_CATCH_TEXT, MACHINE_TRANSLATED, NOTICE_LINE_1, NOTICE_LINE_2, NOTICE_LINE_3, NOT_UNDERSTOOD_TEXT, RECONNECTING_TEXT, WRONG_LANGUAGE_HINT, peerUnsupportedNote } from "./uiModel.js";
+import { DIDNT_CATCH_TEXT, MACHINE_TRANSLATED, CONSENT_DETAIL, CONSENT_OFF, CONSENT_QUESTION, CONSENT_SAVING, CONSENT_WAITING, NOTICE_LINE_1, NOTICE_LINE_2, NOTICE_LINE_3, NOT_UNDERSTOOD_TEXT, RECONNECTING_TEXT, WRONG_LANGUAGE_HINT, peerUnsupportedNote } from "./uiModel.js";
 import "./translation.css";
 
 const SHOWN_PHASES = new Set(["running", "unavailable"]);
@@ -112,9 +112,45 @@ export function DoctorHint({ hint, onTurnOn, onDismiss }) {
   );
 }
 
+// The opt-in: the question, the wait for the other person, and the "off" state with a way back. consent = state.consent.
+export function ConsentPanel({ consent, actions }) {
+  if (!consent || consent.status === "hidden" || consent.status === "on") return null;
+  const { status, note, saving } = consent;
+  return (
+    <div className="hc-tr__notice hc-tr__consent" role="region" aria-label="Translation and transcript">
+      <div className="hc-tr__notice-text">
+        {status === "ask" && (
+          <>
+            <strong>{CONSENT_QUESTION}</strong>
+            <span>{CONSENT_DETAIL}</span>
+          </>
+        )}
+        {status === "waiting" && <strong>{saving ? CONSENT_SAVING : CONSENT_WAITING}</strong>}
+        {status === "off" && <strong>{CONSENT_OFF}</strong>}
+        {note && <span role="alert">{note}</span>}
+      </div>
+      <span className="hc-tr__actions">
+        {status === "ask" && (
+          <>
+            <button type="button" className="hc-tr__small-btn hc-tr__small-btn--primary" disabled={saving} onClick={() => actions.setConsent("yes")}>Yes</button>
+            <button type="button" className="hc-tr__small-btn" disabled={saving} onClick={() => actions.setConsent("no")}>No</button>
+          </>
+        )}
+        {status === "waiting" && !saving && <button type="button" className="hc-tr__small-btn" onClick={() => actions.setConsent("no")}>Cancel</button>}
+        {status === "off" && <button type="button" className="hc-tr__small-btn hc-tr__small-btn--primary" disabled={saving} onClick={() => actions.setConsent("yes")}>Turn on</button>}
+      </span>
+    </div>
+  );
+}
+
 // state / actions come from useTranscription(); role is "doctor" or "patient"; ownLanguageCode is the language "Turn on" picks for the doctor.
 export default function TranscriptionOverlay({ state, actions, role, ownLanguageCode = "en" }) {
   const [noticeClosed, setNoticeClosed] = useState(false);
+  const consent = state && state.consent;
+  if (consent && consent.status !== "on") {
+    if (consent.status === "hidden") return null;
+    return <div className="hc-tr__top"><ConsentPanel consent={consent} actions={actions} /></div>;
+  }
   if (!state || !SHOWN_PHASES.has(state.phase)) return null;
 
   const banner = peerUnsupportedNote(role, state.peerSpeechLang);
@@ -128,6 +164,7 @@ export default function TranscriptionOverlay({ state, actions, role, ownLanguage
     <>
       <div className="hc-tr__top">
         <TranscribingBadge />
+        {consent && <button type="button" className="hc-tr__small-btn" onClick={() => actions.setConsent("no")}>Turn off</button>}
         {!noticeClosed && <TranscribingNotice onDismiss={() => setNoticeClosed(true)} />}
         {state.reconnecting && <ReconnectingNotice />}
         {state.listenNote === "didnt_catch" && <div className="hc-tr__reconnect" role="alert">{DIDNT_CATCH_TEXT}</div>}

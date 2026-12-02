@@ -7,6 +7,12 @@ export const MACHINE_TRANSLATED = "Machine-translated, may contain errors";
 export const NOTICE_LINE_1 = "This call is being transcribed.";
 export const NOTICE_LINE_2 = "Please keep the call in a quiet place. Other voices nearby may be transcribed.";
 export const NOTICE_LINE_3 = "If you turn translation on, it is made by a machine and may contain errors.";
+// The consent question. PLACEHOLDER wording: the final text will come from our lawyer (then CONSENT_VERSION in consentController.js changes too).
+export const CONSENT_QUESTION = "Turn on translation and transcript?";
+export const CONSENT_DETAIL = "If you both agree, what is said in this call is written down and can be translated by a machine, which may contain errors. Nothing is recorded until you both say Yes. Either of you can turn it off at any time.";
+export const CONSENT_WAITING = "Waiting for the other person to agree…";
+export const CONSENT_SAVING = "Saving your answer…";
+export const CONSENT_OFF = "Translation and transcript are off.";
 export const RECONNECTING_TEXT = "Subtitles unavailable, reconnecting…";
 export const LANGUAGE_HELP = "Choose the language you want to HEAR. If you also choose the language you speak, recognition is more accurate.";
 export const DIDNT_CATCH_TEXT = "Didn't catch that - please ask them to repeat";

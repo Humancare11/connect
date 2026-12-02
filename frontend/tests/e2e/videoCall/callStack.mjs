@@ -42,7 +42,7 @@ export async function startCallStack({ graceMs, transcription = false } = {}) {
   const emptyEnvDir = fs.mkdtempSync(path.join(os.tmpdir(), "hc-empty-env-")); // never read the developer's real .env files
   const vitePort = await freePort();
   const url = `http://127.0.0.1:${vitePort}`;
-  const stack = await startStack({ env: { FRONTEND_URL: url, CORS_ALLOWED_ORIGINS: url, TRANSCRIPTION_ENABLED: String(transcription) }, ...(graceMs ? { graceMs } : {}) });
+  const stack = await startStack({ env: { FRONTEND_URL: url, CORS_ALLOWED_ORIGINS: url, TRANSCRIPTION_ENABLED: String(transcription), TRANSCRIPT_MODE: "notice" }, ...(graceMs ? { graceMs } : {}) });
   const vite = await createServer({
     configFile: false,
     root: frontendRoot,

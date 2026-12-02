@@ -150,6 +150,62 @@ describe("live transcript in two real browser tabs", { skip: skipReason || false
     await context.close();
   });
 
+  test("opt-in: nothing starts, records or reaches Azure until both say Yes; either person can turn it off for both; turning it on again asks again", async () => {
+    const { context, open } = await newCall();
+    const doctor = await open("doctor", "&mode=consent");
+    const patient = await open("patient", "&mode=consent");
+    const question = (page) => page.getByText("Turn on translation and transcript?");
+    const consentPosts = (page) => hc(page, "window.__hc.requests.filter((r) => r.method === 'POST' && r.url.includes('transcript-notice') && r.body.consent).map((r) => r.body.consent + ':' + r.body.version)");
+    const recognizers = (page) => hc(page, "(window.__sdk?.log.recognizers || []).filter((r) => r.started && !r.closed).length");
+
+    // the question on both screens; nothing else: no badge, no recognizer, no token, no notice record, no audio
+    await question(doctor).waitFor();
+    await question(patient).waitFor();
+    await patient.waitForTimeout(800);
+    for (const page of [doctor, patient]) {
+      assert.equal(await page.locator(".hc-tr__badge").count(), 0, "no Transcribing badge before the yes");
+      assert.equal(await recognizers(page), 0);
+      assert.equal(await hc(page, "window.__hc.requests.filter((r) => r.url.includes('speech-token')).length"), 0, "no token");
+      assert.equal(await hc(page, "window.__hc.requests.length"), 0, "nothing sent to the server at all");
+      assert.equal(await hc(page, "Boolean(window.__sdk)"), false, "the speech SDK is not even loaded");
+    }
+
+    // one Yes is not enough, and nobody can say it for the other
+    await patient.getByRole("button", { name: "Yes", exact: true }).click();
+    await patient.getByText("Waiting for the other person to agree").waitFor();
+    await patient.waitForTimeout(800);
+    assert.equal(await question(doctor).count(), 1, "the doctor is still asked");
+    assert.equal(await recognizers(patient) + (await recognizers(doctor)), 0);
+    assert.deepEqual(await consentPosts(patient), ["accepted:consent-v0-placeholder"], "the yes is saved with the wording version");
+
+    // the doctor's Yes: both start
+    await doctor.getByRole("button", { name: "Yes", exact: true }).click();
+    for (const page of [doctor, patient]) {
+      await page.getByText("Transcribing", { exact: true }).waitFor();
+      await page.waitForFunction(() => (window.__sdk?.log.recognizers || []).some((r) => r.started && !r.closed));
+    }
+    assert.deepEqual(await consentPosts(doctor), ["accepted:consent-v0-placeholder"]);
+
+    // the patient turns it off: it stops for the doctor too, at once
+    await patient.getByRole("button", { name: "Turn off" }).click();
+    await doctor.getByText("Translation and transcript are off.").waitFor();
+    await patient.getByText("Translation and transcript are off.").waitFor();
+    for (const page of [doctor, patient]) {
+      await page.waitForFunction(() => (window.__sdk?.log.recognizers || []).every((r) => r.closed || !r.started));
+      assert.equal(await page.locator(".hc-tr__badge").count(), 0);
+    }
+    await patient.waitForFunction(() => window.__hc.requests.some((r) => r.url.includes("transcript-notice") && r.body.consent === "declined"));
+
+    // the doctor asks again: the patient is asked, nothing switches on by itself
+    await doctor.getByRole("button", { name: "Turn on" }).click();
+    await question(patient).waitFor();
+    await patient.waitForTimeout(600);
+    assert.equal(await recognizers(patient) + (await recognizers(doctor)), 0, "not on until the patient says yes");
+    await patient.getByRole("button", { name: "Yes", exact: true }).click();
+    for (const page of [doctor, patient]) await page.getByText("Transcribing", { exact: true }).waitFor();
+    await context.close();
+  });
+
   test("both sides see the notice and the server gets one notice record from each", async () => {
     const { context, open } = await newCall();
     const doctor = await open("doctor");

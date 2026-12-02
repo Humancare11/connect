@@ -222,6 +222,38 @@ test("the notice at the start of the call also says that a translation is made b
   assert.match(html, /made by a machine and may contain errors/);
 });
 
+test("consent: the question (Yes / No), the wait, the saving note and the off state, each with its own buttons; nothing before the other side answers", () => {
+  const O = mods.overlay.default;
+  const withConsent = (consent, extra = {}) => render(h(O, { state: { ...baseState, phase: "idle", consent, ...extra }, actions, role: "patient" }));
+  const ask = withConsent({ status: "ask", note: "", saving: false });
+  assert.match(ask, /Turn on translation and transcript\?/);
+  assert.match(ask, /Nothing is recorded until you both say Yes/);
+  assert.match(ask, />Yes</);
+  assert.match(ask, />No</);
+  assert.doesNotMatch(ask, /This call is being transcribed|hc-tr__badge/, "no badge, no transcript notice before the yes");
+  const saving = withConsent({ status: "waiting", note: "", saving: true });
+  assert.match(saving, /Saving your answer/);
+  assert.doesNotMatch(saving, />Cancel</, "no cancel while the answer is being saved");
+  const waiting = withConsent({ status: "waiting", note: "", saving: false });
+  assert.match(waiting, /Waiting for the other person to agree/);
+  assert.match(waiting, />Cancel</);
+  const off = withConsent({ status: "off", note: "The other person turned off the translation and transcript.", saving: false });
+  assert.match(off, /Translation and transcript are off\./);
+  assert.match(off, /The other person turned off/);
+  assert.match(off, />Turn on</);
+  assert.equal(withConsent({ status: "hidden", note: "", saving: false }), "", "nothing until the other side has answered");
+  const failed = withConsent({ status: "ask", note: "Could not save your answer. Please try again.", saving: false });
+  assert.match(failed, /Could not save your answer/);
+});
+
+test("consent: while it is on, the Transcribing badge and a Turn off button show; with the old notice mode there is no such button", () => {
+  const O = mods.overlay.default;
+  const on = render(h(O, { state: { ...baseState, consent: { status: "on", note: "", saving: false } }, actions, role: "doctor" }));
+  assert.match(on, /Transcribing/);
+  assert.match(on, />Turn off</);
+  assert.doesNotMatch(render(h(O, { state: baseState, actions, role: "doctor" })), /Turn off/);
+});
+
 test("the unavailable phase still shows the badge and the reconnect pill", () => {
   const O = mods.overlay.default;
   const html = render(h(O, { state: { ...baseState, phase: "unavailable", reconnecting: true }, actions, role: "patient" }));

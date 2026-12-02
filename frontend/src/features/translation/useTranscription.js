@@ -4,6 +4,7 @@
 // and no-op actions: a call screen that uses it behaves exactly as before.
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { createTranscriptionEngine } from "./engine.js";
+import { createConsentController } from "./consentController.js";
 import { loadSpeechSdk } from "./loadSpeechSdk.js";
 
 export const OFF_STATE = Object.freeze({
@@ -36,7 +37,7 @@ export const OFF_STATE = Object.freeze({
 
 const noop = () => {};
 export const OFF_ACTIONS = Object.freeze({
-  start: noop, stop: noop, unlockAudio: noop, setReadLanguage: noop, setSpeakLanguage: noop, setSubtitlesEnabled: noop, setVoiceEnabled: noop, setMuted: noop,
+  start: noop, stop: noop, setConsent: noop, unlockAudio: noop, setReadLanguage: noop, setSpeakLanguage: noop, setSubtitlesEnabled: noop, setVoiceEnabled: noop, setMuted: noop,
   swapMicStream: noop, setCallConnected: noop, dismissHint: noop, onPeerJoined: noop, onSocketReconnected: noop,
 });
 
@@ -60,19 +61,25 @@ export function useTranscriptionEngine(params) {
   // while rendering, and the effect below only has to stop it when the call screen goes away.
   const engine = useMemo(() => {
     if (!active || !appointmentId || !socket || !http) return null;
-    return createTranscriptionEngine({
+    const newAudioContext = () => new (window.AudioContext || window.webkitAudioContext)();
+    const build = ({ createAudioContext = newAudioContext } = {}) => createTranscriptionEngine({
       role,
       appointmentId,
       config,
       http,
       socket,
       loadSdk: loadSpeechSdk,
-      createAudioContext: () => new (window.AudioContext || window.webkitAudioContext)(),
+      createAudioContext,
       getLocalStream,
       getRemoteElements,
       browserLanguages: browserLanguages || (typeof navigator !== "undefined" ? navigator.languages || [navigator.language] : []),
       profileCountry,
     });
+    // consent mode (the server's default): there is no engine until both people have said yes, and it is rebuilt each time they do
+    if (config && config.mode === "consent") {
+      return createConsentController({ createEngine: build, createAudioContext: newAudioContext, socket, http, appointmentId, idleState: OFF_STATE });
+    }
+    return build();
     // The engine belongs to one call and one person; a changed config object alone must not replace it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, appointmentId, role, socket, http]);
@@ -100,6 +107,7 @@ export function useTranscriptionEngine(params) {
       ? {
           start: () => engine.start(),
           stop: () => engine.stop(),
+          setConsent: (answer) => engine.setConsent && engine.setConsent(answer),
           unlockAudio: () => engine.unlockAudio(),
           setReadLanguage: (code) => engine.setReadLanguage(code),
           setSpeakLanguage: (code) => engine.setSpeakLanguage(code),
