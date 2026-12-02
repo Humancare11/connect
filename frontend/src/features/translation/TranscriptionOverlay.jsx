@@ -8,19 +8,23 @@ import { useMemo, useState } from "react";
 import { FiVolume2, FiX } from "react-icons/fi";
 import { LANGUAGE_LIST } from "./languages.js";
 import { SPEAKING_TEXT, TRANSLATING_TEXT, TRANSLATION_UNAVAILABLE } from "./realVoiceGuard.js";
-import { DIDNT_CATCH_TEXT, MACHINE_TRANSLATED, NOTICE_LINE_1, NOTICE_LINE_2, NOT_UNDERSTOOD_TEXT, RECONNECTING_TEXT, WRONG_LANGUAGE_HINT, peerUnsupportedNote } from "./uiModel.js";
+import { DIDNT_CATCH_TEXT, MACHINE_TRANSLATED, NOTICE_LINE_1, NOTICE_LINE_2, NOTICE_LINE_3, NOT_UNDERSTOOD_TEXT, RECONNECTING_TEXT, WRONG_LANGUAGE_HINT, peerUnsupportedNote } from "./uiModel.js";
 import "./translation.css";
 
 const SHOWN_PHASES = new Set(["running", "unavailable"]);
 
 export function Subtitles({ subtitle }) {
   if (!subtitle || !subtitle.text) return null;
+  // A translated sentence shows what was said (small, on top) and its translation (larger, below) with a small "machine-translated" badge;
+  // a sentence in my own language is just the text.
+  const showOriginal = Boolean(subtitle.translated && subtitle.original && subtitle.original !== subtitle.text);
   return (
     <div className="hc-tr__subtitles" role="status" aria-live="polite">
+      {showOriginal && <p className="hc-tr__subtitle-original" dir="auto">{subtitle.original}</p>}
       <p className={`hc-tr__subtitle ${subtitle.lighter ? "hc-tr__subtitle--lighter" : ""} ${subtitle.final ? "" : "hc-tr__subtitle--partial"}`} dir="auto">
         {subtitle.unclear && <em className="hc-tr__unclear">(unclear) </em>}{subtitle.text}
       </p>
-      <span className="hc-tr__machine">{MACHINE_TRANSLATED}</span>
+      {subtitle.translated && <span className="hc-tr__machine">{MACHINE_TRANSLATED}</span>}
     </div>
   );
 }
@@ -70,6 +74,7 @@ export function TranscribingNotice({ onDismiss }) {
       <div className="hc-tr__notice-text">
         <strong>{NOTICE_LINE_1}</strong>
         <span>{NOTICE_LINE_2}</span>
+        <span>{NOTICE_LINE_3}</span>
       </div>
       <button type="button" className="hc-tr__close" onClick={onDismiss} aria-label="Close this notice">
         <FiX />

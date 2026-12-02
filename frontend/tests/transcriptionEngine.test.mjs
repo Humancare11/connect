@@ -681,3 +681,20 @@ test("flushOnLeave does nothing before start and after stop, and without a page-
   assert.equal(await t.engine.flushOnLeave(), null);
   assert.equal(t.calls.closePosts.length, 0);
 });
+
+// ------------------------------------------------------------------------------------------------------------------ subtitles carry the original
+test("a translated subtitle carries what was said and says it is translated; a sentence in my own language does not", async () => {
+  const t = await running();
+  t.engine.setReadLanguage("de");
+  t.socket.receive("caption", { appointmentId: APPT, id: "c1", from: "doctor", final: true, text: "How are you?", srcLang: "en", conf: 0.95, tr: { de: "Wie geht es Ihnen?" }, at: Date.now() });
+  await settle();
+  const translated = t.engine.getState().subtitle;
+  assert.equal(translated.text, "Wie geht es Ihnen?");
+  assert.equal(translated.original, "How are you?");
+  assert.equal(translated.translated, true);
+  t.socket.receive("caption", { appointmentId: APPT, id: "c2", from: "doctor", final: true, text: "Guten Tag", srcLang: "de-DE", conf: 0.95, tr: { en: "Good day" }, at: Date.now() });
+  await settle();
+  const own = t.engine.getState().subtitle;
+  assert.equal(own.text, "Guten Tag");
+  assert.equal(own.translated, false, "their own words in my language are not a machine translation");
+});

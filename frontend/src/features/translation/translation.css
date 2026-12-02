@@ -12,6 +12,20 @@
   pointer-events: none;
   z-index: 40;
 }
+/* what the speaker said, small, above the translation */
+.hc-tr__subtitle-original {
+  margin: 0 auto 4px;
+  padding: 3px 12px;
+  width: max-content;
+  max-width: 100%;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.55);
+  color: rgba(255, 255, 255, 0.82);
+  font-family: var(--font-primary);
+  font-size: clamp(12px, 1.5vw, 15px);
+  line-height: 1.3;
+  font-weight: 500;
+}
 .hc-tr__subtitle {
   margin: 0 auto;
   padding: 8px 16px;

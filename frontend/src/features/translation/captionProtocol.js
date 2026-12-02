@@ -139,12 +139,13 @@ export function createCaptionReceiver({
       if (!text || !showLive(tier)) { // unclear (or no translation): never spoken. The text, if any, is shown lightly marked "unclear".
         if (entry.final) onUnspoken(entry);
         const shown = text || entry.text;
-        if (entry.final && !showLive(tier) && shown) onSubtitle({ id: entry.id, text: shown, final: true, lighter: true, unclear: true, from: entry.from });
+        if (entry.final && !showLive(tier) && shown) onSubtitle({ id: entry.id, text: shown, original: entry.text, translated: Boolean(text) && !sameLanguage, final: true, lighter: true, unclear: true, from: entry.from });
         trace(!text ? "no_translation_for_my_language" : "unclear_not_shown_live");
         return;
       }
       trace(sameLanguage ? "subtitle_same_language" : "subtitle");
-      onSubtitle({ id: entry.id, text, final: entry.final, lighter: showLighter(tier), from: entry.from });
+      // original = what the speaker said, translated = the text above is a machine translation of it (not their own words in my language)
+      onSubtitle({ id: entry.id, text, original: entry.text, translated: !sameLanguage, final: entry.final, lighter: showLighter(tier), from: entry.from });
       if (entry.final && speakAloud(tier) && isVoiceOn()) { // also a sentence already in my language: the AI voice speaks the original text, so there is ONE voice
         onVoice({ id: entry.id, text, lang: myLang });
       }

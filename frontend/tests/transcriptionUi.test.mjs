@@ -191,15 +191,35 @@ test("overlay: badge and notice while running; reconnecting, banner and hint onl
   assert.doesNotMatch(p, /Turn on translation/);
 });
 
-test("subtitles: lighter style for unclear text, machine-translated note, nothing when empty", () => {
+test("subtitles: lighter style for unclear text, nothing when empty, no machine note for a sentence that was not translated", () => {
   const O = mods.overlay.default;
   const plain = render(h(O, { state: { ...baseState, subtitle: { text: "Hello there", final: true, lighter: false } }, actions, role: "patient" }));
   assert.match(plain, /Hello there/);
-  assert.match(plain, /Machine-translated, may contain errors/);
+  assert.doesNotMatch(plain, /Machine-translated/, "the speaker's own words in my language are not a machine translation");
   assert.doesNotMatch(plain, /hc-tr__subtitle--lighter/);
   const light = render(h(O, { state: { ...baseState, subtitle: { text: "maybe", final: true, lighter: true } }, actions, role: "patient" }));
   assert.match(light, /hc-tr__subtitle--lighter/);
   assert.doesNotMatch(render(h(O, { state: baseState, actions, role: "patient" })), /hc-tr__subtitles/);
+});
+
+test("subtitles: a translated sentence shows the original small on top, the translation larger below, and the machine-translated badge", () => {
+  const S = mods.overlay.Subtitles;
+  const html = render(h(S, { subtitle: { id: "t", text: "I have a headache", original: "मुझे सिरदर्द है", translated: true, final: true } }));
+  const original = html.indexOf("hc-tr__subtitle-original");
+  const translation = html.indexOf('class="hc-tr__subtitle ');
+  assert.ok(original > -1 && translation > original, "the original comes first");
+  assert.match(html, /मुझे सिरदर्द है/);
+  assert.match(html, /I have a headache/);
+  assert.match(html, /Machine-translated, may contain errors/);
+  // not translated, or nothing to show above: just the text
+  assert.doesNotMatch(render(h(S, { subtitle: { id: "u", text: "Hello", original: "Hello", translated: false, final: true } })), /hc-tr__subtitle-original|Machine-translated/);
+  assert.doesNotMatch(render(h(S, { subtitle: { id: "v", text: "Same", original: "Same", translated: true, final: true } })), /hc-tr__subtitle-original/);
+});
+
+test("the notice at the start of the call also says that a translation is made by a machine and may contain errors", () => {
+  const html = render(h(mods.overlay.TranscribingNotice, { onDismiss() {} }));
+  assert.match(html, /This call is being transcribed\./);
+  assert.match(html, /made by a machine and may contain errors/);
 });
 
 test("the unavailable phase still shows the badge and the reconnect pill", () => {

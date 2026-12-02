@@ -6,6 +6,7 @@ export const REAL_VOICE_HELP = "You hear the other person's own voice. No subtit
 export const MACHINE_TRANSLATED = "Machine-translated, may contain errors";
 export const NOTICE_LINE_1 = "This call is being transcribed.";
 export const NOTICE_LINE_2 = "Please keep the call in a quiet place. Other voices nearby may be transcribed.";
+export const NOTICE_LINE_3 = "If you turn translation on, it is made by a machine and may contain errors.";
 export const RECONNECTING_TEXT = "Subtitles unavailable, reconnecting…";
 export const LANGUAGE_HELP = "Choose the language you want to HEAR. If you also choose the language you speak, recognition is more accurate.";
 export const DIDNT_CATCH_TEXT = "Didn't catch that - please ask them to repeat";
