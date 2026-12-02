@@ -2,6 +2,7 @@
 //                                    npm run test:calls -- --quick  (without the long Playwright suite)
 //                                    npm run test:calls -- --list   (only show what would run)
 //                                    npm run test:calls -- --only=Playwright   (one group)
+//                                    npm run test:smoke             (about 10-15 min: one test each for join, refresh, reconnect, camera deny, transcript)
 // Everything uses in-memory or throwaway local databases. Needs: dependencies installed in backend/, frontend/ and e2e/, Chromium,
 // and (for the Playwright suite) mongod on PATH or in MONGOD_BIN, with ports 5000, 5173 and 27018 free. A long run: stay on power.
 import crypto from "node:crypto";
@@ -56,6 +57,25 @@ const GROUPS = [
   },
 ];
 
+// The quick set for every commit (--smoke): one existing test each, chosen from the suites above.
+const SMOKE = [
+  {
+    name: "smoke: Playwright (appointment join, direct join, refresh, socket reconnect, camera deny + Retry)",
+    cwd: "e2e",
+    files: ["playwright.config.js"],
+    command: () => [
+      process.execPath, path.join("node_modules", "@playwright", "test", "cli.js"), "test",
+      "--grep", "(1 normal join — both sides see AND hear|j1: WhatsApp in-app browser UA|e1: doctor refreshes the page mid-call|2 patient offline 5s then back online|patient denies camera/mic: joins receive-only, doctor sees it joined)",
+    ],
+  },
+  {
+    name: "smoke: transcription in a real browser",
+    cwd: "frontend",
+    files: ["tests/e2e/videoCall/videoCall.e2e.test.mjs"],
+    command: (files) => node("--test-timeout=300000", "--test-name-pattern=video call connects: transcription flags ON", ...files),
+  },
+];
+
 // Per-run secrets and dummy settings for the throwaway stack (a checkout has no backend/.env, and the backend will not start
 // without these); nothing is written to disk, and a value already set is left alone. No real service is configured.
 const env = { ...process.env };
@@ -77,7 +97,7 @@ for (const key of ["MONGODB_URI", "DATABASE_URL"]) delete env[key];
 // --only=<text> runs just the groups whose name contains the text, e.g. --only=Playwright
 const only = [...args].find((a) => a.startsWith("--only="))?.slice(7).toLowerCase();
 const results = [];
-for (const group of GROUPS) {
+for (const group of args.has("--smoke") ? SMOKE : GROUPS) {
   if (only && !group.name.toLowerCase().includes(only)) continue;
   const missing = group.files.filter((file) => !fs.existsSync(path.join(root, group.cwd, file)));
   if (missing.length) {

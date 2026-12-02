@@ -1,3 +1,4 @@
+import { stopRespawnedBackend } from "./helpers/resilience.js";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -31,6 +32,8 @@ let webServer;
 // checks ports and creates the temp DB dir.
 const isMainProcess = process.env.TEST_WORKER_INDEX === undefined;
 if (!staging && isMainProcess) {
+  // A backend left by a restart test of an earlier run that crashed (its pid is on file): stop it before the port check.
+  stopRespawnedBackend();
   // Fail fast instead of silently reusing a dev server that is wired to a
   // shared/real database — the local stack must be the one WE start.
   for (const [name, port] of Object.entries(LOCAL_PORTS)) {
