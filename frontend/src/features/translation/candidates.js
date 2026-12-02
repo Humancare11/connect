@@ -14,7 +14,7 @@
 //      there are 10
 //
 // Only locales Azure can really listen for (STT_LOCALES) are ever returned.
-import { STT_LOCALES, languageBase } from "./languages.js";
+import { STT_LOCALES, LANGUAGE_LIST, languageBase } from "./languages.js";
 
 export const MAX_CANDIDATES = 5;
 
@@ -50,7 +50,10 @@ export const FILLERS = [
   "ml-IN", "pa-IN", "ur-IN", "it-IT", "ja-JP", "ko-KR", "tr-TR", "vi-VN", "pl-PL", "id-ID", "fil-PH",
 ];
 
-const supported = (locale) => STT_LOCALES.has(locale);
+// A locale is listened for only if Azure can recognise it AND its language is switched on (TRANSCRIPT_LANGUAGES): with only a few
+// languages on, the detection list is just those, which also makes the detection more certain.
+const enabledBases = () => new Set(LANGUAGE_LIST.map((l) => languageBase(l.code)));
+const supported = (locale) => STT_LOCALES.has(locale) && enabledBases().has(languageBase(locale));
 
 function defaultLocaleForBase(base) {
   if (DEFAULT_LOCALE[base] && supported(DEFAULT_LOCALE[base])) return DEFAULT_LOCALE[base];

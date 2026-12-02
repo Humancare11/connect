@@ -698,3 +698,33 @@ test("a translated subtitle carries what was said and says it is translated; a s
   assert.equal(own.text, "Guten Tag");
   assert.equal(own.translated, false, "their own words in my language are not a machine translation");
 });
+
+// ------------------------------------------------------------------------------------------------------------------ launch languages
+// English, Hindi and Spanish, every pair, both ways: what I say reaches the other person translated into what they chose, and what the
+// other person says reaches me as a subtitle and a voice in what I chose.
+const LAUNCH_SPEECH = { en: "en-IN", hi: "hi-IN", es: "es-ES" };
+const LAUNCH_VOICE = { en: "en-US", hi: "hi-IN", es: "es-ES" }; // the start of the neural voice name
+for (const speaker of ["en", "hi", "es"]) {
+  for (const listener of ["en", "hi", "es"]) {
+    if (speaker === listener) continue;
+    test(`launch languages: ${speaker} speaks, ${listener} listens (both ends)`, async () => {
+      // my end: I speak `speaker`, the other person chose `listener`
+      const mine = await running();
+      mine.engine.setSpeakLanguage(speaker);
+      mine.socket.receive("lang-changed", { appointmentId: APPT, lang: listener, from: "doctor" });
+      if (listener !== "en") assert.ok(mine.rec().added.includes(listener), `${listener} is added to the running recognizer`);
+      say(mine, "hello", { en: "hello", [listener]: `in ${listener}` }, { lang: LAUNCH_SPEECH[speaker], conf: 0.95 });
+      assert.equal(mine.sent("caption").at(-1).tr[listener], `in ${listener}`, "the translation into their language is sent");
+
+      // their end: I read `listener`, the other person speaks `speaker`
+      const theirs = await running();
+      theirs.engine.setReadLanguage(listener);
+      theirs.socket.receive("caption", { appointmentId: APPT, id: "k1", from: "doctor", final: true, text: "hello", srcLang: LAUNCH_SPEECH[speaker], conf: 0.95, tr: { en: "hello", [listener]: `in ${listener}` }, at: Date.now() });
+      await settle();
+      assert.equal(theirs.engine.getState().subtitle.text, `in ${listener}`);
+      const synth = theirs.sdk.log.synths[0];
+      assert.ok(synth && synth.requests.length === 1, "the translated voice was made");
+      assert.match(synth.requests[0], new RegExp(`voice name='${LAUNCH_VOICE[listener]}`));
+    });
+  }
+}

@@ -95,15 +95,15 @@ describe("GET /api/transcription/config", () => {
     const get = await start({ enabled: false });
     const r = await get(someone());
     assert.equal(r.status, 200);
-    assert.deepEqual(r.body, { enabled: false, mode: "notice", noticeVersion: "v1", confidence: { unclearBelow: 0.4, lowBelow: 0.7 }, speed: { segmentationSilenceMs: 600 } });
+    assert.deepEqual(r.body, { enabled: false, mode: "notice", noticeVersion: "v1", confidence: { unclearBelow: 0.4, lowBelow: 0.7 }, speed: { segmentationSilenceMs: 600 }, languages: ["en", "hi", "es"] });
     assert.equal(r.headers.get("cache-control"), "no-store");
   });
 
   test("flag on, and the mode: shown exactly", async () => {
     const on = await start({ enabled: true });
-    assert.deepEqual((await on(someone())).body, { enabled: true, mode: "notice", noticeVersion: "v1", confidence: { unclearBelow: 0.4, lowBelow: 0.7 }, speed: { segmentationSilenceMs: 600 } });
+    assert.deepEqual((await on(someone())).body, { enabled: true, mode: "notice", noticeVersion: "v1", confidence: { unclearBelow: 0.4, lowBelow: 0.7 }, speed: { segmentationSilenceMs: 600 }, languages: ["en", "hi", "es"] });
     const consent = await start({ enabled: true, mode: "consent" });
-    assert.deepEqual((await consent(someone("doctor"))).body, { enabled: true, mode: "consent", noticeVersion: "v1", confidence: { unclearBelow: 0.4, lowBelow: 0.7 }, speed: { segmentationSilenceMs: 600 } });
+    assert.deepEqual((await consent(someone("doctor"))).body, { enabled: true, mode: "consent", noticeVersion: "v1", confidence: { unclearBelow: 0.4, lowBelow: 0.7 }, speed: { segmentationSilenceMs: 600 }, languages: ["en", "hi", "es"] });
   });
 
   test("the thresholds are the ones the server uses to tag saved lines, including a custom pair from the environment", async () => {
@@ -128,13 +128,13 @@ describe("GET /api/transcription/config", () => {
     assert.equal((await get()).status, 401);
   });
 
-  test("the answer has exactly four fields and never carries the Azure key, a token or any other setting", async () => {
+  test("the answer has exactly these six fields and never carries the Azure key, a token or any other setting", async () => {
     const saved = { k: process.env.AZURE_SPEECH_KEY, m: process.env.SPEECH_TOKEN_MAX_PER_APPOINTMENT };
     process.env.AZURE_SPEECH_KEY = KEY;
     process.env.SPEECH_TOKEN_MAX_PER_APPOINTMENT = "7";
     try {
       const r = await (await start({ enabled: true }))(someone());
-      assert.deepEqual(Object.keys(r.body).sort(), ["confidence", "enabled", "mode", "noticeVersion", "speed"]);
+      assert.deepEqual(Object.keys(r.body).sort(), ["confidence", "enabled", "languages", "mode", "noticeVersion", "speed"]);
       assert.equal(JSON.stringify(r.body).includes(KEY), false);
     } finally {
       for (const [name, v] of [["AZURE_SPEECH_KEY", saved.k], ["SPEECH_TOKEN_MAX_PER_APPOINTMENT", saved.m]]) if (v === undefined) delete process.env[name]; else process.env[name] = v;

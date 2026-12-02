@@ -867,8 +867,10 @@ const SOCKET_LIMITERS = [
 // TRANSCRIPTION_ENABLED=true; nothing in it logs a payload.
 const { createCaptionHandlers } = require("./utils/speech/captionRelay");
 const { isTranscriptionEnabled: isLiveTranscriptEnabled } = require("./utils/speech/config");
+const { getEnabledLanguageSet } = require("./utils/speech/languages");
 const captionHandlers = createCaptionHandlers({
   isEnabled: isLiveTranscriptEnabled,
+  getLanguages: () => getEnabledLanguageSet(),
   isInRoom: (socket, appointmentId) => isSocketInAppointmentRoom(socket, appointmentId),
   getSenderRole: (socket) => socketUsers.get(socket.id)?.role || socket.userRole,
   allowLang: (socketId) => langChangedLimiter.allow(socketId),

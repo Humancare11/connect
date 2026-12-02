@@ -7,13 +7,28 @@ export const UNSUPPORTED_SPEECH_NOTE = "Patient's speech in this language cannot
 
 const RTL = new Set(["ar", "he", "fa", "ur", "ps", "prs", "ku"]);
 
-export const LANGUAGE_LIST = Object.freeze(
+// Everything Azure supports, with its speech locale and voice (the table). Which of them are SWITCHED ON is a server setting
+// (TRANSCRIPT_LANGUAGES, sent in /api/transcription/config): see setEnabledLanguages().
+export const ALL_LANGUAGES = Object.freeze(
   LANGUAGES.map(([code, name, nativeName, locale, voice]) =>
     Object.freeze({ code, name, nativeName, locale, voice, canTranscribe: Boolean(locale), hasVoice: Boolean(voice), rtl: RTL.has(code) })
   )
 );
 
-const BY_CODE = new Map(LANGUAGE_LIST.map((l) => [l.code.toLowerCase(), l]));
+// The languages that are switched on: what the LANGUAGE panel lists and what the engine accepts. Until the server says otherwise it is
+// everything in the table (so an old server, or a test, behaves as before).
+export let LANGUAGE_LIST = ALL_LANGUAGES;
+let BY_CODE = new Map(LANGUAGE_LIST.map((l) => [l.code.toLowerCase(), l]));
+
+// codes: the server's list (any case). null / undefined / not a usable list = everything. Codes the table does not know are ignored; if
+// none are known, everything stays on (a typo in the setting must not switch the feature's languages off).
+export function setEnabledLanguages(codes) {
+  const wanted = Array.isArray(codes) ? new Set(codes.filter((c) => typeof c === "string").map((c) => c.trim().toLowerCase())) : null;
+  const list = wanted ? ALL_LANGUAGES.filter((l) => wanted.has(l.code.toLowerCase())) : [];
+  LANGUAGE_LIST = list.length ? Object.freeze(list) : ALL_LANGUAGES;
+  BY_CODE = new Map(LANGUAGE_LIST.map((l) => [l.code.toLowerCase(), l]));
+  return LANGUAGE_LIST;
+}
 
 export function getLanguage(code) {
   return typeof code === "string" ? BY_CODE.get(code.toLowerCase()) || null : null;

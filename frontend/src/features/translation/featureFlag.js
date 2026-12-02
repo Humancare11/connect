@@ -23,6 +23,7 @@ export const INACTIVE = Object.freeze({
   noticeVersion: DEFAULT_NOTICE_VERSION,
   thresholds: DEFAULT_THRESHOLDS,
   segmentationSilenceMs: null,
+  languages: null, // null = every language in the table
 });
 
 // import.meta.env only exists inside Vite; tests pass their own env.
@@ -51,6 +52,10 @@ export function normalizeServerConfig(data) {
     thresholds: normalizeThresholds(data.confidence),
     // how much silence ends a sentence (ms); null = leave the Azure default
     segmentationSilenceMs: Number.isInteger(silence) && silence >= 200 && silence <= 3000 ? silence : null,
+    // the language codes switched on (TRANSCRIPT_LANGUAGES); anything else = null (leave all on)
+    languages: Array.isArray(data.languages)
+      ? data.languages.filter((c) => typeof c === "string" && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$/.test(c)).slice(0, 60)
+      : null,
   };
 }
 

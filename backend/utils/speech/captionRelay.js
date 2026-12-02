@@ -40,13 +40,15 @@ function parseAppointmentId(value) {
   return typeof value === "string" && value.length > 0 && value.length <= MAX_ID_LENGTH ? value : null;
 }
 
+// allowed: a Set of lower-case language codes the feature is switched on for (null = no limit, for tests and old callers)
 // -> { ok: true, appointmentId, lang } or { ok: false }
-function parseLangChanged(payload) {
+function parseLangChanged(payload, allowed = null) {
   if (!isObject(payload) || Object.keys(payload).length > MAX_PAYLOAD_KEYS) return { ok: false };
   const appointmentId = parseAppointmentId(payload.appointmentId);
   if (!appointmentId) return { ok: false };
   const lang = payload.lang;
   if (lang !== "none" && !(typeof lang === "string" && LANG_CODE.test(lang))) return { ok: false };
+  if (lang !== "none" && allowed && !allowed.has(lang.toLowerCase())) return { ok: false };
   return { ok: true, appointmentId, lang };
 }
 
@@ -59,7 +61,8 @@ function parseStatus(payload) {
 }
 
 // -> { ok: true, appointmentId, caption } or { ok: false, reason }
-function parseCaption(payload) {
+// Translations into a language that is not switched on are simply not relayed.
+function parseCaption(payload, allowed = null) {
   if (!isObject(payload) || Object.keys(payload).length > MAX_PAYLOAD_KEYS) return { ok: false, reason: "invalid_payload" };
   const appointmentId = parseAppointmentId(payload.appointmentId);
   if (!appointmentId) return { ok: false, reason: "invalid_payload" };
@@ -82,6 +85,7 @@ function parseCaption(payload) {
       if (typeof value === "string" && value.trim() === "") continue; // an empty translation is simply not relayed
       const t = cleanCaptionText(value);
       if (!t) return { ok: false, reason: "invalid_payload" };
+      if (allowed && !allowed.has(code.toLowerCase())) continue;
       tr[code.toLowerCase()] = t;
     }
   }
@@ -99,12 +103,12 @@ function parseCaption(payload) {
 //   relay(socket, appointmentId, event, payload)  deliver to the OTHER people in the room
 //   reject(socket, event, code)       tell the sender, logging only the event name and the code
 //   now()                             clock for the delivery time stamp
-function createCaptionHandlers({ isEnabled, isInRoom, getSenderRole, allowLang, allowCaption, allowStatus = allowLang, relay, reject, now = () => Date.now() }) {
+function createCaptionHandlers({ isEnabled, isInRoom, getSenderRole, allowLang, allowCaption, allowStatus = allowLang, relay, reject, getLanguages = () => null, now = () => Date.now() }) {
   const speakerOf = (role) => (role === "doctor" ? "doctor" : role === "user" ? "patient" : null);
 
   function onLangChanged(socket, payload) {
     if (!isEnabled()) return;
-    const parsed = parseLangChanged(payload);
+    const parsed = parseLangChanged(payload, getLanguages());
     if (!parsed.ok) return reject(socket, "lang-changed", "invalid_payload");
     if (!isInRoom(socket, parsed.appointmentId)) return reject(socket, "lang-changed", "not_in_room");
     const from = speakerOf(getSenderRole(socket));
@@ -128,7 +132,7 @@ function createCaptionHandlers({ isEnabled, isInRoom, getSenderRole, allowLang, 
 
   function onCaption(socket, payload) {
     if (!isEnabled()) return;
-    const parsed = parseCaption(payload);
+    const parsed = parseCaption(payload, getLanguages());
     if (!parsed.ok) return reject(socket, "caption", parsed.reason);
     if (!isInRoom(socket, parsed.appointmentId)) return reject(socket, "caption", "not_in_room");
     const from = speakerOf(getSenderRole(socket));

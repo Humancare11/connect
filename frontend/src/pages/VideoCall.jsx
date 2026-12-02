@@ -7,6 +7,7 @@ import api, { getUserAuthToken } from "../api";
 import CallMoreMenu from "../components/CallMoreMenu";
 import { useTranscriptionEngine } from "../features/translation/useTranscription";
 import { createCloseTransport } from "../features/translation/closeTransport";
+import { setEnabledLanguages } from "../features/translation/languages";
 import { loadTranscriptionConfig } from "../features/translation/featureFlag";
 import { profileCountryCode } from "../features/translation/candidates";
 import { TranscriptButtons, TranscriptionLayer, TranscriptionPanels } from "../features/translation/CallScreenParts";
@@ -510,7 +511,9 @@ export default function VideoCall() {
     if (!appt) return undefined;
     let cancelled = false;
     loadTranscriptionConfig({ http: trHttp }).then((c) => {
-      if (!cancelled) setTrConfig(c.active ? c : null);
+      if (cancelled) return;
+      if (c.active) setEnabledLanguages(c.languages); // the languages the server switched on, before the engine exists
+      setTrConfig(c.active ? c : null);
     });
     return () => {
       cancelled = true;

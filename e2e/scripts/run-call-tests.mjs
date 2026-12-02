@@ -25,7 +25,7 @@ const GROUPS = [
     cwd: "frontend",
     files: [
       ...names("src/utils", ["adaptiveVideo", "callRoute", "callStatsSample", "directPinRunner", "doctorIceRestart", "iceRecoveryBudget", "keepLiveCall", "localMediaRecovery", "negotiationRules", "precallCheck", "remoteVideoWatch", "retryBackoff", "roomDenyRetry", "rtcIceConfig", "signalingGate", "slowConnectNotice", "socketLiveness"], ".test.mjs"),
-      ...names("tests", ["transcriptionAudio", "transcriptionCallScreenWiring", "transcriptionCloseTransport", "transcriptionEngine", "transcriptionFlag", "transcriptionLanguages", "transcriptionListenerOnly", "transcriptionOneVoice", "transcriptionRecognizer", "transcriptionRetry", "transcriptionSafetyNet", "transcriptionStickyLanguage", "transcriptionSubtitlesListenerOnly", "transcriptionUi", "transcriptionViewer", "transcriptionWorklet"], ".test.mjs"),
+      ...names("tests", ["transcriptionAudio", "transcriptionCallScreenWiring", "transcriptionCloseTransport", "transcriptionEngine", "transcriptionFlag", "transcriptionLanguages", "transcriptionLaunchLanguages", "transcriptionListenerOnly", "transcriptionOneVoice", "transcriptionRecognizer", "transcriptionRetry", "transcriptionSafetyNet", "transcriptionStickyLanguage", "transcriptionSubtitlesListenerOnly", "transcriptionUi", "transcriptionViewer", "transcriptionWorklet"], ".test.mjs"),
       "src/features/call/core/callClock.test.mjs",
     ],
     command: (files) => node(...files),
@@ -33,7 +33,7 @@ const GROUPS = [
   {
     name: "backend call unit tests",
     cwd: "backend",
-    files: names("tests", ["appointmentRoomAccess", "appointmentRoomState", "callReportRecorder", "callRouteReport", "callStats", "captionRelay", "directCallAlerts", "directPinAttemptLimiter", "directPinCrypto", "directSessionToken", "inputGuards", "precallChecks", "presenceDown", "roomDenyReason", "socketErrorGuard", "socketInputValidation"], ".test.js"),
+    files: names("tests", ["appointmentRoomAccess", "appointmentRoomState", "callReportRecorder", "callRouteReport", "callStats", "captionRelay", "directCallAlerts", "directPinAttemptLimiter", "directPinCrypto", "directSessionToken", "inputGuards", "precallChecks", "presenceDown", "roomDenyReason", "socketErrorGuard", "socketInputValidation", "transcriptionConfig", "transcriptionLanguages"], ".test.js"),
     command: (files) => node("--test-concurrency=3", "--test-timeout=600000", ...files),
   },
   {
