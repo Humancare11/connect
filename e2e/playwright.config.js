@@ -97,6 +97,7 @@ export default defineConfig({
   testDir: "./tests",
   outputDir: "test-results/.pw",
   globalSetup: "./global-setup.js",
+  globalTeardown: "./global-teardown.js",
   // One appointment / one doctor / one patient are shared, so tests must not
   // overlap.
   fullyParallel: false,

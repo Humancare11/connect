@@ -2,6 +2,7 @@
 // the TEST browser or on the throwaway local backend/TURN processes - nothing
 // in the app is modified.
 import fs from "node:fs";
+import os from "node:os";
 import { spawn, execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -201,6 +202,26 @@ export async function killBackend() {
   }
 }
 
+const RESPAWNED_PID_FILE = path.join(os.tmpdir(), "hcc-e2e-respawned-backend.pid");
+
+// Stops the backend a test started (and any left by a run that crashed), and only that one: the pid comes from our own file.
+export function stopRespawnedBackend() {
+  let pid;
+  try {
+    pid = Number(fs.readFileSync(RESPAWNED_PID_FILE, "utf8"));
+    fs.rmSync(RESPAWNED_PID_FILE, { force: true });
+  } catch {
+    return;
+  }
+  // only if that pid is still what listens on the backend port (a stale file must never stop an unrelated process)
+  if (!pid || listeningPid(LOCAL_PORTS.backend) !== pid) return;
+  try {
+    execFileSync("taskkill", ["/PID", String(pid), "/F", "/T"], { stdio: "ignore" });
+  } catch {
+    /* already gone */
+  }
+}
+
 export async function startBackend() {
   respawned = spawn(process.execPath, ["server.js"], {
     cwd: BACKEND_DIR,
@@ -221,6 +242,8 @@ export async function startBackend() {
     detached: true,
   });
   respawned.unref();
+  // remember it, so the end of the run (global-teardown.js) can stop it: it is detached and would otherwise be left on the port
+  fs.writeFileSync(RESPAWNED_PID_FILE, String(respawned.pid));
   const deadline = Date.now() + 90_000;
   while (Date.now() < deadline) {
     if ((await httpStatus(`http://127.0.0.1:${LOCAL_PORTS.backend}/api/rtc/ice-servers`)) === 401) return;
