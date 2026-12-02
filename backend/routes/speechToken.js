@@ -5,7 +5,8 @@ const { speechTokenLimiter } = require("../middleware/rateLimiters");
 const { decideAppointmentAccess } = require("../utils/appointmentRoomAccess");
 const { resolveParticipantAccess, hintFrom } = require("../utils/participantIdentity");
 const { recordSecurityEvent } = require("../utils/securityMonitor");
-const { isTranscriptionEnabled, getMaxTokensPerAppointment } = require("../utils/speech/config");
+const { isTranscriptionEnabled, getMaxTokensPerAppointment, getTranscriptMode } = require("../utils/speech/config");
+const { consentAllowsTranscription } = require("../utils/speech/transcriptNotice");
 const { createSpeechTokenService, SpeechTokenError } = require("../utils/speech/speechTokenService");
 
 // GET /api/speech-token?appointmentId=<id>
@@ -31,6 +32,8 @@ function createSpeechTokenRouter({
   decideAccess = decideAppointmentAccess,
   isEnabled = isTranscriptionEnabled,
   maxPerAppointment = getMaxTokensPerAppointment,
+  mode = getTranscriptMode,
+  consentAllows = consentAllowsTranscription,
 } = {}) {
   const router = express.Router();
 
@@ -63,6 +66,18 @@ function createSpeechTokenRouter({
         });
       }
       return res.status(status).json({ msg, code: access.reason });
+    }
+
+    // consent mode: no token (so nothing can reach Azure) until both people have said yes and neither has turned it off since
+    if (mode() === "consent") {
+      let agreed = false;
+      try {
+        agreed = await consentAllows({ kind: access.kind, appointmentId, current: true });
+      } catch (err) {
+        console.error("[speech-token] could not check consent:", err?.name || "error");
+        return res.status(503).json({ msg: DENIED.server_error[1], code: "server_error" });
+      }
+      if (!agreed) return res.status(403).json({ msg: "Both people must agree to the live translation first.", code: "consent_required" });
     }
 
     if (!service.allowForAppointment(appointmentId, userId, maxPerAppointment())) {

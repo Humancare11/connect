@@ -84,7 +84,7 @@ describe("transcript routes", () => {
     if (trustProxy !== undefined) app.set("trust proxy", trustProxy);
     app.use(express.json());
     app.use(cookieParser());
-    app.use("/api/appointments/:id", createAppointmentTranscriptRouter({ auth: fakeAuth, noticeLimiter: pass, writeLimiter, readLimiter, isEnabled: () => enabled, now, ...(lateUploadMinutes ? { lateUploadMinutes } : {}) }));
+    app.use("/api/appointments/:id", createAppointmentTranscriptRouter({ mode: () => "notice", auth: fakeAuth, noticeLimiter: pass, writeLimiter, readLimiter, isEnabled: () => enabled, now, ...(lateUploadMinutes ? { lateUploadMinutes } : {}) }));
     const server = await new Promise((resolve) => { const s = http.createServer(app).listen(0, "127.0.0.1", () => resolve(s)); });
     servers.push(server);
     const base = `http://127.0.0.1:${server.address().port}`;
@@ -378,7 +378,7 @@ describe("transcript routes", () => {
     await post(b._id, { user: patient(), body: { items: [1, 2, 3, 4, 5].map((n) => line(n, { ageMs: 10000 - n })) } });
     const app = express(); // limit goes in the query string
     app.use(express.json());
-    app.use("/api/appointments/:id", createAppointmentTranscriptRouter({ auth: fakeAuth, noticeLimiter: pass, writeLimiter: pass, readLimiter: pass, isEnabled: () => true, now: () => T0 }));
+    app.use("/api/appointments/:id", createAppointmentTranscriptRouter({ mode: () => "notice", auth: fakeAuth, noticeLimiter: pass, writeLimiter: pass, readLimiter: pass, isEnabled: () => true, now: () => T0 }));
     const server = await new Promise((resolve) => { const s = http.createServer(app).listen(0, "127.0.0.1", () => resolve(s)); });
     servers.push(server);
     const q = async (qs) => (await fetch(`http://127.0.0.1:${server.address().port}/api/appointments/${b._id}/transcript${qs}`, { headers: { "x-test-user": JSON.stringify(doctor()) } })).json();

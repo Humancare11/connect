@@ -42,11 +42,11 @@ describe("TRANSCRIPT_SEGMENTATION_SILENCE_MS", () => {
 });
 
 describe("TRANSCRIPT_MODE", () => {
-  test("notice is the default; consent only when asked for exactly; anything else is treated as notice (it never claims consent that is not there)", () => {
+  test("consent (opt-in per call) is the default; notice only when asked for exactly; anything else is treated as consent (the safe side)", () => {
     const mode = (v) => config.getTranscriptMode(v === undefined ? {} : { TRANSCRIPT_MODE: v });
-    assert.equal(mode(undefined), "notice");
-    assert.equal(mode(""), "notice");
-    assert.equal(mode("   "), "notice");
+    assert.equal(mode(undefined), "consent");
+    assert.equal(mode(""), "consent");
+    assert.equal(mode("   "), "consent");
     assert.equal(mode("notice"), "notice");
     assert.equal(mode(" NOTICE "), "notice");
     assert.equal(mode("consent"), "consent");
@@ -56,9 +56,9 @@ describe("TRANSCRIPT_MODE", () => {
     const real = console.warn;
     console.warn = (...a) => warnings.push(a.join(" "));
     try {
-      assert.equal(mode("concent"), "notice");
-      assert.equal(mode("yes"), "notice");
-      assert.equal(mode("<script>"), "notice");
+      assert.equal(mode("concent"), "consent");
+      assert.equal(mode("yes"), "consent");
+      assert.equal(mode("<script>"), "consent");
     } finally {
       console.warn = real;
     }
@@ -265,12 +265,16 @@ describe("the mode in force is stored with the notice and with every saved row",
       }
     });
 
-    test(`every saved row (${kind}) carries the mode it was saved under, and the transcript view shows it; nothing is blocked in either mode`, async () => {
+    test(`every saved row (${kind}) carries the mode it was saved under, and the transcript view shows it; notice mode blocks nothing, consent mode waits for both people`, async () => {
       const b = await make(kind);
       const notice = await start("notice");
       const consent = await start("consent");
       assert.equal((await notice("POST", `/${b._id}/transcript`, patient(), { items: [line] })).body.accepted, 1);
-      assert.equal((await consent("POST", `/${b._id}/transcript`, patient(), { items: [{ ...line, clientId: "line-00002" }] })).body.accepted, 1, "consent mode blocks nothing yet");
+      const early = await consent("POST", `/${b._id}/transcript`, patient(), { items: [{ ...line, clientId: "line-00002" }] });
+      assert.equal(early.status, 403, "consent mode: nothing is saved before both people have said yes");
+      assert.equal(early.body.code, "consent_required");
+      for (const who of [patient(), doctor()]) await consent("POST", `/${b._id}/transcript-notice`, who, { consent: "accepted", version: "consent-v0-placeholder" });
+      assert.equal((await consent("POST", `/${b._id}/transcript`, patient(), { items: [{ ...line, clientId: "line-00002" }] })).body.accepted, 1, "after both said yes it is saved");
       const rows = await TranscriptSegment.find({ appointmentId: b._id }).sort({ clientId: 1 }).lean();
       assert.deepEqual(rows.map((r) => r.captureMode), ["notice", "consent"]);
       const view = await notice("GET", `/${b._id}/transcript`, doctor());

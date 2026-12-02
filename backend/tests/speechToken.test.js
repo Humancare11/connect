@@ -217,7 +217,7 @@ describe("GET /api/speech-token", () => {
     const service = createSpeechTokenService({ fetchFn, getConfig });
     const app = express();
     app.use(cookieParser());
-    app.use("/api/speech-token", createSpeechTokenRouter({ auth: fakeAuth, limiter, service, isEnabled: () => enabled, maxPerAppointment: max }));
+    app.use("/api/speech-token", createSpeechTokenRouter({ mode: () => "notice", auth: fakeAuth, limiter, service, isEnabled: () => enabled, maxPerAppointment: max }));
     const server = await new Promise((resolve) => { const s = http.createServer(app).listen(0, "127.0.0.1", () => resolve(s)); });
     servers.push(server);
     const base = `http://127.0.0.1:${server.address().port}`;
@@ -388,6 +388,7 @@ describe("multi-login browser (doctor cookie + another patient's cookie)", () =>
     const app = express();
     app.use(cookieParser());
     app.use("/api/speech-token", createSpeechTokenRouter({
+      mode: () => "notice",
       auth: verifyToken,
       limiter: (q, s, n) => n(),
       service: createSpeechTokenService({ fetchFn: fakeFetch(), getConfig: goodConfig }),

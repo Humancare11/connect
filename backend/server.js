@@ -821,7 +821,7 @@ const signalingErrorLimiter = makeSocketLimiter({ windowMs: 1000, max: 3 });
 // Live transcription refusals have their own limit, so a burst of refused
 // captions can never use up the replies that explain a wedged call.
 const transcriptionErrorLimiter = makeSocketLimiter({ windowMs: 1000, max: 3 });
-const TRANSCRIPTION_EVENTS = new Set(["caption", "lang-changed", "tr-status"]);
+const TRANSCRIPTION_EVENTS = new Set(["caption", "lang-changed", "tr-status", "tr-consent"]);
 function rejectSignal(socket, event, code) {
   console.warn("[socket] signaling event rejected", { event, code, socketId: socket.id });
   const limiter = TRANSCRIPTION_EVENTS.has(event) ? transcriptionErrorLimiter : signalingErrorLimiter;
@@ -2672,6 +2672,7 @@ io.on("connection", (socket) => {
   socket.on("lang-changed", (payload) => captionHandlers.onLangChanged(socket, payload));
   socket.on("caption", (payload) => captionHandlers.onCaption(socket, payload));
   socket.on("tr-status", (payload) => captionHandlers.onStatus(socket, payload));
+  socket.on("tr-consent", (payload) => captionHandlers.onConsent(socket, payload));
 
   // Asks the other participant to tear down and rebuild its own
   // RTCPeerConnection. In an appointment call the patient is the sole offerer,

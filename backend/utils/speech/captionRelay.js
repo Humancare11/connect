@@ -52,6 +52,17 @@ function parseLangChanged(payload, allowed = null) {
   return { ok: true, appointmentId, lang };
 }
 
+const CONSENT_ANSWERS = new Set(["yes", "no", "pending"]);
+
+// "I agree" / "I do not" / "I have not answered yet": what each person tells the other about the translation and transcript.
+// -> { ok: true, appointmentId, answer } or { ok: false }
+function parseConsent(payload) {
+  if (!isObject(payload) || Object.keys(payload).length > MAX_PAYLOAD_KEYS) return { ok: false };
+  const appointmentId = parseAppointmentId(payload.appointmentId);
+  if (!appointmentId || typeof payload.answer !== "string" || !CONSENT_ANSWERS.has(payload.answer)) return { ok: false };
+  return { ok: true, appointmentId, answer: payload.answer };
+}
+
 // -> { ok: true, appointmentId, status } or { ok: false }
 function parseStatus(payload) {
   if (!isObject(payload) || Object.keys(payload).length > MAX_PAYLOAD_KEYS) return { ok: false };
@@ -130,6 +141,18 @@ function createCaptionHandlers({ isEnabled, isInRoom, getSenderRole, allowLang, 
     return undefined;
   }
 
+  function onConsent(socket, payload) {
+    if (!isEnabled()) return;
+    const parsed = parseConsent(payload);
+    if (!parsed.ok) return reject(socket, "tr-consent", "invalid_payload");
+    if (!isInRoom(socket, parsed.appointmentId)) return reject(socket, "tr-consent", "not_in_room");
+    const from = speakerOf(getSenderRole(socket));
+    if (!from) return reject(socket, "tr-consent", "not_allowed");
+    if (!allowStatus(socket.id)) return reject(socket, "tr-consent", "rate_limited");
+    relay(socket, parsed.appointmentId, "tr-consent", { appointmentId: parsed.appointmentId, answer: parsed.answer, from });
+    return undefined;
+  }
+
   function onCaption(socket, payload) {
     if (!isEnabled()) return;
     const parsed = parseCaption(payload, getLanguages());
@@ -142,7 +165,7 @@ function createCaptionHandlers({ isEnabled, isInRoom, getSenderRole, allowLang, 
     return undefined;
   }
 
-  return { onLangChanged, onCaption, onStatus };
+  return { onLangChanged, onCaption, onStatus, onConsent };
 }
 
 module.exports = {
@@ -153,6 +176,7 @@ module.exports = {
   parseLangChanged,
   parseCaption,
   parseStatus,
+  parseConsent,
   STATUSES,
   createCaptionHandlers,
 };

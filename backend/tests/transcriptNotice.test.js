@@ -229,7 +229,7 @@ describe("transcript notice record", () => {
     if (trustProxy !== undefined) app.set("trust proxy", trustProxy);
     app.use(express.json());
     app.use(cookieParser());
-    app.use("/api/appointments/:id", createAppointmentTranscriptRouter({ auth: fakeAuth, noticeLimiter: limiter, isEnabled: () => enabled, now }));
+    app.use("/api/appointments/:id", createAppointmentTranscriptRouter({ mode: () => "notice", auth: fakeAuth, noticeLimiter: limiter, isEnabled: () => enabled, now }));
     // a neighbouring route, to prove the new router lets other /api/appointments/:id/... requests through
     app.put("/api/appointments/:id/confirm", (req, res) => res.json({ ok: "confirm-reached", id: req.params.id }));
     app.get("/api/appointments/:id", (req, res) => res.json({ ok: "get-reached" }));
@@ -442,7 +442,7 @@ describe("transcript notice record", () => {
     const b = await make("appointment");
     const app = express();
     app.use(express.json());
-    app.use("/api/appointments/:id", createAppointmentTranscriptRouter({ auth: fakeAuth, noticeLimiter: passLimiter, isEnabled: () => true, record: async () => { throw Object.assign(new Error("mongo exploded: secret-host:27017"), { name: "MongoNetworkError" }); } }));
+    app.use("/api/appointments/:id", createAppointmentTranscriptRouter({ mode: () => "notice", auth: fakeAuth, noticeLimiter: passLimiter, isEnabled: () => true, record: async () => { throw Object.assign(new Error("mongo exploded: secret-host:27017"), { name: "MongoNetworkError" }); } }));
     const server = await new Promise((resolve) => { const s = http.createServer(app).listen(0, "127.0.0.1", () => resolve(s)); });
     servers.push(server);
     const res = await fetch(`http://127.0.0.1:${server.address().port}/api/appointments/${b._id}/transcript-notice`, { method: "POST", headers: { "x-test-user": JSON.stringify(patient()), "content-type": "application/json" }, body: "{}" });

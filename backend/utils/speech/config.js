@@ -8,11 +8,12 @@
 //   TRANSCRIPT_LOW_BELOW                  below this (and not unclear) it is marked "low" (default 0.7). Tuned in the step 10 calibration.
 //   TRANSCRIPT_LATE_UPLOAD_MINUTES        a transcript row that reaches the server more than this long after the appointment was completed or
 //                                         cancelled is still saved, but marked lateUpload (default 30).
-//   TRANSCRIPT_MODE                       "notice" (default) = people are told the call is transcribed. "consent" = reserved for a later
-//                                         consent screen: today it only labels the data (the mode in force is stored on every notice and
-//                                         every saved row) and is shown to the app by GET /api/transcription/config; it blocks nothing.
-//                                         Anything that is not exactly "notice" or "consent" is treated as "notice" (what the system
-//                                         really does today), with a one-time warning.
+//   TRANSCRIPT_MODE                       "consent" (default) = opt-in per call: each person is asked and must say yes, and if either says
+//                                         no (or turns it off) it stops for both. The server then also refuses a speech token and saved
+//                                         lines until both have said yes (their answers are on the booking's notice record).
+//                                         "notice" = people are only told the call is transcribed (the old behaviour). The mode in force is
+//                                         stored on every notice and saved row and is sent to the app by GET /api/transcription/config.
+//                                         Anything that is not exactly "notice" or "consent" is treated as "consent", with a one-time warning.
 //   TRANSCRIPT_SEGMENTATION_SILENCE_MS    how much silence (milliseconds) ends a spoken sentence for the live translation, so the finished
 //                                         sentence and its translated voice come sooner. 200 to 3000, default 600. "default" (or 0) = leave
 //                                         the Azure default (no setting sent). Sent to the app by GET /api/transcription/config.
@@ -84,17 +85,18 @@ function getSegmentationSilenceMs(env = process.env) {
   return n >= MIN_SEGMENTATION_SILENCE_MS && n <= MAX_SEGMENTATION_SILENCE_MS ? n : DEFAULT_SEGMENTATION_SILENCE_MS;
 }
 
-// "notice" or "consent". Unset or empty = notice. A value that is neither is treated as notice (it never claims consent that is not
-// there) and reported once in the log (the value is a setting, not a secret).
+// "consent" (the default: opt-in per call, both people must say yes, nothing is transcribed or sent to Azure before) or "notice" (people
+// are only told; kept for old setups). Unset or empty = consent. A value that is neither is treated as consent (the safe side) and
+// reported once in the log (the value is a setting, not a secret).
 function getTranscriptMode(env = process.env) {
   const raw = String(env.TRANSCRIPT_MODE ?? "").trim().toLowerCase();
-  if (raw === "") return "notice";
+  if (raw === "") return "consent";
   if (TRANSCRIPT_MODES.includes(raw)) return raw;
   if (!warnedBadMode) {
     warnedBadMode = true;
-    console.warn(`[transcription] TRANSCRIPT_MODE="${String(env.TRANSCRIPT_MODE).slice(0, 30)}" is not "notice" or "consent"; using "notice".`);
+    console.warn(`[transcription] TRANSCRIPT_MODE="${String(env.TRANSCRIPT_MODE).slice(0, 30)}" is not "notice" or "consent"; using "consent".`);
   }
-  return "notice";
+  return "consent";
 }
 
 module.exports = {

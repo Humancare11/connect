@@ -8,7 +8,7 @@ const { resolveParticipantAccess, hintFrom } = require("../utils/participantIden
 const { recordSecurityEvent } = require("../utils/securityMonitor");
 const { isTranscriptionEnabled, getConfidenceThresholds, getLateUploadMinutes, getTranscriptMode } = require("../utils/speech/config");
 const { getClientIp } = require("../utils/clientIp");
-const { noticeRoleKey, recordNoticeShown, bothNoticesShown } = require("../utils/speech/transcriptNotice");
+const { noticeRoleKey, recordNoticeShown, bothNoticesShown, recordConsentAnswer, consentState } = require("../utils/speech/transcriptNotice");
 const { MAX_BATCH, prepareBatch, serializeSegment, isLateUpload } = require("../utils/speech/transcriptSegments");
 const Appointment = require("../models/Appointment");
 const CategoryConsultation = require("../models/CategoryConsultation");
@@ -79,6 +79,7 @@ function createAppointmentTranscriptRouter({
   lookupParticipant = lookupParticipantBooking,
   isEnabled = isTranscriptionEnabled,
   record = recordNoticeShown,
+  recordConsent = recordConsentAnswer,
   thresholds = getConfidenceThresholds,
   lateUploadMinutes = getLateUploadMinutes,
   mode = getTranscriptMode,
@@ -136,6 +137,12 @@ function createAppointmentTranscriptRouter({
         consent: req.body && req.body.consent,
         now: now(),
       });
+      // consent mode: every answer is kept (latest + a log), not only the first one
+      const answer = req.body && req.body.consent;
+      if (mode() === "consent" && (answer === "accepted" || answer === "declined")) {
+        const saved = await recordConsent({ kind: access.kind, appointmentId, role, answer, version: req.body && req.body.version, now: now() });
+        if (saved && saved.entry) out.entry = { ...out.entry, ...saved.entry };
+      }
       return res.json({
         recorded: out.recorded,
         role: noticeRoleKey(role),
@@ -192,6 +199,11 @@ function createAppointmentTranscriptRouter({
     try {
       // Lines are never refused for a missing notice; they are marked, and the transcript view shows the mark.
       const booking = await modelFor(found.kind).findById(appointmentId).select("+transcriptNotice status updatedAt cancelledAt").lean();
+      // consent mode: nothing is saved unless both people have said yes (at some time: a line spoken while both agreed may still arrive
+      // after one of them turned it off). The browser stops on this answer.
+      if (mode() === "consent" && !consentState(booking).bothEver) {
+        return bad(res, 403, "Both people must agree to the transcript first.", "consent_required");
+      }
       const noticePending = !bothNoticesShown(booking);
       const receivedAt = now();
       // Rows are never refused for arriving late; they are marked, and the transcript view shows the mark.

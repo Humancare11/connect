@@ -19,7 +19,9 @@ const mongoose = require("mongoose");
 
 const TRANSCRIPT_NOTICE_VERSION = "v1";
 // Wordings the app has shipped. Add a version here when the notice text changes.
-const KNOWN_NOTICE_VERSIONS = new Set(["v1"]);
+// "consent-v0-placeholder" is the consent question's wording while the final text from the lawyer is not ready.
+const KNOWN_NOTICE_VERSIONS = new Set(["v1", "consent-v0-placeholder"]);
+const MAX_CONSENT_LOG = 50;
 const MAX_RAW_VERSION_LENGTH = 50;
 const MAX_IP_LENGTH = 64;
 const CLIENT_TIME_FUTURE_SLACK_MS = 5 * 60 * 1000;
@@ -44,7 +46,12 @@ const noticeEntrySchema = () =>
       // The mode in force when this was recorded (TRANSCRIPT_MODE), set by the server. "notice" today.
       mode: { type: String, enum: ["notice", "consent"], default: "notice" },
       // Only meaningful in "consent" mode (a later consent screen): what the person chose. Always "" in notice mode.
+      // consent mode: the person's LATEST answer, and every answer they gave (when, what, which wording), oldest first, the last 50
       consent: { type: String, enum: ["", "accepted", "declined"], default: "" },
+      consentLog: {
+        type: [new mongoose.Schema({ at: { type: Date, required: true }, answer: { type: String, enum: ["accepted", "declined"], required: true }, version: { type: String, maxlength: MAX_RAW_VERSION_LENGTH } }, { _id: false })],
+        default: undefined,
+      },
     },
     { _id: false }
   );
@@ -114,6 +121,23 @@ function bothNoticesShown(doc) {
   return Boolean(n && n.patient && n.patient.shownAt && n.doctor && n.doctor.shownAt);
 }
 
+const everAccepted = (entry) => Boolean(entry && (entry.consent === "accepted" || (Array.isArray(entry.consentLog) && entry.consentLog.some((a) => a.answer === "accepted"))));
+
+// What the two people have answered. `doc` must have been loaded with +transcriptNotice.
+//   patient / doctor   their latest answer: "accepted" | "declined" | "" (nothing yet)
+//   bothAccepted       both latest answers are "accepted" (right now)
+//   bothEver           both said yes at some time (a line spoken while both agreed may still arrive after one of them turned it off)
+function consentState(doc) {
+  const n = (doc && doc.transcriptNotice) || {};
+  const latest = (e) => (e && e.consent) || "";
+  return {
+    patient: latest(n.patient),
+    doctor: latest(n.doctor),
+    bothAccepted: latest(n.patient) === "accepted" && latest(n.doctor) === "accepted",
+    bothEver: everAccepted(n.patient) && everAccepted(n.doctor),
+  };
+}
+
 function modelFor(kind) {
   // Required here, not at the top: the models import transcriptNoticeFields from this file.
   return kind === "category_consultation" ? require("../../models/CategoryConsultation") : require("../../models/Appointment");
@@ -156,7 +180,39 @@ async function recordNoticeShown({ kind, appointmentId, userId, role, version, u
   };
 }
 
+// Records one consent answer of `role` on the booking: sets their latest answer and adds it to their log (who: the role's entry, which
+// belongs to the signed-in person; when: the server's clock; what; which wording). The person's notice entry must exist (recordNoticeShown).
+async function recordConsentAnswer({ kind, appointmentId, role, answer, version, now = new Date() }) {
+  const key = noticeRoleKey(role);
+  if (!key) throw new Error("recordConsentAnswer: role must be user or doctor");
+  if (answer !== "accepted" && answer !== "declined") throw new Error("recordConsentAnswer: answer must be accepted or declined");
+  const Model = modelFor(kind);
+  const path = `transcriptNotice.${key}`;
+  const resolved = resolveNoticeVersion(version);
+  await Model.updateOne(
+    { _id: appointmentId, [`${path}.shownAt`]: { $exists: true } },
+    {
+      $set: { [`${path}.consent`]: answer, [`${path}.mode`]: "consent" },
+      $push: { [`${path}.consentLog`]: { $each: [{ at: now, answer, version: resolved.version }], $slice: -MAX_CONSENT_LOG } },
+    },
+    { timestamps: false }
+  );
+  const doc = await Model.findById(appointmentId).select("+transcriptNotice").lean();
+  return { entry: doc && doc.transcriptNotice ? doc.transcriptNotice[key] : null, state: consentState(doc) };
+}
+
+// For the routes that must not work without consent: true when the booking's two people have agreed (current = right now, otherwise at some time).
+async function consentAllowsTranscription({ kind, appointmentId, current = false }) {
+  const doc = await modelFor(kind).findById(appointmentId).select("+transcriptNotice").lean();
+  const state = consentState(doc);
+  return current ? state.bothAccepted : state.bothEver;
+}
+
 module.exports = {
+  MAX_CONSENT_LOG,
+  consentState,
+  recordConsentAnswer,
+  consentAllowsTranscription,
   TRANSCRIPT_NOTICE_VERSION,
   KNOWN_NOTICE_VERSIONS,
   transcriptNoticeFields,
