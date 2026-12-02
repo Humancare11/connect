@@ -244,7 +244,8 @@ test("the one-tap 'Which language will you speak?': shown until answered, with H
 
 test("the question's buttons answer through setSpeakLanguage with the language code ('none' = skip), separate from setReadLanguage", () => {
   const src = fs.readFileSync(path.join(root, "src/features/translation/TranscriptionOverlay.jsx"), "utf8");
-  assert.match(src, /onClick=\{\(\) => onAnswer\(code\)\}/);
+  assert.match(src, /onClick=\{\(\) => \{ onUnlock\(\); onAnswer\(code\); \}\}/); // every answer also unlocks the audio, inside the tap
+  assert.match(src, /onUnlock=\{actions\.unlockAudio\}/);
   assert.match(src, /onAnswer\("none"\)/);
   assert.match(src, /btn\("hi", "Hindi"\)/);
   assert.match(src, /btn\("en", "English"\)/);

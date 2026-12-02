@@ -99,6 +99,29 @@ describe("live transcript in two real browser tabs", { skip: skipReason || false
     await context.close();
   });
 
+  test("iPhone: every answer to 'Which language will you speak?' unlocks the audio inside the tap", async () => {
+    const { context, open } = await newCall();
+    const patient = await open("patient");
+    const prompt = patient.getByRole("group", { name: "Which language will you speak?" });
+    await prompt.waitFor();
+    const resumes = () => hc(patient, "window.__hc.resumesInTap");
+    assert.equal(await resumes(), 0, "nothing has been tapped yet");
+    await prompt.getByRole("button", { name: "Other…" }).click();
+    assert.ok((await resumes()) >= 1, "the 'Other…' tap unlocks the audio (the list that follows is a select, which may not count as a tap)");
+    const afterOther = await resumes();
+    await prompt.getByRole("combobox", { name: "Other language" }).selectOption({ index: 1 });
+    assert.ok((await resumes()) > afterOther, "choosing a language unlocks the audio");
+    await context.close();
+
+    const second = await newCall();
+    const page = await second.open("patient");
+    const prompt2 = page.getByRole("group", { name: "Which language will you speak?" });
+    await prompt2.waitFor();
+    await prompt2.getByRole("button", { name: "English" }).click();
+    assert.ok((await hc(page, "window.__hc.resumesInTap")) >= 1, "the English tap unlocks the audio");
+    await second.context.close();
+  });
+
   test("both sides see the notice and the server gets one notice record from each", async () => {
     const { context, open } = await newCall();
     const doctor = await open("doctor");

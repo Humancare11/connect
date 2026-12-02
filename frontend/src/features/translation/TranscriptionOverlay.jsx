@@ -27,13 +27,14 @@ export function Subtitles({ subtitle }) {
 
 // "Which language will you speak?" - one tap at the start of the call, can be skipped. It decides what MY recognizer listens for; it is
 // separate from the language I want to HEAR (the LANGUAGE button). The browser's language is highlighted as the suggestion.
-export function SpeakPrompt({ state, onAnswer }) {
+// onUnlock: called inside every tap here, so the browser (iPhone) lets the translated voice play later; onAnswer(code) gets the language.
+export function SpeakPrompt({ state, onAnswer, onUnlock = () => {} }) {
   const [other, setOther] = useState(false);
   const options = useMemo(() => LANGUAGE_LIST.filter((l) => l.canTranscribe && l.code !== "hi" && l.code !== "en"), []);
   if (!state || state.speakAsked || state.phase !== "running") return null;
   const suggested = state.speakSuggestion;
   const btn = (code, label) => (
-    <button type="button" className={`hc-tr__small-btn ${suggested === code ? "hc-tr__small-btn--primary" : ""}`} onClick={() => onAnswer(code)} aria-pressed={suggested === code}>{label}</button>
+    <button type="button" className={`hc-tr__small-btn ${suggested === code ? "hc-tr__small-btn--primary" : ""}`} onClick={() => { onUnlock(); onAnswer(code); }} aria-pressed={suggested === code}>{label}</button>
   );
   return (
     <div className="hc-tr__hint" role="group" aria-label="Which language will you speak?">
@@ -41,14 +42,14 @@ export function SpeakPrompt({ state, onAnswer }) {
       <span className="hc-tr__actions">
         {btn("hi", "Hindi")}
         {btn("en", "English")}
-        {!other && <button type="button" className="hc-tr__small-btn" onClick={() => setOther(true)}>Other…</button>}
+        {!other && <button type="button" className="hc-tr__small-btn" onClick={() => { onUnlock(); setOther(true); }}>Other…</button>}
         {other && (
-          <select className="hc-tr__small-btn" aria-label="Other language" defaultValue="" onChange={(e) => e.target.value && onAnswer(e.target.value)}>
+          <select className="hc-tr__small-btn" aria-label="Other language" defaultValue="" onChange={(e) => { if (e.target.value) { onUnlock(); onAnswer(e.target.value); } }}>
             <option value="" disabled>Choose…</option>
             {options.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
           </select>
         )}
-        <button type="button" className="hc-tr__small-btn" onClick={() => onAnswer("none")}>Skip</button>
+        <button type="button" className="hc-tr__small-btn" onClick={() => { onUnlock(); onAnswer("none"); }}>Skip</button>
       </span>
     </div>
   );
@@ -129,7 +130,7 @@ export default function TranscriptionOverlay({ state, actions, role, ownLanguage
         {state.fellBackToDetection && state.readLang !== "none" && <div className="hc-tr__banner" role="status">{WRONG_LANGUAGE_HINT}</div>}
         <TranslationStatus status={state.translationStatus} />
         {banner && <div className="hc-tr__banner" role="status">{banner}</div>}
-        <SpeakPrompt state={state} onAnswer={(code) => actions.setSpeakLanguage(code)} />
+        <SpeakPrompt state={state} onAnswer={(code) => actions.setSpeakLanguage(code)} onUnlock={actions.unlockAudio} />
         <DoctorHint hint={role === "doctor" ? state.hint : null} onTurnOn={turnOn} onDismiss={actions.dismissHint} />
       </div>
       <Subtitles subtitle={state.subtitle} />

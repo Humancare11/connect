@@ -17,9 +17,14 @@ const appointmentId = params.get("appt") || "64b7f0c2a1b2c3d4e5f60718";
 const flagOn = params.get("flag") !== "off";
 
 // ---- things the test looks at ----
-window.__hc = { requests: [], gum: 0, audioContexts: 0, busMessages: 0 };
+window.__hc = { requests: [], gum: 0, audioContexts: 0, busMessages: 0, resumesInTap: 0 };
 const RealAudioContext = window.AudioContext;
 window.AudioContext = function (...a) { window.__hc.audioContexts += 1; return new RealAudioContext(...a); };
+// iPhone only lets audio start from a tap: count the times an audio context is asked to resume WHILE a click is being handled.
+let tapping = false;
+for (const type of ["click", "change"]) document.addEventListener(type, () => { tapping = true; setTimeout(() => { tapping = false; }, 0); }, true);
+const realResume = RealAudioContext.prototype.resume;
+RealAudioContext.prototype.resume = function (...a) { if (tapping) window.__hc.resumesInTap += 1; return realResume.apply(this, a); };
 const realGum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
 navigator.mediaDevices.getUserMedia = (c) => { window.__hc.gum += 1; return realGum(c); };
 
