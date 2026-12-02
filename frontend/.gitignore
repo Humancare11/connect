@@ -29,3 +29,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Second build output (.in domain), see scripts/build-sites.mjs
+dist-in
+dist-ssr-in
