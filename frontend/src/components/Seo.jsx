@@ -10,7 +10,7 @@
 //   - non-public route  -> <RouteSeo/> only (default export renders nothing there)
 import { Helmet } from "react-helmet-async";
 import { useLocation } from "react-router-dom";
-import { getRouteSeo, SITE_ORIGIN, SITE_NAME, DEFAULT_OG_IMAGE } from "../seo/routes";
+import { getRouteSeo, SITE_ORIGIN, SITE_NAME, DEFAULT_OG_IMAGE, OG_LOCALE, hreflangLinks } from "../seo/routes";
 import { buildSchema, schemaScriptContent } from "../seo/schema";
 
 const ROBOTS_INDEX = "index, follow, max-image-preview:large";
@@ -29,6 +29,9 @@ export function SeoTags({ title, description, robots, image, canonical: canonica
   const canonical = canonicalOverride || routeCanonical;
 
   const noindex = routeNoindex || /noindex/i.test(robots || "");
+  // hreflang: the same path on .co (en, x-default) and .in (en-IN), for indexable pages with a canonical on this site.
+  const alternates =
+    !noindex && canonical && canonical.startsWith(SITE_ORIGIN) ? hreflangLinks(canonical.slice(SITE_ORIGIN.length) || "/") : [];
   const finalTitle = title ?? entry?.title;
   const finalDescription = description ?? entry?.description;
   const finalImage = absolute(image || DEFAULT_OG_IMAGE);
@@ -56,9 +59,12 @@ export function SeoTags({ title, description, robots, image, canonical: canonica
       {finalDescription && <meta name="description" content={finalDescription} />}
       <meta name="robots" content={noindex ? ROBOTS_NOINDEX : ROBOTS_INDEX} />
       {!noindex && canonical && <link rel="canonical" href={canonical} />}
+      {alternates.map((alt) => (
+        <link key={alt.hrefLang} rel="alternate" hrefLang={alt.hrefLang} href={alt.href} />
+      ))}
 
       {!noindex && <meta property="og:type" content={type} />}
-      {!noindex && <meta property="og:locale" content="en_US" />}
+      {!noindex && <meta property="og:locale" content={OG_LOCALE} />}
       {!noindex && <meta property="og:site_name" content={SITE_NAME} />}
       {!noindex && finalTitle && <meta property="og:title" content={finalTitle} />}
       {!noindex && finalDescription && (
