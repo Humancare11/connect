@@ -34,6 +34,33 @@ if (process.argv.includes("--update")) {
 }
 
 const baseline = JSON.parse(fs.readFileSync(baselineFile, "utf8"));
+
+// --follow-moves: for a commit that only MOVES code. The same problems may now sit in another file; that is fine as long as no
+// kind of problem (severity, rule, message) has become more frequent in total. The baseline is then rewritten to the new places.
+if (process.argv.includes("--follow-moves")) {
+  const kinds = (set) => {
+    const out = {};
+    for (const [key, count] of Object.entries(set)) {
+      const kind = key.split(" | ").filter((_, i) => i !== 1).join(" | ");
+      out[kind] = (out[kind] || 0) + count;
+    }
+    return out;
+  };
+  const was = kinds(baseline);
+  const now = kinds(found);
+  const more = Object.entries(now).filter(([kind, count]) => count > (was[kind] || 0));
+  if (more.length) {
+    console.log("NEW kinds of lint problems (not only moved):");
+    for (const [kind, count] of more) console.log(`  ${count - (was[kind] || 0)} x ${kind}`);
+    process.exit(1);
+  }
+  const sorted = Object.fromEntries(Object.entries(found).sort(([a], [b]) => (a < b ? -1 : 1)));
+  fs.writeFileSync(baselineFile, `${JSON.stringify(sorted, null, 1)}
+`);
+  console.log(`lint: ${total(found)} problems, baseline ${total(baseline)}; no kind got more frequent, baseline follows the moved code`);
+  process.exit(0);
+}
+
 const added = Object.entries(found).filter(([key, count]) => count > (baseline[key] || 0));
 console.log(`lint: ${total(found)} problems, baseline ${total(baseline)}`);
 if (!added.length) {
