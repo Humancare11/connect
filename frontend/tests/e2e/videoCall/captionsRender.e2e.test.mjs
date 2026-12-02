@@ -1,5 +1,5 @@
 // Captions must not make the whole call screen render again. Real VideoCall in a real browser with the transcript feature on: the doctor
-// chooses to read German, the other side's captions (handed to the page as if the server sent them) change the subtitle again and again,
+// chooses to read Spanish, the other side's captions (handed to the page as if the server sent them) change the subtitle again and again,
 // and we count how many times the call page itself renders meanwhile. Before the captions got their own components every change of the
 // engine's state rendered the whole page.
 // Run from frontend/:  node --test tests/e2e/videoCall/captionsRender.e2e.test.mjs
@@ -22,9 +22,9 @@ describe("captions and the call screen", { skip: skipReason || false }, () => {
     await Promise.all([waitConnected(patient), waitConnected(doctor)]);
     await doctor.locator(".hc-tr__badge").waitFor({ timeout: 30000 }); // the transcript feature is on and running on this page
 
-    // read German (so the other person's captions show up as subtitles)
+    // read Spanish (so the other person's captions show up as subtitles)
     await doctor.getByRole("button", { name: /Language/ }).click();
-    await doctor.getByRole("radio", { name: /^German/ }).click();
+    await doctor.getByRole("radio", { name: /^Spanish/ }).click();
     await doctor.waitForFunction(() => document.querySelector(".hc-tr__panel, [role=dialog], .hc-tr")); // the panel is up
     await doctor.getByRole("button", { name: "Close the language panel" }).click();
     await sleep(1500);
@@ -33,12 +33,12 @@ describe("captions and the call screen", { skip: skipReason || false }, () => {
     for (let i = 0; i < 6; i += 1) {
       for (const final of [false, true]) {
         await doctor.evaluate(([appointmentId, n, isFinal]) => window.__receive("caption", {
-          appointmentId, id: `c${n}`, from: "patient", final: isFinal, text: `sentence ${n}`, srcLang: "en", conf: 0.95, tr: { de: `Satz ${n}` }, at: Date.now(),
+          appointmentId, id: `c${n}`, from: "patient", final: isFinal, text: `sentence ${n}`, srcLang: "en", conf: 0.95, tr: { es: `Frase ${n}` }, at: Date.now(),
         }), [id, i, final]);
         await sleep(150);
       }
     }
-    await doctor.getByText(/Satz \d/).first().waitFor({ timeout: 5000 }); // the subtitle really did change
+    await doctor.getByText(/Frase \d/).first().waitFor({ timeout: 5000 }); // the subtitle really did change
     await sleep(500);
     const after = await doctor.evaluate(() => ({ ...window.__renders }));
     const pageRenders = (after.VideoCall || 0) - (before.VideoCall || 0);
