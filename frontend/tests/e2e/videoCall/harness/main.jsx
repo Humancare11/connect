@@ -27,6 +27,8 @@ window.RTCPeerConnection = class extends NativePeerConnection {
 };
 window.__emits = [];
 socket.onAnyOutgoing((event) => window.__emits.push(event));
+// let a test hand the page an event as if the server had sent it (e.g. a caption of the other person)
+window.__receive = (event, payload) => socket.emitReserved(event, payload);
 window.__received = [];
 socket.onAny((event, payload) => window.__received.push({ event, reason: payload?.reason }));
 // send one of the app's own signaling events (e.g. "please restart ICE"), exactly as the other code paths do

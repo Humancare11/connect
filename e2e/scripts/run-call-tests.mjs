@@ -45,7 +45,7 @@ const GROUPS = [
   {
     name: "two-browser call tests",
     cwd: "frontend",
-    files: [...names("tests/e2e/videoCall", ["videoCall", "contextRefresh", "heldCall", "iceRestartGlare", "callTimer"], ".e2e.test.mjs"), "tests/e2e/transcription/transcription.e2e.test.mjs"],
+    files: [...names("tests/e2e/videoCall", ["videoCall", "contextRefresh", "heldCall", "iceRestartGlare", "callTimer", "captionsRender"], ".e2e.test.mjs"), "tests/e2e/transcription/transcription.e2e.test.mjs"],
     command: (files) => node("--test-concurrency=1", "--test-timeout=300000", ...files),
   },
   {

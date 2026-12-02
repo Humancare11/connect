@@ -38,11 +38,11 @@ const freePort = () => new Promise((resolve, reject) => {
   srv.listen(0, "127.0.0.1", () => { const { port } = srv.address(); srv.close(() => resolve(port)); });
 });
 
-export async function startCallStack({ graceMs } = {}) {
+export async function startCallStack({ graceMs, transcription = false } = {}) {
   const emptyEnvDir = fs.mkdtempSync(path.join(os.tmpdir(), "hc-empty-env-")); // never read the developer's real .env files
   const vitePort = await freePort();
   const url = `http://127.0.0.1:${vitePort}`;
-  const stack = await startStack({ env: { FRONTEND_URL: url, CORS_ALLOWED_ORIGINS: url, TRANSCRIPTION_ENABLED: "false" }, ...(graceMs ? { graceMs } : {}) });
+  const stack = await startStack({ env: { FRONTEND_URL: url, CORS_ALLOWED_ORIGINS: url, TRANSCRIPTION_ENABLED: String(transcription) }, ...(graceMs ? { graceMs } : {}) });
   const vite = await createServer({
     configFile: false,
     root: frontendRoot,
@@ -51,7 +51,7 @@ export async function startCallStack({ graceMs } = {}) {
     plugins: [reactPlugin(), tailwind()],
     define: {
       "import.meta.env.VITE_API_URL": JSON.stringify(""),
-      "import.meta.env.VITE_TRANSCRIPTION_ENABLED": JSON.stringify("false"),
+      "import.meta.env.VITE_TRANSCRIPTION_ENABLED": JSON.stringify(String(transcription)),
       __API_URL__: JSON.stringify(stack.baseUrl),
     },
     optimizeDeps: { entries: ["tests/e2e/videoCall/harness/index.html"] },

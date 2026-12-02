@@ -44,8 +44,17 @@ const offSubscribe = () => noop;
 const offSnapshot = () => OFF_STATE;
 
 // params: { active, role, appointmentId, config, http, socket, getLocalStream, getRemoteElements, browserLanguages, profileCountry }
-// Returns { active, state, actions }. Call actions.start() once the call is connected and the local microphone exists.
+// The call screen uses the two hooks below separately: useTranscriptionEngine() in the page (it does NOT subscribe to the engine's
+// state, so the page does not render again for every caption), and useTranscriptionState() in the small components that show it.
+// useTranscription() is both in one, for places that have no such split (the browser test page).
 export function useTranscription(params) {
+  const handle = useTranscriptionEngine(params);
+  const state = useTranscriptionState(handle);
+  return { active: handle.active, state, actions: handle.actions };
+}
+
+// Returns { active, actions, subscribe, getState }. Call actions.start() once the call is connected and the local microphone exists.
+export function useTranscriptionEngine(params) {
   const { active, role, appointmentId, config, http, socket, getLocalStream, getRemoteElements, browserLanguages, profileCountry } = params || {};
   // Creating an engine only builds objects: no network, no timers, no listeners until start() is called. So it is safe to create it
   // while rendering, and the effect below only has to stop it when the call screen goes away.
@@ -86,12 +95,8 @@ export function useTranscription(params) {
     };
   }, [engine]);
 
-  const state = useSyncExternalStore(engine ? engine.subscribe : offSubscribe, engine ? engine.getState : offSnapshot, offSnapshot);
-
-  return {
-    active: Boolean(engine),
-    state,
-    actions: engine
+  const actions = useMemo(
+    () => (engine
       ? {
           start: () => engine.start(),
           stop: () => engine.stop(),
@@ -107,6 +112,19 @@ export function useTranscription(params) {
           onPeerJoined: () => engine.onPeerJoined(),
           onSocketReconnected: () => engine.onSocketReconnected(),
         }
-      : OFF_ACTIONS,
+      : OFF_ACTIONS),
+    [engine],
+  );
+
+  return {
+    active: Boolean(engine),
+    actions,
+    subscribe: engine ? engine.subscribe : offSubscribe,
+    getState: engine ? engine.getState : offSnapshot,
   };
+}
+
+// The engine's state, for the component that shows it: only that component renders again when the state changes.
+export function useTranscriptionState(handle) {
+  return useSyncExternalStore(handle.subscribe, handle.getState, offSnapshot);
 }

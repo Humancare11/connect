@@ -5,15 +5,11 @@ import "./videocall.css";
 import HumancareLogo from "../assets/VideoCallingImage.png";
 import api, { getUserAuthToken } from "../api";
 import CallMoreMenu from "../components/CallMoreMenu";
-import { useTranscription } from "../features/translation/useTranscription";
+import { useTranscriptionEngine } from "../features/translation/useTranscription";
 import { createCloseTransport } from "../features/translation/closeTransport";
 import { loadTranscriptionConfig } from "../features/translation/featureFlag";
 import { profileCountryCode } from "../features/translation/candidates";
-import { LanguageButton, TranscriptButton } from "../features/translation/ControlButtons";
-import LanguagePanel from "../features/translation/LanguagePanel";
-import TranscriptPanel from "../features/translation/TranscriptPanel";
-import TranscriptionOverlay from "../features/translation/TranscriptionOverlay";
-import TranscriptionBoundary from "../features/translation/TranscriptionBoundary";
+import { TranscriptButtons, TranscriptionLayer, TranscriptionPanels } from "../features/translation/CallScreenParts";
 import useMobileCallControls from "../hooks/useMobileCallControls";
 import { useAuth } from "../context/AuthContext";
 import { useDoctorAuth } from "../context/DoctorAuthContext";
@@ -520,7 +516,7 @@ export default function VideoCall() {
       cancelled = true;
     };
   }, [appt, trHttp]);
-  const tr = useTranscription({
+  const tr = useTranscriptionEngine({
     active: Boolean(trConfig),
     role: isDoctor ? "doctor" : "patient",
     appointmentId,
@@ -5730,16 +5726,7 @@ export default function VideoCall() {
     </button>
   );
 
-  const transcriptBtns = tr.active ? (
-    <>
-      <LanguageButton
-        language={tr.state.readLang}
-        open={trPanel === "language"}
-        onClick={() => setTrPanel((p) => (p === "language" ? null : "language"))}
-      />
-      <TranscriptButton open={trPanel === "transcript"} onClick={() => setTrPanel((p) => (p === "transcript" ? null : "transcript"))} />
-    </>
-  ) : null;
+  const transcriptBtns = tr.active ? <TranscriptButtons handle={tr} trPanel={trPanel} setTrPanel={setTrPanel} /> : null;
 
   const notesBtn = isDoctor ? (
     <button
@@ -6266,14 +6253,11 @@ export default function VideoCall() {
           />
 
           {tr.active && (
-            <TranscriptionBoundary phase={tr.state.phase}>
-              <TranscriptionOverlay
-                state={tr.state}
-                actions={tr.actions}
-                role={isDoctor ? "doctor" : "patient"}
-                ownLanguageCode={String((typeof navigator !== "undefined" && navigator.language) || "en").split("-")[0].toLowerCase()}
-              />
-            </TranscriptionBoundary>
+            <TranscriptionLayer
+              handle={tr}
+              role={isDoctor ? "doctor" : "patient"}
+              ownLanguageCode={String((typeof navigator !== "undefined" && navigator.language) || "en").split("-")[0].toLowerCase()}
+            />
           )}
 
           {/* Peer joined toast */}
@@ -6285,16 +6269,7 @@ export default function VideoCall() {
           )}
         </div>
 
-        {tr.active && trPanel === "language" && (
-          <TranscriptionBoundary>
-            <LanguagePanel open onClose={() => setTrPanel(null)} state={tr.state} actions={tr.actions} />
-          </TranscriptionBoundary>
-        )}
-        {tr.active && trPanel === "transcript" && (
-          <TranscriptionBoundary>
-            <TranscriptPanel open onClose={() => setTrPanel(null)} state={tr.state} />
-          </TranscriptionBoundary>
-        )}
+        {tr.active && trPanel && <TranscriptionPanels handle={tr} trPanel={trPanel} onClose={() => setTrPanel(null)} />}
 
         {/* ── Chat panel ───────────────────────────────────────── */}
         {chatOpen && (

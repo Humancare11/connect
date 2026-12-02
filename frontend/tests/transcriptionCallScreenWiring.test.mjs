@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const src = fs.readFileSync(path.join(ROOT, "src/pages/VideoCall.jsx"), "utf8").replace(/\r\n/g, "\n");
 const direct = fs.readFileSync(path.join(ROOT, "src/pages/DirectVideoCall.jsx"), "utf8");
+const parts = fs.readFileSync(path.join(ROOT, "src/features/translation/CallScreenParts.jsx"), "utf8").replace(/\r\n/g, "\n");
 const count = (re) => (src.match(re) || []).length;
 
 test("the config is loaded through the flag module only (no request when the build flag is off)", () => {
@@ -23,23 +24,32 @@ test("the config is loaded through the flag module only (no request when the bui
 });
 
 test("every piece of transcript UI is behind tr.active", () => {
-  for (const component of ["<TranscriptionOverlay", "<LanguagePanel", "<TranscriptPanel"]) {
+  for (const component of ["<TranscriptionLayer", "<TranscriptionPanels", "<TranscriptButtons"]) {
     const at = src.indexOf(component);
     assert.ok(at > 0, component);
     const before = src.slice(Math.max(0, at - 120), at);
     assert.match(before, /tr\.active/, `${component} must be guarded by tr.active`);
   }
-  assert.match(src, /const transcriptBtns = tr\.active \? \(/);
-  // no other use of the two buttons
-  assert.equal(count(/<LanguageButton/g), 1);
-  assert.equal(count(/<TranscriptButton/g), 1);
+  assert.match(src, /const transcriptBtns = tr\.active \? <TranscriptButtons/);
+  // the page itself no longer shows any of the pieces directly
+  for (const component of ["<TranscriptionOverlay", "<LanguagePanel", "<TranscriptPanel", "<LanguageButton", "<TranscriptButton "]) assert.equal(src.includes(component), false, component);
+  // and each button exists once, in the small component
+  assert.equal((parts.match(/<LanguageButton/g) || []).length, 1);
+  assert.equal((parts.match(/<TranscriptButton/g) || []).length, 1);
+});
+
+test("the call page does not subscribe to the transcript state: only the small components do, so a caption does not render the whole page", () => {
+  assert.match(src, /useTranscriptionEngine\(/);
+  assert.doesNotMatch(src, /useTranscription\(/);
+  assert.doesNotMatch(src, /\btr\.state\b/, "the page never reads the engine's state");
+  assert.equal((parts.match(/useTranscriptionState\(handle\)/g) || []).length, 3, "buttons, overlay layer and panels each read it themselves");
 });
 
 test("every piece of transcript UI has its own error boundary, so it cannot take the call screen down", () => {
   for (const component of ["TranscriptionOverlay", "LanguagePanel", "TranscriptPanel"]) {
-    assert.match(src, new RegExp(`<TranscriptionBoundary[^\\n]*>\\n\\s+<${component}\\b`), component);
+    assert.match(parts, new RegExp(`<TranscriptionBoundary[^\\n]*>\\n\\s+<${component}\\b`), component);
   }
-  assert.match(src, /<TranscriptionBoundary phase=\{tr\.state\.phase\}>\n\s+<TranscriptionOverlay/, "the overlay keeps the Transcribing badge");
+  assert.match(parts, /<TranscriptionBoundary phase=\{state\.phase\}>\n\s+<TranscriptionOverlay/, "the overlay keeps the Transcribing badge");
 });
 
 test("desktop bar gets the buttons, phones get them in the More drawer (and not twice)", () => {
