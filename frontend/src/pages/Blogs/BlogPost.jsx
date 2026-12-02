@@ -6,11 +6,10 @@ import BlogArticle from "./BlogArticle";
 import { usableFaqs, faqAnswerText } from "../../utils/blogContent";
 import { usePrerendered } from "../../seo/prerenderData";
 import { setPageHints } from "../../utils/bookingSource";
-import { DEFAULT_OG_IMAGE } from "../../seo/routes";
+import { DEFAULT_OG_IMAGE, SITE_ORIGIN, ORGANIZATION_ORIGIN, OG_LOCALE, hreflangLinks } from "../../seo/routes";
 
 const NotFound = lazy(() => import("../../components/NotFound"));
 
-const SITE_ORIGIN = "https://humancareconnect.co";
 const DEFAULT_OG_IMAGE_URL = SITE_ORIGIN + DEFAULT_OG_IMAGE;
 
 // Route for blogs created in the Super Admin panel (/:slug). Registered after
@@ -101,7 +100,7 @@ export default function BlogPost() {
     image: image || DEFAULT_OG_IMAGE_URL,
     datePublished: blog.publishedAt || undefined,
     mainEntityOfPage: url,
-    publisher: { "@type": "Organization", name: "Humancare Connect", logo: { "@type": "ImageObject", url: `${SITE_ORIGIN}/single-logo.png` } },
+    publisher: { "@type": "Organization", name: "Humancare Connect", logo: { "@type": "ImageObject", url: `${ORGANIZATION_ORIGIN}/single-logo.png` } },
   }).replace(/</g, "\\u003c");
 
   const faqs = usableFaqs(blog.faqs);
@@ -125,7 +124,11 @@ export default function BlogPost() {
         <meta name="description" content={description} />
         <meta name="robots" content="index, follow, max-image-preview:large" />
         <link rel="canonical" href={url} />
+        {hreflangLinks(`/${blog.slug}`).map((alt) => (
+          <link key={alt.hrefLang} rel="alternate" hrefLang={alt.hrefLang} href={alt.href} />
+        ))}
         <meta property="og:type" content="article" />
+        <meta property="og:locale" content={OG_LOCALE} />
         <meta property="og:title" content={title} />
         <meta property="og:description" content={description} />
         <meta property="og:url" content={url} />
