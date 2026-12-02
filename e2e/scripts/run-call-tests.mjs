@@ -33,13 +33,13 @@ const GROUPS = [
   {
     name: "backend call unit tests",
     cwd: "backend",
-    files: names("tests", ["appointmentRoomAccess", "appointmentRoomState", "callReportRecorder", "callRouteReport", "callStats", "captionRelay", "directCallAlerts", "directPinAttemptLimiter", "directPinCrypto", "directSessionToken", "inputGuards", "precallChecks", "presenceDown", "roomDenyReason", "socketErrorGuard", "socketInputValidation", "transcriptionConfig", "transcriptionLanguages", "transcriptConsent", "transcriptConsentRelay", "adminPatientTranscripts", "transcriptNotice", "transcriptRoutes", "speechToken"], ".test.js"),
+    files: names("tests", ["appointmentRoomAccess", "appointmentRoomState", "callReportRecorder", "callRouteReport", "callStats", "captionRelay", "directCallAlerts", "directPinAttemptLimiter", "directPinCrypto", "directSessionToken", "inputGuards", "precallChecks", "presenceDown", "roomDenyReason", "socketErrorGuard", "socketInputValidation", "transcriptionConfig", "transcriptionLanguages", "transcriptConsent", "transcriptConsentRelay", "adminPatientTranscripts", "backgroundJobs", "transcriptNotice", "transcriptRoutes", "speechToken"], ".test.js"),
     command: (files) => node("--test-concurrency=3", "--test-timeout=600000", ...files),
   },
   {
     name: "backend signaling integration tests",
     cwd: "backend",
-    files: names("tests/integration", ["callReport", "captions", "joinConfirm", "precall", "signaling"], ".itest.js"),
+    files: names("tests/integration", ["backgroundJobs", "callReport", "captions", "joinConfirm", "precall", "signaling"], ".itest.js"),
     command: (files) => node("--test-concurrency=1", "--test-timeout=300000", ...files),
   },
   {

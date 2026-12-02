@@ -73,6 +73,7 @@ const { scheduleInvoiceReconciliation } = require("./jobs/invoiceReconciliationJ
 const { schedulePendingReports } = require("./jobs/pendingReportsJob");
 const { scheduleEmailSync } = require("./jobs/emailSyncJob");
 const { startMarketingWorker } = require("./services/marketing/worker");
+const { backgroundJobsEnabled, disabledMessage } = require("./utils/backgroundJobs");
 const { mountLiveChat, seedLiveChatDefaults } = require("./services/liveChat");
 const { ensureDefaults: ensureRetentionDefaults } = require("./controllers/retentionController");
 const { seedCategoryPricing } = require("./models/CategoryPricing");
@@ -175,12 +176,18 @@ const startServer = async () => {
   await backfillCategoryPricingSlugs();
   await normalizeCategoryPricingCurrency();
   await ensureRetentionDefaults();
-  scheduleRetentionCleanup();
-  scheduleSearchAnalyticsRollup(); // no-op unless search analytics is enabled; never throws or blocks startup
-  scheduleInvoiceReconciliation();
-  schedulePendingReports();
-  scheduleEmailSync();
-  startMarketingWorker(); // no-op unless MARKETING_ENABLED=true
+  // The timers below run on every server unless BACKGROUND_JOBS_ENABLED=false (a second server on the same database, such as a test
+  // server, sets it so two servers do not run the same cleanups and syncs). See utils/backgroundJobs.js.
+  if (backgroundJobsEnabled()) {
+    scheduleRetentionCleanup();
+    scheduleSearchAnalyticsRollup(); // no-op unless search analytics is enabled; never throws or blocks startup
+    scheduleInvoiceReconciliation();
+    schedulePendingReports();
+    scheduleEmailSync();
+    startMarketingWorker(); // no-op unless MARKETING_ENABLED=true
+  } else {
+    console.log(disabledMessage());
+  }
   await seedLiveChatDefaults().catch((err) => console.error("[livechat] seed failed:", err.message));
 
   await ensureBucketCors(allowedOrigins);
