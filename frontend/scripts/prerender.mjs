@@ -21,8 +21,14 @@ import { SEO_ROUTES, isIndexable } from "../src/seo/routes.js";
 import { fetchBlogPages, fetchBlogIndexPage, fetchDoctorPages, fetchUsdPricing, fetchUsdServices } from "./prerender-data.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const dist = path.join(root, "dist");
-const ssrEntry = path.join(root, "dist-ssr", "entry-server.js");
+// --out / --ssr-out: the client and SSR build folders. scripts/build-sites.mjs builds dist/ + dist-ssr/ for .co and
+// dist-in/ + dist-ssr-in/ for .in; the defaults are the .co folders.
+const argValue = (name, fallback) => {
+  const arg = process.argv.find((a) => a.startsWith(`--${name}=`));
+  return arg ? arg.slice(name.length + 3) : fallback;
+};
+const dist = path.resolve(root, argValue("out", "dist"));
+const ssrEntry = path.join(path.resolve(root, argValue("ssr-out", "dist-ssr")), "entry-server.js");
 
 const modeArg = process.argv.find((a) => a.startsWith("--mode="));
 const mode = modeArg ? modeArg.slice("--mode=".length) : "production";
