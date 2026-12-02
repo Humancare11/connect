@@ -5,6 +5,7 @@ import api from "../api";
 import "./CategoryConsultant.css";
 import { useToast } from "../components/ui/Toast";
 import { useCategoryPriceInfo } from "../hooks/useCategoryPriceInfo";
+import { track, bookingServiceType } from "../analytics/track";
 
 const CATEGORY_MAP = {
   general: "General & Everyday Care",
@@ -307,6 +308,7 @@ export default function CategoryConsultant({ onComplete }) {
           pcpName: isPcpMode ? specialtyName || "Primary Care" : "",
         };
 
+      track("booking_start", { service_type: bookingServiceType(selection) });
       // Save raw data directly
       sessionStorage.setItem(
         "hcc_booking_pending",
