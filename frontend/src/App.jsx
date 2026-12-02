@@ -1259,8 +1259,8 @@ function SiteCookieBanner() {
     () => true,
     () => false,
   );
-  // Part of the live chat rollout: without VITE_LIVECHAT_ENABLED=true the site behaves as before (banner only at /cookies).
-  if (import.meta.env.VITE_LIVECHAT_ENABLED !== "true") return null;
+  // Shown on every public page, whatever VITE_LIVECHAT_ENABLED says: Google Tag Manager now loads only after the visitor
+  // accepts here (src/analytics/AnalyticsLoader.jsx), so the banner must always be reachable.
   if (!mounted || !isPublicPagePath(pathname) || pathname === "/cookies")
     return null;
   return (
