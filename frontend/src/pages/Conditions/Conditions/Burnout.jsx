@@ -330,7 +330,7 @@ export default function AdhdEvaluation({ categoryId } = {}) {
                   className="condition-sbc-cta"
                   onClick={() =>
                     navigate(
-                      "/category-consultant?category=mental&condition=ADHD%20Evaluation",
+                      "/category-consultant?category=mental&condition=Burnout",
                     )
                   }
                 >
