@@ -82,3 +82,11 @@ test("VideoCall passes the CURRENT user's own profile country to the engine (pat
   assert.match(src, /profileCountry: profileCountryCode\(isDoctor \? doctor\?\.country : user\?\.country\)/);
   assert.equal(count(/profileCountry:/g), 1);
 });
+
+test("the transcript engine is stopped when the call is torn down and when the call is completed, not only when the page goes away", () => {
+  const cleanup = src.slice(src.indexOf("const performCleanup = useCallback"), src.indexOf("const performCleanup = useCallback") + 1500);
+  assert.match(cleanup, /trActionsRef\.current\.stop\(\)/, "performCleanup (leave, room denied, duplicate session, cancelled) stops it");
+  const completed = src.slice(src.indexOf('["complete", "completed"].includes(status) && !isDoctor'), src.indexOf('["complete", "completed"].includes(status) && !isDoctor') + 300);
+  assert.match(completed, /trActionsRef\.current\.stop\(\)/, "the patient's 'completed' screen stops it");
+  assert.ok(src.indexOf("const trActionsRef") < src.indexOf("const performCleanup = useCallback"), "the ref exists before performCleanup uses it");
+});

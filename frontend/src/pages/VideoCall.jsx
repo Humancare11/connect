@@ -947,6 +947,7 @@ export default function VideoCall() {
     completedRef.current = true;
 
     callClock.stop();
+    trActionsRef.current.stop(); // the live transcript ends with the call: sends what is left, releases the microphone and the audio
     clearTimeout(iceRestartTimerRef.current);
     clearTimeout(connectionFailTimerRef.current);
     clearTimeout(ignoreOfferResetTimerRef.current);
@@ -4041,6 +4042,7 @@ export default function VideoCall() {
     const handleApptUpdated = ({ status }) => {
       if (!mounted) return;
       if (["complete", "completed"].includes(status) && !isDoctor) {
+        trActionsRef.current.stop(); // the call is over: no more transcript on the "completed" screen
         setShowCompletedOverlay(true);
         setTimeout(() => navigate("/user/dashboard", { replace: true }), 4000);
         return;

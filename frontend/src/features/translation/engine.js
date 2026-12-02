@@ -469,6 +469,7 @@ export function createTranscriptionEngine({
   // pay for a cold start.
   async function ensureSynth() {
     const { token, region } = await tokens.getToken();
+    if (stopped) throw new Error("stopped"); // the call is over: do not create a synthesizer that nobody will close
     if (!synth) {
       const sc = sdk.SpeechConfig.fromAuthorizationToken(token, region);
       sc.speechSynthesisOutputFormat = sdk.SpeechSynthesisOutputFormat.Riff24Khz16BitMonoPcm;
@@ -516,8 +517,10 @@ export function createTranscriptionEngine({
     if (!made) return;
     if (stopped || !voiceQueue.isEnabled()) return;
     if (ctx.state !== "running" && ctx.resume) await ctx.resume().catch(() => {});
+    if (stopped) return;
     const decodeStart = nowPerf();
     const buffer = await ctx.decodeAudioData(made.audioData.slice(0));
+    if (stopped) return; // the call ended while the sentence was being prepared: never start a sound after stop()
     const decodeMs = Math.round(nowPerf() - decodeStart);
     await new Promise((resolve) => {
       const source = ctx.createBufferSource();
@@ -791,6 +794,11 @@ export function createTranscriptionEngine({
       offSocket.forEach((off) => off());
       set({ phase: "stopped", subtitle: null });
       muter.apply(false); meter.release(); // the real voice is never left muted
+      // Release what the translated voice used: the sound being played, the synthesizer and the audio context (a browser allows only a few).
+      try { if (currentSource) currentSource.stop(); } catch { /* already stopped */ }
+      currentSource = null;
+      if (synth) { try { synth.close(); } catch { /* already closed */ } }
+      if (ctx && typeof ctx.close === "function") { try { Promise.resolve(ctx.close()).catch(() => {}); } catch { /* already closed */ } }
       const result = await uploader.flush(); // everything that is left, now
       uploader.close();
       return result;

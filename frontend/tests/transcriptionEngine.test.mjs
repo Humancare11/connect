@@ -30,6 +30,8 @@ function fakeAudio() {
     createMediaStreamSource() { const n = { connect() {}, disconnect() {} }; ctx.sources.push(n); return n; },
     createScriptProcessor() { ctx.proc = { onaudioprocess: null, connect() {}, disconnect() {} }; return ctx.proc; },
     resume() { ctx.resumed++; return Promise.resolve(); },
+    closed: false,
+    close() { ctx.closed = true; ctx.state = "closed"; return Promise.resolve(); },
     addEventListener(t, f) { listeners.add(f); }, removeEventListener(t, f) { listeners.delete(f); },
     decodeAudioData: async () => ({ duration: 1 }),
     createBufferSource() {
@@ -629,4 +631,24 @@ test("speed: timing lines - my sentence (stopped -> final), the caption arriving
   assert.equal(started[1].coldStart, false, "the synthesizer was warmed when the language was picked");
   const everything = JSON.stringify(lines);
   for (const word of ["Guten Tag", "Good day", "How are you", "Wie geht"]) assert.equal(everything.includes(word), false, `no words in the diagnostics: ${word}`);
+});
+
+// ------------------------------------------------------------------------------------------------------------------ stopping releases the audio
+test("stop: the audio context and the speech synthesizer are closed, the sound being played is stopped, and nothing starts afterwards", async () => {
+  const t = await running();
+  t.engine.setReadLanguage("de");
+  t.socket.receive("caption", { appointmentId: APPT, id: "c1", from: "doctor", final: true, text: "How are you?", srcLang: "en", tr: { de: "Wie geht es Ihnen?" }, at: Date.now() });
+  await settle();
+  const synth = t.sdk.log.synths[0];
+  assert.ok(synth, "the voice was made");
+  assert.equal(t.audio.closed, false);
+  assert.equal(synth.closed, false);
+  await t.engine.stop();
+  assert.equal(t.audio.closed, true, "the audio context is closed");
+  assert.equal(synth.closed, true, "the synthesizer is closed");
+  assert.ok(t.audio.bufferSources.every((s) => s.stopped || !s.started), "no sound is left playing");
+  const started = t.audio.bufferSources.filter((s) => s.started).length;
+  t.socket.receive("caption", { appointmentId: APPT, id: "c2", from: "doctor", final: true, text: "Later", srcLang: "en", tr: { de: "Später" }, at: Date.now() });
+  await settle();
+  assert.equal(t.audio.bufferSources.filter((s) => s.started).length, started, "no new sound after stop");
 });
