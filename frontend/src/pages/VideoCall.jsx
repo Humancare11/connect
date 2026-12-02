@@ -6,6 +6,7 @@ import HumancareLogo from "../assets/VideoCallingImage.png";
 import api, { getUserAuthToken } from "../api";
 import CallMoreMenu from "../components/CallMoreMenu";
 import { useTranscription } from "../features/translation/useTranscription";
+import { createCloseTransport } from "../features/translation/closeTransport";
 import { loadTranscriptionConfig } from "../features/translation/featureFlag";
 import { profileCountryCode } from "../features/translation/candidates";
 import { LanguageButton, TranscriptButton } from "../features/translation/ControlButtons";
@@ -504,6 +505,8 @@ export default function VideoCall() {
     () => ({
       get: (url, options) => api.get(url, { ...options, authRole: trAuthRole }),
       post: (url, body, options) => api.post(url, body, { ...options, authRole: trAuthRole }),
+      // The page is closing: only fetch keepalive / sendBeacon survive that (axios' keepalive option is ignored).
+      postOnClose: createCloseTransport({ baseUrl: import.meta.env.VITE_API_URL || "", role: trAuthRole, getToken: () => getUserAuthToken(trAuthRole) }),
     }),
     [trAuthRole],
   );

@@ -18,7 +18,7 @@ export const MAX_QUEUE = 5000;
 const STOP_STATUSES = new Set([403, 404]);
 
 export function createTranscriptUploader({
-  post, // async (items, { final }) => response with .data = { accepted, duplicates, rejected: [{ index, clientId, reason }] }
+  post, // async (items, { final, leaving }) => response with .data = { accepted, duplicates, rejected: [{ index, clientId, reason }] }
   nowPerf = () => (typeof performance !== "undefined" ? performance.now() : Date.now()),
   setTimer = (fn, ms) => setTimeout(fn, ms),
   clearTimer = (id) => clearTimeout(id),
@@ -56,11 +56,11 @@ export function createTranscriptUploader({
   }
 
   // Sends one batch from the front of the queue. Returns true if it went through (or was settled for good), false if it must be retried.
-  async function sendOne(final) {
+  async function sendOne(final, leaving) {
     const batch = queue.slice(0, batchSize);
     let res;
     try {
-      res = await post(batch.map(toItem), { final: Boolean(final) });
+      res = await post(batch.map(toItem), { final: Boolean(final), leaving: Boolean(leaving) });
     } catch (error) {
       stats.failedAttempts += 1;
       const status = statusOf(error);
@@ -90,12 +90,12 @@ export function createTranscriptUploader({
     return "ok";
   }
 
-  async function drain(final = false) {
+  async function drain(final = false, leaving = false) {
     if (sending || stopped) return;
     sending = true;
     try {
       while (queue.length > 0 && !stopped) {
-        const outcome = await sendOne(final);
+        const outcome = await sendOne(final, leaving);
         if (outcome === "ok" || outcome === "retry-now") continue;
         if (outcome === "stopped") return;
         failures += 1;
@@ -118,10 +118,11 @@ export function createTranscriptUploader({
       return enqueue({ clientId: makeId(), kind: "gap", createdPerf: nowPerf(), fields: { reason, startedPerf, durationMs: Math.max(0, Math.round(durationMs || 0)) } });
     },
     // Called when the person leaves the call: tries to send everything that is left, once.
-    async flush() {
+    // leaving: the page itself is going away (tab closed), so the request has to be one that survives that (see closeTransport.js).
+    async flush({ leaving = false } = {}) {
       clearTimer(timer);
       timer = null;
-      await drain(true);
+      await drain(true, leaving);
       return { remaining: queue.length, stopped };
     },
     // Stops for good (the page is closing); whatever is left stays unsent.

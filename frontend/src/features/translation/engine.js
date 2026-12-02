@@ -179,7 +179,10 @@ export function createTranscriptionEngine({
   });
 
   const uploader = createTranscriptUploader({
-    post: (items, { final }) => http.post(`/api/appointments/${appointmentId}/transcript`, { items }, final ? { keepalive: true } : undefined),
+    // leaving = the page is going away: only a request that survives it is any use (http.postOnClose; see closeTransport.js)
+    post: (items, { leaving }) => (leaving && typeof http.postOnClose === "function"
+      ? http.postOnClose(`/api/appointments/${appointmentId}/transcript`, { items })
+      : http.post(`/api/appointments/${appointmentId}/transcript`, { items })),
     nowPerf, setTimer, clearTimer, random,
   });
 
@@ -776,6 +779,13 @@ export function createTranscriptionEngine({
 
     // Numbers for testing on a real device (never any text).
     diagnostics: () => ({ pipeline: pipeline ? pipeline.stats() : null, uploader: uploader.stats(), recognizerStatus: recognizer ? recognizer.status() : state.recognizerStatus, targets: recognizer ? recognizer.targets() : [], ducker: ducker.status(), noticeAttempts: noticeSender.attempts() }),
+
+    // The page is going away (tab closing, or the app switched away): send the lines that are still waiting, in a way that survives it.
+    // The engine keeps running (the page may come back from the back/forward cache).
+    flushOnLeave() {
+      if (!started || stopped) return Promise.resolve(null);
+      return uploader.flush({ leaving: true }).catch(() => null);
+    },
 
     async stop() {
       if (!started || stopped) return; // never started (React's development double-mount): nothing to stop, and it can still be started

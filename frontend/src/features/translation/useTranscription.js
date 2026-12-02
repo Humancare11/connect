@@ -73,6 +73,19 @@ export function useTranscription(params) {
     return () => { engine.stop(); }; // sends whatever transcript is left and releases everything (a no-op if it never started)
   }, [engine]);
 
+  // The tab is closing or the app is switched away: React does not unmount the page then, so the last lines would never be sent.
+  useEffect(() => {
+    if (!engine || typeof window === "undefined") return undefined;
+    const leave = () => { try { engine.flushOnLeave(); } catch { /* never into the call */ } };
+    const onVisibility = () => { if (document.visibilityState === "hidden") leave(); };
+    window.addEventListener("pagehide", leave);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("pagehide", leave);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [engine]);
+
   const state = useSyncExternalStore(engine ? engine.subscribe : offSubscribe, engine ? engine.getState : offSnapshot, offSnapshot);
 
   return {

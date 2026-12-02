@@ -5,6 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { useTranscription } from "../../../../src/features/translation/useTranscription.js";
+import { createCloseTransport } from "../../../../src/features/translation/closeTransport.js";
 import { LanguageButton, TranscriptButton } from "../../../../src/features/translation/ControlButtons.jsx";
 import LanguagePanel from "../../../../src/features/translation/LanguagePanel.jsx";
 import TranscriptPanel from "../../../../src/features/translation/TranscriptPanel.jsx";
@@ -41,6 +42,8 @@ const socket = {
   off: (event, fn) => { handlers.set(event, (handlers.get(event) || []).filter((f) => f !== fn)); },
 };
 const http = {
+  // the page-closing request is the real one (fetch keepalive); the test page's dev server records what reaches it
+  postOnClose: createCloseTransport({ role, getToken: () => "test-token" }),
   async get(url) {
     window.__hc.requests.push({ method: "GET", url });
     if (url.startsWith("/api/speech-token")) return { data: { token: "test-token", region: "eastus", expiresInSeconds: 540 } };

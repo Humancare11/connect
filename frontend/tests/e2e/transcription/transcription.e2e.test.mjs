@@ -40,6 +40,7 @@ describe("live transcript in two real browser tabs", { skip: skipReason || false
   let base;
   let seq = 0;
   const pageErrors = [];
+  const closeUploads = []; // transcript uploads that reached the dev server (the ones sent while the tab was closing)
 
   const url = (role, extra = "") => `${base}/tests/e2e/transcription/harness/index.html?role=${role}&appt=${APPT}${extra}`;
 
@@ -63,11 +64,21 @@ describe("live transcript in two real browser tabs", { skip: skipReason || false
   const posts = (page, needle) => hc(page, `window.__hc.requests.filter((r) => r.method === "POST" && r.url.includes(${JSON.stringify(needle)}))`);
 
   before(async () => {
+    const recorder = {
+      name: "record-transcript-uploads",
+      configureServer(server) {
+        server.middlewares.use("/api/appointments", (req, res) => {
+          let body = "";
+          req.on("data", (d) => { body += d; });
+          req.on("end", () => { try { closeUploads.push({ url: req.url, auth: req.headers.authorization, role: req.headers["x-auth-role"], body: JSON.parse(body) }); } catch { /* not json */ } res.setHeader("content-type", "application/json"); res.end(JSON.stringify({ accepted: 1, duplicates: 0, rejected: [] })); });
+        });
+      },
+    };
     vite = await createServer({
       configFile: false,
       root: frontendRoot,
       logLevel: "silent",
-      plugins: [reactPlugin()],
+      plugins: [recorder, reactPlugin()],
       resolve: { alias: { "microsoft-cognitiveservices-speech-sdk": path.join(here, "harness", "fakeSpeechSdk.mjs") } },
       define: { "import.meta.env.VITE_API_URL": JSON.stringify("") },
       server: { port: 0, host: "127.0.0.1", fs: { allow: [path.resolve(frontendRoot, "..")] } },
@@ -120,6 +131,23 @@ describe("live transcript in two real browser tabs", { skip: skipReason || false
     await prompt2.getByRole("button", { name: "English" }).click();
     assert.ok((await hc(page, "window.__hc.resumesInTap")) >= 1, "the English tap unlocks the audio");
     await second.context.close();
+  });
+
+  test("closing the tab sends the lines still waiting (they reach the server even though the page is gone)", async () => {
+    const { context, open } = await newCall();
+    const patient = await open("patient", "&lang=hi-IN");
+    const rec = await liveRecognizer(patient);
+    await rec.evaluate((r) => r.finish("मुझे सिरदर्द है", { en: "I have a headache" }, { lang: "hi-IN", conf: 0.92, durationMs: 1800 }));
+    closeUploads.length = 0;
+    await patient.goto("about:blank"); // the tab goes away right now, before the 2 s upload timer
+    const deadline = Date.now() + 8000;
+    while (!closeUploads.some((u) => u.body.items.some((i) => i.type === "line")) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
+    const sent = closeUploads.find((u) => u.body.items.some((i) => i.type === "line"));
+    assert.ok(sent, "the last line reached the server");
+    assert.match(sent.url, /\/transcript$/);
+    assert.equal(sent.auth, "Bearer test-token");
+    assert.equal(sent.role, "patient");
+    await context.close();
   });
 
   test("both sides see the notice and the server gets one notice record from each", async () => {

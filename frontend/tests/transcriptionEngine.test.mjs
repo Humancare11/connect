@@ -53,10 +53,16 @@ function build(over = {}) {
   const audio = fakeAudio();
   const stream = fakeStream();
   const elements = over.elements || [element(true)];
-  const calls = { posts: [], gets: [], items: [], notices: [] };
+  const calls = { posts: [], gets: [], items: [], notices: [], closePosts: [] };
   let transcriptScript = over.transcriptScript || [];
   let noticeScript = over.noticeScript || [];
   const http = {
+    // the page-closing request (fetch keepalive in the app): records the lines and answers like the server
+    async postOnClose(url, body) {
+      calls.closePosts.push({ url, body });
+      calls.items.push(...body.items);
+      return { data: { accepted: body.items.length, duplicates: 0, rejected: [] } };
+    },
     async post(url, body, options) {
       calls.posts.push({ url, body, options });
       if (url.endsWith("/transcript-notice")) {
@@ -475,7 +481,7 @@ test("stop: gaps are reported, everything left is uploaded as the final flush, t
   assert.deepEqual(result, { remaining: 0, stopped: null });
   assert.ok(t.calls.items.some((i) => i.type === "gap" && i.reason === "muted"));
   assert.ok(t.calls.items.some((i) => i.type === "line" && i.original === "last words"));
-  assert.ok(t.calls.posts.filter((p) => p.url.endsWith("/transcript")).at(-1).options.keepalive, "the final flush is marked keepalive so it survives the page closing");
+  assert.equal(t.calls.closePosts.length, 0, "the page is still alive on stop(): the ordinary request is used, not the page-closing one");
   assert.equal(t.socket.count(), 0);
   assert.equal(t.engine.getState().phase, "stopped");
   assert.equal(t.clock.pending(), 0, "no timers left");
@@ -651,4 +657,27 @@ test("stop: the audio context and the speech synthesizer are closed, the sound b
   t.socket.receive("caption", { appointmentId: APPT, id: "c2", from: "doctor", final: true, text: "Later", srcLang: "en", tr: { de: "Später" }, at: Date.now() });
   await settle();
   assert.equal(t.audio.bufferSources.filter((s) => s.started).length, started, "no new sound after stop");
+});
+
+// ------------------------------------------------------------------------------------------------------------------ the page closes
+test("flushOnLeave: the lines still waiting go out by the page-closing request, at once, without stopping the engine", async () => {
+  const t = await running();
+  say(t, "just before the tab closed", { en: "just before the tab closed" }, { lang: "en-IN", conf: 0.9 });
+  assert.equal(t.calls.closePosts.length, 0, "not sent yet: the upload runs every couple of seconds");
+  await t.engine.flushOnLeave();
+  assert.equal(t.calls.closePosts.length, 1);
+  assert.match(t.calls.closePosts[0].url, /\/api\/appointments\/[0-9a-f]+\/transcript$/);
+  assert.ok(t.calls.closePosts[0].body.items.some((i) => i.type === "line" && i.original === "just before the tab closed"));
+  assert.equal(t.engine.getState().phase, "running", "the page may come back from the back/forward cache: the engine goes on");
+  await t.clock.advance(5000);
+  assert.equal(t.calls.items.filter((i) => i.original === "just before the tab closed").length, 1, "and the same line is not sent twice");
+});
+
+test("flushOnLeave does nothing before start and after stop, and without a page-closing request it uses the ordinary one", async () => {
+  const idle = build();
+  assert.equal(await idle.engine.flushOnLeave(), null);
+  const t = await running();
+  await t.engine.stop();
+  assert.equal(await t.engine.flushOnLeave(), null);
+  assert.equal(t.calls.closePosts.length, 0);
 });
