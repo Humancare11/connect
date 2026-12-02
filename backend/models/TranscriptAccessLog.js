@@ -15,6 +15,8 @@ const transcriptAccessLogSchema = new mongoose.Schema(
     // view: rows returned. delete: rows removed (filled in once the delete has finished; null until then).
     count: { type: Number, default: null },
     reason: { type: String, default: "", maxlength: 300 },
+    // a delete made on a patient's request (routes/adminPatientTranscripts.js): whose transcripts these were
+    patientId: { type: mongoose.Schema.Types.ObjectId, default: undefined },
     ip: { type: String, default: "", maxlength: 64 },
     userAgent: { type: String, default: "", maxlength: 300 },
     at: { type: Date, required: true },
@@ -24,5 +26,6 @@ const transcriptAccessLogSchema = new mongoose.Schema(
 
 transcriptAccessLogSchema.index({ appointmentId: 1, at: 1 });
 transcriptAccessLogSchema.index({ userId: 1, at: 1 });
+transcriptAccessLogSchema.index({ patientId: 1, at: 1 }, { sparse: true });
 
 module.exports = mongoose.model("TranscriptAccessLog", transcriptAccessLogSchema);

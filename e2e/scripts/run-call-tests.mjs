@@ -33,7 +33,7 @@ const GROUPS = [
   {
     name: "backend call unit tests",
     cwd: "backend",
-    files: names("tests", ["appointmentRoomAccess", "appointmentRoomState", "callReportRecorder", "callRouteReport", "callStats", "captionRelay", "directCallAlerts", "directPinAttemptLimiter", "directPinCrypto", "directSessionToken", "inputGuards", "precallChecks", "presenceDown", "roomDenyReason", "socketErrorGuard", "socketInputValidation", "transcriptionConfig", "transcriptionLanguages", "transcriptConsent", "transcriptConsentRelay", "transcriptNotice", "transcriptRoutes", "speechToken"], ".test.js"),
+    files: names("tests", ["appointmentRoomAccess", "appointmentRoomState", "callReportRecorder", "callRouteReport", "callStats", "captionRelay", "directCallAlerts", "directPinAttemptLimiter", "directPinCrypto", "directSessionToken", "inputGuards", "precallChecks", "presenceDown", "roomDenyReason", "socketErrorGuard", "socketInputValidation", "transcriptionConfig", "transcriptionLanguages", "transcriptConsent", "transcriptConsentRelay", "adminPatientTranscripts", "transcriptNotice", "transcriptRoutes", "speechToken"], ".test.js"),
     command: (files) => node("--test-concurrency=3", "--test-timeout=600000", ...files),
   },
   {
