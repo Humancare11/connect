@@ -89,6 +89,7 @@ import { Country, State } from "country-state-city";
 import PhoneInputField from "../components/PhoneInputField";
 import { getMobileError } from "../utils/phone";
 import LocationSelects from "../components/LocationSelects";
+import { track } from "../analytics/track";
 
 // Keeps the Mobile field's country code and the Country dropdown in sync.
 // Joined by ISO2 code (never by name or dial digits) because several
@@ -419,6 +420,7 @@ export default function AuthPage() {
           return;
         }
         saveUserToken(res.data);
+        track("login", { method: "google" });
         afterLogin(res.data.user);
       } catch (err) {
         setFormError(err.response?.data?.msg || "Google Sign-In failed.");
@@ -456,6 +458,7 @@ export default function AuthPage() {
         hipaaConsent: googleProfile.hipaaConsent,
       });
       saveUserToken(res.data);
+      track("sign_up", { method: "google" });
       afterLogin(res.data.user);
     } catch (err) {
       setFormError(err.response?.data?.msg || "Registration failed.");
@@ -472,6 +475,7 @@ export default function AuthPage() {
     try {
       const res = await api.post("/api/auth/login", loginForm);
       saveUserToken(res.data);
+      track("login", { method: "email" });
       afterLogin(res.data.user);
     } catch (err) {
       setFormError(err.response?.data?.msg || "Login failed.");
@@ -555,6 +559,7 @@ export default function AuthPage() {
         privacyConsent: false,
         hipaaConsent: false,
       });
+      track("sign_up", { method: "email" });
       afterLogin(res.data.user);
     } catch (err) {
       setOtpValue("");
