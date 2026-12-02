@@ -16,7 +16,34 @@
 // Keys are lowercase, no trailing slash. Seeded from keywords.xlsx (flat slugs mapped to live routes);
 // routes the sheet did not cover use the page's previous copy or hand-written text.
 
-export const SITE_ORIGIN = "https://humancareconnect.co";
+// Two domains, same content and prices: humancareconnect.co (global) and humancareconnect.in (India). Each is built
+// separately (scripts/build-sites.mjs: dist/ for .co, dist-in/ for .in) with VITE_SITE_ORIGIN set, so every
+// canonical, og:url, JSON-LD URL, sitemap and robots.txt in a build names its own domain. Without the variable
+// (dev server, tests, the plain Node scripts) the origin is .co.
+export const CO_ORIGIN = "https://humancareconnect.co";
+export const IN_ORIGIN = "https://humancareconnect.in";
+const viteEnv = (typeof import.meta !== "undefined" && import.meta.env) || {};
+const nodeEnv = globalThis.process?.env || {};
+export const SITE_ORIGIN = String(viteEnv.VITE_SITE_ORIGIN || nodeEnv.VITE_SITE_ORIGIN || CO_ORIGIN).replace(/\/+$/, "");
+if (SITE_ORIGIN !== CO_ORIGIN && SITE_ORIGIN !== IN_ORIGIN) {
+  throw new Error(`VITE_SITE_ORIGIN must be ${CO_ORIGIN} or ${IN_ORIGIN}, got "${SITE_ORIGIN}"`);
+}
+export const IS_IN_SITE = SITE_ORIGIN === IN_ORIGIN;
+// Open Graph locale of this build.
+export const OG_LOCALE = IS_IN_SITE ? "en_IN" : "en_US";
+// The company is one entity on both domains: its schema.org @id and logo always live on .co.
+export const ORGANIZATION_ORIGIN = CO_ORIGIN;
+
+// hreflang alternates for an indexable path (same path on both domains): en and x-default -> .co, en-IN -> .in.
+export function hreflangLinks(path) {
+  const p = path || "/";
+  return [
+    { hrefLang: "en", href: CO_ORIGIN + p },
+    { hrefLang: "en-IN", href: IN_ORIGIN + p },
+    { hrefLang: "x-default", href: CO_ORIGIN + p },
+  ];
+}
+
 export const SITE_NAME = "Humancare Connect";
 export const DEFAULT_OG_IMAGE = "/og-default.jpg";
 

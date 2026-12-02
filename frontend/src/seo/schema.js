@@ -4,10 +4,13 @@
 // Compliance: only mark up what is true and visible/derivable. We do not invent ratings,
 // review authors, phone numbers or sameAs profiles here.
 
-import { SITE_ORIGIN, SITE_NAME, SEO_ROUTES, isNoindexPath } from "./routes.js";
+import { SITE_ORIGIN, SITE_NAME, SEO_ROUTES, isNoindexPath, ORGANIZATION_ORIGIN, IS_IN_SITE } from "./routes.js";
 
-const LOGO_URL = `${SITE_ORIGIN}/single-logo.png`;
-const ORG_ID = `${SITE_ORIGIN}/#organization`;
+// The organization is one entity on both domains: its @id, url and logo stay on .co. The WebSite, the pages and the
+// breadcrumbs belong to the domain this build is for.
+const LOGO_URL = `${ORGANIZATION_ORIGIN}/single-logo.png`;
+const ORG_ID = `${ORGANIZATION_ORIGIN}/#organization`;
+const IN_LANGUAGE = IS_IN_SITE ? "en-IN" : "en-US";
 const SITE_ID = `${SITE_ORIGIN}/#website`;
 
 const SEGMENT_LABELS = {
@@ -39,7 +42,7 @@ function organization() {
     "@type": "MedicalOrganization",
     "@id": ORG_ID,
     name: SITE_NAME,
-    url: SITE_ORIGIN + "/",
+    url: ORGANIZATION_ORIGIN + "/",
     logo: LOGO_URL,
     description: SEO_ROUTES["/"]?.description || undefined,
   };
@@ -51,7 +54,7 @@ function website() {
     "@id": SITE_ID,
     name: SITE_NAME,
     url: SITE_ORIGIN + "/",
-    inLanguage: "en-US",
+    inLanguage: IN_LANGUAGE,
     publisher: { "@id": ORG_ID },
   };
 }
@@ -64,7 +67,7 @@ function webPage(type, ctx) {
     url: ctx.canonical,
     name: ctx.title,
     description: ctx.description || undefined,
-    inLanguage: "en-US",
+    inLanguage: IN_LANGUAGE,
     isPartOf: { "@id": SITE_ID },
     publisher: { "@id": ORG_ID },
     primaryImageOfPage: ctx.image ? { "@type": "ImageObject", url: ctx.image } : undefined,
