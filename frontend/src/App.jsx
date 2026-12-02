@@ -10,6 +10,7 @@ import {
 import { MotionConfig } from "framer-motion";
 import { REDIRECTS } from "./seo/redirects";
 import RouteSeo from "./seo/RouteSeo";
+import AnalyticsLoader from "./analytics/AnalyticsLoader";
 import BookingSourceTracker from "./components/BookingSourceTracker";
 import { CurrencyRouteWatcher } from "./context/CurrencyContext";
 import {
@@ -1301,6 +1302,7 @@ export function AppLayout() {
       <SkipLink />
       <ScrollToTop />
       <RouteSeo />
+      <AnalyticsLoader />
       <BookingSourceTracker />
       <CurrencyRouteWatcher />
       <SessionTimeoutManager />
