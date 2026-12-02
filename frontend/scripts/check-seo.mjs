@@ -2,12 +2,17 @@
 // sitemap drift apart. Run automatically before every build (see package.json) and again with
 // --dist after the sitemap is generated.
 //
-//   node scripts/check-seo.mjs          checks sources
-//   node scripts/check-seo.mjs --dist   additionally checks dist/sitemap.xml
+//   node scripts/check-seo.mjs                                  checks sources
+//   node scripts/check-seo.mjs --dist [--out=dist] [--mode=X]   additionally checks a built folder: sitemap.xml,
+//       robots.txt and the head tags of every prerendered page, for the domain in VITE_SITE_ORIGIN (default .co).
+//       scripts/build-sites.mjs runs it for dist/ (.co) and dist-in/ (.in).
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { SEO_ROUTES, SITE_ORIGIN, NOINDEX_PREFIXES, NOINDEX_EXACT, isNoindexPath, isIndexable } from "../src/seo/routes.js";
+import {
+  SEO_ROUTES, SITE_ORIGIN, CO_ORIGIN, IN_ORIGIN, OG_LOCALE, hreflangLinks,
+  NOINDEX_PREFIXES, NOINDEX_EXACT, isNoindexPath, isIndexable,
+} from "../src/seo/routes.js";
 import { REDIRECTS, CASE_REDIRECTS } from "../src/seo/redirects.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -181,13 +186,58 @@ const renderYaml = fs.readFileSync(path.join(root, "render.yaml"), "utf8");
   }
 }
 
-// ---- 6. built sitemap ------------------------------------------------------------------------
+// ---- 6. built output (sitemap, robots.txt, prerendered head tags) ----------------------------
+// --out=<folder> picks the build to check (dist/ for .co, dist-in/ for .in); the expected domain is SITE_ORIGIN, i.e.
+// the VITE_SITE_ORIGIN of that build. --mode=<mode> (default production) decides what robots.txt must say.
+const attrsOf = (tag) =>
+  Object.fromEntries([...tag.matchAll(/([a-zA-Z:-]+)="([^"]*)"/g)].map((m) => [m[1].toLowerCase(), m[2].replace(/&amp;/g, "&")]));
+const tagsOf = (html, name) => [...html.matchAll(new RegExp(`<${name}\\b[^>]*>`, "g"))].map((m) => attrsOf(m[0]));
+
+// Head tags every indexable page must carry for this domain: canonical, og:url, og:locale and the three hreflang links.
+function checkDomainTags(key, html, label) {
+  const want = SITE_ORIGIN + key;
+  const links = tagsOf(html, "link");
+  const metas = tagsOf(html, "meta");
+  const ogUrl = metas.filter((m) => m.property === "og:url");
+  if (ogUrl.length !== 1 || ogUrl[0].content !== want) err(`[${label}] ${key} og:url is ${ogUrl.map((m) => m.content).join(", ") || "missing"}, expected ${want}`);
+  const ogLocale = metas.filter((m) => m.property === "og:locale");
+  if (ogLocale.length !== 1 || ogLocale[0].content !== OG_LOCALE) err(`[${label}] ${key} og:locale is ${ogLocale.map((m) => m.content).join(", ") || "missing"}, expected ${OG_LOCALE}`);
+  const alternates = links.filter((l) => l.rel === "alternate" && l.hreflang);
+  const expected = hreflangLinks(key);
+  const got = alternates.map((l) => `${l.hreflang} ${l.href}`).sort();
+  const exp = expected.map((l) => `${l.hrefLang} ${l.href}`).sort();
+  if (got.join("|") !== exp.join("|")) err(`[${label}] ${key} hreflang is [${got.join("; ")}], expected [${exp.join("; ")}]`);
+  const otherOrigin = SITE_ORIGIN === CO_ORIGIN ? IN_ORIGIN : CO_ORIGIN;
+  for (const l of links.filter((x) => x.rel === "canonical")) {
+    if (l.href.startsWith(otherOrigin)) err(`[${label}] ${key} canonical points to the other domain (${l.href})`);
+  }
+}
+
 if (checkDist) {
-  const sitemapFile = path.join(root, "dist", "sitemap.xml");
-  if (!fs.existsSync(sitemapFile)) err(`[sitemap] dist/sitemap.xml not found`);
+  const outArg = process.argv.find((a) => a.startsWith("--out="));
+  const distDir = path.resolve(root, outArg ? outArg.slice("--out=".length) : "dist");
+  const distRel = path.relative(root, distDir) || ".";
+  const modeArg = process.argv.find((a) => a.startsWith("--mode="));
+  const isProduction = (modeArg ? modeArg.slice("--mode=".length) : "production") === "production";
+
+  const robotsFile = path.join(distDir, "robots.txt");
+  if (!fs.existsSync(robotsFile)) err(`[robots] ${distRel}/robots.txt not found`);
+  else {
+    const robots = fs.readFileSync(robotsFile, "utf8");
+    if (!isProduction) {
+      if (robots.trim() !== "User-agent: *\nDisallow: /") err(`[robots] ${distRel}/robots.txt of a non-production build must be exactly "User-agent: *" + "Disallow: /"`);
+    } else {
+      const sitemaps = [...robots.matchAll(/^Sitemap:\s*(\S+)/gim)].map((m) => m[1]);
+      if (sitemaps.length !== 1 || sitemaps[0] !== `${SITE_ORIGIN}/sitemap.xml`) err(`[robots] ${distRel}/robots.txt Sitemap is ${sitemaps.join(", ") || "missing"}, expected ${SITE_ORIGIN}/sitemap.xml`);
+      if (/^Disallow:\s*\/\s*$/m.test(robots)) err(`[robots] ${distRel}/robots.txt of a production build blocks the whole site`);
+    }
+  }
+
+  const sitemapFile = path.join(distDir, "sitemap.xml");
+  if (!fs.existsSync(sitemapFile)) err(`[sitemap] ${distRel}/sitemap.xml not found`);
   else {
     const xml = fs.readFileSync(sitemapFile, "utf8");
-    const manifestFile = path.join(root, "dist", ".prerender-manifest.json");
+    const manifestFile = path.join(distDir, ".prerender-manifest.json");
     const dynamicRoutes = fs.existsSync(manifestFile)
       ? new Set(JSON.parse(fs.readFileSync(manifestFile, "utf8")).map((e) => e.route))
       : new Set();
@@ -208,7 +258,7 @@ if (checkDist) {
     }
     // Every indexable route must have been prerendered with its own content.
     for (const key of indexable) {
-      const file = key === "/" ? path.join(root, "dist", "index.html") : path.join(root, "dist", key.slice(1), "index.html");
+      const file = key === "/" ? path.join(distDir, "index.html") : path.join(distDir, key.slice(1), "index.html");
       if (!fs.existsSync(file)) {
         err(`[prerender] ${key} has no prerendered HTML (${path.relative(root, file)})`);
         continue;
@@ -227,8 +277,21 @@ if (checkDist) {
       ];
       for (const [label, n] of once) if (n !== 1) err(`[prerender] ${key} has ${n} ${label} tags in the raw HTML (expected exactly 1)`);
       if ((html.match(/<h1[\s>]/g) || []).length < 1) warn(`[prerender] ${key} has no <h1> in the raw HTML`);
+      checkDomainTags(SEO_ROUTES[key].canonical || key, html, "prerender");
     }
-    if (!fs.existsSync(path.join(root, "dist", "404.html"))) err(`[prerender] dist/404.html is missing`);
+    // Prerendered database blog posts: canonical, og:url, og:locale and hreflang for this domain too.
+    for (const route of dynamicRoutes) {
+      const file = path.join(distDir, route.slice(1), "index.html");
+      if (!fs.existsSync(file)) {
+        err(`[prerender] blog ${route} is in the manifest but has no HTML (${path.relative(root, file)})`);
+        continue;
+      }
+      const html = fs.readFileSync(file, "utf8");
+      const canonical = tagsOf(html, "link").filter((l) => l.rel === "canonical");
+      if (canonical.length !== 1 || canonical[0].href !== SITE_ORIGIN + route) err(`[prerender] blog ${route} canonical is ${canonical.map((l) => l.href).join(", ") || "missing"}, expected ${SITE_ORIGIN + route}`);
+      checkDomainTags(route, html, "prerender blog");
+    }
+    if (!fs.existsSync(path.join(distDir, "404.html"))) err(`[prerender] ${distRel}/404.html is missing`);
     for (const m of xml.matchAll(/<lastmod>([^<]*)<\/lastmod>/g)) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(m[1])) err(`[sitemap] bad lastmod "${m[1]}"`);
     }
