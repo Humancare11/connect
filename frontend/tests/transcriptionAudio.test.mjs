@@ -1,7 +1,7 @@
 // Mic pipeline, echo filter + breaker, voice queue, ducker, caption protocol. Run: node --test tests/transcriptionAudio.test.mjs (from frontend/)
 import test from "node:test";
 import assert from "node:assert/strict";
-import { downsampleToInt16, createMicPipeline, STALL_MS, CHUNK_SAMPLES } from "../src/features/translation/micPipeline.js";
+import { downsampleToInt16, createMicPipeline, STALL_MS, FIRST_AUDIO_GRACE_MS, CHUNK_SAMPLES } from "../src/features/translation/micPipeline.js";
 import { textTrigrams, containment, createEchoFilter, createEchoBreaker } from "../src/features/translation/echoFilter.js";
 import { createVoiceQueue, MAX_WAITING } from "../src/features/translation/voiceQueue.js";
 import { createDucker, createGainRouter, DUCKED_VOLUME } from "../src/features/translation/ducker.js";
@@ -173,6 +173,36 @@ test("no audio for 2 seconds while not muted is a stall: it is reported, recover
   assert.equal(pipe.isStalled(), false);
   assert.equal(pipe.stats().stalls, 1);
   pipe.stop();
+});
+
+test("a slow audio start is not a stalled microphone: 8 seconds of grace before the first chunk, then the 2 second rule", async () => {
+  // audio that starts 4 s late (seen in Chromium): no stall, no gap
+  let s = micSetup();
+  s.pipe.start();
+  await s.clock.advance(4000);
+  assert.deepEqual(s.stalls, [], "nothing is reported while the clock is still starting");
+  assert.equal(s.pipe.isStalled(), false);
+  s.feed();
+  await s.clock.advance(STALL_MS - 500);
+  assert.deepEqual(s.stalls, []);
+  s.pipe.stop();
+  assert.deepEqual(s.gaps, [], "no gap was recorded");
+
+  // audio that never starts: still reported, after the grace
+  s = micSetup();
+  s.pipe.start();
+  await s.clock.advance(FIRST_AUDIO_GRACE_MS - 500);
+  assert.deepEqual(s.stalls, []);
+  await s.clock.advance(2500);
+  assert.deepEqual(s.stalls, ["mic_stalled"], "a start that never delivers sound is a stall after the grace");
+  s.pipe.stop();
+
+  // after the first chunk the short rule is back
+  s = micSetup();
+  s.pipe.start(); s.feed();
+  await s.clock.advance(STALL_MS + 1200);
+  assert.deepEqual(s.stalls, ["mic_stalled"]);
+  s.pipe.stop();
 });
 
 test("the reason is read from what the browser tells us: hidden page, interrupted audio, otherwise stalled mic", async () => {

@@ -5,13 +5,16 @@
 //     track (the person unplugged a headset, or retried the camera) is just a new source behind the same sink.
 //   • A gap is recorded for every stretch where nothing was transcribed: the person muted ("muted"), the browser stopped delivering audio
 //     ("mic_stalled", "backgrounded", "interrupted"). Each gap is reported once, when it ends (or when the pipeline stops).
-//   • Stall detector: no audio arrived for 2 seconds while not muted. The reason is read from what we can see (page hidden, audio context
+//   • Stall detector: no audio arrived for 2 seconds while not muted (8 seconds before the very first chunk: FIRST_AUDIO_GRACE_MS). The reason is read from what we can see (page hidden, audio context
 //     "interrupted", mic track muted or ended) and recovery is tried: resume the audio context.
 //   • We never override the user's own MUTE: setMuted() is only ever called from the call's own mute state.
 //   • Clipping telemetry: how many chunks touched full scale (the iPhone mic was seen peaking at 1.0).
 export const TARGET_RATE = 16000;
 export const CHUNK_SAMPLES = 4096;
 export const STALL_MS = 2000;
+// Before the FIRST chunk arrives the audio clock may be slow to start (seen: about 4 s in headless Chromium, and on a cold device), so the
+// pipeline waits this long before calling a silent start a stalled microphone. After the first chunk the 2 s rule applies as before.
+export const FIRST_AUDIO_GRACE_MS = 8000;
 export const CLIP_LEVEL = 0.99;
 const WATCHDOG_MS = 1000;
 
@@ -56,6 +59,7 @@ export function createMicPipeline({
   let started = false;
   let muted = false;
   let lastChunkAt = 0;
+  let heardAudio = false; // the first chunk has arrived (until then FIRST_AUDIO_GRACE_MS applies instead of STALL_MS)
   let gap = null; // { reason, startedPerf }
   let watchdog = null;
   let currentStream = stream;
@@ -95,6 +99,7 @@ export function createMicPipeline({
 
   function onChunk(event) {
     lastChunkAt = nowPerf();
+    heardAudio = true;
     const input = event.inputBuffer.getChannelData(0);
     if (muted) { stats.gated += 1; return; }
     if (gap && gap.reason !== "muted") endGap(); // audio is flowing again: the stall is over
@@ -112,7 +117,7 @@ export function createMicPipeline({
   function tick() {
     watchdog = null;
     if (!started) return;
-    if (!muted && lastChunkAt && nowPerf() - lastChunkAt > STALL_MS) {
+    if (!muted && lastChunkAt && nowPerf() - lastChunkAt > (heardAudio ? STALL_MS : FIRST_AUDIO_GRACE_MS)) {
       if (!gap) { stats.stalls += 1; beginGap(stallReason(), lastChunkAt); }
       recover(); // keeps trying every second while stalled
     }
@@ -180,6 +185,7 @@ export function createMicPipeline({
     start() {
       if (started) return;
       started = true;
+      heardAudio = false;
       if (workletSupported(ctx)) startWorklet(); else startScriptProcessor();
       lastChunkAt = nowPerf();
       watchTrack(currentStream);

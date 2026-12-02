@@ -288,7 +288,7 @@ test("HEARTBEAT (speaker side): while its recognizer runs and the call is connec
 test("HEARTBEAT: a heartbeat carries the current status when it is not ok (stalled / no_match are still signs of life)", async () => {
   const t = await running({ role: "patient" });
   t.engine.setCallConnected(true);
-  await t.tick(12000);
+  await t.tick(20000); // a silent start is only called "stalled" after the 8 s first-audio grace (micPipeline FIRST_AUDIO_GRACE_MS)
   const last = statuses(t).slice(-3);
   assert.equal(last.length, 3);
   assert.ok(last.every((s) => s.status === last[0].status && s.status !== "ok"), "not ok (the fake microphone is silent = stalled) and repeated: the listener is told again and again");
