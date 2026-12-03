@@ -94,7 +94,12 @@ const DATA = {
 };
 const scripts = (html) => [...html.matchAll(/<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
 const hiddenPrices = (html) => [...html.matchAll(/<span class="pt-hidden-text"[^>]*>([^<]*)<\/span>/g)].map((m) => m[1]);
-const serviceNodes = (html) => scripts(html).flatMap((s) => JSON.parse(s)["@graph"]).filter((n) => n["@type"] === "Service");
+// Each script is either the page's @graph (from <SEO>) or the FAQPage block of the shared FAQ component.
+const nodesOf = (s) => {
+  const json = JSON.parse(s);
+  return json["@graph"] ?? [json];
+};
+const serviceNodes = (html) => scripts(html).flatMap(nodesOf).filter((n) => n["@type"] === "Service");
 
 for (const [route, kind, usd] of [
   ["/fit-to-fly-certificate", "service page", 69],
@@ -108,8 +113,10 @@ for (const [route, kind, usd] of [
     const { html, errors } = await render(route, DATA);
     assert.deepEqual(errors, []);
     const blocks = scripts(html);
-    assert.equal(blocks.length, 1, "one JSON-LD script");
     for (const block of blocks) JSON.parse(block); // valid JSON
+    assert.equal(blocks.filter((b) => JSON.parse(b)["@graph"]).length, 1, "one page @graph script");
+    assert.ok(blocks.filter((b) => JSON.parse(b)["@type"] === "FAQPage").length <= 1, "at most one FAQPage script");
+    assert.equal(blocks.length, blocks.filter((b) => JSON.parse(b)["@graph"] || JSON.parse(b)["@type"] === "FAQPage").length, "no other JSON-LD");
     const nodes = serviceNodes(html);
     assert.equal(nodes.length, 1, "exactly one Service node");
     const offer = nodes[0].offers;
