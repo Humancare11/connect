@@ -68,6 +68,7 @@ export const SEO_ROUTES = {
   "/admin-dashboard/gop": {"robots":"noindex,nofollow"},
   "/admin-dashboard/manage-doctors": {"robots":"noindex,nofollow"},
   "/admin-dashboard/manage-users": {"robots":"noindex,nofollow"},
+  "/admin-dashboard/incomplete-profiles": {"robots":"noindex,nofollow"},
   "/admin-dashboard/manual-invoices": {"robots":"noindex,nofollow"},
   "/admin-dashboard/our-doctors": {"robots":"noindex,nofollow"},
   "/admin-dashboard/partner-cases": {"robots":"noindex,nofollow"},

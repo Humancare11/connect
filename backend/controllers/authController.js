@@ -44,6 +44,7 @@ const passwordError = (res, result) => res.status(400).json({ msg: result.errors
 const { validateDob, isValidGender } = require("../utils/patientProfile");
 const { notifyAdminsByEmailUserRegistered } = require("../utils/userRegistrationNotifications");
 const { emitUserRegistered: emitAdminVoiceAlert } = require("../services/admin/adminAlertEvents");
+const pendingRegistration = require("../utils/pendingRegistration");
 
 // ── helpers ───────────────────────────────────────────
 
@@ -110,7 +111,8 @@ const getGoogleProfile = async (accessToken) => {
     throw err;
   }
 
-  return { googleId, email, name };
+  // profileName: the name exactly as Google gave it ("" when none), unlike `name`, which falls back.
+  return { googleId, email, name, profileName: String(profile.name || "").trim() };
 };
 
 const STEP_LABELS = ["Identity", "Professional", "Availability", "Payout", "Submitted"];
@@ -148,9 +150,11 @@ const sendRegisterOTP = async (req, res) => {
       if (!passwordCheck.valid) return passwordError(res, passwordCheck);
     }
     // Checked here too so nobody is emailed an OTP only to fail on mobile at register.
+    let mobileValue = "";
     if (mobile !== undefined) {
       const mobileCheck = validateMobile(mobile);
       if (!mobileCheck.valid) return res.status(400).json({ msg: mobileCheck.msg });
+      mobileValue = mobileCheck.value;
     }
     if (privacyConsent !== undefined || hipaaConsent !== undefined) {
       if (!hasAcceptedConsent(privacyConsent) || !hasAcceptedConsent(hipaaConsent)) {
@@ -161,6 +165,17 @@ const sendRegisterOTP = async (req, res) => {
     const clean = email.toLowerCase().trim();
     const exists = await User.findOne({ email: clean });
     if (exists) return res.status(409).json({ msg: "This email is already registered. Please sign in." });
+
+    // Admin "Incomplete Profiles": keep what was entered until the OTP is verified. Best-effort
+    // (never throws). An invalid location is simply not kept; it never fails this request.
+    const { country, state, city } = req.body;
+    const pendingLocation = buildLocationUpdate({ country, state, city }, { country: "", state: "", city: "" });
+    await pendingRegistration.savePendingEmailRegistration(req, {
+      email: clean,
+      name,
+      mobile: mobileValue,
+      ...(pendingLocation.error ? {} : pendingLocation.set),
+    });
 
     await createAndSendOTP(clean, "register", "user", name);
     return res.json({ msg: "OTP sent to your email." });
@@ -218,6 +233,8 @@ const register = async (req, res) => {
       signupMethod: "email",
       ...detectRegistrationClient(req),
     });
+    // The signup is complete: it no longer belongs on Incomplete Profiles. Best-effort.
+    await pendingRegistration.clearPendingRegistration(clean);
     await rememberPassword({ userId: user._id, userType: "user", passwordHash: hashed });
 
     await recordConsent(req, user);
@@ -909,7 +926,7 @@ const googleAuthUser = async (req, res) => {
     const { accessToken, mobile, country, state, city, privacyConsent, hipaaConsent } = req.body;
     if (!accessToken) return res.status(400).json({ msg: "Google access token is required." });
 
-    const { googleId, email, name } = await getGoogleProfile(accessToken);
+    const { googleId, email, name, profileName } = await getGoogleProfile(accessToken);
 
     let user = await User.findOne({ $or: [{ googleId }, { email }] });
     if (user) {
@@ -928,8 +945,13 @@ const googleAuthUser = async (req, res) => {
 
     // First call has no mobile yet → tell the client to show the short
     // "mobile + consents" completion step, then it calls this endpoint again.
-    if (!mobile)
+    if (!mobile) {
+      // Admin "Incomplete Profiles": signed in with Google, profile not completed yet. Best-effort.
+      await pendingRegistration.savePendingGoogleRegistration(req, {
+        email, googleId, profileName, fallbackName: name,
+      });
       return res.status(200).json({ isNewUser: true, googleName: name, googleEmail: email });
+    }
     if (!hasAcceptedConsent(privacyConsent) || !hasAcceptedConsent(hipaaConsent))
       return res.status(400).json({ msg: "Terms, Privacy Policy, and HIPAA consent must be accepted to register." });
     const mobileCheck = validateMobile(mobile);
@@ -946,6 +968,8 @@ const googleAuthUser = async (req, res) => {
       signupMethod: "google",
       ...detectRegistrationClient(req),
     });
+    // The signup is complete: it no longer belongs on Incomplete Profiles. Best-effort.
+    await pendingRegistration.clearPendingRegistration(email);
     await recordConsent(req, user);
     if (location.skipped) {
       await recordActivity(req, {

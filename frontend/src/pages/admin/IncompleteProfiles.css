@@ -1,0 +1,167 @@
+/* Users → Incomplete Profiles. Builds on the shared adp-* admin styles (AdminDashboard.css). */
+
+.ip-toolbar {
+  justify-content: flex-end;
+}
+
+.ip-filters .adp-filter-range .adp-filter-input {
+  width: 145px;
+}
+.ip-filter-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #475569;
+}
+
+.ip-bulk {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.ip-bulk-count {
+  font-size: 12px;
+  color: #64748b;
+  white-space: nowrap;
+}
+.ip-bulk .adp-btn:disabled,
+.ip-actions .adp-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ip-table--loading {
+  opacity: 0.6;
+  transition: opacity 0.15s ease;
+}
+
+.ip-col-check {
+  width: 36px;
+  text-align: center;
+}
+.ip-col-check input {
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+}
+.ip-row--selected td {
+  background: #f1f5ff;
+}
+
+.ip-who {
+  min-width: 0;
+}
+.ip-name {
+  font-weight: 600;
+  color: #0f172a;
+}
+.ip-email {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #64748b;
+  word-break: break-all;
+}
+
+.ip-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 20px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  word-break: normal;
+}
+.ip-tag--unverified {
+  background: #fef3c7;
+  color: #92400e;
+}
+.ip-tag--registered {
+  background: #dcfce7;
+  color: #166534;
+}
+.ip-tag--step-otp {
+  background: #e0e7ff;
+  color: #3730a3;
+}
+.ip-tag--step-profile {
+  background: #fce7f3;
+  color: #9d174d;
+}
+
+.ip-num {
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.ip-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.ip-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 22px 16px;
+  font-size: 13px;
+  color: #64748b;
+}
+.ip-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.ip-pager-btn {
+  min-width: 34px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid #d9e3f7;
+  background: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  color: #083ab0;
+  cursor: pointer;
+}
+.ip-pager-btn:hover:not(:disabled):not(.ip-pager-btn--active) {
+  background: #eef3fc;
+}
+.ip-pager-btn--active {
+  background: #083ab0;
+  border-color: #083ab0;
+  color: #fff;
+  cursor: default;
+}
+.ip-pager-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.ip-pager-btn--active:disabled {
+  opacity: 1;
+}
+.ip-pager-gap {
+  padding: 0 2px;
+  color: #94a3b8;
+}
+
+.ip-detail-error {
+  margin: 0 0 10px;
+  color: #b91c1c;
+  font-size: 13px;
+}
+
+@media (max-width: 720px) {
+  .ip-bulk {
+    margin-left: 0;
+    width: 100%;
+    justify-content: space-between;
+  }
+}

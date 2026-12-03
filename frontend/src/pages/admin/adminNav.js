@@ -22,6 +22,8 @@ export const NAV_ITEMS = [
     icon: "users",
     children: [
       { path: "/admin-dashboard/manage-users", label: "Manage Users", icon: "users" },
+      // Signups that started but have no account yet (email OTP not verified, Google profile not completed).
+      { path: "/admin-dashboard/incomplete-profiles", label: "Incomplete Profiles", icon: "users" },
       { path: "/admin-dashboard/deletion-requests", label: "Deletion Requests", icon: "document" },
     ],
   },
