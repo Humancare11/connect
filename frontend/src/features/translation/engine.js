@@ -54,6 +54,9 @@ const SUSPECT_TRIGGER = 2; // this many of my last 3 sentences heard as the LIST
 const GARBAGE_TRIGGER = 2; // ...and give that language back after this many unclear sentences in a row of the second opinion
 const NO_MATCH_STRETCH_END_MS = 5000; // a run of no-match results ends after this much without another
 const SPEAK_NOTE_MS = 5000;
+// A fragment this short that the recognizer is also unsure about is a click, a breath or a cough, not a sentence: it is saved (with its
+// duration, as proof) and counted, but never sent to the other person, shown, spoken or used by the language checks.
+const NOISE_MAX_MS = 400;
 const WARM_VOICE_EVERY_MS = 4000; // the connection to the voice service is touched at most this often (while the other person speaks)
 const MAX_TIMING_IDS = 50;
 
@@ -577,11 +580,18 @@ export function createTranscriptionEngine({
     captionSender.partial({ text: p.text, tr: p.tr, srcLang: p.srcLang });
   }
 
+  let noiseGated = 0;
   function onFinal(f) {
     lastResultPerf = nowPerf();
     const firstPartialAgo = sentenceFirstPartialPerf === null ? null : Math.round(lastResultPerf - sentenceFirstPartialPerf);
     sentenceFirstPartialPerf = null;
     const tier = confidenceTier(f.confidence, thresholds);
+    if (tier === "unclear" && f.durationMs > 0 && f.durationMs < NOISE_MAX_MS) {
+      noiseGated += 1;
+      uploader.addLine({ original: f.text, translations: f.tr, sourceLang: f.srcLang, languageSource: "auto", confidence: f.confidence, flags: { suspectedEcho: false, languageNotInList: state.unsupportedSpeech }, durationMs: f.durationMs });
+      diag("noise gate: short unsure fragment saved, not sent or shown", { spokenMs: f.durationMs, confidence: f.confidence, chars: String(f.text || "").length, total: noiseGated });
+      return;
+    }
     closeNoMatchStretch(); // words came out again
     noMatchStatusUntil = 0;
     if (tier === "unclear") speakNoteUntil = now() + SPEAK_NOTE_MS; // "Not understood - please repeat"

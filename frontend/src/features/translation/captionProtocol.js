@@ -140,7 +140,7 @@ export function createCaptionReceiver({
         if (entry.final) onUnspoken(entry);
         const shown = text || entry.text;
         if (entry.final && !showLive(tier) && shown) onSubtitle({ id: entry.id, text: shown, original: entry.text, translated: Boolean(text) && !sameLanguage, final: true, lighter: true, unclear: true, from: entry.from });
-        trace(!text ? "no_translation_for_my_language" : "unclear_not_shown_live");
+        trace(!text ? "no_translation_for_my_language" : "unclear_shown_marked_not_spoken");
         return;
       }
       trace(sameLanguage ? "subtitle_same_language" : "subtitle");

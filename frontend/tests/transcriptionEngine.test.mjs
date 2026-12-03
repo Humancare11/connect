@@ -293,6 +293,22 @@ test("unclear speech (confidence under 0.4) is saved and flagged but never shown
   assert.equal(t.calls.items[0].confidence, 0.2);
 });
 
+test("noise gate: a fragment under 400 ms with confidence under 0.4 is saved with its duration but never sent, shown, or counted by the language checks", async () => {
+  const t = await running();
+  const before = t.sent("caption").length;
+  say(t, "uh", { en: "uh" }, { lang: "en-IN", conf: 0.12, durationMs: 250 });
+  assert.equal(t.sent("caption").length, before, "not sent to the other person");
+  assert.equal(t.engine.getState().transcript.length, 0, "not shown in my own list");
+  await flushUploads(t);
+  assert.equal(t.calls.items.length, 1, "but saved");
+  assert.equal(t.calls.items[0].durationMs, 250, "with how long it lasted");
+  assert.equal(t.calls.items[0].confidence, 0.12);
+  // a longer unsure sentence, or a short sure one, is NOT gated
+  say(t, "mumble mumble", { en: "mumble" }, { lang: "en-IN", conf: 0.12, durationMs: 900 });
+  say(t, "yes", { en: "yes" }, { lang: "en-IN", conf: 0.9, durationMs: 250 });
+  assert.equal(t.sent("caption").length, before + 2, "a longer unsure sentence and a short sure one are still sent");
+});
+
 test("a language with no speech support: the pick works, the person's speech is flagged 'language not in list' in the saved transcript", async () => {
   const t = await running();
   t.engine.setSpeakLanguage("ht"); // I say I speak Haitian Creole: Azure cannot transcribe it
