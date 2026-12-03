@@ -239,8 +239,8 @@ export default function TelemedicineServices() {
                   <span className="badge outline">Patient Guide</span>
                 </div>
                 <h1 className="article-title">
-                  What Is Telemedicine? Complete Guide to Meaning, Benefits,
-                  Types & How It Works
+                  Telemedicine Services: Everything You Need to Know About
+                  Virtual Healthcare
                 </h1>
                 {/* <p className="hero-dek">
                   Everything you need to know about virtual healthcare —
