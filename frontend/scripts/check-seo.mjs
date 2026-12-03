@@ -227,6 +227,8 @@ if (checkDist) {
       ];
       for (const [label, n] of once) if (n !== 1) err(`[prerender] ${key} has ${n} ${label} tags in the raw HTML (expected exactly 1)`);
       if ((html.match(/<h1[\s>]/g) || []).length < 1) warn(`[prerender] ${key} has no <h1> in the raw HTML`);
+      const faqBlocks = count(/"@type":"FAQPage"/g);
+      if (faqBlocks > 1) err(`[schema] ${key} has ${faqBlocks} FAQPage blocks (expected at most 1)`);
     }
     if (!fs.existsSync(path.join(root, "dist", "404.html"))) err(`[prerender] dist/404.html is missing`);
     for (const m of xml.matchAll(/<lastmod>([^<]*)<\/lastmod>/g)) {
