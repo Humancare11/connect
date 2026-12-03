@@ -1,6 +1,7 @@
 import { useState, useId } from "react";
 import { motion } from "framer-motion";
 import "./FAQ.css";
+import { faqPageScript } from "../../seo/faqSchema";
 
 /**
  * FAQ — fully data-driven, reusable two-column FAQ block.
@@ -41,11 +42,19 @@ export default function FAQ({
 
   const totalQuestions = globalIndex;
   const hasMore = totalQuestions > initialLimit;
+  // FAQPage structured data for every question rendered below (collapsed ones included).
+  const faqSchema = faqPageScript(sections.flatMap((section) => section.items));
 
   return (
     <section
       className={`faq${isExpanded ? " faq--expanded" : ""}${className ? ` ${className}` : ""}`}
     >
+      {faqSchema && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: faqSchema }}
+        />
+      )}
       <div className="faq__inner">
         <div className="faq__main">
           <aside className="faq__side">
