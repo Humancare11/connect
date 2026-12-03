@@ -100,12 +100,15 @@ export function profileCountryCode(value) {
 
 // Which English to listen for. Indian English is recognised best as en-IN (step 0 tests: en-IN 0.94 against en-US 0.66-0.88), so an Indian
 // person gets en-IN: profile country India, any Indian locale among the browser / UI languages (a region of IN, or a bare Indic language
-// such as "hi"). Everyone else keeps their browser's English, then their country's, then en-US.
+// such as "hi"), or the device's time zone is India (Asia/Kolkata): a doctor has no country on the profile, and a browser set to en-US on a
+// laptop in India is common. Everyone else keeps their browser's English, then their country's, then en-US.
 const INDIC_BARE = new Set(["hi", "ta", "te", "mr", "gu", "kn", "ml", "pa"]);
-export function englishChoice({ browserLanguages = [], profileCountry = "" } = {}) {
+export const isIndiaTimeZone = (tz) => /^Asia\/(Kolkata|Calcutta)$/.test(String(tz || ""));
+export function englishChoice({ browserLanguages = [], profileCountry = "", timeZone = "" } = {}) {
   const raw = Array.isArray(browserLanguages) ? browserLanguages.slice(0, 20).filter((t) => typeof t === "string") : [];
   const countryList = COUNTRY_LOCALES[String(profileCountry || "").toUpperCase()] || [];
   if (String(profileCountry || "").toUpperCase() === "IN" && supported("en-IN")) return { locale: "en-IN", why: "profile country IN" };
+  if (isIndiaTimeZone(timeZone) && supported("en-IN")) return { locale: "en-IN", why: "time zone India" };
   const indian = raw.some((t) => { const parts = t.trim().replace(/_/g, "-").split("-"); return parts.slice(1).some((x) => x.toUpperCase() === "IN") || (parts.length === 1 && INDIC_BARE.has(parts[0].toLowerCase())); });
   if (indian && supported("en-IN")) return { locale: "en-IN", why: "Indian locale in the browser" };
   const own = raw.map(normalizeBrowserLanguage).find((l) => l && languageBase(l) === "en");
@@ -117,9 +120,9 @@ export function englishChoice({ browserLanguages = [], profileCountry = "" } = {
 // the picked language and English, English always second, so a whole sentence in English is heard as English. When the picked language
 // IS English, the second is the language the listener reads. null = no pair (an English speaker whose listener also reads English or
 // nothing): the picked language alone, as before.
-export function pairCandidates({ pickedLocale = null, listenerLocale = null, browserLanguages = [], profileCountry = "" } = {}) {
+export function pairCandidates({ pickedLocale = null, listenerLocale = null, browserLanguages = [], profileCountry = "", timeZone = "" } = {}) {
   if (!pickedLocale) return null;
-  if (languageBase(pickedLocale) !== "en") return [pickedLocale, englishChoice({ browserLanguages, profileCountry }).locale];
+  if (languageBase(pickedLocale) !== "en") return [pickedLocale, englishChoice({ browserLanguages, profileCountry, timeZone }).locale];
   if (listenerLocale && languageBase(listenerLocale) !== "en") return [pickedLocale, listenerLocale];
   return null;
 }
@@ -128,12 +131,12 @@ export function pairCandidates({ pickedLocale = null, listenerLocale = null, bro
 // language: the picked language, ONE English, Hindi, up to 2 of the browser's other languages and up to 2 more from the profile country.
 //   excludeBases: languages (base codes, "en") left OUT, to ask the recognizer for a second opinion when it keeps hearing a language with
 //   low confidence (the wrong-language safety net). The picked language is never excluded.
-export function buildCandidateLocales({ pickedLocale = null, browserLanguages = [], profileCountry = "", max = MAX_CANDIDATES, excludeBases = [] } = {}) {
+export function buildCandidateLocales({ pickedLocale = null, browserLanguages = [], profileCountry = "", timeZone = "", max = MAX_CANDIDATES, excludeBases = [] } = {}) {
   const countryList = COUNTRY_LOCALES[String(profileCountry || "").toUpperCase()] || [];
   const browser = Array.isArray(browserLanguages) ? browserLanguages.slice(0, 20).map(normalizeBrowserLanguage) : [];
   const excluded = new Set((excludeBases || []).map((b) => String(b).toLowerCase()));
   const keep = (l) => l && (l === pickedLocale || !excluded.has(languageBase(l)));
-  const english = englishChoice({ browserLanguages, profileCountry }).locale;
+  const english = englishChoice({ browserLanguages, profileCountry, timeZone }).locale;
   const other = (l) => l && languageBase(l) !== "en" && languageBase(l) !== "hi";
   const browserExtras = dedupeByLanguage(browser.filter(other)).slice(0, MAX_BROWSER_EXTRA);
   const countryExtras = dedupeByLanguage(countryList.filter(other)).slice(0, MAX_COUNTRY_EXTRA);

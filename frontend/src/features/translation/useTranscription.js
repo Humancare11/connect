@@ -57,6 +57,7 @@ export function useTranscription(params) {
 // Returns { active, actions, subscribe, getState }. Call actions.start() once the call is connected and the local microphone exists.
 export function useTranscriptionEngine(params) {
   const { active, role, appointmentId, config, http, socket, getLocalStream, getRemoteElements, browserLanguages, profileCountry } = params || {};
+  const timeZone = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch { return ""; } })();
   // Creating an engine only builds objects: no network, no timers, no listeners until start() is called. So it is safe to create it
   // while rendering, and the effect below only has to stop it when the call screen goes away.
   const engine = useMemo(() => {
@@ -74,6 +75,8 @@ export function useTranscriptionEngine(params) {
       getRemoteElements,
       browserLanguages: browserLanguages || (typeof navigator !== "undefined" ? navigator.languages || [navigator.language] : []),
       profileCountry,
+      // the device's time zone: Asia/Kolkata means an Indian speaker, so English is listened for as en-IN (doctors have no country on the profile)
+      timeZone,
     });
     // consent mode (the server's default): there is no engine until both people have said yes, and it is rebuilt each time they do
     if (config && config.mode === "consent") {

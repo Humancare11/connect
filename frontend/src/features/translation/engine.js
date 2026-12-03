@@ -69,6 +69,7 @@ export function createTranscriptionEngine({
   getRemoteElements = () => [], // the <audio>/<video> elements playing the other person
   browserLanguages = [],
   profileCountry = "",
+  timeZone = "",
   allowGainDucking = false,
   now = () => Date.now(),
   nowPerf = () => (typeof performance !== "undefined" ? performance.now() : Date.now()),
@@ -321,7 +322,7 @@ export function createTranscriptionEngine({
     recognizer.requestRestart({ mode: "detect", locale: null, candidates: candidatesNow() });
   }
 
-  const candidatesNow = () => buildCandidateLocales({ browserLanguages, profileCountry, excludeBases: detectExcluded });
+  const candidatesNow = () => buildCandidateLocales({ browserLanguages, profileCountry, timeZone, excludeBases: detectExcluded });
 
   // Detection keeps hearing the wrong language (Hindi heard as English at low confidence, or nothing understood at all): ask again.
   // First without the language it keeps picking; if that gives nonsense too, with the normal list again.
@@ -428,7 +429,7 @@ export function createTranscriptionEngine({
 
   // The locale to listen for when the person SAID what they speak (the English choice for an Indian profile is en-IN).
   function speakLocale(code) {
-    return languageBase(code) === "en" ? englishChoice({ browserLanguages, profileCountry }).locale : localeForLanguage(code);
+    return languageBase(code) === "en" ? englishChoice({ browserLanguages, profileCountry, timeZone }).locale : localeForLanguage(code);
   }
 
   // What my own recognizer listens for: the language I said I speak; else the language detection locked on; else automatic detection.
@@ -439,7 +440,7 @@ export function createTranscriptionEngine({
     const targets = targetsFor(state.peerReadLang);
     if (lang !== NONE && canTranscribeLanguage(lang) && !state.fellBackToDetection) {
       // TRANSCRIPT_LANGUAGE_ID=pair: the picked language AND English (English second), so a whole English sentence is heard as English.
-      const pair = config.languageId === "pair" ? pairCandidates({ pickedLocale: speakLocale(lang), listenerLocale: listenerLocale(), browserLanguages, profileCountry }) : null;
+      const pair = config.languageId === "pair" ? pairCandidates({ pickedLocale: speakLocale(lang), listenerLocale: listenerLocale(), browserLanguages, profileCountry, timeZone }) : null;
       pairInUse = Boolean(pair);
       return pair ? { mode: "detect", locale: null, candidates: pair, targets } : { mode: "fixed", locale: speakLocale(lang), candidates: [], targets };
     }
@@ -731,7 +732,7 @@ export function createTranscriptionEngine({
           onPartial, onFinal, onNoMatch,
           onCanceled: (c) => diag("recognizer cancelled", c), // why Azure ended a session (reason, error code, a short technical detail: no words)
           onSessionEnd: (e) => diag("recognizer session ended", e), // what a session produced before it ended: partials / finals / no-match counts, how long it lived, why it ended
-          onSessionConfig: (c) => { const en = englishChoice({ browserLanguages, profileCountry }); diag("recognizer listening", { mode: c.mode, locale: c.locale, candidates: c.candidates, targets: c.targets, english: en.locale, englishWhy: en.why, profileCountry: profileCountryCode(profileCountry) }); },
+          onSessionConfig: (c) => { const en = englishChoice({ browserLanguages, profileCountry, timeZone }); diag("recognizer listening", { mode: c.mode, locale: c.locale, candidates: c.candidates, targets: c.targets, english: en.locale, englishWhy: en.why, profileCountry: profileCountryCode(profileCountry) }); },
           onStatus: (status) => { set({ recognizerStatus: status, reconnecting: status === "reconnecting" }); refreshMyStatus(); },
           onGap: addGap,
           nowPerf, setTimer, clearTimer, random,

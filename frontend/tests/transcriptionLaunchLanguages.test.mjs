@@ -76,6 +76,13 @@ test("detection candidates are short and only in languages that are switched on"
     }
     assert.ok(buildCandidateLocales({ browserLanguages: ["es-MX"], profileCountry: "MX" }).includes("es-MX"), "the person's own Spanish stays exact");
     assert.equal(englishChoice({ browserLanguages: ["en-IN"], profileCountry: "" }).locale, "en-IN");
+    // an India time zone makes English en-IN even when the browser says en-US and the profile has no country (a doctor)
+    for (const timeZone of ["Asia/Kolkata", "Asia/Calcutta"]) {
+      assert.equal(englishChoice({ browserLanguages: ["en-US"], profileCountry: "", timeZone }).locale, "en-IN");
+    }
+    assert.equal(englishChoice({ browserLanguages: ["en-US"], profileCountry: "", timeZone: "America/New_York" }).locale, "en-US");
+    assert.equal(englishChoice({ browserLanguages: ["en-GB"], profileCountry: "", timeZone: "" }).locale, "en-GB");
+    assert.ok(buildCandidateLocales({ browserLanguages: ["en-US"], profileCountry: "", timeZone: "Asia/Kolkata" }).includes("en-IN"));
   } finally {
     reset();
   }
