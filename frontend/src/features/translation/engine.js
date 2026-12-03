@@ -17,6 +17,7 @@ import { createDucker } from "./ducker.js";
 import { createEchoBreaker, createEchoFilter } from "./echoFilter.js";
 import { NONE, canTranscribeLanguage, getLanguage, isTranscribableLocale, languageBase, localeForLanguage, voiceForLanguage } from "./languages.js";
 import { createMicPipeline } from "./micPipeline.js";
+import { createPcmStreamPlayer } from "./pcmStream.js";
 import { createNoticeSender } from "./noticeSender.js";
 import { createRecognizerController } from "./recognizerController.js";
 import { HEARTBEAT_MS, PEER_SILENCE_MS, QUIET_GAP_MS, SPEECH_LEVEL, STALL_MS, TICK_MS, UNCLEAR_HOLD_MS, VOICE_FAIL_HOLD_MS, WAITING_HOLD_MS, createElementMuter, createLevelMeter, evaluateGuard } from "./realVoiceGuard.js";
@@ -58,6 +59,7 @@ const SPEAK_NOTE_MS = 5000;
 // duration, as proof) and counted, but never sent to the other person, shown, spoken or used by the language checks.
 const NOISE_MAX_MS = 400;
 const ECHO_HINT_AFTER = 3;
+const STREAM_LEAD_MS = 120; // the streamed voice starts when about this much sound is ready
 const WARM_VOICE_EVERY_MS = 4000; // the connection to the voice service is touched at most this often (while the other person speaks)
 const MAX_TIMING_IDS = 50;
 
@@ -518,7 +520,14 @@ export function createTranscriptionEngine({
       synth = new sdk.SpeechSynthesizer(sc, null); // audio is returned to us and played through OUR unlocked audio context
       // Measurement only (nothing is played from it): when did the FIRST chunk of the sentence's audio arrive, against the whole of it?
       // The difference is what streaming the voice would save. Requests run one after another, so a chunk belongs to the oldest unfinished one.
-      synth.synthesizing = () => { const head = synthFlight[0]; if (head && head.firstChunkMs === null) head.firstChunkMs = Math.round(nowPerf() - head.t0); };
+      synth.synthesizing = (_s, e) => {
+        const head = synthFlight[0];
+        if (!head) return;
+        if (head.firstChunkMs === null) head.firstChunkMs = Math.round(nowPerf() - head.t0);
+        // with the streamed voice on, the pieces are kept for playing (straight into the player once it is attached)
+        const piece = config.voiceStream && e && e.result ? e.result.audioData : null;
+        if (piece && piece.byteLength) { head.chunkBytes += piece.byteLength; head.chunkCount += 1; if (head.sink) head.sink.push(piece.slice(0)); else head.chunks.push(piece.slice(0)); }
+      };
     }
     synth.authorizationToken = token;
     return synth;
@@ -552,22 +561,96 @@ export function createTranscriptionEngine({
     const cold = !synth;
     const text = String(item.text).replace(/&/g, "&amp;").replace(/</g, "&lt;");
     const ssml = `<speak version='1.0' xml:lang='${language.locale}'><voice name='${voice}'>${text}</voice></speak>`;
+    // the flight exists at once (the streamed voice attaches to it), and joins the queue of requests when it is really handed over
+    const flight = { t0: nowPerf(), firstChunkMs: null, chunks: [], chunkBytes: 0, chunkCount: 0, sink: null, complete: false };
+    flight.completion = new Promise((res, rej) => { flight.settleOk = res; flight.settleFail = rej; });
+    flight.completion.catch(() => {});
+    if (config.voiceStream) item.flight = flight;
     return ensureSynth().then((s) => new Promise((resolve, reject) => {
-      const flight = { t0: nowPerf(), firstChunkMs: null };
+      flight.t0 = nowPerf();
       synthFlight.push(flight);
       const done = () => { const i = synthFlight.indexOf(flight); if (i >= 0) synthFlight.splice(i, 1); };
       s.speakSsmlAsync(ssml, (r) => {
         done();
         if (r && r.reason === sdk.ResultReason.SynthesizingAudioCompleted) {
           const synthMs = Math.round(nowPerf() - t0);
-          diag("timing: voice synthesis", { id: item.id, synthMs, firstChunkMs: flight.firstChunkMs, couldSaveMs: flight.firstChunkMs === null ? null : Math.max(0, Math.round(nowPerf() - flight.t0) - flight.firstChunkMs), bytes: r.audioData ? r.audioData.byteLength : 0, chars: String(item.text).length, coldStart: cold });
+          diag("timing: voice synthesis", { id: item.id, synthMs, firstChunkMs: flight.firstChunkMs, couldSaveMs: flight.firstChunkMs === null ? null : Math.max(0, Math.round(nowPerf() - flight.t0) - flight.firstChunkMs), bytes: r.audioData ? r.audioData.byteLength : 0, chunkBytes: flight.chunkBytes, chunks: flight.chunkCount, chars: String(item.text).length, coldStart: cold });
+          flight.complete = true;
+          flight.settleOk({ finalBytes: r.audioData ? r.audioData.byteLength : 0, synthMs });
           resolve({ audioData: r.audioData, synthMs, cold });
-        } else reject(new Error("synthesis failed"));
-      }, (e) => { done(); reject(e); });
+        } else { flight.settleFail(new Error("synthesis failed")); reject(new Error("synthesis failed")); }
+      }, (e) => { done(); flight.settleFail(e); reject(e); });
     }));
   }
 
+  // The voice for one sentence. With TRANSCRIPT_VOICE_STREAM on it plays from the first audio chunk; if that cannot be used (no chunks came,
+  // or it failed before any sound) the sentence is played the usual way, from the whole audio.
   async function playVoice(item) {
+    if (config.voiceStream) {
+      if (!item.pending) { item.pending = synthesize(item); item.pending.catch(() => {}); }
+      if (item.flight) {
+        let how = "full";
+        try { how = await playVoiceStream(item); } catch { diag("voice stream failed", { id: item.id }); how = "retry"; }
+        if (how === true) return;
+        if (how === "retry") { item.pending = null; item.flight = null; }
+        diag("voice stream not used: the whole sentence is played instead", { id: item.id, why: how });
+      }
+    }
+    return playVoiceFull(item);
+  }
+
+  // Returns true when the sentence was handled (played, or dropped because the call or voice stopped), "full" to play the whole audio that
+  // was made, or "retry" to make the sentence again (the synthesis failed before any sound).
+  async function playVoiceStream(item) {
+    const turnPerf = nowPerf();
+    const flight = item.flight;
+    if (stopped || !voiceQueue.isEnabled()) return true;
+    if (ctx.state !== "running" && ctx.resume) await ctx.resume().catch(() => {});
+    if (stopped) return true;
+    let handle = null;
+    let firstSoundPerf = null;
+    const handleOut = { stop: () => player.stop() };
+    const player = createPcmStreamPlayer({
+      ctx,
+      leadMs: STREAM_LEAD_MS,
+      onFirstSound: () => {
+        firstSoundPerf = nowPerf();
+        currentSource = handleOut;
+        handle = echo.voiceStarted(item.text);
+        ducker.duck();
+        diag("timing: voice started", {
+          id: item.id, mode: "stream",
+          captionToVoiceMs: Math.round(firstSoundPerf - item.captionPerf),
+          waitedForEarlierSentencesMs: Math.round(turnPerf - item.enqueuedPerf),
+          firstChunkMs: flight.firstChunkMs, firstSoundAfterRequestMs: Math.round(firstSoundPerf - flight.t0),
+        });
+      },
+      onEnd: () => { voiceFailedUntil = 0; if (handle) echo.voiceEnded(handle); if (currentSource === handleOut) currentSource = null; },
+    });
+    for (const piece of flight.chunks) player.push(piece);
+    flight.chunks = [];
+    flight.sink = player;
+    currentSource = handleOut; // a stop() from now on reaches the player even before the first sound
+    let result;
+    try { result = await flight.completion; } catch {
+      flight.sink = null;
+      if (!player.started) { player.stop(); if (currentSource === handleOut) currentSource = null; return "retry"; }
+      player.finish(); await player.done; return true; // some of the sentence was heard: do not repeat it
+    }
+    flight.sink = null;
+    if (stopped) { player.stop(); return true; }
+    if (flight.chunkBytes === 0) { player.stop(); if (currentSource === handleOut) currentSource = null; return "full"; } // this synthesizer sent no pieces
+    player.finish();
+    await player.done;
+    diag("timing: voice streamed", {
+      id: item.id, synthMs: result.synthMs, firstChunkMs: flight.firstChunkMs,
+      firstSoundAfterRequestMs: firstSoundPerf === null ? null : Math.round(firstSoundPerf - flight.t0),
+      chunks: flight.chunkCount, chunkBytes: flight.chunkBytes, finalBytes: result.finalBytes, // chunkBytes close to finalBytes = the pieces are not repeated
+    });
+    return true;
+  }
+
+  async function playVoiceFull(item) {
     const turnPerf = nowPerf();
     const made = await (item.pending || synthesize(item));
     if (!made) return;
@@ -588,7 +671,7 @@ export function createTranscriptionEngine({
       source.onended = () => { voiceFailedUntil = 0; echo.voiceEnded(handle); if (currentSource === source) currentSource = null; resolve(); };
       source.start();
       diag("timing: voice started", {
-        id: item.id,
+        id: item.id, mode: "full",
         captionToVoiceMs: Math.round(nowPerf() - item.captionPerf), // the finished sentence reached this device -> the voice began
         waitedForEarlierSentencesMs: Math.round(turnPerf - item.enqueuedPerf), // part of that spent behind an earlier sentence
         synthMs: made.synthMs,

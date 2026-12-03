@@ -33,7 +33,9 @@ function fakeAudio() {
     closed: false,
     close() { ctx.closed = true; ctx.state = "closed"; return Promise.resolve(); },
     addEventListener(t, f) { listeners.add(f); }, removeEventListener(t, f) { listeners.delete(f); },
-    decodeAudioData: async () => ({ duration: 1 }),
+    decoded: 0, currentTime: 0, created: [],
+    decodeAudioData: async () => { ctx.decoded += 1; return { duration: 1 }; },
+    createBuffer(channels, length, rate) { const b = { length, duration: length / rate, copyToChannel() {}, getChannelData: () => new Float32Array(length) }; ctx.created.push(b); return b; },
     createBufferSource() {
       const s = { buffer: null, started: false, stopped: false, onended: null, connect() {}, start() { s.started = true; }, stop() { s.stopped = true; if (s.onended) s.onended(); }, finish() { if (s.onended) s.onended(); } };
       ctx.bufferSources.push(s);
@@ -938,4 +940,79 @@ test("a device clock that is clearly off gives no caption age (null and clockOff
   assert.deepEqual([got[0].relayAgeMs, got[0].clockOff], [null, true]);
   assert.equal(got[1].relayAgeMs, 200);
   assert.equal(got[1].clockOff, false);
+});
+
+// ------------------------------------------------------------------------------------------------------------------ streamed voice
+// TRANSCRIPT_VOICE_STREAM: the voice starts from the first audio chunk; the usual full-sentence voice is the fallback.
+const wavPiece = (samples, header) => {
+  const out = new Uint8Array((header ? 44 : 0) + samples * 2);
+  if (header) { out.set([0x52, 0x49, 0x46, 0x46], 0); out.set([0x64, 0x61, 0x74, 0x61], 36); }
+  return out.buffer;
+};
+const peerSentence = (t, id = "s1") => t.socket.receive("caption", { appointmentId: APPT, from: "doctor", id, final: true, text: "How are you?", srcLang: "en-US", conf: 0.9, tr: { de: "Wie geht es Ihnen?" }, at: t.clock.now() - 100 });
+
+test("streamed voice ON: the sentence is played from its pieces (no decoding of the whole), back to back, ducking and echo guard as before, ending cleanly", async () => {
+  const lines = [];
+  const sdk = createFakeSdk();
+  sdk.log.synthPieces = () => [wavPiece(1000, true), wavPiece(3000, false), wavPiece(2000, false)];
+  const t = await running({ sdk, config: { voiceStream: true }, log: (what, data) => lines.push([what, data]), elements: [element(true)] });
+  t.engine.setReadLanguage("de");
+  await settle();
+  peerSentence(t);
+  await settle(); await settle();
+  assert.equal(t.audio.decoded, 0, "nothing was decoded as a whole");
+  assert.deepEqual(t.audio.created.map((b) => b.length), [4000, 2000], "the first 1000+3000 samples reach the lead, then the last piece, as small back-to-back buffers");
+  assert.ok(t.audio.bufferSources.every((s) => s.started));
+  assert.equal(t.elements[0].volume, 0.2, "the real voice is ducked while the translation plays");
+  assert.equal(t.engine.getState().voiceBreakerTripped, false);
+  t.audio.bufferSources.forEach((s) => s.finish());
+  await settle(); await settle();
+  assert.equal(t.elements[0].volume, 1, "and restored at the end");
+  const started = lines.find(([w]) => w === "[tr-diag] timing: voice started")[1];
+  assert.equal(started.mode, "stream");
+  assert.equal(typeof started.firstSoundAfterRequestMs, "number");
+  const streamed = lines.find(([w]) => w === "[tr-diag] timing: voice streamed")[1];
+  assert.equal(streamed.chunks, 3);
+  assert.equal(streamed.chunkBytes, streamed.finalBytes, "the pieces add up to the whole sentence: nothing is repeated");
+});
+
+test("streamed voice ON, but the service sends no pieces: the whole sentence is played the usual way", async () => {
+  const sdk = createFakeSdk();
+  sdk.log.synthPieces = () => [];
+  const t = await running({ sdk, config: { voiceStream: true } });
+  t.engine.setReadLanguage("de");
+  await settle();
+  peerSentence(t);
+  await settle(); await settle();
+  assert.equal(t.audio.decoded, 1, "the full audio was decoded and played");
+  assert.equal(t.audio.created.length, 0);
+  assert.equal(t.audio.bufferSources[0].started, true);
+});
+
+test("streamed voice OFF (the default): the whole sentence is decoded and played, as before", async () => {
+  const sdk = createFakeSdk();
+  sdk.log.synthPieces = () => [wavPiece(1000, true), wavPiece(3000, false)];
+  const t = await running({ sdk });
+  t.engine.setReadLanguage("de");
+  await settle();
+  peerSentence(t);
+  await settle(); await settle();
+  assert.equal(t.audio.decoded, 1);
+  assert.equal(t.audio.created.length, 0);
+});
+
+test("streamed voice: stopping the voice (or the call) in the middle cuts the sound and nothing starts afterwards", async () => {
+  const sdk = createFakeSdk();
+  sdk.log.synthPieces = () => [wavPiece(1000, true), wavPiece(5000, false)];
+  const t = await running({ sdk, config: { voiceStream: true } });
+  t.engine.setReadLanguage("de");
+  await settle();
+  peerSentence(t);
+  await settle(); await settle();
+  assert.equal(t.audio.bufferSources.length, 1);
+  await t.engine.stop();
+  assert.equal(t.audio.bufferSources[0].stopped, true, "the sound being played is stopped");
+  const n = t.audio.bufferSources.length;
+  await settle();
+  assert.equal(t.audio.bufferSources.length, n, "nothing is scheduled after stop");
 });

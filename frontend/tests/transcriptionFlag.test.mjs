@@ -37,7 +37,7 @@ test("build flag OFF: the answer is inactive and NO request is made", async () =
 test("build flag ON and server ON: active, with the mode and wording version the server gave", async () => {
   const h = http({ enabled: true, mode: "notice", noticeVersion: "v1" });
   const out = await loadTranscriptionConfig({ http: h, buildEnabled: true });
-  assert.deepEqual(out, { active: true, buildEnabled: true, serverEnabled: true, mode: "notice", noticeVersion: "v1", thresholds: { unclearBelow: 0.4, lowBelow: 0.7 }, segmentationSilenceMs: null, languageId: "off", languages: null });
+  assert.deepEqual(out, { active: true, buildEnabled: true, serverEnabled: true, mode: "notice", noticeVersion: "v1", thresholds: { unclearBelow: 0.4, lowBelow: 0.7 }, segmentationSilenceMs: null, languageId: "off", voiceStream: false, languages: null });
   assert.equal(h.calls.length, 1);
   assert.equal(h.calls[0].url, CONFIG_PATH);
   assert.equal(CONFIG_PATH, "/api/transcription/config");
@@ -74,8 +74,8 @@ test("any problem asking the server leaves the feature off and never throws", as
 });
 
 test("an unknown mode or a strange wording version falls back to the safe defaults", () => {
-  assert.deepEqual(normalizeServerConfig({ enabled: true, mode: "concent", noticeVersion: "<script>" }), { serverEnabled: true, mode: "notice", noticeVersion: "v1", thresholds: { unclearBelow: 0.4, lowBelow: 0.7 }, segmentationSilenceMs: null, languageId: "off", languages: null });
-  assert.deepEqual(normalizeServerConfig({ enabled: true, mode: "consent", noticeVersion: "v3", confidence: { unclearBelow: 0.3, lowBelow: 0.6 } }), { serverEnabled: true, mode: "consent", noticeVersion: "v3", thresholds: { unclearBelow: 0.3, lowBelow: 0.6 }, segmentationSilenceMs: null, languageId: "off", languages: null });
+  assert.deepEqual(normalizeServerConfig({ enabled: true, mode: "concent", noticeVersion: "<script>" }), { serverEnabled: true, mode: "notice", noticeVersion: "v1", thresholds: { unclearBelow: 0.4, lowBelow: 0.7 }, segmentationSilenceMs: null, languageId: "off", voiceStream: false, languages: null });
+  assert.deepEqual(normalizeServerConfig({ enabled: true, mode: "consent", noticeVersion: "v3", confidence: { unclearBelow: 0.3, lowBelow: 0.6 } }), { serverEnabled: true, mode: "consent", noticeVersion: "v3", thresholds: { unclearBelow: 0.3, lowBelow: 0.6 }, segmentationSilenceMs: null, languageId: "off", voiceStream: false, languages: null });
   assert.deepEqual(normalizeServerConfig({ enabled: true, confidence: { unclearBelow: 0.9, lowBelow: 0.2 } }).thresholds, { unclearBelow: 0.4, lowBelow: 0.7 }, "nonsense thresholds fall back");
   assert.deepEqual(normalizeServerConfig({ enabled: true, noticeVersion: "x".repeat(40) }).noticeVersion, "v1");
   assert.equal(normalizeServerConfig(null), null);
@@ -117,4 +117,10 @@ test("languageId: only the server's exact 'pair' turns pair listening on; missin
   assert.equal(normalizeServerConfig({ enabled: true, languageId: "pair" }).languageId, "pair");
   for (const v of [undefined, null, "off", "PAIR", "pair ", 1, true, {}, ["pair"]]) assert.equal(normalizeServerConfig({ enabled: true, languageId: v }).languageId, "off", String(v));
   assert.equal(INACTIVE.languageId, "off");
+});
+
+test("voiceStream: only the server's boolean true turns the streamed voice on; anything else is off", () => {
+  assert.equal(normalizeServerConfig({ enabled: true, voiceStream: true }).voiceStream, true);
+  for (const v of [undefined, null, false, "on", "true", 1, {}, ["true"]]) assert.equal(normalizeServerConfig({ enabled: true, voiceStream: v }).voiceStream, false, String(v));
+  assert.equal(INACTIVE.voiceStream, false);
 });

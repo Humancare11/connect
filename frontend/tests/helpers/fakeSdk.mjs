@@ -68,15 +68,18 @@ export function createFakeSdk() {
   };
 
   // ---- speech synthesis (the translated voice) ----
+  const concat = (list) => { const out = new Uint8Array(list.reduce((n, b) => n + b.byteLength, 0)); let o = 0; for (const b of list) { out.set(new Uint8Array(b), o); o += b.byteLength; } return out.buffer; };
   sdk.SpeechConfig = { fromAuthorizationToken: (token, region) => ({ token, region, speechSynthesisOutputFormat: null }) };
   sdk.SpeechSynthesisOutputFormat = { Riff24Khz16BitMonoPcm: "Riff24Khz16BitMonoPcm" };
   sdk.SpeechSynthesizer = class {
     constructor(cfg, audioConfig) { this.cfg = cfg; this.audioConfig = audioConfig; this.requests = []; this.fail = false; this.closed = false; log.synths.push(this); }
     speakSsmlAsync(ssml, ok, fail) {
       this.requests.push(ssml);
-      if (this.synthesizing && !this.fail) this.synthesizing(this, { result: { audioData: new ArrayBuffer(4) } });
+      // log.synthPieces() = the pieces of audio the service "streams" for one sentence (default: one tiny piece)
+      const pieces = log.synthPieces ? log.synthPieces() : [new ArrayBuffer(4)];
+      if (this.synthesizing && !this.fail) for (const piece of pieces) this.synthesizing(this, { result: { audioData: piece } });
       if (this.fail) { ok({ reason: 1, errorDetails: "synthesis failed" }); return; }
-      ok({ reason: sdk.ResultReason.SynthesizingAudioCompleted, audioData: new ArrayBuffer(8) });
+      ok({ reason: sdk.ResultReason.SynthesizingAudioCompleted, audioData: log.synthPieces ? concat(pieces) : new ArrayBuffer(8) });
     }
     close() { this.closed = true; }
   };

@@ -1,7 +1,7 @@
 const express = require("express");
 const { verifyToken } = require("../middleware/verifyToken");
 const { transcriptionConfigLimiter } = require("../middleware/rateLimiters");
-const { isTranscriptionEnabled, getTranscriptMode, getConfidenceThresholds, getSegmentationSilenceMs, getLanguageIdMode } = require("../utils/speech/config");
+const { isTranscriptionEnabled, getTranscriptMode, getConfidenceThresholds, getSegmentationSilenceMs, getLanguageIdMode, getVoiceStreamMode } = require("../utils/speech/config");
 const { TRANSCRIPT_NOTICE_VERSION } = require("../utils/speech/transcriptNotice");
 const { getEnabledLanguages } = require("../utils/speech/languages");
 
@@ -29,11 +29,12 @@ function createTranscriptionConfigRouter({
   getSegmentation = getSegmentationSilenceMs,
   getLanguages = getEnabledLanguages,
   getLanguageId = getLanguageIdMode,
+  getVoiceStream = getVoiceStreamMode,
 } = {}) {
   const router = express.Router();
   router.get("/", auth, limiter, (req, res) => {
     res.set("Cache-Control", "no-store");
-    res.json({ enabled: isEnabled(), mode: getMode(), noticeVersion: TRANSCRIPT_NOTICE_VERSION, confidence: getThresholds(), speed: { segmentationSilenceMs: getSegmentation() }, languages: getLanguages(), languageId: getLanguageId() });
+    res.json({ enabled: isEnabled(), mode: getMode(), noticeVersion: TRANSCRIPT_NOTICE_VERSION, confidence: getThresholds(), speed: { segmentationSilenceMs: getSegmentation() }, languages: getLanguages(), languageId: getLanguageId(), voiceStream: getVoiceStream() });
   });
   return router;
 }

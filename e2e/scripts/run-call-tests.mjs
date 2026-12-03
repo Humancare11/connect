@@ -25,7 +25,7 @@ const GROUPS = [
     cwd: "frontend",
     files: [
       ...names("src/utils", ["adaptiveVideo", "callRoute", "callStatsSample", "directPinRunner", "doctorIceRestart", "iceRecoveryBudget", "keepLiveCall", "localMediaRecovery", "negotiationRules", "precallCheck", "remoteVideoWatch", "retryBackoff", "roomDenyRetry", "rtcIceConfig", "signalingGate", "slowConnectNotice", "socketLiveness"], ".test.mjs"),
-      ...names("tests", ["transcriptionAudio", "transcriptionCallScreenWiring", "transcriptionCloseTransport", "transcriptionConsent", "transcriptionEngine", "transcriptionFlag", "transcriptionLanguages", "transcriptionLaunchLanguages", "transcriptionListenerOnly", "transcriptionOneVoice", "transcriptionRecognizer", "transcriptionRetry", "transcriptionSafetyNet", "transcriptionStickyLanguage", "transcriptionSubtitlesListenerOnly", "transcriptionUi", "transcriptionViewer", "transcriptionWorklet"], ".test.mjs"),
+      ...names("tests", ["langIdMeasureLib", "pcmStream", "transcriptionAudio", "transcriptionCallScreenWiring", "transcriptionCloseTransport", "transcriptionConsent", "transcriptionEngine", "transcriptionFlag", "transcriptionLanguages", "transcriptionLaunchLanguages", "transcriptionListenerOnly", "transcriptionOneVoice", "transcriptionRecognizer", "transcriptionRetry", "transcriptionSafetyNet", "transcriptionStickyLanguage", "transcriptionSubtitlesListenerOnly", "transcriptionUi", "transcriptionViewer", "transcriptionWorklet"], ".test.mjs"),
       "src/features/call/core/callClock.test.mjs",
     ],
     command: (files) => node(...files),

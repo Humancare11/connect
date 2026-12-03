@@ -72,6 +72,14 @@ describe("TRANSCRIPT_MODE", () => {
     }
     assert.ok(warnings.length <= 1, "the warning is printed at most once, not on every call");
   });
+
+  test("TRANSCRIPT_VOICE_STREAM: off unless exactly on / true / 1", () => {
+    const { getVoiceStreamMode } = require("../utils/speech/config");
+    assert.equal(getVoiceStreamMode({}), false);
+    assert.equal(getVoiceStreamMode({ TRANSCRIPT_VOICE_STREAM: "" }), false);
+    for (const v of ["on", " ON ", "true", "1"]) assert.equal(getVoiceStreamMode({ TRANSCRIPT_VOICE_STREAM: v }), true, v);
+    for (const v of ["off", "yes", "0", "stream", "false"]) assert.equal(getVoiceStreamMode({ TRANSCRIPT_VOICE_STREAM: v }), false, v);
+  });
 });
 
 // ---- the endpoint -------------------------------------------------------------------------------------------------------
@@ -103,15 +111,15 @@ describe("GET /api/transcription/config", () => {
     const get = await start({ enabled: false });
     const r = await get(someone());
     assert.equal(r.status, 200);
-    assert.deepEqual(r.body, { enabled: false, mode: "notice", noticeVersion: "v1", confidence: { unclearBelow: 0.4, lowBelow: 0.7 }, speed: { segmentationSilenceMs: 600 }, languages: ["en", "hi", "es"], languageId: "off" });
+    assert.deepEqual(r.body, { enabled: false, mode: "notice", noticeVersion: "v1", confidence: { unclearBelow: 0.4, lowBelow: 0.7 }, speed: { segmentationSilenceMs: 600 }, languages: ["en", "hi", "es"], languageId: "off", voiceStream: false });
     assert.equal(r.headers.get("cache-control"), "no-store");
   });
 
   test("flag on, and the mode: shown exactly", async () => {
     const on = await start({ enabled: true });
-    assert.deepEqual((await on(someone())).body, { enabled: true, mode: "notice", noticeVersion: "v1", confidence: { unclearBelow: 0.4, lowBelow: 0.7 }, speed: { segmentationSilenceMs: 600 }, languages: ["en", "hi", "es"], languageId: "off" });
+    assert.deepEqual((await on(someone())).body, { enabled: true, mode: "notice", noticeVersion: "v1", confidence: { unclearBelow: 0.4, lowBelow: 0.7 }, speed: { segmentationSilenceMs: 600 }, languages: ["en", "hi", "es"], languageId: "off", voiceStream: false });
     const consent = await start({ enabled: true, mode: "consent" });
-    assert.deepEqual((await consent(someone("doctor"))).body, { enabled: true, mode: "consent", noticeVersion: "v1", confidence: { unclearBelow: 0.4, lowBelow: 0.7 }, speed: { segmentationSilenceMs: 600 }, languages: ["en", "hi", "es"], languageId: "off" });
+    assert.deepEqual((await consent(someone("doctor"))).body, { enabled: true, mode: "consent", noticeVersion: "v1", confidence: { unclearBelow: 0.4, lowBelow: 0.7 }, speed: { segmentationSilenceMs: 600 }, languages: ["en", "hi", "es"], languageId: "off", voiceStream: false });
   });
 
   test("the thresholds are the ones the server uses to tag saved lines, including a custom pair from the environment", async () => {
@@ -142,7 +150,7 @@ describe("GET /api/transcription/config", () => {
     process.env.SPEECH_TOKEN_MAX_PER_APPOINTMENT = "7";
     try {
       const r = await (await start({ enabled: true }))(someone());
-      assert.deepEqual(Object.keys(r.body).sort(), ["confidence", "enabled", "languageId", "languages", "mode", "noticeVersion", "speed"]);
+      assert.deepEqual(Object.keys(r.body).sort(), ["confidence", "enabled", "languageId", "languages", "mode", "noticeVersion", "speed", "voiceStream"]);
       assert.equal(JSON.stringify(r.body).includes(KEY), false);
     } finally {
       for (const [name, v] of [["AZURE_SPEECH_KEY", saved.k], ["SPEECH_TOKEN_MAX_PER_APPOINTMENT", saved.m]]) if (v === undefined) delete process.env[name]; else process.env[name] = v;

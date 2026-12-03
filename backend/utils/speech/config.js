@@ -87,6 +87,12 @@ function getSegmentationSilenceMs(env = process.env) {
 
 // How a person who PICKED a language is listened to. "off" (the default): only that language, as before. "pair": that language and English
 // together, with continuous language identification, so a whole sentence in English is heard as English. Anything else = "off".
+// The translated voice starts playing from the first audio chunk instead of after the whole sentence is made (TRANSCRIPT_VOICE_STREAM=on).
+// Off unless the setting is exactly "on" / "true" / "1": anything else (or nothing) keeps the full-sentence voice.
+function getVoiceStreamMode(env = process.env) {
+  return ["on", "true", "1"].includes(String(env.TRANSCRIPT_VOICE_STREAM ?? "").trim().toLowerCase());
+}
+
 function getLanguageIdMode(env = process.env) {
   return String(env.TRANSCRIPT_LANGUAGE_ID ?? "").trim().toLowerCase() === "pair" ? "pair" : "off";
 }
@@ -116,6 +122,7 @@ module.exports = {
   getLateUploadMinutes,
   getSegmentationSilenceMs,
   getLanguageIdMode,
+  getVoiceStreamMode,
   DEFAULT_SEGMENTATION_SILENCE_MS,
   TRANSCRIPT_MODES,
   getTranscriptMode,
