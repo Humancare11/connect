@@ -9,7 +9,7 @@ const PendingRegistration = require("../models/PendingRegistration");
 const {
   savePendingEmailRegistration,
   savePendingGoogleRegistration,
-  clearPendingRegistration,
+  markPendingRegistrationCompleted,
   toAdminRow,
 } = require("../utils/pendingRegistration");
 
@@ -47,9 +47,10 @@ describe("pending registrations", () => {
     await Promise.all([User.deleteMany({}), PendingRegistration.deleteMany({})]);
   });
 
-  test("the schema has no password field and no TTL index", async () => {
+  test("the schema has no password field and no TTL index; steps include typing and completed", async () => {
     assert.equal(PendingRegistration.schema.path("password"), undefined);
     assert.equal(PendingRegistration.schema.path("passwordHash"), undefined);
+    assert.deepEqual(PendingRegistration.schema.path("pendingStep").enumValues, ["typing", "otp", "profile", "completed"]);
     const indexes = await PendingRegistration.collection.indexes();
     assert.ok(indexes.every((ix) => ix.expireAfterSeconds === undefined), "no TTL index");
     const emailIndex = indexes.find((ix) => ix.key.email === 1);
@@ -163,10 +164,79 @@ describe("pending registrations", () => {
     assert.equal(await PendingRegistration.countDocuments({ email: "asha@example.com" }), 1);
   });
 
-  test("clearPendingRegistration deletes the record (any case of the email)", async () => {
+  test("markPendingRegistrationCompleted keeps the record, marked completed with the account id", async () => {
     await savePendingEmailRegistration(req(), emailFields());
-    assert.equal(await clearPendingRegistration("ASHA@example.com"), true);
+    const userId = new mongoose.Types.ObjectId();
+    assert.equal(await markPendingRegistrationCompleted("ASHA@example.com", userId), true);
+    const doc = await find("asha@example.com");
+    assert.equal(doc.pendingStep, "completed");
+    assert.ok(doc.completedAt instanceof Date);
+    assert.equal(String(doc.userId), String(userId));
+    assert.equal(doc.name, "Asha Rao", "the signup data is kept");
+    assert.equal(doc.attemptCount, 1);
+  });
+
+  test("markPendingRegistrationCompleted creates nothing when there is no record", async () => {
+    assert.equal(await markPendingRegistrationCompleted("nobody@example.com", new mongoose.Types.ObjectId()), true);
     assert.equal(await PendingRegistration.countDocuments(), 0);
+  });
+
+  test("re-register exception: a completed record whose account is gone goes back to otp", async () => {
+    await savePendingEmailRegistration(req(), emailFields());
+    await markPendingRegistrationCompleted("asha@example.com", new mongoose.Types.ObjectId());
+
+    // While the account exists, nothing changes it.
+    await User.create({ name: "Asha", email: "asha@example.com", password: "x", role: "user" });
+    assert.equal(await savePendingEmailRegistration(req(), emailFields({ name: "Other" })), false);
+    assert.equal((await find("asha@example.com")).pendingStep, "completed");
+
+    // The admin deleted the account; the person registers again.
+    await User.deleteMany({});
+    assert.equal(await savePendingEmailRegistration(req(), emailFields({ name: "Asha Again" })), true);
+    const doc = await find("asha@example.com");
+    assert.equal(doc.pendingStep, "otp");
+    assert.equal(doc.completedAt, null);
+    assert.equal(doc.userId, null);
+    assert.equal(doc.name, "Asha Again");
+  });
+
+  test("re-register exception via Google: a completed record whose account is gone goes back to profile", async () => {
+    await savePendingEmailRegistration(req(), emailFields());
+    await markPendingRegistrationCompleted("asha@example.com", new mongoose.Types.ObjectId());
+    await savePendingGoogleRegistration(req(), { email: "asha@example.com", googleId: "g9", profileName: "Asha G" });
+    const doc = await find("asha@example.com");
+    assert.equal(doc.pendingStep, "profile");
+    assert.equal(doc.completedAt, null);
+    assert.equal(doc.userId, null);
+  });
+
+  test("Send OTP with a draftId takes over that browser's draft and removes its typing records under other emails", async () => {
+    const draftId = "6f1c2d3e-4b5a-4c6d-8e7f-9a0b1c2d3e4f";
+    await PendingRegistration.create([
+      { email: "old@example.com", signupMethod: "email", pendingStep: "typing", draftId },
+      { email: "asha@example.com", signupMethod: "email", pendingStep: "typing", draftId },
+      { email: "other@example.com", signupMethod: "email", pendingStep: "typing", draftId: "11111111-2222-4333-8444-555555555555" },
+      { email: "sent@example.com", signupMethod: "email", pendingStep: "otp", draftId },
+    ]);
+    await savePendingEmailRegistration(req(), emailFields({ draftId }));
+
+    const asha = await find("asha@example.com");
+    assert.equal(asha.pendingStep, "otp");
+    assert.equal(asha.draftId, draftId);
+    assert.equal(asha.attemptCount, 1);
+    assert.equal(await find("old@example.com"), null, "this browser's stale typing record is removed");
+    assert.ok(await find("other@example.com"), "another browser's draft is untouched");
+    assert.ok(await find("sent@example.com"), "only typing records are ever removed");
+    assert.equal(await PendingRegistration.countDocuments({ email: "asha@example.com" }), 1);
+  });
+
+  test("Send OTP without a draftId (app clients) works as before and removes nothing", async () => {
+    await PendingRegistration.create({
+      email: "old@example.com", signupMethod: "email", pendingStep: "typing", draftId: "6f1c2d3e-4b5a-4c6d-8e7f-9a0b1c2d3e4f",
+    });
+    await savePendingEmailRegistration(req(), emailFields({ draftId: "not-a-uuid" }));
+    assert.equal((await find("asha@example.com")).draftId, "");
+    assert.ok(await find("old@example.com"));
   });
 
   test("writes never throw: a database error returns false", async () => {
@@ -177,19 +247,30 @@ describe("pending registrations", () => {
     try {
       assert.equal(await savePendingEmailRegistration(req(), emailFields()), false);
       assert.equal(await savePendingGoogleRegistration(req(), { email: "x@example.com", googleId: "g" }), false);
+      assert.equal(await markPendingRegistrationCompleted("x@example.com", null), false);
     } finally {
       PendingRegistration.updateOne = original;
       console.error = originalError;
     }
-    const originalDelete = PendingRegistration.deleteOne;
-    PendingRegistration.deleteOne = async () => { throw new Error("db down"); };
-    console.error = () => {};
-    try {
-      assert.equal(await clearPendingRegistration("x@example.com"), false);
-    } finally {
-      PendingRegistration.deleteOne = originalDelete;
-      console.error = originalError;
-    }
+  });
+
+  test("toAdminRow: completed rows are verified, carry completedAt and userId, and are never 'already registered'", () => {
+    const completedAt = new Date("2026-12-03T10:00:00Z");
+    const userId = new mongoose.Types.ObjectId();
+    const row = toAdminRow(
+      { _id: "x", email: "e@example.com", signupMethod: "email", pendingStep: "completed", completedAt, userId },
+      true
+    );
+    assert.equal(row.completed, true);
+    assert.equal(row.emailVerified, true);
+    assert.equal(row.completedAt, completedAt);
+    assert.equal(row.userId, String(userId));
+    assert.equal(row.alreadyRegistered, false);
+
+    const typing = toAdminRow({ _id: "y", email: "t@example.com", signupMethod: "email", pendingStep: "typing" });
+    assert.equal(typing.completed, false);
+    assert.equal(typing.emailVerified, false);
+    assert.equal(typing.completedAt, null);
   });
 
   test("toAdminRow: emailVerified only for Google, alreadyRegistered passed through", async () => {

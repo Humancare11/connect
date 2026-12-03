@@ -83,6 +83,21 @@
   background: #dcfce7;
   color: #166534;
 }
+.ip-tag--completed,
+.ip-tag--step-completed {
+  background: #dcfce7;
+  color: #166534;
+}
+.ip-tag--step-typing {
+  background: #f1f5f9;
+  color: #334155;
+}
+.ip-completed-at {
+  margin-top: 4px;
+  font-size: 11px;
+  color: #64748b;
+  white-space: nowrap;
+}
 .ip-tag--step-otp {
   background: #e0e7ff;
   color: #3730a3;

@@ -10,6 +10,7 @@ const emailChangeVerifyStore = new Map();
 const presignStore = new Map();
 const uploadStore = new Map();
 const directVideoRoomPublicStore = new Map();
+const registerDraftStore = new Map();
 const doctorSignatureStore = new Map();
 
 function getEntry(store, key) {
@@ -229,6 +230,19 @@ const directVideoRoomPublicLimiter = buildKeyedLimiter({
   describeKey: (req, key) => `ip+room:${key}`,
 });
 
+// Public live draft of the patient register form (POST /api/auth/register-draft). Keyed by IP
+// only (no login; the email changes while typing). A person filling the form sends roughly
+// 5-20 saves; 120 per 15 minutes bounds a script. Saving is best-effort, so a client that hits
+// the limit simply stops saving drafts for a while (the form itself is unaffected).
+const registerDraftLimiter = buildKeyedLimiter({
+  store:    registerDraftStore,
+  windowMs: 15 * 60 * 1000,
+  max:      120,
+  message:  "Too many requests. Please wait {min} minutes and try again.",
+  keyFn:    (req) => `ip:${req.ip}`,
+  describeKey: (req, key) => key,
+});
+
 // Public Healthcare Discovery Search (POST /api/search). Keyed by IP only -
 // the request carries no identity, and the search text is never part of the
 // key or of the logged security event. The frontend debounces keystrokes, so
@@ -376,6 +390,7 @@ module.exports = {
   presignLimiter,
   uploadLimiter,
   directVideoRoomPublicLimiter,
+  registerDraftLimiter,
   searchLimiter,
   searchSettleLimiter,
   searchAnalyticsAdminLimiter,

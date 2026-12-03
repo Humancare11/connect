@@ -17,7 +17,7 @@ const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const METHODS = new Set(["email", "google"]);
-const STEPS = new Set(["otp", "profile"]);
+const STEPS = new Set(["typing", "otp", "profile", "completed"]);
 const SORTS = {
   newest: { createdAt: -1, _id: -1 },
   oldest: { createdAt: 1, _id: 1 },
@@ -75,11 +75,18 @@ const listIncompleteProfiles = async (req, res) => {
     const sort = SORTS[query.sort] || SORTS.newest;
     const filter = buildFilter(query);
 
+    // This list is polled every few seconds by the admin page, so it stays at most three
+    // indexed queries: the page (sorted on an indexed field), the count (read from the
+    // collection's metadata when nothing is filtered), and the account check for the page's
+    // rows that are not completed (skipped when there are none).
+    const unfiltered = Object.keys(filter).length === 0;
     const [docs, total] = await Promise.all([
       PendingRegistration.find(filter).sort(sort).skip((page - 1) * limit).limit(limit).lean(),
-      PendingRegistration.countDocuments(filter),
+      unfiltered ? PendingRegistration.estimatedDocumentCount() : PendingRegistration.countDocuments(filter),
     ]);
-    const registered = await registeredEmails(docs.map((d) => d.email));
+    const registered = await registeredEmails(
+      docs.filter((d) => d.pendingStep !== "completed").map((d) => d.email)
+    );
 
     return res.status(200).json({
       rows: docs.map((d) => toAdminRow(d, registered.has(d.email))),
@@ -179,5 +186,5 @@ module.exports = {
   getIncompleteProfile,
   deleteIncompleteProfile,
   bulkDeleteIncompleteProfiles,
-  _internals: { buildFilter },
+  _internals: { buildFilter, SORTS },
 };

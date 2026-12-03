@@ -1,19 +1,31 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import api from "../../api";
+import api, { getUserAuthToken } from "../../api";
 import Modal from "../../components/ui/Modal";
 import { useConfirm } from "../../components/ui/ConfirmDialog";
+import { POLL_INTERVAL_MS, canPoll, createPoller, fetchListSilently } from "./incompleteProfilesPoll";
 import "./IncompleteProfiles.css";
 
-// Users → Incomplete Profiles: patient signups that started but have no account yet
-// (backend: controllers/incompleteProfilesController.js). Search, filters, sort and page live in
-// the URL so they survive a refresh and the browser's Back button. Paging is done on the server.
+// Users → Incomplete Profiles: every patient signup, live (backend:
+// controllers/incompleteProfilesController.js). Search, filters, sort and page live in the URL so
+// they survive a refresh and the browser's Back button. Paging is done on the server. The list
+// refreshes itself silently every 2 seconds (see incompleteProfilesPoll.js for when it pauses).
 
 const PAGE_SIZE = 20;
 const SEARCH_DELAY_MS = 300;
 
 const METHOD_LABELS = { email: "Email", google: "Google" };
-const STEP_LABELS = { otp: "OTP", profile: "Profile" };
+const STEP_LABELS = { typing: "Typing", otp: "OTP", profile: "Profile", completed: "Completed" };
+const STEP_DETAILS = {
+  typing: "Filling in the register form (not sent yet)",
+  otp: "Email OTP not verified",
+  profile: "Profile not completed",
+  completed: "Account created",
+};
+const STEP_VALUES = Object.keys(STEP_LABELS);
+
+// Typing rows have no signup attempt yet: their last activity is the last draft save.
+const lastActivity = (row) => (row.pendingStep === "typing" ? row.updatedAt : row.lastAttemptAt || row.updatedAt);
 
 function formatDate(value) {
   if (!value) return "—";
@@ -29,6 +41,9 @@ function dayBoundary(day, end) {
   return Number.isNaN(date.getTime()) ? "" : date.toISOString();
 }
 
+// A list response, as the page state.
+const toListState = (body) => ({ rows: body.rows || [], total: body.total || 0, totalPages: body.totalPages || 1 });
+
 const locationText = (row) => [row.city, row.state, row.country].filter(Boolean).join(", ");
 
 export default function IncompleteProfiles() {
@@ -37,7 +52,7 @@ export default function IncompleteProfiles() {
 
   const q = searchParams.get("q") || "";
   const method = ["email", "google"].includes(searchParams.get("method")) ? searchParams.get("method") : "";
-  const step = ["otp", "profile"].includes(searchParams.get("step")) ? searchParams.get("step") : "";
+  const step = STEP_VALUES.includes(searchParams.get("step")) ? searchParams.get("step") : "";
   const from = searchParams.get("from") || "";
   const to = searchParams.get("to") || "";
   const sort = ["oldest", "lastAttempt"].includes(searchParams.get("sort")) ? searchParams.get("sort") : "newest";
@@ -53,6 +68,9 @@ export default function IncompleteProfiles() {
   const [viewing, setViewing] = useState(null); // { loading, row, error }
   const requestSeq = useRef(0);
   const toastTimer = useRef(null);
+  // Live refresh bookkeeping: list requests running now, and whether a delete confirmation is open.
+  const inFlightRef = useRef(0);
+  const confirmOpenRef = useRef(false);
 
   // Changing any filter starts again from page 1; changing only the page keeps the filters.
   const updateParams = useCallback(
@@ -86,22 +104,28 @@ export default function IncompleteProfiles() {
   };
   useEffect(() => () => clearTimeout(toastTimer.current), []);
 
+  // The list request for the current URL state (shared by the normal load and the live refresh).
+  const listParams = useMemo(() => {
+    const params = { page, limit: PAGE_SIZE, sort };
+    if (q) params.q = q;
+    if (method) params.method = method;
+    if (step) params.step = step;
+    const fromIso = dayBoundary(from, false);
+    const toIso = dayBoundary(to, true);
+    if (fromIso) params.from = fromIso;
+    if (toIso) params.to = toIso;
+    return params;
+  }, [page, sort, q, method, step, from, to]);
+
   const load = useCallback(async () => {
     const seq = ++requestSeq.current;
+    inFlightRef.current += 1;
     setLoading(true);
     setLoadError("");
     try {
-      const params = { page, limit: PAGE_SIZE, sort };
-      if (q) params.q = q;
-      if (method) params.method = method;
-      if (step) params.step = step;
-      const fromIso = dayBoundary(from, false);
-      const toIso = dayBoundary(to, true);
-      if (fromIso) params.from = fromIso;
-      if (toIso) params.to = toIso;
-      const res = await api.get("/api/admin/incomplete-profiles", { params });
+      const res = await api.get("/api/admin/incomplete-profiles", { params: listParams });
       if (seq !== requestSeq.current) return null;
-      setData({ rows: res.data.rows || [], total: res.data.total || 0, totalPages: res.data.totalPages || 1 });
+      setData(toListState(res.data));
       setSelected(new Set());
       return res.data;
     } catch (err) {
@@ -109,13 +133,85 @@ export default function IncompleteProfiles() {
       setLoadError(err?.response?.data?.msg || "Could not load incomplete profiles.");
       return null;
     } finally {
+      inFlightRef.current -= 1;
       if (seq === requestSeq.current) setLoading(false);
     }
-  }, [page, sort, q, method, step, from, to]);
+  }, [listParams]);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  // ── Live refresh ──
+  // What the poller reads on each tick, kept current after every render (the interval itself is
+  // started once and never restarted, so typing in filters does not reset its rhythm).
+  const pollStateRef = useRef({});
+  useEffect(() => {
+    pollStateRef.current = {
+      params: listParams,
+      viewOpen: Boolean(viewing),
+      selectedCount: selected.size,
+      busy,
+      loading,
+      loadError,
+    };
+  });
+
+  useEffect(() => {
+    // Silent: no spinner, no dimming, rows replaced in place (scroll position kept), selection
+    // untouched (polling is paused while anything is selected anyway). A result that arrives
+    // after the filters changed, or after a normal load started, is thrown away.
+    const tick = async () => {
+      const { params } = pollStateRef.current;
+      const seq = ++requestSeq.current;
+      inFlightRef.current += 1;
+      try {
+        const body = await fetchListSilently(params, { getToken: () => getUserAuthToken("admin") });
+        if (body && seq === requestSeq.current) setData(toListState(body));
+      } finally {
+        inFlightRef.current -= 1;
+      }
+    };
+    const poller = createPoller({
+      intervalMs: POLL_INTERVAL_MS,
+      canPoll: () => {
+        const s = pollStateRef.current;
+        return (
+          !s.loading &&
+          !s.loadError &&
+          canPoll({
+            hidden: typeof document !== "undefined" && document.hidden,
+            confirmOpen: confirmOpenRef.current,
+            viewOpen: s.viewOpen,
+            selectedCount: s.selectedCount,
+            busy: s.busy,
+            inFlight: inFlightRef.current > 0,
+          })
+        );
+      },
+      tick,
+    });
+    poller.start();
+    // Back on the tab: refresh straight away rather than waiting for the next tick.
+    const onVisible = () => {
+      if (!document.hidden) poller.pokeNow();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      poller.stop();
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, []);
+
+  // useConfirm, marked open for the live refresh so it pauses while the dialog is up.
+  const askConfirm = async (options) => {
+    confirmOpenRef.current = true;
+    try {
+      return await confirm(options);
+    } finally {
+      confirmOpenRef.current = false;
+    }
+  };
 
   // After a delete: reload, and step back a page if this one is now past the end.
   const reloadAfterDelete = async () => {
@@ -144,7 +240,7 @@ export default function IncompleteProfiles() {
   const toggleAllOnPage = () => setSelected(allOnPageSelected ? new Set() : new Set(rowIds));
 
   const handleDelete = async (row) => {
-    const ok = await confirm({
+    const ok = await askConfirm({
       title: "Delete pending signup",
       message: `Delete the pending signup for "${row.email}"? This cannot be undone.`,
       confirmText: "Delete",
@@ -167,7 +263,7 @@ export default function IncompleteProfiles() {
   const handleBulkDelete = async () => {
     const ids = selectedOnPage;
     if (!ids.length) return;
-    const ok = await confirm({
+    const ok = await askConfirm({
       title: "Delete selected signups",
       message: `Delete ${ids.length} pending signup${ids.length === 1 ? "" : "s"}? This cannot be undone.`,
       confirmText: "Delete",
@@ -221,8 +317,9 @@ export default function IncompleteProfiles() {
         <span className="adp-eyebrow">Admin Panel</span>
         <h1 className="adp-title">Incomplete Profiles</h1>
         <p className="adp-sub">
-          People who started signing up but have no account yet: email signups waiting for the OTP, and Google
-          sign-ins that have not completed their profile. Email signups are unverified: anyone can type any address.
+          Every patient signup: register forms still being typed, email signups waiting for the OTP, Google
+          sign-ins that have not completed their profile, and signups whose account was created (Completed).
+          Email signups are unverified until completed: anyone can type any address.
         </p>
       </div>
 
@@ -261,8 +358,10 @@ export default function IncompleteProfiles() {
             onChange={(e) => updateParams({ step: e.target.value })}
           >
             <option value="">All steps</option>
+            <option value="typing">Typing</option>
             <option value="otp">OTP pending</option>
             <option value="profile">Profile pending</option>
+            <option value="completed">Completed</option>
           </select>
           <label className="adp-filter-range">
             <span className="ip-filter-label">From</span>
@@ -348,11 +447,11 @@ export default function IncompleteProfiles() {
                   <th>Name / Email</th>
                   <th>Mobile</th>
                   <th>Method</th>
-                  <th>Pending step</th>
+                  <th>Step</th>
                   <th>Location</th>
                   <th>Attempts</th>
                   <th>Created</th>
-                  <th>Last attempt</th>
+                  <th>Last activity</th>
                   <th>Actions</th>
                 </tr>
               </thead>
@@ -372,10 +471,16 @@ export default function IncompleteProfiles() {
                         <div className="ip-name">{row.name || "—"}</div>
                         <div className="ip-email">
                           {row.email}
-                          {row.signupMethod === "email" && (
-                            <span className="ip-tag ip-tag--unverified" title="This email address has not been verified">
-                              Unverified
+                          {row.pendingStep === "completed" ? (
+                            <span className="ip-tag ip-tag--completed" title="The account was created">
+                              Completed
                             </span>
+                          ) : (
+                            row.signupMethod === "email" && (
+                              <span className="ip-tag ip-tag--unverified" title="This email address has not been verified">
+                                Unverified
+                              </span>
+                            )
                           )}
                           {row.alreadyRegistered && (
                             <span className="ip-tag ip-tag--registered" title="An account with this email now exists">
@@ -387,13 +492,16 @@ export default function IncompleteProfiles() {
                     </td>
                     <td data-label="Mobile">{row.mobile || "—"}</td>
                     <td data-label="Method">{METHOD_LABELS[row.signupMethod] || "—"}</td>
-                    <td data-label="Pending step">
+                    <td data-label="Step">
                       <span className={`ip-tag ip-tag--step-${row.pendingStep}`}>{STEP_LABELS[row.pendingStep] || "—"}</span>
+                      {row.pendingStep === "completed" && row.completedAt && (
+                        <div className="ip-completed-at">{formatDate(row.completedAt)}</div>
+                      )}
                     </td>
                     <td data-label="Location">{locationText(row) || "—"}</td>
                     <td data-label="Attempts" className="ip-num">{row.attemptCount || 0}</td>
                     <td data-label="Created">{formatDate(row.createdAt)}</td>
-                    <td data-label="Last attempt">{formatDate(row.lastAttemptAt)}</td>
+                    <td data-label="Last activity">{formatDate(lastActivity(row))}</td>
                     <td className="ip-col-actions">
                       <div className="ip-actions">
                         <button type="button" className="adp-btn adp-btn--view" onClick={() => openView(row)}>
@@ -478,19 +586,27 @@ export default function IncompleteProfiles() {
             {viewing.error && <p className="ip-detail-error">{viewing.error}</p>}
             {[
               ["Name", viewRow.name],
-              ["Email", `${viewRow.email}${viewRow.signupMethod === "email" ? " (unverified)" : ""}`],
+              ["Email", `${viewRow.email}${viewRow.signupMethod === "email" && !viewRow.completed ? " (unverified)" : ""}`],
               ["Mobile", viewRow.mobile],
               ["Signup method", METHOD_LABELS[viewRow.signupMethod]],
-              ["Pending step", viewRow.pendingStep === "otp" ? "Email OTP not verified" : "Profile not completed"],
+              ["Step", STEP_DETAILS[viewRow.pendingStep]],
+              ["Completed", viewRow.completedAt ? formatDate(viewRow.completedAt) : ""],
               ["Country", viewRow.country],
               ["State / Province", viewRow.state],
               ["City", viewRow.city],
               ["Attempts", String(viewRow.attemptCount || 0)],
               ["Created", formatDate(viewRow.createdAt)],
-              ["Last attempt", formatDate(viewRow.lastAttemptAt)],
+              ["Last activity", formatDate(lastActivity(viewRow))],
               ["Platform", [viewRow.registrationPlatform, viewRow.registrationSubType, viewRow.registrationAppVersion].filter(Boolean).join(" · ")],
               ["IP address", viewRow.registrationIp],
-              ["Account", viewRow.alreadyRegistered ? "An account with this email now exists" : "No account yet"],
+              [
+                "Account",
+                viewRow.completed
+                  ? "Created through this signup"
+                  : viewRow.alreadyRegistered
+                    ? "An account with this email now exists"
+                    : "No account yet",
+              ],
             ].map(([label, value]) => (
               <div className="adp-detail-row" key={label}>
                 <span className="adp-detail-label">{label}</span>

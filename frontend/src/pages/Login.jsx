@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useGoogleSignIn } from "../hooks/useGoogleSignIn";
 import { googleEnabled } from "../utils/googleAuth";
@@ -89,6 +89,10 @@ import { Country, State } from "country-state-city";
 import PhoneInputField from "../components/PhoneInputField";
 import { getMobileError } from "../utils/phone";
 import LocationSelects from "../components/LocationSelects";
+import { clearDraftId, createRegisterDraftAutosave, getDraftId } from "../utils/registerDraft";
+
+// Live draft of the register form (admin Incomplete Profiles): saved this long after typing stops.
+const DRAFT_DEBOUNCE_MS = 1500;
 
 // Keeps the Mobile field's country code and the Country dropdown in sync.
 // Joined by ISO2 code (never by name or dial digits) because several
@@ -324,6 +328,38 @@ export default function AuthPage() {
   const [otpTimer, setOtpTimer] = useState(0);
   const timerRef = useRef(null);
 
+  /* ── Live draft of the register form (admin Incomplete Profiles) ──
+     While the register form is open, what is typed (name, email, mobile, location; never the
+     password) is saved 1.5 s after typing stops, when a field loses focus, when the register
+     view closes or the page unmounts (in-app navigation), and on pagehide. Best-effort and
+     fire-and-forget: the form never waits for it. See utils/registerDraft.js. */
+  const draftActive = view === "auth" && isRegister && !googlePending;
+  const [draftAutosave] = useState(() => createRegisterDraftAutosave({ delayMs: DRAFT_DEBOUNCE_MS }));
+
+  // Every change while the register form is open restarts the 1.5 s wait.
+  useEffect(() => {
+    if (draftActive) draftAutosave.update(registerForm);
+  }, [draftActive, registerForm, draftAutosave]);
+
+  // While the form is open: pagehide sends what is pending as a beacon. When it closes (the user
+  // switches to Sign in, Google, or another page in the app): the pending change is sent now,
+  // never dropped.
+  useEffect(() => {
+    if (!draftActive || typeof window === "undefined") return undefined;
+    const onPageHide = () => draftAutosave.flush({ beacon: true });
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      window.removeEventListener("pagehide", onPageHide);
+      draftAutosave.flush();
+    };
+  }, [draftActive, draftAutosave]);
+
+  // The account exists: the next signup in this browser starts a new draft.
+  const finishDraft = () => {
+    draftAutosave.reset();
+    clearDraftId();
+  };
+
   const [forgotEmail, setForgotEmail] = useState("");
   const [resetToken, setResetToken] = useState("");
   const [newPass, setNewPass] = useState("");
@@ -456,6 +492,7 @@ export default function AuthPage() {
         hipaaConsent: googleProfile.hipaaConsent,
       });
       saveUserToken(res.data);
+      finishDraft();
       afterLogin(res.data.user);
     } catch (err) {
       setFormError(err.response?.data?.msg || "Registration failed.");
@@ -509,6 +546,8 @@ export default function AuthPage() {
     if (!registerForm.state.trim() && countryHasStates(registerForm.country))
       return setFormError("Select your state / province");
     setLoading(true);
+    // "Send OTP" saves the whole form itself: a pending live draft would only be stale.
+    draftAutosave.cancel();
     try {
       await api.post("/api/auth/send-register-otp", {
         email: registerForm.email,
@@ -518,6 +557,8 @@ export default function AuthPage() {
         country: registerForm.country,
         state: registerForm.state,
         city: registerForm.city,
+        // This browser's live draft, so the server turns that same record into the OTP step.
+        draftId: getDraftId(),
         privacyConsent: registerForm.privacyConsent,
         hipaaConsent: registerForm.hipaaConsent,
       });
@@ -544,6 +585,7 @@ export default function AuthPage() {
         otp: otpValue,
       });
       saveUserToken(res.data);
+      finishDraft();
       if (timerRef.current) clearInterval(timerRef.current);
       setOtpValue("");
       setRegisterForm({
@@ -578,6 +620,8 @@ export default function AuthPage() {
         country: registerForm.country,
         state: registerForm.state,
         city: registerForm.city,
+        // This browser's live draft, so the server turns that same record into the OTP step.
+        draftId: getDraftId(),
         privacyConsent: registerForm.privacyConsent,
         hipaaConsent: registerForm.hipaaConsent,
       });
@@ -1103,6 +1147,8 @@ export default function AuthPage() {
         <div className="hc-form-box hc-form-box--register">
           <form
             onSubmit={handleRegisterSubmit}
+            // A field losing focus saves the live draft straight away.
+            onBlur={() => draftAutosave.flush()}
             className="hc-form hc-register-form"
           >
             <RegisterHeading className="hc-heading">Create Account</RegisterHeading>
