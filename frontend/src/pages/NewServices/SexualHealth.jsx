@@ -58,6 +58,7 @@ const SERVICES = {
   "telehealth-services": {
     slug: "telehealth-services",
     name: "SEXUAL HEALTH",
+    heroTitle: "SEXUAL HEALTH SERVICES", // unique H1 (the specialty page /sexual-health/sexual-health-and-wellness is "Sexual Health")
     tagline: "Confidential care for your sexual health and wellness.",
     intro:
       "Access professional sexual health support through secure telemedicine services. Connect with licensed healthcare providers to discuss sexual wellness concerns, symptoms, preventive care, testing guidance, treatment options, and reproductive health questions in a private and judgment free environment.",
@@ -316,7 +317,7 @@ export default function SexualHealth() {
                   transition={{ duration: 0.6, delay: 0.18 }}
                   className="service-hero__title"
                 >
-                  {s.name.split(" ").map((w, i, arr) => (
+                  {(s.heroTitle || s.name).split(" ").map((w, i, arr) => (
                     <span key={i}>
                       {i === Math.floor(arr.length / 2) ? (
                         <span className="service-accent">{w} </span>
