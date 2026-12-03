@@ -320,7 +320,6 @@ const ROUTE_OVERRIDES = Object.freeze({
 const UNMAPPED_APP_PAGES = Object.freeze({
   // Confirmed deferred in PR 8.1: do not guess a mapping.
   "/burnout": "No category/specialty evidence: top-level route, not linked from any specialty page or Symptoms.jsx, never in the legacy index.",
-  "/chronic-medication-management": "No category/specialty evidence: top-level route, no categoryId, not linked from any specialty page or Symptoms.jsx.",
 });
 
 // Existing live condition documents, reviewed in PR 8. Nothing is deleted,

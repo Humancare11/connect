@@ -115,7 +115,6 @@ const CONDITION_DISCOVERY_ROUTES = new Set([
   "/chronic-care/pulmonology/shortness-of-breath",
   "/chronic-care/pulmonology/sleep-apnea-screening",
   "/chronic-kidney-disease",
-  "/chronic-medication-management",
   "/contact-dermatitis",
   "/covid-19",
   "/dehydration",
