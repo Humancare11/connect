@@ -298,6 +298,8 @@ if (checkDist) {
       for (const [label, n] of once) if (n !== 1) err(`[prerender] ${key} has ${n} ${label} tags in the raw HTML (expected exactly 1)`);
       if ((html.match(/<h1[\s>]/g) || []).length < 1) warn(`[prerender] ${key} has no <h1> in the raw HTML`);
       for (const h1 of h1Texts(html)) (h1Pages[h1.toLowerCase()] ||= []).push(key);
+      const faqBlocks = count(/"@type":"FAQPage"/g);
+      if (faqBlocks > 1) err(`[schema] ${key} has ${faqBlocks} FAQPage blocks (expected at most 1)`);
       checkDomainTags(SEO_ROUTES[key].canonical || key, html, "prerender");
     }
     // Prerendered database blog posts: canonical, og:url, og:locale and hreflang for this domain too.
