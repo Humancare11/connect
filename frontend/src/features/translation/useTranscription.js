@@ -6,6 +6,8 @@ import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { createTranscriptionEngine } from "./engine.js";
 import { createConsentController } from "./consentController.js";
 import { loadSpeechSdk } from "./loadSpeechSdk.js";
+import { suggestSpeakLanguage } from "./candidates.js";
+import { canTranscribeLanguage } from "./languages.js";
 
 export const OFF_STATE = Object.freeze({
   phase: "off",
@@ -80,7 +82,7 @@ export function useTranscriptionEngine(params) {
     });
     // consent mode (the server's default): there is no engine until both people have said yes, and it is rebuilt each time they do
     if (config && config.mode === "consent") {
-      return createConsentController({ createEngine: build, createAudioContext: newAudioContext, socket, http, appointmentId, idleState: OFF_STATE });
+      return createConsentController({ createEngine: build, createAudioContext: newAudioContext, socket, http, appointmentId, idleState: OFF_STATE, defaultSpeakLang: suggestSpeakLanguage(browserLanguages || (typeof navigator !== "undefined" ? navigator.languages || [navigator.language] : []), canTranscribeLanguage) });
     }
     return build();
     // The engine belongs to one call and one person; a changed config object alone must not replace it.

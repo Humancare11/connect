@@ -59,7 +59,7 @@ function call(over = {}) {
     const controller = createConsentController({
       createEngine: () => { const e = fakeEngine(log, `${me}#${engines.length + 1}`); engines.push(e); return e; },
       createAudioContext: () => ({ resume: () => Promise.resolve(), close: () => Promise.resolve() }),
-      socket: sock(me, other), http, appointmentId: APPT, idleState: idle,
+      socket: sock(me, other), http, appointmentId: APPT, idleState: idle, defaultSpeakLang: over.defaultSpeakLang,
       setTimer: (fn) => { queueMicrotask(fn); return 0; }, clearTimer: () => {},
     });
     return { controller, posts, engines, status: () => controller.getState().consent.status, state: () => controller.getState() };
@@ -214,4 +214,27 @@ test("what the person chose before (language, subtitles, mute, connected) goes i
   await c.patient.controller.stop();
   assert.equal(calls.includes("stop"), true);
   assert.equal(c.patient.status(), "hidden");
+});
+
+test("the consent question carries 'Which language will you speak?': preselected, one tap; a yes without a tap uses the preselected language, a tap on another one wins", async () => {
+  const c = call({ defaultSpeakLang: "hi" });
+  await both(c);
+  assert.equal(c.patient.state().consent.speakDefault, "hi", "the screen preselects it");
+  assert.equal(c.doctor.state().consent.speakDefault, "hi");
+  await c.patient.controller.setConsent("yes"); // one tap: the preselected language
+  await c.doctor.controller.setSpeakLanguage("en"); // the doctor picks English instead, then says yes
+  assert.equal(c.doctor.state().speakLang, "en", "shown as chosen before any engine exists");
+  await c.doctor.controller.setConsent("yes");
+  await settle();
+  assert.ok(c.patient.engines[0].calls.includes("speak:hi"), "the engine starts with the preselected language");
+  assert.ok(c.doctor.engines[0].calls.includes("speak:en"), "and with the tapped one");
+  assert.ok(!c.doctor.engines[0].calls.includes("speak:hi"));
+});
+
+test("saying No does not need a language", async () => {
+  const c = call({ defaultSpeakLang: "hi" });
+  await both(c);
+  await c.patient.controller.setConsent("no");
+  assert.equal(c.patient.status(), "off");
+  assert.equal(c.patient.engines.length, 0);
 });

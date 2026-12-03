@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {
   ALL_LANGUAGES, LANGUAGE_LIST, setEnabledLanguages, getLanguage, languageForLocale, canTranscribeLanguage, voiceForLanguage, localeForLanguage,
 } from "../src/features/translation/languages.js";
-import { buildCandidateLocales, englishChoice } from "../src/features/translation/candidates.js";
+import { buildCandidateLocales, englishChoice, suggestSpeakLanguage } from "../src/features/translation/candidates.js";
 import { normalizeServerConfig } from "../src/features/translation/featureFlag.js";
 
 const LAUNCH = ["en", "hi", "es"];
@@ -86,4 +86,13 @@ test("detection candidates are short and only in languages that are switched on"
   } finally {
     reset();
   }
+});
+
+test("the language preselected in 'Which language will you speak?' comes from the browser, else English", () => {
+  const can = (c) => ["en", "hi", "es", "de"].includes(c);
+  assert.equal(suggestSpeakLanguage(["hi-IN", "en-US"], can), "hi");
+  assert.equal(suggestSpeakLanguage(["xx-YY", "es-MX"], can), "es", "the first one we can transcribe");
+  assert.equal(suggestSpeakLanguage(["xx"], can), "en");
+  assert.equal(suggestSpeakLanguage([], can), "en");
+  assert.equal(suggestSpeakLanguage(undefined, can), "en");
 });

@@ -30,6 +30,7 @@ export function createConsentController({
   appointmentId,
   idleState, // the state shown while there is no engine (a copy of the "off" state)
   version = CONSENT_VERSION,
+  defaultSpeakLang = "", // the language preselected in "Which language will you speak?" (from the profile / browser)
   setTimer = (fn, ms) => setTimeout(fn, ms),
   clearTimer = (id) => clearTimeout(id),
   log = () => {}, // diagnostics: codes only, never text
@@ -66,7 +67,7 @@ export function createConsentController({
   function build() {
     const base = inner ? inner.getState() : { ...idleState, ...settings, phase: "idle" };
     const s = status();
-    return { ...base, consent: { status: s, note: s === "on" ? "" : note, saving, peerDeclined: peer === "no" && !offByPeer } };
+    return { ...base, consent: { status: s, note: s === "on" ? "" : note, saving, peerDeclined: peer === "no" && !offByPeer, speakDefault: defaultSpeakLang } };
   }
   function refresh() {
     state = build();
@@ -185,6 +186,8 @@ export function createConsentController({
       if (!started || stopped) return;
       if (answer === "yes") {
         if (saving) return;
+        // the language question is required: a yes without a tap on it means the preselected language
+        if (settings.speakLang === "none" && defaultSpeakLang) settings.speakLang = defaultSpeakLang;
         try { if (!ctx) ctx = createAudioContext(); if (ctx && ctx.resume) Promise.resolve(ctx.resume()).catch(() => {}); } catch { /* subtitles still work */ }
         saving = true; note = "";
         refresh();

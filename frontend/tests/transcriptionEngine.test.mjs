@@ -886,3 +886,27 @@ test("pair listening, English picked: the second language is the one the listene
   await settle();
   assert.equal(t.rec().auto, null, "the listener reads English again: English alone");
 });
+
+test("pair listening, detection locked on Hindi: English stays the second candidate when the other person reads English; a listener who reads something else gets plain Hindi", async () => {
+  const hindi = "mujhe kal se bahut tez sir dard ho raha hai aur bukhar bhi hai";
+  const lockWith = async (readLang) => {
+    const t = await running({ config: PAIR });
+    if (readLang) t.socket.receive("lang-changed", { appointmentId: APPT, lang: readLang, from: "doctor" });
+    say(t, hindi, { en: "I have had a severe headache since yesterday and a fever" }, { lang: "hi-IN", conf: 0.92, durationMs: 4200 });
+    await settle();
+    return t;
+  };
+  const en = await lockWith("en");
+  assert.equal(en.engine.getState().lockedLang, "hi-IN", "the language is locked");
+  assert.equal(en.rec().cfg.props.LIDMODE, "Continuous", "but still listening for both");
+  assert.deepEqual(en.rec().auto.languages, ["hi-IN", "en-IN"]);
+  const de = await lockWith("de");
+  assert.equal(de.engine.getState().lockedLang, "hi-IN");
+  assert.equal(de.rec().auto, null, "the other person reads German: plain Hindi, as before");
+  assert.equal(de.rec().cfg.speechRecognitionLanguage, "hi-IN");
+  const off = await running();
+  off.socket.receive("lang-changed", { appointmentId: APPT, lang: "en", from: "doctor" });
+  say(off, hindi, { en: "I have had a severe headache since yesterday and a fever" }, { lang: "hi-IN", conf: 0.92, durationMs: 4200 });
+  await settle();
+  assert.equal(off.rec().auto, null, "without the server setting nothing changes");
+});

@@ -450,7 +450,16 @@ export function createTranscriptionEngine({
       return pair ? { mode: "detect", locale: null, candidates: pair, targets } : { mode: "fixed", locale: speakLocale(lang), candidates: [], targets };
     }
     pairInUse = false;
-    if (state.lockedLang) return { mode: "fixed", locale: state.lockedLang, candidates: [], targets };
+    if (state.lockedLang) {
+      // Detection locked a language: with pair listening on, English stays the second candidate when the other person listens to or
+      // speaks English (so an English sentence is not forced into the locked language).
+      if (config.languageId === "pair") {
+        const peerEnglish = languageBase(state.peerReadLang) === "en" || languageBase(state.peerSpeechLang) === "en";
+        const pair = languageBase(state.lockedLang) === "en" || peerEnglish ? pairCandidates({ pickedLocale: state.lockedLang, listenerLocale: listenerLocale(), browserLanguages, profileCountry, timeZone }) : null;
+        if (pair) { pairInUse = true; return { mode: "detect", locale: null, candidates: pair, targets }; }
+      }
+      return { mode: "fixed", locale: state.lockedLang, candidates: [], targets };
+    }
     const candidates = candidatesNow();
     return { mode: "detect", locale: null, candidates, targets };
   }
