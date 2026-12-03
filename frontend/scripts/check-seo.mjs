@@ -24,7 +24,11 @@ const err = (m) => errors.push(m);
 const warn = (m) => warnings.push(m);
 
 const MAX_DESC = 160;
-const MIN_DESC_WARN = 120;
+const MIN_DESC = 140;
+const MAX_TITLE = 60;
+// Map pages allowed a title over MAX_TITLE characters, each with a reason. Keep this empty unless a longer title is
+// a deliberate decision.
+const TITLE_LENGTH_EXCEPTIONS = new Map([]);
 
 // ---- 1. entry shape -------------------------------------------------------------------------
 const indexable = [];
@@ -49,8 +53,11 @@ for (const [key, e] of Object.entries(SEO_ROUTES)) {
   if (e.description && e.description.length > MAX_DESC) {
     err(`[meta] "${key}" description is ${e.description.length} chars (max ${MAX_DESC})`);
   }
-  if (e.description && e.description.length < MIN_DESC_WARN) {
-    warn(`[meta] "${key}" description is only ${e.description.length} chars`);
+  if (e.description && e.description.length < MIN_DESC) {
+    err(`[meta] "${key}" description is ${e.description.length} chars (min ${MIN_DESC})`);
+  }
+  if (e.title && e.title.length > MAX_TITLE && !TITLE_LENGTH_EXCEPTIONS.has(key)) {
+    err(`[meta] "${key}" title is ${e.title.length} chars (max ${MAX_TITLE}; or add it to TITLE_LENGTH_EXCEPTIONS)`);
   }
   if (e.lastmod && !/^\d{4}-\d{2}-\d{2}$/.test(e.lastmod)) err(`[meta] "${key}" lastmod "${e.lastmod}" is not YYYY-MM-DD`);
   if (!e.lastmod) warn(`[meta] "${key}" has no lastmod`);
@@ -199,6 +206,11 @@ const renderYaml = fs.readFileSync(path.join(root, "render.yaml"), "utf8");
 // the VITE_SITE_ORIGIN of that build. --mode=<mode> (default production) decides what robots.txt must say.
 const attrsOf = (tag) =>
   Object.fromEntries([...tag.matchAll(/([a-zA-Z:-]+)="([^"]*)"/g)].map((m) => [m[1].toLowerCase(), m[2].replace(/&amp;/g, "&")]));
+const decodeEntities = (t) =>
+  t.replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+const h1Texts = (html) =>
+  [...html.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/g)].map((m) => decodeEntities(m[1].replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim());
+const h1Pages = {};
 const tagsOf = (html, name) => [...html.matchAll(new RegExp(`<${name}\\b[^>]*>`, "g"))].map((m) => attrsOf(m[0]));
 
 // Head tags every indexable page must carry for this domain: canonical, og:url, og:locale and the three hreflang links.
@@ -285,6 +297,7 @@ if (checkDist) {
       ];
       for (const [label, n] of once) if (n !== 1) err(`[prerender] ${key} has ${n} ${label} tags in the raw HTML (expected exactly 1)`);
       if ((html.match(/<h1[\s>]/g) || []).length < 1) warn(`[prerender] ${key} has no <h1> in the raw HTML`);
+      for (const h1 of h1Texts(html)) (h1Pages[h1.toLowerCase()] ||= []).push(key);
       checkDomainTags(SEO_ROUTES[key].canonical || key, html, "prerender");
     }
     // Prerendered database blog posts: canonical, og:url, og:locale and hreflang for this domain too.
@@ -298,6 +311,15 @@ if (checkDist) {
       const canonical = tagsOf(html, "link").filter((l) => l.rel === "canonical");
       if (canonical.length !== 1 || canonical[0].href !== SITE_ORIGIN + route) err(`[prerender] blog ${route} canonical is ${canonical.map((l) => l.href).join(", ") || "missing"}, expected ${SITE_ORIGIN + route}`);
       checkDomainTags(route, html, "prerender blog");
+      // Database posts are edited in the Super Admin panel, so long titles/descriptions are warnings, not errors.
+      const title = decodeEntities((html.match(/<title[^>]*>([^<]*)<\/title>/) || [])[1] || "");
+      const desc = decodeEntities(tagsOf(html, "meta").find((m) => m.name === "description")?.content || "");
+      if (title.length > MAX_TITLE) warn(`[meta] blog ${route} title is ${title.length} chars (max ${MAX_TITLE}; edit it in the admin panel)`);
+      if (desc.length > MAX_DESC) warn(`[meta] blog ${route} description is ${desc.length} chars (max ${MAX_DESC}; edit it in the admin panel)`);
+    }
+    // Every indexable map page needs its own H1.
+    for (const [h1, pages] of Object.entries(h1Pages)) {
+      if (pages.length > 1) err(`[h1] "${h1}" is the H1 of ${pages.length} pages: ${pages.join(", ")}`);
     }
     // Redirect sources must not exist as pages (a real file wins over a host redirect) nor be in the sitemap; blog
     // posts that are redirect targets must exist.
