@@ -817,6 +817,7 @@ const AdminDoctorProfile = lazy(
   () => import("./pages/admin/AdminDoctorProfile"),
 );
 const ManageUsers = lazy(() => import("./pages/admin/ManageUsers"));
+const IncompleteProfiles = lazy(() => import("./pages/admin/IncompleteProfiles"));
 const AdminUserProfile = lazy(() => import("./pages/admin/AdminUserProfile"));
 const AdminDeletionRequests = lazy(
   () => import("./pages/admin/AdminDeletionRequests"),
@@ -2089,6 +2090,16 @@ export function AppLayout() {
                     <PrivateRoute allowedRoles={["admin", "superadmin"]}>
                       <AdminLayout>
                         <ManageUsers />
+                      </AdminLayout>
+                    </PrivateRoute>
+                  }
+                />
+                <Route
+                  path="/admin-dashboard/incomplete-profiles"
+                  element={
+                    <PrivateRoute allowedRoles={["admin", "superadmin"]}>
+                      <AdminLayout>
+                        <IncompleteProfiles />
                       </AdminLayout>
                     </PrivateRoute>
                   }

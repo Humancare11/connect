@@ -12,7 +12,8 @@ const shape = (role, liveChat) =>
 const SHARED = [
   { label: "Dashboard", to: "/admin-dashboard", newTab: false },
   { label: "Doctors", children: [["Our Doctors", "/admin-dashboard/our-doctors"], ["Manage Doctors", "/admin-dashboard/manage-doctors"]] },
-  { label: "Users", children: [["Manage Users", "/admin-dashboard/manage-users"], ["Deletion Requests", "/admin-dashboard/deletion-requests"]] },
+  // Incomplete Profiles was added after the redesign baseline, between Manage Users and Deletion Requests.
+  { label: "Users", children: [["Manage Users", "/admin-dashboard/manage-users"], ["Incomplete Profiles", "/admin-dashboard/incomplete-profiles"], ["Deletion Requests", "/admin-dashboard/deletion-requests"]] },
   { label: "Appointments", to: "/admin-dashboard/appointments", newTab: false },
   { label: "Appointment entries", to: "/admin-dashboard/appointment-entries", newTab: false },
   { label: "Direct Video Consultation", to: "/admin-dashboard/direct-video-consultation", newTab: false },
