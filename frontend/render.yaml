@@ -103,6 +103,44 @@ routes:
   - type: redirect
     source: /privacy
     destination: /privacy-policy
+  # Duplicate articles / pages (src/seo/redirects.js, Phase 2.1). Sources that were Super Admin blog posts are
+  # no longer prerendered; these 301s must be live wherever the build is served.
+  - type: redirect
+    source: /are-online-doctors-real-doctors-understanding-credentials-quality-of-care
+    destination: /are-online-doctors-real-doctors
+  - type: redirect
+    source: /chronic-medication-management
+    destination: /chronic-care-management
+  - type: redirect
+    source: /conditions-treated-through-telemedicine
+    destination: /what-medical-conditions-can-be-treated-through-telemedicine-complete-list
+  - type: redirect
+    source: /the-future-of-telemedicine-ai-remote-monitoring-digital-healthcare-trends
+    destination: /future-of-telemedicine
+  - type: redirect
+    source: /is-telemedicine-safe-understanding-privacy-security-patient-confidentiality
+    destination: /is-telemedicine-safe
+  - type: redirect
+    source: /migraine-vs-headache-symptoms-causes-differences-treatment-options
+    destination: /migraine-vs-headache-symptoms-causes-differences-and-treatment-options
+  - type: redirect
+    source: /online-doctor-consultation-benefits-process-when-to-choose-virtual-care
+    destination: /online-doctor-consultation
+  - type: redirect
+    source: /telehealth-for-hypertension-can-you-treat-high-blood-pressure-online
+    destination: /telehealth-for-hypertension
+  - type: redirect
+    source: /how-much-does-telemedicine-cost-in-the-usa-insurance-pricing-factors
+    destination: /telemedicine-cost-usa
+  - type: redirect
+    source: /telemedicine-vs-in-person-doctor-visits-benefits-differences-limitations
+    destination: /telemedicine-vs-in-person-doctor-visits
+  - type: redirect
+    source: /top-telemedicine-platforms-provider
+    destination: /top-telemedicine-platforms-providers
+  - type: redirect
+    source: /uti-symptoms-causes-treatment-&-when-to-see-a-doctor
+    destination: /uti-symptoms-causes-treatment-when-to-see-a-doctor
   - type: redirect
     source: /Blogs
     destination: /blogs

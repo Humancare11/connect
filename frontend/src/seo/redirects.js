@@ -55,6 +55,28 @@ export const REDIRECTS = [
   { from: "/weight-and-nurtrition/weight-management/binge-eating", to: "/weight-and-nutrition/weight-management/binge-eating" },
   { from: "/weight-and-nurtrition/weight-management/obesity", to: "/weight-and-nutrition/weight-management/obesity" },
   { from: "/weight-and-nurtrition/weight-management/weight-loss-planning", to: "/weight-and-nutrition/weight-management/weight-loss-planning" },
+  // Duplicate articles / pages (Phase 2.1 of the 2026-12 SEO work). Sources marked (db) are Super Admin blog posts:
+  // they are no longer prerendered or listed in the sitemap (scripts/prerender.mjs skips redirect sources) and their
+  // slugs are reserved in backend/data/reservedBlogSlugs.js. They still have to be unpublished in the admin panel.
+  { from: "/are-online-doctors-real-doctors-understanding-credentials-quality-of-care", to: "/are-online-doctors-real-doctors" }, // (db)
+  { from: "/chronic-medication-management", to: "/chronic-care-management" },
+  { from: "/conditions-treated-through-telemedicine", to: "/what-medical-conditions-can-be-treated-through-telemedicine-complete-list" }, // target is (db)
+  { from: "/the-future-of-telemedicine-ai-remote-monitoring-digital-healthcare-trends", to: "/future-of-telemedicine" }, // (db)
+  { from: "/is-telemedicine-safe-understanding-privacy-security-patient-confidentiality", to: "/is-telemedicine-safe" }, // (db)
+  { from: "/migraine-vs-headache-symptoms-causes-differences-treatment-options", to: "/migraine-vs-headache-symptoms-causes-differences-and-treatment-options" }, // (db)
+  { from: "/online-doctor-consultation-benefits-process-when-to-choose-virtual-care", to: "/online-doctor-consultation" }, // (db)
+  { from: "/telehealth-for-hypertension-can-you-treat-high-blood-pressure-online", to: "/telehealth-for-hypertension" }, // (db)
+  { from: "/how-much-does-telemedicine-cost-in-the-usa-insurance-pricing-factors", to: "/telemedicine-cost-usa" }, // (db)
+  { from: "/telemedicine-vs-in-person-doctor-visits-benefits-differences-limitations", to: "/telemedicine-vs-in-person-doctor-visits" }, // (db)
+  { from: "/top-telemedicine-platforms-provider", to: "/top-telemedicine-platforms-providers" }, // (db)
+  { from: "/uti-symptoms-causes-treatment-&-when-to-see-a-doctor", to: "/uti-symptoms-causes-treatment-when-to-see-a-doctor" }, // target is (db)
+];
+
+// Redirect targets that are Super Admin blog posts, not routes in src/seo/routes.js. check-seo accepts them as
+// targets, and with --dist requires that the build really prerendered them.
+export const BLOG_REDIRECT_TARGETS = [
+  "/what-medical-conditions-can-be-treated-through-telemedicine-complete-list",
+  "/uti-symptoms-causes-treatment-when-to-see-a-doctor",
 ];
 
 // Uppercase variants. React Router matches paths case-insensitively, so these

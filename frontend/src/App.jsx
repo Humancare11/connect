@@ -83,7 +83,6 @@ const HowTelemedicineAppointmentWork = lazy(
 const OnlineDoctorConsultation = lazy(
   () => import("./pages/Blogs/OnlineDoctorConsultation"),
 );
-const MedicalConditions = lazy(() => import("./pages/Blogs/MedicalConditions"));
 const TopTelemedicinePlatforms = lazy(
   () => import("./pages/Blogs/TopTelemedicinePlatforms"),
 );
@@ -98,7 +97,6 @@ const OnlineDoctorRealDoctor = lazy(
 const FutureofTelemedicine = lazy(
   () => import("./pages/Blogs/FutureofTelemedicine"),
 );
-const UTI = lazy(() => import("./pages/Blogs/UTI"));
 const MigraineVsHeadache = lazy(
   () => import("./pages/Blogs/MigraineVsHeadache"),
 );
@@ -746,9 +744,6 @@ const WeightLossPrograms = lazy(
 const FittoFly = lazy(() => import("./pages/NewServices/FittoFly"));
 const LABREQUISITIONS = lazy(
   () => import("./pages/NewServices/LABREQUISITIONS"),
-);
-const ChronicMedicationManagement = lazy(
-  () => import("./pages/NewServices/ChronicCareManagment"),
 );
 const SecondOpinion = lazy(() => import("./pages/NewServices/SecondOpinion"));
 const DoctorNoteSickNote = lazy(
@@ -3248,10 +3243,6 @@ export function AppLayout() {
                   path="/women-health/menopause-care/hrt-guidance"
                   element={<HrtGuidance categoryId="women" />}
                 />
-                <Route
-                  path="/chronic-medication-management"
-                  element={<ChronicMedicationManagement />}
-                />
                 {/* <Route path="/mens-health/urology/bladder-problems" element={<BladderProblems />} /> */}
                 {/* <Route
             path="/mens-health/men-health/erectile-dysfunction"
@@ -3354,10 +3345,6 @@ export function AppLayout() {
                   element={<OnlineDoctorConsultation />}
                 />
                 <Route
-                  path="/conditions-treated-through-telemedicine"
-                  element={<MedicalConditions />}
-                />
-                <Route
                   path="/top-telemedicine-platforms-providers"
                   element={<TopTelemedicinePlatforms />}
                 />
@@ -3380,10 +3367,6 @@ export function AppLayout() {
                 <Route
                   path="/future-of-telemedicine"
                   element={<FutureofTelemedicine />}
-                />
-                <Route
-                  path="/uti-symptoms-causes-treatment-&-when-to-see-a-doctor"
-                  element={<UTI />}
                 />
                 <Route
                   path="/migraine-vs-headache-symptoms-causes-differences-and-treatment-options"

@@ -88,7 +88,7 @@ export async function fetchBlogPages(env, { reservedRoutes }) {
       seen.add(item.slug);
       const route = `/${String(item.slug).toLowerCase()}`;
       if (reservedRoutes.has(route)) {
-        console.warn(`  prerender: blog slug "${item.slug}" collides with a static route, skipped`);
+        console.warn(`  prerender: blog slug "${item.slug}" is a static route or a redirect source, skipped`);
         continue;
       }
       const { status, data: blog } = await getJson(base, `/api/blogs/${encodeURIComponent(item.slug)}`);

@@ -13,7 +13,7 @@ import {
   SEO_ROUTES, SITE_ORIGIN, CO_ORIGIN, IN_ORIGIN, OG_LOCALE, hreflangLinks,
   NOINDEX_PREFIXES, NOINDEX_EXACT, isNoindexPath, isIndexable,
 } from "../src/seo/routes.js";
-import { REDIRECTS, CASE_REDIRECTS } from "../src/seo/redirects.js";
+import { REDIRECTS, CASE_REDIRECTS, BLOG_REDIRECT_TARGETS } from "../src/seo/redirects.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const checkDist = process.argv.includes("--dist");
@@ -98,8 +98,16 @@ for (const { from, to } of [...REDIRECTS, ...CASE_REDIRECTS]) {
   if (from === to) err(`[redirect] "${from}" redirects to itself`);
   if (SEO_ROUTES[from]) err(`[redirect] source "${from}" still has a metadata entry (it must not be indexable)`);
   if (appRoutes.has(from) && !redirectFroms.has(from)) err(`[redirect] source "${from}" is still a live <Route> in App.jsx`);
-  if (!isIndexable(to)) err(`[redirect] target "${to}" (from "${from}") is not an indexable route in the map`);
+  // A target is an indexable map route, or a Super Admin blog post listed in BLOG_REDIRECT_TARGETS (verified with --dist).
+  if (!isIndexable(to) && !BLOG_REDIRECT_TARGETS.includes(to)) err(`[redirect] target "${to}" (from "${from}") is not an indexable route in the map (nor in BLOG_REDIRECT_TARGETS)`);
   toSet.add(to);
+}
+for (const to of BLOG_REDIRECT_TARGETS) {
+  if (SEO_ROUTES[to] || appRoutes.has(to)) err(`[redirect] BLOG_REDIRECT_TARGETS "${to}" is a static route; list only blog posts there`);
+}
+// The redirect source written into App.jsx as a literal <Route> would win over the in-app <Navigate>.
+for (const { from } of REDIRECTS) {
+  if (appRoutes.has(from)) err(`[redirect] source "${from}" still has its own <Route path> in App.jsx`);
 }
 for (const { from } of [...REDIRECTS, ...CASE_REDIRECTS]) {
   if (toSet.has(from)) err(`[redirect] chain: "${from}" is both a source and a target`);
@@ -290,6 +298,18 @@ if (checkDist) {
       const canonical = tagsOf(html, "link").filter((l) => l.rel === "canonical");
       if (canonical.length !== 1 || canonical[0].href !== SITE_ORIGIN + route) err(`[prerender] blog ${route} canonical is ${canonical.map((l) => l.href).join(", ") || "missing"}, expected ${SITE_ORIGIN + route}`);
       checkDomainTags(route, html, "prerender blog");
+    }
+    // Redirect sources must not exist as pages (a real file wins over a host redirect) nor be in the sitemap; blog
+    // posts that are redirect targets must exist.
+    for (const { from } of REDIRECTS) {
+      if (seen.has(SITE_ORIGIN + from)) err(`[redirect] source ${from} is listed in ${distRel}/sitemap.xml`);
+      if (fs.existsSync(path.join(distDir, from.slice(1), "index.html")) || fs.existsSync(path.join(distDir, `${from.slice(1)}.html`))) {
+        err(`[redirect] source ${from} was prerendered into ${distRel}/ (the file would be served instead of the 301)`);
+      }
+    }
+    for (const to of BLOG_REDIRECT_TARGETS) {
+      if (dynamicRoutes.size === 0) warn(`[redirect] blog posts were not prerendered (PRERENDER_SKIP_API?): cannot verify redirect target ${to}`);
+      else if (!dynamicRoutes.has(to)) err(`[redirect] target ${to} is not a published, prerendered blog post in ${distRel}/`);
     }
     if (!fs.existsSync(path.join(distDir, "404.html"))) err(`[prerender] ${distRel}/404.html is missing`);
     for (const m of xml.matchAll(/<lastmod>([^<]*)<\/lastmod>/g)) {

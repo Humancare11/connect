@@ -18,6 +18,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadEnv } from "vite";
 import { SEO_ROUTES, isIndexable } from "../src/seo/routes.js";
+import { REDIRECTS } from "../src/seo/redirects.js";
 import { fetchBlogPages, fetchBlogIndexPage, fetchDoctorPages, fetchUsdPricing, fetchUsdServices } from "./prerender-data.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -146,7 +147,9 @@ function write(route, html) {
 // ---- collect pages ----------------------------------------------------------------------------
 const staticRoutes = Object.keys(SEO_ROUTES).filter((r) => isIndexable(r));
 const pages = staticRoutes.map((route) => ({ route, data: null, kind: "static" }));
-const reserved = new Set(Object.keys(SEO_ROUTES));
+// Blog posts never take a static route, nor a redirect source: a prerendered file at a redirected URL would be
+// served instead of the 301 (and would land in the sitemap).
+const reserved = new Set([...Object.keys(SEO_ROUTES), ...REDIRECTS.map((r) => r.from)]);
 const dynamic = [];
 let blogIndex = null;
 
