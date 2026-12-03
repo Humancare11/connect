@@ -1,0 +1,37 @@
+/* Medical review and references (components/PageReview); only rendered when a page's SEO map entry has them. */
+.page-review {
+  padding: 32px 24px;
+  border-top: 1px solid rgba(34, 58, 94, 0.08);
+}
+
+.page-review__inner {
+  max-width: var(--container-lg, 1280px);
+  margin: 0 auto;
+  color: #223a5e;
+  font-family: var(--font-secondary);
+  font-size: 14px;
+}
+
+.page-review__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin: 0 0 12px;
+}
+
+.page-review__title {
+  margin: 16px 0 8px;
+  font-family: var(--font-primary);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.page-review__refs {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.page-review__refs a {
+  color: #0c8b7a;
+  word-break: break-word;
+}
