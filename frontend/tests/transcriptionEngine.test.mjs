@@ -121,6 +121,34 @@ test("start: the notice is recorded, a token is fetched once, the recognizer lis
   assert.equal(t.engine.getState().recognizerStatus, "running");
 });
 
+test("a sentence cut at a pause shows as ONE subtitle (a caption within 1.5 s of the last one joins it); each caption is still its own saved row", async () => {
+  const t = await running();
+  t.engine.setReadLanguage("de");
+  say(t, "Guten Tag, ich habe seit gestern starke Kopfschmerzen", { en: "Good day" }, { lang: "de-DE", conf: 0.9 });
+  await settle();
+  const cap = (id, final, text, de, at) => t.socket.receive("caption", { appointmentId: APPT, from: "doctor", id, final, text, srcLang: "en-US", conf: final ? 0.93 : null, tr: { en: text, de }, at });
+  cap("d1-0", true, "I have had", "Ich hatte", 1);
+  assert.equal(t.engine.getState().subtitle.text, "Ich hatte");
+  await t.clock.advance(700);
+  cap("d1-1", false, "a sharp", "einen scharfen", 2);
+  assert.equal(t.engine.getState().subtitle.text, "Ich hatte einen scharfen", "the next part starts within 1.5 s: it joins");
+  cap("d1-1", true, "a sharp pain", "einen scharfen Schmerz", 3);
+  assert.equal(t.engine.getState().subtitle.text, "Ich hatte einen scharfen Schmerz");
+  assert.equal(t.engine.getState().subtitle.original, "I have had a sharp pain");
+  await t.clock.advance(2500);
+  cap("d1-2", true, "Thank you", "Danke", 4);
+  assert.equal(t.engine.getState().subtitle.text, "Danke", "after a longer pause a new subtitle starts");
+});
+
+test("every recognized segment is saved as its OWN row, with how long it was spoken (nothing is merged in the saved transcript)", async () => {
+  const t = await running();
+  say(t, "Mujhe kal se", { en: "I since yesterday" }, { lang: "hi-IN", conf: 0.8, durationMs: 1400 });
+  say(t, "bahut tez dard hai", { en: "have a very sharp pain" }, { lang: "hi-IN", conf: 0.8, durationMs: 2100 });
+  await flushUploads(t);
+  const rows = t.calls.posts.filter((p) => /transcript$/.test(p.url)).flatMap((p) => p.body.items);
+  assert.deepEqual(rows.map((r) => [r.original, r.durationMs]), [["Mujhe kal se", 1400], ["bahut tez dard hai", 2100]]);
+});
+
 test("microphone audio flows into the recognizer once it is running", async () => {
   const t = await running();
   feedAudio(t.audio, 3);
@@ -692,6 +720,7 @@ test("a translated subtitle carries what was said and says it is translated; a s
   assert.equal(translated.text, "Wie geht es Ihnen?");
   assert.equal(translated.original, "How are you?");
   assert.equal(translated.translated, true);
+  await t.clock.advance(2000); // a new sentence after a real pause (captions within 1.5 s of each other are shown as one)
   t.socket.receive("caption", { appointmentId: APPT, id: "c2", from: "doctor", final: true, text: "Guten Tag", srcLang: "de-DE", conf: 0.95, tr: { en: "Good day" }, at: Date.now() });
   await settle();
   const own = t.engine.getState().subtitle;

@@ -102,6 +102,7 @@ function prepareOne(item, { receivedAt, thresholds }) {
   const sourceLang = typeof item.sourceLang === "string" && LANG_CODE.test(item.sourceLang) ? item.sourceLang : "";
   const confidence = typeof item.confidence === "number" && Number.isFinite(item.confidence) && item.confidence >= 0 && item.confidence <= 1 ? item.confidence : null;
   const flags = isObject(item.flags) ? item.flags : {};
+  const spokenMs = typeof item.durationMs === "number" && Number.isFinite(item.durationMs) ? clampInt(item.durationMs, 0, 600000) : null;
   const machineTranslated = Object.keys(translations).some((code) => !sourceLang || languageBase(code) !== languageBase(sourceLang));
 
   return {
@@ -112,6 +113,7 @@ function prepareOne(item, { receivedAt, thresholds }) {
       sourceLang,
       languageSource: LANGUAGE_SOURCES.has(item.languageSource) ? item.languageSource : "",
       confidence,
+      spokenMs,
       confidenceTier: confidenceTier(confidence, thresholds),
       flags: { suspectedEcho: flags.suspectedEcho === true, languageNotInList: flags.languageNotInList === true },
       machineTranslated,
@@ -161,6 +163,7 @@ function serializeSegment(row) {
     sourceLang: row.sourceLang,
     languageSource: row.languageSource,
     confidence: row.confidence,
+    spokenMs: typeof row.spokenMs === "number" ? row.spokenMs : null,
     confidenceTier: row.confidenceTier,
     flags,
     hidden: flags.suspectedEcho || row.confidenceTier === "unclear",

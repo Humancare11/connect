@@ -33,6 +33,44 @@ const line = (o = {}) => ({ id: "l" + Math.random(), kind: "line", speakerRole: 
 const gap = (o = {}) => ({ id: "g" + Math.random(), kind: "gap", speakerRole: "doctor", spokeAt: "2026-11-12T10:01:00.000Z", reason: "muted", ...o });
 const answer = (segments, extra = {}) => ({ appointmentId: "a", notice: { bothShown: true, patient: {}, doctor: {} }, summary: { lines: 1, gaps: 0, hidden: 0, noticePending: 0, lateUpload: 0 }, truncated: false, segments, ...extra });
 
+// ---------- one sentence cut at a pause is READ as one line; the saved rows stay separate ----------
+const at = (s) => new Date(Date.parse("2026-11-12T10:00:00.000Z") + s * 1000).toISOString();
+test("rows of one speaker that follow each other within 1.5 s are shown as one line (the rows are not touched)", () => {
+  // finished at 3 s (spoke 3000 ms), then 4.2 s -> began 3.2 s: 0.2 s after the first ended (the pause that cut the sentence)
+  const rows = [
+    line({ id: "a", spokeAt: at(3), spokenMs: 3000, original: "Mujhe kal se", translations: { en: "I since yesterday" } }),
+    line({ id: "b", spokeAt: at(7), spokenMs: 3800, original: "bahut tez dard hai", translations: { en: "have a very sharp pain" } }),
+  ];
+  const v = vm.buildTranscriptView(answer(rows));
+  assert.equal(v.items.length, 1);
+  assert.equal(v.items[0].text, "Mujhe kal se bahut tez dard hai");
+  assert.equal(v.items[0].parts, 2);
+  assert.equal(v.items[0].english, "I since yesterday have a very sharp pain");
+  assert.equal(rows.length, 2, "the saved rows are untouched");
+});
+test("not joined: a longer pause, another speaker, another language, an echo / not-supported / notice-pending line, or a row with no duration", () => {
+  const base = { spokenMs: 1000, original: "x" };
+  const v = (rows) => vm.buildTranscriptView(answer(rows)).items.length;
+  assert.equal(v([line({ ...base, spokeAt: at(1) }), line({ ...base, spokeAt: at(5) })]), 2, "2 s of silence between them");
+  assert.equal(v([line({ ...base, spokeAt: at(1) }), line({ ...base, spokeAt: at(2.5), speakerRole: "doctor" })]), 2);
+  assert.equal(v([line({ ...base, spokeAt: at(1) }), line({ ...base, spokeAt: at(2.5), sourceLang: "en-US" })]), 2);
+  assert.equal(v([line({ ...base, spokeAt: at(1) }), line({ ...base, spokeAt: at(2.5), flags: { suspectedEcho: true } })]), 2);
+  assert.equal(v([line({ ...base, spokeAt: at(1) }), line({ ...base, spokeAt: at(2.5), flags: { languageNotInList: true } })]), 2);
+  assert.equal(v([line({ ...base, spokeAt: at(1) }), line({ ...base, spokeAt: at(2.5), noticePending: true })]), 2);
+  assert.equal(v([line({ ...base, spokeAt: at(1) }), line({ original: "x", spokeAt: at(2.5), spokenMs: undefined })]), 2, "old rows: nothing is guessed");
+  assert.equal(v([line({ ...base, spokeAt: at(1) }), line({ ...base, spokeAt: at(2.5) })]), 1, "control: these two are joined");
+});
+test("an unclear continuation row is shown inside the merged line (with its mark), never left out", () => {
+  const rows = [
+    line({ spokeAt: at(2), spokenMs: 2000, original: "ich habe seit", confidenceTier: "normal" }),
+    line({ spokeAt: at(4), spokenMs: 1800, original: "drei Tagen Schmerzen", confidenceTier: "unclear", hidden: true }),
+  ];
+  const [it] = vm.buildTranscriptView(answer(rows)).items;
+  assert.equal(it.text, "ich habe seit drei Tagen Schmerzen");
+  assert.ok(it.marks.some((m) => m.key === "unclear"));
+  assert.equal(it.hidden, false, "the merged line is not hidden when part of it is shown");
+});
+
 // ---------- view model ----------
 test("every mark the dashboards must show: unclear, echo, noticePending, lateUpload, language not supported, unreadable", () => {
   const keys = (o) => vm.lineMarks(line(o)).map((x) => x.key);

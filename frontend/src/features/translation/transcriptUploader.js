@@ -110,8 +110,8 @@ export function createTranscriptUploader({
   }
 
   return {
-    addLine({ original, translations, sourceLang, languageSource, confidence, flags }) {
-      return enqueue({ clientId: makeId(), kind: "line", createdPerf: nowPerf(), fields: { original, translations, sourceLang, languageSource, confidence, flags } });
+    addLine({ original, translations, sourceLang, languageSource, confidence, flags, durationMs }) {
+      return enqueue({ clientId: makeId(), kind: "line", createdPerf: nowPerf(), fields: { original, translations, sourceLang, languageSource, confidence, flags, durationMs } });
     },
     // startedPerf: the stopwatch reading when the gap began.
     addGap({ reason, startedPerf, durationMs }) {

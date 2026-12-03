@@ -77,6 +77,7 @@ test("EXACT staging case: doctor picked English, subtitles ticked, patient picke
   assert.equal(c.doctor.st().subtitle.text, "I have a headache");
   assert.equal(c.doctor.st().subtitle.final, true);
 
+  await c.clock.advance(2000); // a new sentence after a real pause (captions within 1.5 s of each other are shown as one subtitle)
   c.finish("और बुखार भी है", { en: "and I also have a fever" }, { lang: "hi-IN" });
   await settle(); await settle();
   assert.equal(c.doctor.st().subtitle.text, "and I also have a fever", "the second sentence too");

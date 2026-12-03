@@ -95,14 +95,17 @@ export function createRecognizerController({
       if (r.text) { onPartial({ text: r.text, tr: r.tr, srcLang: r.srcLang }); resetIdle(); }
     };
     rec.recognized = (s, e) => {
-      if (session !== mine) return;
+      // A session that was just swapped out is still stopping: Azure hands over the end of the sentence it was in the middle of
+      // (its last final) before the stop answers. That final is real speech and must not be lost; anything else from it is ignored.
+      if (session !== mine && !mine.draining) return;
       const reason = e.result && e.result.reason;
       if (reason === sdk.ResultReason.NoMatch) { onNoMatch({ durationMs: Math.round((Number(e.result.duration) || 0) / 10000) }); return; }
-      if (reason !== sdk.ResultReason.TranslatedSpeech) return;
+      // A recognized sentence with no translation (reason RecognizedSpeech) is still a sentence: saved and shown, never dropped silently.
+      if (reason !== sdk.ResultReason.TranslatedSpeech && reason !== sdk.ResultReason.RecognizedSpeech) return;
       const r = extract(e.result, cfg);
       if (!r.text.replace(/[\s.,!?]/g, "")) { onNoMatch({ durationMs: r.durationMs, empty: true }); return; } // "" or "." is not a sentence: speech that was not understood
       onFinal(r);
-      maybeApplyPending();
+      if (session === mine) maybeApplyPending();
     };
     rec.sessionStarted = () => { if (session === mine) { attempts = 0; onSessionStarted(); } };
     rec.canceled = (s, e) => {
@@ -115,10 +118,13 @@ export function createRecognizerController({
     return mine;
   }
 
-  function closeSession(s) {
+  // drain: the session is being replaced while the person may be mid-sentence; its last final (handed over while it stops) is still delivered.
+  function closeSession(s, { drain = false } = {}) {
     if (!s || s.closed) return;
     s.closed = true;
-    try { s.rec.stopContinuousRecognitionAsync(() => { try { s.rec.close(); } catch { /* closed */ } }, () => { try { s.rec.close(); } catch { /* closed */ } }); } catch { /* already stopped */ }
+    const done = () => { s.draining = false; try { s.rec.close(); } catch { /* closed */ } };
+    if (drain) s.draining = true;
+    try { s.rec.stopContinuousRecognitionAsync(done, done); } catch { s.draining = false; /* already stopped */ }
     try { s.push.close(); } catch { /* already closed */ }
   }
 
@@ -183,7 +189,7 @@ export function createRecognizerController({
       const old = session;
       config = { ...next, targets: new Set(targets) };
       adoptSession(fresh); // the new session gets the audio first...
-      closeSession(old); // ...then the old one is let go
+      closeSession(old, { drain: true }); // ...then the old one is let go (its last, unfinished sentence still comes through)
     } catch {
       pendingConfig = next; // try again at the next pause
     } finally {

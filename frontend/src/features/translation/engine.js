@@ -26,6 +26,7 @@ import { createVoiceQueue } from "./voiceQueue.js";
 
 const MAX_TRANSCRIPT_ROWS = 500;
 const SUBTITLE_HOLD_MS = 6000;
+const SUBTITLE_JOIN_MS = 1500; // a caption starting within this long after the last finished one of the same speaker is shown as part of it
 const MIC_SPEECH_PEAK = 0.1; // my microphone is "clearly speaking" above this
 const NO_MATCH_TRIGGER = 3; // this many loud no-match results...
 const NO_MATCH_WINDOW_MS = 30000; // ...within this time switch to automatic language detection
@@ -390,8 +391,19 @@ export function createTranscriptionEngine({
     set({ transcript: next.length > MAX_TRANSCRIPT_ROWS ? next.slice(next.length - MAX_TRANSCRIPT_ROWS) : next });
   }
 
-  function showSubtitle(s) {
-    if (!state.subtitlesEnabled) { diag("subtitle not shown", { id: s.id, why: "subtitles_switched_off" }); return; } // the person switched subtitles off (the transcript panel is unaffected)
+  // A sentence that Azure cut at a pause arrives as several captions. The subtitle shows them as one: a caption from the same speaker that
+  // starts within SUBTITLE_JOIN_MS of the last finished one is added to it, instead of replacing it. Only the subtitle: the saved
+  // transcript keeps each caption as its own row, and each caption is still spoken on its own.
+  let subtitleBase = null; // { from, text, original, translated, at }: the last finished caption shown
+  function joinWithLast(s) {
+    const b = subtitleBase;
+    if (!b || s.unclear || !s.from || b.from !== s.from || now() - b.at > SUBTITLE_JOIN_MS) return s;
+    return { ...s, text: `${b.text} ${s.text}`, original: s.original && b.original ? `${b.original} ${s.original}` : s.original, translated: Boolean(s.translated || b.translated) };
+  }
+  function showSubtitle(raw) {
+    if (!state.subtitlesEnabled) { diag("subtitle not shown", { id: raw.id, why: "subtitles_switched_off" }); return; } // the person switched subtitles off (the transcript panel is unaffected)
+    const s = joinWithLast(raw);
+    subtitleBase = raw.final && !raw.unclear && raw.from ? { from: raw.from, text: s.text, original: s.original, translated: s.translated, at: now() } : (raw.final ? null : subtitleBase);
     clearTimer(subtitleTimer);
     set({ subtitle: s });
     // A finished sentence stays on screen while its translated voice is still being spoken or is waiting its turn (up to 20 s more).
@@ -575,6 +587,7 @@ export function createTranscriptionEngine({
       languageSource,
       confidence: f.confidence,
       flags: { suspectedEcho: verdict.echo, languageNotInList: unsupported },
+      durationMs: f.durationMs,
     });
     addTranscript({ who: "me", from: role === "doctor" ? "doctor" : "patient", id: `me-${nowPerf()}`, final: true, text: f.text, tr: f.tr, srcLang: f.srcLang, conf: f.confidence, tier, at: now(), flags: { echo: verdict.echo } });
 

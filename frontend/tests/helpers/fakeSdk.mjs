@@ -4,7 +4,7 @@ export function createFakeSdk() {
   const log = { recognizers: [], pushes: [], synths: [] };
   const sdk = { failStart: false, failNextStarts: 0, log };
 
-  sdk.ResultReason = { TranslatedSpeech: 7, NoMatch: 0, SynthesizingAudioCompleted: 9 };
+  sdk.ResultReason = { TranslatedSpeech: 7, RecognizedSpeech: 3, NoMatch: 0, SynthesizingAudioCompleted: 9 };
   sdk.CancellationReason = { Error: 1, EndOfStream: 2 };
   sdk.OutputFormat = { Detailed: "Detailed" };
   sdk.PropertyId = { SpeechServiceConnection_LanguageIdMode: "LIDMODE", SpeechServiceResponse_JsonResult: "JSONRESULT", Speech_SegmentationSilenceTimeoutMs: "SEGSIL" };
@@ -43,7 +43,13 @@ export function createFakeSdk() {
       if (sdk.failStart || sdk.failNextStarts > 0) { if (sdk.failNextStarts > 0) sdk.failNextStarts -= 1; fail("could not start"); return; }
       this.started = true; ok();
     }
-    stopContinuousRecognitionAsync(ok) { this.stopped = true; if (ok) ok(); }
+    // Like Azure: stopping hands over what was still being recognized (a last final) BEFORE the stop call answers.
+    // A test sets `flushOnStop = { text, tr, extra }` to make that happen.
+    stopContinuousRecognitionAsync(ok) {
+      this.stopped = true;
+      if (this.flushOnStop) { const f = this.flushOnStop; this.flushOnStop = null; this.finish(f.text, f.tr, f.extra); }
+      if (ok) ok();
+    }
     close() { this.closed = true; }
     addTargetLanguage(l) { this.added.push(l); this.targetLanguages.push(l); }
     removeTargetLanguage(l) { this.removed.push(l); this.targetLanguages = this.targetLanguages.filter((x) => x !== l); }

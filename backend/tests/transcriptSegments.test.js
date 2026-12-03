@@ -54,6 +54,20 @@ describe("confidence tiers and thresholds", () => {
   });
 });
 
+describe("how long a line was spoken (only for showing lines that belong together as one sentence)", () => {
+  test("durationMs is kept as spokenMs (whole milliseconds, 0 to 10 minutes); missing or not a number is null; the row is never merged", () => {
+    assert.equal(one(line({ durationMs: 2500.7 })).doc.spokenMs, 2500);
+    assert.equal(one(line({ durationMs: -5 })).doc.spokenMs, 0);
+    assert.equal(one(line({ durationMs: 99999999 })).doc.spokenMs, 600000);
+    for (const v of [undefined, null, "2500", NaN, {}]) assert.equal(one(line({ durationMs: v })).doc.spokenMs, null, String(v));
+  });
+  test("it comes back with the row; a row saved before it existed gives null", () => {
+    const doc = one(line({ durationMs: 1800 })).doc;
+    assert.equal(serializeSegment({ ...doc, _id: "x", recordedBy: "r", speakerRole: "patient", enc: doc.enc }).spokenMs, 1800);
+    assert.equal(serializeSegment({ ...doc, spokenMs: undefined, _id: "x", recordedBy: "r", speakerRole: "patient", enc: doc.enc }).spokenMs, null);
+  });
+});
+
 describe("one transcript line", () => {
   test("a good line becomes a row whose words are only inside the encrypted blob", () => {
     const { doc } = one(line({ ageMs: 4000 }));

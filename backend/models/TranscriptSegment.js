@@ -51,6 +51,9 @@ const transcriptSegmentSchema = new mongoose.Schema(
     sourceLang: { type: String, default: "", maxlength: 20 },
     languageSource: { type: String, enum: ["declared", "auto", ""], default: "" },
     confidence: { type: Number, min: 0, max: 1, default: null },
+    // How long the speech of this line lasted (ms), as the recognizer measured it. Only used to show lines that belong together as one
+    // sentence in the viewer (the rows themselves are never merged). null = not reported (rows saved before this existed).
+    spokenMs: { type: Number, min: 0, max: 600000, default: null },
     // Worked out by the server from the thresholds in utils/speech/config.js, so they can be tuned without a new app release.
     confidenceTier: { type: String, enum: CONFIDENCE_TIERS, default: "unknown" },
     flags: {

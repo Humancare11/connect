@@ -175,6 +175,26 @@ test("events from a session that has been replaced are ignored", async () => {
   assert.equal(ctl.status(), "running", "a dying old session cannot knock the new one over");
 });
 
+test("the end of a sentence that was still being recognized when the session was swapped is NOT lost (it arrives while the old session stops)", async () => {
+  const { sdk, out, ctl } = setup();
+  await ctl.start(detect());
+  const old = sdk.log.recognizers[0];
+  ctl.requestRestart({ mode: "fixed", locale: "hi-IN", candidates: [] });
+  old.say("Mujhe kal se", { en: "I since yesterday" }, { lang: "hi-IN" });
+  old.flushOnStop = { text: "bahut tez dard hai", tr: { en: "have had a very sharp pain" }, extra: { lang: "hi-IN", conf: 0.8 } };
+  old.finish("Mujhe", { en: "I" }, { lang: "hi-IN", conf: 0.8 }); // the first words finish: the pending change is applied right after
+  await settle(); await settle();
+  assert.equal(sdk.log.recognizers.length, 2, "the session was swapped");
+  assert.deepEqual(out.finals.map((f) => f.text), ["Mujhe", "bahut tez dard hai"], "the tail of the sentence reached the caller");
+});
+
+test("a recognized result with no translation is still a sentence (saved, shown), not silently dropped", async () => {
+  const { sdk, out, ctl } = setup();
+  await ctl.start(detect());
+  sdk.log.recognizers[0].finish("Mujhe kal se dard hai", {}, { lang: "hi-IN", conf: 0.7, reason: sdk.ResultReason.RecognizedSpeech });
+  assert.deepEqual(out.finals.map((f) => [f.text, f.tr]), [["Mujhe kal se dard hai", {}]]);
+});
+
 // -------------------------------------------------------------------------------------------------------- failures and reconnecting
 test("Azure drops the connection: the call goes on, status says reconnecting, a new session is built after a backoff, and the gap is reported", async () => {
   const { clock, sdk, out, ctl } = setup();

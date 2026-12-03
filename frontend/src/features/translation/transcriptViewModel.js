@@ -51,27 +51,52 @@ export function englishRecord(seg) {
   return text && text.trim().toLowerCase() !== String(seg.original || "").trim().toLowerCase() ? text : "";
 }
 
+// One sentence that Azure cut at a pause comes back as several saved rows. The rows stay as they are (the record); for READING, lines of
+// the same speaker whose speech follows the previous one within MERGE_GAP_MS are shown as one. A line is never joined when it carries a
+// mark that must stay visible on its own (possible echo, written before the notice, language not supported), when the language differs,
+// or when the row has no duration (saved before it was recorded: nothing is guessed).
+export const MERGE_GAP_MS = 1500;
+const joinable = (seg) => seg.kind === "line" && typeof seg.spokenMs === "number" && !seg.unreadable && !(seg.flags && (seg.flags.suspectedEcho || seg.flags.languageNotInList)) && !seg.noticePending;
+export function mergeLinesForDisplay(segments) {
+  const out = []; // each: { parts: [seg, ...] }
+  for (const seg of segments) {
+    const group = out[out.length - 1];
+    const tail = group ? group.parts[group.parts.length - 1] : null;
+    if (tail && joinable(seg) && joinable(tail) && seg.speakerRole === tail.speakerRole && seg.sourceLang === tail.sourceLang && Boolean(seg.lateUpload) === Boolean(tail.lateUpload)) {
+      // spokeAt is when a line was finished; it began spokenMs earlier. The pause between the two is the start of this one minus the end of the last.
+      const pause = new Date(seg.spokeAt).getTime() - seg.spokenMs - new Date(tail.spokeAt).getTime();
+      if (pause <= MERGE_GAP_MS) { group.parts.push(seg); continue; }
+    }
+    out.push({ parts: [seg] });
+  }
+  return out;
+}
+
 // Shapes the answer for display. Unknown or missing parts become empty, never an exception.
 export function buildTranscriptView(data) {
   const d = data && typeof data === "object" ? data : {};
   const segments = Array.isArray(d.segments) ? d.segments : [];
-  const items = segments.map((seg) => {
+  const items = mergeLinesForDisplay(segments).map(({ parts }) => {
+    const seg = parts[0];
     if (seg.kind === "gap") {
       return { id: seg.id, type: "gap", at: seg.spokeAt, label: gapLabel(seg.reason), speaker: speakerName(seg), from: seg.from, to: seg.to };
     }
-    const marks = lineMarks(seg);
+    const marks = [];
+    for (const p of parts) for (const m of lineMarks(p)) if (!marks.some((x) => x.key === m.key)) marks.push(m);
+    const joined = (list) => list.filter((x) => typeof x === "string" && x.trim() !== "").join(" ");
     return {
       id: seg.id,
       type: "line",
       at: seg.spokeAt,
       speaker: speakerName(seg),
-      text: seg.original,
-      english: englishRecord(seg),
+      text: parts.length === 1 ? seg.original : joined(parts.map((p) => p.original)),
+      english: parts.length === 1 ? englishRecord(seg) : joined(parts.map((p) => englishRecord(p) || p.original)),
       language: languageName(seg.sourceLang),
       marks,
-      hidden: Boolean(seg.hidden), // not shown in the live panel
-      lighter: seg.confidenceTier === "low" || seg.confidenceTier === "unclear",
-      machineTranslated: Boolean(seg.machineTranslated),
+      parts: parts.length, // how many saved rows are shown as this one line (the rows themselves are never merged)
+      hidden: parts.every((p) => Boolean(p.hidden)), // not shown in the live panel
+      lighter: parts.every((p) => p.confidenceTier === "low" || p.confidenceTier === "unclear"),
+      machineTranslated: parts.some((p) => Boolean(p.machineTranslated)),
     };
   });
   const summary = d.summary || {};
