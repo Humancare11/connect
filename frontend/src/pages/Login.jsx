@@ -86,10 +86,17 @@ function getPasswordError(password) {
 import api, { setUserAuthToken, getUserAuthToken } from "../api";
 import { useAuth } from "../context/AuthContext";
 import { Country, State } from "country-state-city";
-import PhoneInputField from "../components/PhoneInputField";
+import PhoneInputField, { COUNTRIES as PHONE_COUNTRIES } from "../components/PhoneInputField";
 import { getMobileError } from "../utils/phone";
 import LocationSelects from "../components/LocationSelects";
 import { clearDraftId, createRegisterDraftAutosave, getDraftId } from "../utils/registerDraft";
+import {
+  FALLBACK_COUNTRY,
+  applyDetectedCountry,
+  createCountryDefaultGuard,
+  fetchVisitorCountry,
+  pickDetectedCountry,
+} from "../utils/visitorCountry";
 
 // Live draft of the register form (admin Incomplete Profiles): saved this long after typing stops.
 const DRAFT_DEBOUNCE_MS = 1500;
@@ -305,7 +312,7 @@ export default function AuthPage() {
     email: "",
     mobile: "",
     password: "",
-    country: "India",
+    country: FALLBACK_COUNTRY.name,
     state: "",
     city: "",
     terms: false,
@@ -316,13 +323,44 @@ export default function AuthPage() {
   const [googlePending, setGooglePending] = useState(null);
   const [googleProfile, setGoogleProfile] = useState({
     mobile: "",
-    country: "India",
+    country: FALLBACK_COUNTRY.name,
     state: "",
     city: "",
     terms: false,
     privacyConsent: false,
     hipaaConsent: false,
   });
+
+  /* ── Default country (register + Google complete-profile) ──
+     Both forms start on United States (+1). Once per page load our own server is asked which country
+     the visitor's IP is in; an answer within 2 s that is in both the Country dropdown and the phone-code
+     list switches each form the user has not touched (country, state, city, phone code, mobile) to it.
+     Otherwise United States stays. See utils/visitorCountry.js. */
+  const [registerCountryGuard] = useState(createCountryDefaultGuard);
+  const [googleCountryGuard] = useState(createCountryDefaultGuard);
+  useEffect(() => {
+    let active = true;
+    fetchVisitorCountry().then((iso) => {
+      if (!active) return;
+      const detected = pickDetectedCountry(iso, { countryName: isoToCountryName, phoneCodes: PHONE_COUNTRIES });
+      if (!detected) return;
+      applyDetectedCountry(registerCountryGuard, setRegisterForm, detected);
+      applyDetectedCountry(googleCountryGuard, setGoogleProfile, detected);
+    });
+    return () => {
+      active = false;
+    };
+  }, [registerCountryGuard, googleCountryGuard]);
+
+  // Country / State / City picked by the user: from now on the detected country never overwrites the form.
+  const onRegisterLocationChange = (next) => {
+    registerCountryGuard.markTouched();
+    setRegisterForm((p) => ({ ...p, ...next }));
+  };
+  const onGoogleLocationChange = (next) => {
+    googleCountryGuard.markTouched();
+    setGoogleProfile((p) => ({ ...p, ...next }));
+  };
 
   const [otpValue, setOtpValue] = useState("");
   const [otpTimer, setOtpTimer] = useState(0);
@@ -758,7 +796,7 @@ export default function AuthPage() {
               country={googleProfile.country}
               state={googleProfile.state}
               city={googleProfile.city}
-              onChange={(next) => setGoogleProfile((p) => ({ ...p, ...next }))}
+              onChange={onGoogleLocationChange}
               fieldComponent={LocationFieldWrap}
               inputStyle={LOCATION_INPUT_STYLE}
               selectStyle={LOCATION_SELECT_STYLE}
@@ -771,7 +809,7 @@ export default function AuthPage() {
                 country={googleProfile.country}
                 state={googleProfile.state}
                 city={googleProfile.city}
-                onChange={(next) => setGoogleProfile((p) => ({ ...p, ...next }))}
+                onChange={onGoogleLocationChange}
                 fieldComponent={LocationFieldWrap}
                 inputStyle={LOCATION_INPUT_STYLE}
                 selectStyle={LOCATION_SELECT_STYLE}
@@ -788,8 +826,12 @@ export default function AuthPage() {
                   searchInputId="google-profile-mobile-country-search"
                   searchInputName="googleProfileMobileCountrySearch"
                   value={googleProfile.mobile}
-                  onChange={(ph) => setGoogleProfile((p) => ({ ...p, mobile: ph }))}
+                  onChange={(ph, meta) => {
+                    const mobile = googleCountryGuard.mobileChanged(ph, meta?.dial);
+                    setGoogleProfile((p) => ({ ...p, mobile }));
+                  }}
                   onCountryChange={({ code }) => {
+                    googleCountryGuard.phoneCountryChanged(code);
                     const name = isoToCountryName(code);
                     if (!name) return;
                     setGoogleProfile((p) =>
@@ -797,7 +839,7 @@ export default function AuthPage() {
                     );
                   }}
                   forceCountryCode={countryNameToIso(googleProfile.country)}
-                  defaultCountry="IN"
+                  defaultCountry={countryNameToIso(googleProfile.country) || FALLBACK_COUNTRY.iso}
                   placeholder="Phone"
                   required
                   maxLength={15}
@@ -1209,7 +1251,7 @@ export default function AuthPage() {
               country={registerForm.country}
               state={registerForm.state}
               city={registerForm.city}
-              onChange={(next) => setRegisterForm((p) => ({ ...p, ...next }))}
+              onChange={onRegisterLocationChange}
               fieldComponent={LocationFieldWrap}
               inputStyle={LOCATION_INPUT_STYLE}
               selectStyle={LOCATION_SELECT_STYLE}
@@ -1223,7 +1265,7 @@ export default function AuthPage() {
                 country={registerForm.country}
                 state={registerForm.state}
                 city={registerForm.city}
-                onChange={(next) => setRegisterForm((p) => ({ ...p, ...next }))}
+                onChange={onRegisterLocationChange}
                 fieldComponent={LocationFieldWrap}
                 inputStyle={LOCATION_INPUT_STYLE}
                 selectStyle={LOCATION_SELECT_STYLE}
@@ -1240,8 +1282,12 @@ export default function AuthPage() {
                   searchInputId="patient-register-mobile-country-search"
                   searchInputName="patientRegisterMobileCountrySearch"
                   value={registerForm.mobile}
-                  onChange={(ph) => setRegisterForm((p) => ({ ...p, mobile: ph }))}
+                  onChange={(ph, meta) => {
+                    const mobile = registerCountryGuard.mobileChanged(ph, meta?.dial);
+                    setRegisterForm((p) => ({ ...p, mobile }));
+                  }}
                   onCountryChange={({ code }) => {
+                    registerCountryGuard.phoneCountryChanged(code);
                     const name = isoToCountryName(code);
                     if (!name) return;
                     setRegisterForm((p) =>
@@ -1249,7 +1295,7 @@ export default function AuthPage() {
                     );
                   }}
                   forceCountryCode={countryNameToIso(registerForm.country)}
-                  defaultCountry="IN"
+                  defaultCountry={countryNameToIso(registerForm.country) || FALLBACK_COUNTRY.iso}
                   placeholder="Phone"
                   required
                   maxLength={15}
