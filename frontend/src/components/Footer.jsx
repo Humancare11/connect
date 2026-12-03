@@ -15,7 +15,6 @@ import { FaThreads } from "react-icons/fa6";
 import { FaXTwitter } from "react-icons/fa6";
 // import logo from "../assets/final-footer-logo.webp";
 import logo from "../assets/HCC_FInal_logo-1.webp";
-import legit from "../assets/legitscript.png";
 import { Link } from "react-router-dom";
 
 export default function Footer() {

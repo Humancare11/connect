@@ -1,5 +1,4 @@
 ﻿﻿import { useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { useCategoryPriceInfo } from "../../../hooks/useCategoryPriceInfo";
 import PriceText from "../../../components/PriceText";
 import "./Condition.css";
