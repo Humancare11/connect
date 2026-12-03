@@ -291,6 +291,7 @@ export default function Header() {
               width="400"
               height="400"
               decoding="async"
+              fetchPriority="low"
             />
             <img
               src={miniLogo}
@@ -299,6 +300,7 @@ export default function Header() {
               width="256"
               height="256"
               decoding="async"
+              fetchPriority="low"
             />
           </Link>
 
