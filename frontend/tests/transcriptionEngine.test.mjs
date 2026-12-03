@@ -399,6 +399,34 @@ test("echo of my own translated voice is saved flagged, never sent to the other 
   assert.equal(t.engine.getState().voiceBreakerTripped, false);
 });
 
+test("two devices in one room: a sentence that matches what the other person just said (or a translation I just sent) is flagged echo; 3 flagged lines show the headphones hint", async () => {
+  const t = await running();
+  t.socket.receive("caption", { appointmentId: APPT, from: "doctor", id: "p1", final: true, text: "Please take the tablet after your breakfast", srcLang: "en-US", conf: 0.9, tr: {}, at: 1 });
+  const before = t.sent("caption").length;
+  say(t, "please take the tablet after your breakfast", { en: "x" }, { lang: "en-US", conf: 0.8, durationMs: 2000 });
+  assert.equal(t.sent("caption").length, before, "my microphone heard the other person's voice: not sent as mine");
+  assert.equal(t.engine.getState().headphonesHint, false);
+  // what my device sent as a translation is spoken by THEIR device, near my microphone
+  say(t, "Hola buenos dias doctor", { en: "Hello good morning doctor", es: "Hola buenos dias doctor" }, { lang: "es-ES", conf: 0.9, durationMs: 1500 });
+  assert.equal(t.sent("caption").length, before + 1, "my own sentence is sent");
+  say(t, "hello good morning doctor", { en: "x" }, { lang: "en-US", conf: 0.8, durationMs: 1500 });
+  assert.equal(t.sent("caption").length, before + 1, "my translation, heard back from their device, is flagged");
+  assert.equal(t.engine.getState().headphonesHint, false, "two flagged lines: no hint yet");
+  say(t, "please take the tablet after your breakfast", { en: "x" }, { lang: "en-US", conf: 0.8, durationMs: 2000 });
+  assert.equal(t.engine.getState().headphonesHint, true, "the third flagged line suggests headphones");
+  // a short sentence or a different one is never matched
+  t.socket.receive("caption", { appointmentId: APPT, from: "doctor", id: "p2", final: true, text: "Yes", srcLang: "en-US", conf: 0.9, tr: {}, at: 2 });
+  say(t, "yes", { en: "yes" }, { lang: "en-US", conf: 0.8, durationMs: 300 });
+  await flushUploads(t);
+  assert.equal(t.calls.items.filter((i) => !i.flags.suspectedEcho).length, 2, "the real sentences stay unflagged");
+  // later than the window: not echo any more
+  t.socket.receive("caption", { appointmentId: APPT, from: "doctor", id: "p3", final: true, text: "How is your appetite these days", srcLang: "en-US", conf: 0.9, tr: {}, at: 3 });
+  await t.clock.advance(9000);
+  const n = t.sent("caption").length;
+  say(t, "how is your appetite these days", { en: "x" }, { lang: "en-US", conf: 0.8, durationMs: 2000 });
+  assert.equal(t.sent("caption").length, n + 1, "9 seconds later the same words are a real reply");
+});
+
 test("a real reply spoken over the voice, with normal confidence, is NOT echo", async () => {
   const t = await running();
   t.engine.setReadLanguage("de");

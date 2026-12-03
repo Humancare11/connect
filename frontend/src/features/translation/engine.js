@@ -57,6 +57,7 @@ const SPEAK_NOTE_MS = 5000;
 // A fragment this short that the recognizer is also unsure about is a click, a breath or a cough, not a sentence: it is saved (with its
 // duration, as proof) and counted, but never sent to the other person, shown, spoken or used by the language checks.
 const NOISE_MAX_MS = 400;
+const ECHO_HINT_AFTER = 3;
 const WARM_VOICE_EVERY_MS = 4000; // the connection to the voice service is touched at most this often (while the other person speaks)
 const MAX_TIMING_IDS = 50;
 
@@ -103,6 +104,7 @@ export function createTranscriptionEngine({
     subtitlesEnabled: true,
     voiceEnabled: true,
     voiceBreakerTripped: false,
+    headphonesHint: false, // 3 lines were flagged as echo: suggest headphones
     peerReadLang: NONE,
     peerSpeechLang: "", // the language the other person's latest sentence was detected in (the real voice is muted per sentence from this)
     muted: false,
@@ -581,6 +583,13 @@ export function createTranscriptionEngine({
   }
 
   let noiseGated = 0;
+  // After 3 lines flagged as echo, say once what fixes it: headphones.
+  let echoLines = 0;
+  const noteEchoLine = (verdict) => {
+    echoLines += 1;
+    diag("echo flagged", { reason: verdict.reason, similarity: Math.round(verdict.similarity * 100) / 100, total: echoLines });
+    if (echoLines >= ECHO_HINT_AFTER && !state.headphonesHint) set({ headphonesHint: true });
+  };
   function onFinal(f) {
     lastResultPerf = nowPerf();
     const firstPartialAgo = sentenceFirstPartialPerf === null ? null : Math.round(lastResultPerf - sentenceFirstPartialPerf);
@@ -613,10 +622,12 @@ export function createTranscriptionEngine({
     });
     addTranscript({ who: "me", from: role === "doctor" ? "doctor" : "patient", id: `me-${nowPerf()}`, final: true, text: f.text, tr: f.tr, srcLang: f.srcLang, conf: f.confidence, tier, at: now(), flags: { echo: verdict.echo } });
 
-    if (verdict.echo) { breaker.record(); return; }
+    if (verdict.echo) { breaker.record(); noteEchoLine(verdict); return; }
     // Always sent (echo excepted). An unclear sentence is not shown or spoken on the other side, but its arrival tells that device that a
     // sentence was not translated, so the real voice is not left muted.
     captionSender.final({ text: f.text, tr: f.tr, srcLang: f.srcLang, confidence: f.confidence });
+    // the other device speaks my translations (never the entry in the language I spoke: that is just my own words)
+    if (f.tr && typeof f.tr === "object") for (const [lang, v] of Object.entries(f.tr)) if (languageBase(lang) !== languageBase(f.srcLang)) echo.noteReference(v);
     diag("timing: my sentence", {
       stoppedToFinalMs: pipeline ? pipeline.msSinceLoud(MIC_SPEECH_PEAK) : null, // I stopped speaking -> the finished sentence was sent (null = more than 5 s)
       firstPartialToFinalMs: firstPartialAgo,
@@ -688,6 +699,9 @@ export function createTranscriptionEngine({
     lastPeerSignalAt = lastCaptionAt;
     // Per sentence: what language did they just speak? Same as mine = real voice, different = muted and translated (see realVoiceGuard).
     if (typeof msg.srcLang === "string" && msg.srcLang && msg.srcLang !== state.peerSpeechLang) set({ peerSpeechLang: msg.srcLang }); // for the doctor's banner
+    // what the other person said (and what their device may be speaking) can also reach my microphone: remember it for the echo check
+    if (msg.text) echo.noteReference(msg.text);
+    if (msg.tr && typeof msg.tr === "object") for (const v of Object.values(msg.tr)) echo.noteReference(v);
     receiver.handle(msg);
   }
 
