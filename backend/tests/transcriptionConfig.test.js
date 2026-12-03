@@ -42,6 +42,14 @@ describe("TRANSCRIPT_SEGMENTATION_SILENCE_MS", () => {
 });
 
 describe("TRANSCRIPT_MODE", () => {
+  test("TRANSCRIPT_LANGUAGE_ID: off by default; only exactly 'pair' (any case, spaces ignored) turns pair listening on; anything else is off", () => {
+    const { getLanguageIdMode } = require("../utils/speech/config");
+    assert.equal(getLanguageIdMode({}), "off");
+    assert.equal(getLanguageIdMode({ TRANSCRIPT_LANGUAGE_ID: "" }), "off");
+    assert.equal(getLanguageIdMode({ TRANSCRIPT_LANGUAGE_ID: " Pair " }), "pair");
+    for (const v of ["on", "true", "1", "pairs", "pair,en", "off"]) assert.equal(getLanguageIdMode({ TRANSCRIPT_LANGUAGE_ID: v }), "off", v);
+  });
+
   test("consent (opt-in per call) is the default; notice only when asked for exactly; anything else is treated as consent (the safe side)", () => {
     const mode = (v) => config.getTranscriptMode(v === undefined ? {} : { TRANSCRIPT_MODE: v });
     assert.equal(mode(undefined), "consent");
@@ -95,15 +103,15 @@ describe("GET /api/transcription/config", () => {
     const get = await start({ enabled: false });
     const r = await get(someone());
     assert.equal(r.status, 200);
-    assert.deepEqual(r.body, { enabled: false, mode: "notice", noticeVersion: "v1", confidence: { unclearBelow: 0.4, lowBelow: 0.7 }, speed: { segmentationSilenceMs: 600 }, languages: ["en", "hi", "es"] });
+    assert.deepEqual(r.body, { enabled: false, mode: "notice", noticeVersion: "v1", confidence: { unclearBelow: 0.4, lowBelow: 0.7 }, speed: { segmentationSilenceMs: 600 }, languages: ["en", "hi", "es"], languageId: "off" });
     assert.equal(r.headers.get("cache-control"), "no-store");
   });
 
   test("flag on, and the mode: shown exactly", async () => {
     const on = await start({ enabled: true });
-    assert.deepEqual((await on(someone())).body, { enabled: true, mode: "notice", noticeVersion: "v1", confidence: { unclearBelow: 0.4, lowBelow: 0.7 }, speed: { segmentationSilenceMs: 600 }, languages: ["en", "hi", "es"] });
+    assert.deepEqual((await on(someone())).body, { enabled: true, mode: "notice", noticeVersion: "v1", confidence: { unclearBelow: 0.4, lowBelow: 0.7 }, speed: { segmentationSilenceMs: 600 }, languages: ["en", "hi", "es"], languageId: "off" });
     const consent = await start({ enabled: true, mode: "consent" });
-    assert.deepEqual((await consent(someone("doctor"))).body, { enabled: true, mode: "consent", noticeVersion: "v1", confidence: { unclearBelow: 0.4, lowBelow: 0.7 }, speed: { segmentationSilenceMs: 600 }, languages: ["en", "hi", "es"] });
+    assert.deepEqual((await consent(someone("doctor"))).body, { enabled: true, mode: "consent", noticeVersion: "v1", confidence: { unclearBelow: 0.4, lowBelow: 0.7 }, speed: { segmentationSilenceMs: 600 }, languages: ["en", "hi", "es"], languageId: "off" });
   });
 
   test("the thresholds are the ones the server uses to tag saved lines, including a custom pair from the environment", async () => {
@@ -128,13 +136,13 @@ describe("GET /api/transcription/config", () => {
     assert.equal((await get()).status, 401);
   });
 
-  test("the answer has exactly these six fields and never carries the Azure key, a token or any other setting", async () => {
+  test("the answer has exactly these seven fields and never carries the Azure key, a token or any other setting", async () => {
     const saved = { k: process.env.AZURE_SPEECH_KEY, m: process.env.SPEECH_TOKEN_MAX_PER_APPOINTMENT };
     process.env.AZURE_SPEECH_KEY = KEY;
     process.env.SPEECH_TOKEN_MAX_PER_APPOINTMENT = "7";
     try {
       const r = await (await start({ enabled: true }))(someone());
-      assert.deepEqual(Object.keys(r.body).sort(), ["confidence", "enabled", "languages", "mode", "noticeVersion", "speed"]);
+      assert.deepEqual(Object.keys(r.body).sort(), ["confidence", "enabled", "languageId", "languages", "mode", "noticeVersion", "speed"]);
       assert.equal(JSON.stringify(r.body).includes(KEY), false);
     } finally {
       for (const [name, v] of [["AZURE_SPEECH_KEY", saved.k], ["SPEECH_TOKEN_MAX_PER_APPOINTMENT", saved.m]]) if (v === undefined) delete process.env[name]; else process.env[name] = v;

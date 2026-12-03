@@ -265,5 +265,7 @@ export function createRecognizerController({
     targets: () => [...targets],
     mode: () => (config ? config.mode : null),
     hasPendingRestart: () => pendingConfig !== null,
+    // what it listens for now, or will after the pending change: { mode, locale, candidates }
+    current: () => { const c = pendingConfig || config; return c ? { mode: c.mode, locale: c.locale || null, candidates: [...(c.candidates || [])] } : null; },
   };
 }

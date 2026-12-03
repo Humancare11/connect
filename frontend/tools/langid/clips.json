@@ -1,0 +1,32 @@
+{
+  "note": "Invented sentences only. No real patient audio. picked = the language the speaker picks; expect = the language that should be heard (mixed = Hinglish, hi or en both fine); listener = the language the other person reads (for the English-picked clips).",
+  "clips": [
+    { "id": "H01", "picked": "hi-IN", "expect": "hi", "text": "मुझे कल से बहुत तेज़ सिर दर्द हो रहा है।" },
+    { "id": "H02", "picked": "hi-IN", "expect": "hi", "text": "मेरी दवाई खत्म हो गई है, क्या आप नई लिख देंगे?" },
+    { "id": "H03", "picked": "hi-IN", "expect": "hi", "text": "रात को मुझे ठीक से नींद नहीं आती और सुबह थकान रहती है।" },
+    { "id": "H04", "picked": "hi-IN", "expect": "hi", "text": "पेट के दाईं तरफ़ हल्का दर्द है, खाने के बाद बढ़ जाता है।" },
+    { "id": "H05", "picked": "hi-IN", "expect": "hi", "text": "क्या मुझे यह दवाई खाली पेट लेनी चाहिए?" },
+    { "id": "E01", "picked": "hi-IN", "expect": "en", "text": "I have had a sharp pain in my lower back since Monday." },
+    { "id": "E02", "picked": "hi-IN", "expect": "en", "text": "Could you please send the prescription to my pharmacy today?" },
+    { "id": "E03", "picked": "hi-IN", "expect": "en", "text": "My blood pressure was a little high when I checked it this morning." },
+    { "id": "E04", "picked": "hi-IN", "expect": "en", "text": "I am allergic to penicillin, so please do not give me that." },
+    { "id": "E05", "picked": "hi-IN", "expect": "en", "text": "Thank you doctor, I will start the new tablets tomorrow." },
+    { "id": "F01", "picked": "en-IN", "listener": "hi-IN", "expect": "en", "text": "The pain gets worse when I climb the stairs." },
+    { "id": "F02", "picked": "en-IN", "listener": "hi-IN", "expect": "en", "text": "I stopped taking the tablets because they made me feel dizzy." },
+    { "id": "F03", "picked": "en-IN", "listener": "hi-IN", "expect": "en", "text": "Can we move the next appointment to Friday afternoon?" },
+    { "id": "M01", "picked": "hi-IN", "expect": "mixed", "text": "Doctor, mujhe kal se fever hai aur body pain bhi bahut ho raha hai." },
+    { "id": "M02", "picked": "hi-IN", "expect": "mixed", "text": "Maine woh tablet subah khali pet li thi, uske baad nausea ho gaya." },
+    { "id": "M03", "picked": "hi-IN", "expect": "mixed", "text": "Mera blood pressure thoda high aa raha hai, kya medicine badalni padegi?" },
+    { "id": "M04", "picked": "hi-IN", "expect": "mixed", "text": "Report mein sugar level zyada aaya hai, ab diet kaise control karun?" },
+    { "id": "M05", "picked": "hi-IN", "expect": "mixed", "text": "Aaj evening tak prescription WhatsApp pe bhej dijiye please." },
+    { "id": "D01", "picked": "hi-IN", "expect": "hi", "text": "मुझे मधुमेह है और मैं रोज़ मेटफॉर्मिन लेता हूँ।" },
+    { "id": "D02", "picked": "hi-IN", "expect": "en", "text": "Please prescribe paracetamol and an antacid for the acidity." },
+    { "id": "D03", "picked": "hi-IN", "expect": "hi", "text": "मेरी छाती में जलन और साँस लेने में तकलीफ़ है।" },
+    { "id": "D04", "picked": "hi-IN", "expect": "en", "text": "The scan showed a small cyst on the left kidney." },
+    { "id": "N01", "picked": "hi-IN", "expect": "hi", "text": "मैं दिन में दो बार पाँच सौ मिलीग्राम की गोली लेता हूँ।" },
+    { "id": "N02", "picked": "en-IN", "listener": "hi-IN", "expect": "en", "text": "Take one tablet of 250 milligrams three times a day after meals for seven days." },
+    { "id": "N03", "picked": "en-IN", "listener": "hi-IN", "expect": "en", "text": "My blood pressure was one forty over ninety, and my sugar was one eighty." },
+    { "id": "N04", "picked": "hi-IN", "expect": "mixed", "text": "Mera appointment pandrah December ko subah das baje hai." },
+    { "id": "N05", "picked": "en-IN", "listener": "hi-IN", "expect": "en", "text": "My phone number ends with four seven two nine." }
+  ]
+}

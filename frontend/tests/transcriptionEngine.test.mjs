@@ -770,3 +770,75 @@ for (const speaker of ["en", "hi", "es"]) {
     });
   }
 }
+
+// ------------------------------------------------------------------------------------------------------------------ pair listening
+// TRANSCRIPT_LANGUAGE_ID=pair: a person who PICKED a language is heard in that language and in English (English second).
+const PAIR = { languageId: "pair" };
+const picked = async (lang, over = {}) => {
+  const t = await running({ config: PAIR, ...over });
+  t.engine.setSpeakLanguage(lang);
+  say(t, "ok", { en: "ok" }, { lang: "en-IN", conf: 0.9 }); // a finished sentence is the pause where the change is applied
+  await settle();
+  return t;
+};
+
+test("pair listening is OFF unless the server says so: a picked language is one fixed language, as before", async () => {
+  const t = await running();
+  t.engine.setSpeakLanguage("hi");
+  say(t, "ok", { en: "ok" }, { lang: "en-IN", conf: 0.9 });
+  await settle();
+  assert.equal(t.rec().cfg.speechRecognitionLanguage, "hi-IN");
+  assert.equal(t.rec().auto, null);
+  const off = await running({ config: { languageId: "off" } });
+  off.engine.setSpeakLanguage("hi");
+  say(off, "ok", { en: "ok" }, { lang: "en-IN", conf: 0.9 });
+  await settle();
+  assert.equal(off.rec().auto, null);
+});
+
+test("pair listening ON: a picked Hindi listens for Hindi and English together (continuous identification, English second)", async () => {
+  const t = await picked("hi");
+  assert.equal(t.rec().cfg.props.LIDMODE, "Continuous");
+  assert.deepEqual(t.rec().auto.languages, ["hi-IN", "en-IN"]);
+  assert.equal(t.rec().cfg.speechRecognitionLanguage, null);
+  assert.deepEqual(t.rec().cfg.targets, ["en"]);
+});
+
+test("pair listening: a whole English sentence is saved as English and translated; Hindi stays 'declared'; no warning, no fallback", async () => {
+  const t = await picked("hi", { role: "doctor" });
+  t.socket.receive("lang-changed", { appointmentId: APPT, lang: "hi", from: "patient" });
+  say(t, "I have had a sharp pain since Monday", { en: "I have had a sharp pain since Monday", hi: "मुझे सोमवार से तेज़ दर्द है" }, { lang: "en-IN", conf: 0.9, durationMs: 2500 });
+  say(t, "मुझे कल से बुखार है", { en: "I have had a fever since yesterday" }, { lang: "hi-IN", conf: 0.85, durationMs: 2000 });
+  say(t, "Can you send the prescription today", { en: "Can you send the prescription today" }, { lang: "en-IN", conf: 0.9, durationMs: 2200 });
+  await flushUploads(t);
+  const rows = t.calls.items.filter((r) => r.type === "line").slice(1); // the first is the "ok" that applied the change
+  assert.deepEqual(rows.map((r) => [r.sourceLang, r.languageSource]), [["en-IN", "auto"], ["hi-IN", "declared"], ["en-IN", "auto"]]);
+  assert.equal(t.engine.getState().fellBackToDetection, false, "no 'You may be speaking a different language' warning");
+  assert.equal(t.sdk.log.recognizers.length, 2, "no restart for speaking English");
+});
+
+test("pair listening: a language that is neither of the pair (two low-confidence sentences in three) falls back to detection and shows the warning", async () => {
+  const t = await picked("hi");
+  say(t, "garbled", { en: "x" }, { lang: "hi-IN", conf: 0.2 });
+  say(t, "garbled again", { en: "y" }, { lang: "en-IN", conf: 0.3 });
+  await settle();
+  assert.equal(t.engine.getState().fellBackToDetection, true);
+  assert.equal(t.sdk.log.recognizers.length, 3, "re-listened with detection (the longer list)");
+  assert.ok(t.rec().auto.languages.length >= 2);
+});
+
+test("pair listening, English picked: the second language is the one the listener reads; with none, English alone as before; when the listener changes, the pair changes at the next pause", async () => {
+  const t = await picked("en");
+  assert.equal(t.rec().auto, null, "the listener reads nothing: just English, as before");
+  assert.equal(t.rec().cfg.speechRecognitionLanguage, "en-IN");
+  t.socket.receive("lang-changed", { appointmentId: APPT, lang: "hi", from: "doctor" });
+  await settle();
+  assert.equal(t.engine.getState().readLang, "none");
+  say(t, "ok", { en: "ok" }, { lang: "en-IN", conf: 0.9 });
+  await settle();
+  assert.deepEqual(t.rec().auto.languages, ["en-IN", "hi-IN"]);
+  t.socket.receive("lang-changed", { appointmentId: APPT, lang: "en", from: "doctor" });
+  say(t, "ok again", { en: "ok again" }, { lang: "en-IN", conf: 0.9 });
+  await settle();
+  assert.equal(t.rec().auto, null, "the listener reads English again: English alone");
+});

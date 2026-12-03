@@ -333,3 +333,11 @@ Current position: **not yet GO.** The decision turns on (a) whether the first tr
 | 2 | Voice without a cold start: the speech synthesizer is created and its connection opened as soon as a language is picked, and again (at most every 4 s) when the other person starts a sentence. The sound for each sentence is also made the moment it arrives, while an earlier sentence is still speaking. | `engine.js` |
 | 3 | Speaking long sentences in chunks: **not built.** Partial translations are not stable (the end of a Hindi or German clause can change the start), so chunked speech risks wrong or repeated words. Measure first (item 4), build only if the numbers show a long wait for long sentences. | |
 | 4 | `[tr-diag]` timing lines (numbers only, no words): `timing: my sentence` (speaker stopped to final), `timing: caption received`, `timing: voice started`. | `engine.js` |
+
+## Pair listening: a picked language and English together (`TRANSCRIPT_LANGUAGE_ID`)
+
+Off by default. With `TRANSCRIPT_LANGUAGE_ID=pair` in `backend/.env` (then `pm2 restart hc-backend --update-env`; the browsers read it from `GET /api/transcription/config` as `languageId`, so no new build is needed, only a page reload), a person who PICKED a language is listened to in that language **and English** (English second) with continuous language identification, so a whole sentence in English is heard as English and translated. When the picked language is English, the second language is the one the other person reads (none = English alone, as before). Any other value, or the line missing, means one fixed language as before.
+
+- The wrong-language safety net still applies (two low-confidence sentences in three: neither language fits, so it listens with detection and shows "You may be speaking a different language than selected"). Speaking English inside a Hindi call no longer triggers it.
+- A sentence heard as the other language of the pair is saved with `languageSource: auto`; the picked language stays `declared`.
+- Measure before relying on it: `frontend/tools/langid/measure.mjs` (see its header; the Azure key only in the terminal's environment, never in a file).

@@ -113,6 +113,17 @@ export function englishChoice({ browserLanguages = [], profileCountry = "" } = {
   return { locale: countryList.find((l) => languageBase(l) === "en" && supported(l)) || "en-US", why: "default" };
 }
 
+// The two languages to listen for when a person PICKED a language and the server allows pair listening (TRANSCRIPT_LANGUAGE_ID=pair):
+// the picked language and English, English always second, so a whole sentence in English is heard as English. When the picked language
+// IS English, the second is the language the listener reads. null = no pair (an English speaker whose listener also reads English or
+// nothing): the picked language alone, as before.
+export function pairCandidates({ pickedLocale = null, listenerLocale = null, browserLanguages = [], profileCountry = "" } = {}) {
+  if (!pickedLocale) return null;
+  if (languageBase(pickedLocale) !== "en") return [pickedLocale, englishChoice({ browserLanguages, profileCountry }).locale];
+  if (listenerLocale && languageBase(listenerLocale) !== "en") return [pickedLocale, listenerLocale];
+  return null;
+}
+
 // -> a SHORT list (Azure confuses similar languages when the list is long: Hindi heard as Telugu / Gujarati on staging), no two of the same
 // language: the picked language, ONE English, Hindi, up to 2 of the browser's other languages and up to 2 more from the profile country.
 //   excludeBases: languages (base codes, "en") left OUT, to ask the recognizer for a second opinion when it keeps hearing a language with

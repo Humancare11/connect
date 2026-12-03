@@ -85,6 +85,12 @@ function getSegmentationSilenceMs(env = process.env) {
   return n >= MIN_SEGMENTATION_SILENCE_MS && n <= MAX_SEGMENTATION_SILENCE_MS ? n : DEFAULT_SEGMENTATION_SILENCE_MS;
 }
 
+// How a person who PICKED a language is listened to. "off" (the default): only that language, as before. "pair": that language and English
+// together, with continuous language identification, so a whole sentence in English is heard as English. Anything else = "off".
+function getLanguageIdMode(env = process.env) {
+  return String(env.TRANSCRIPT_LANGUAGE_ID ?? "").trim().toLowerCase() === "pair" ? "pair" : "off";
+}
+
 // "consent" (the default: opt-in per call, both people must say yes, nothing is transcribed or sent to Azure before) or "notice" (people
 // are only told; kept for old setups). Unset or empty = consent. A value that is neither is treated as consent (the safe side) and
 // reported once in the log (the value is a setting, not a secret).
@@ -109,6 +115,7 @@ module.exports = {
   getConfidenceThresholds,
   getLateUploadMinutes,
   getSegmentationSilenceMs,
+  getLanguageIdMode,
   DEFAULT_SEGMENTATION_SILENCE_MS,
   TRANSCRIPT_MODES,
   getTranscriptMode,

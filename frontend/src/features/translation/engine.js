@@ -9,7 +9,7 @@
 //
 // Safe by construction: nothing here ever throws into the call, nothing is logged, nothing is kept in browser storage, and when the
 // feature is off the engine is simply never created.
-import { buildCandidateLocales, englishChoice, profileCountryCode } from "./candidates.js";
+import { buildCandidateLocales, englishChoice, pairCandidates, profileCountryCode } from "./candidates.js";
 import { createCaptionReceiver, createCaptionSender, createLangAnnouncer, createStatusAnnouncer } from "./captionProtocol.js";
 import { confidenceTier, normalizeThresholds, safetyNetTriggered } from "./confidence.js";
 import { defaultLog } from "./diagnostics.js";
@@ -306,7 +306,7 @@ export function createTranscriptionEngine({
     if (recognizer && noMatchTimes.length >= NO_MATCH_TRIGGER) {
       noMatchTimes.length = 0;
       if (state.lockedLang) unlockLanguage("nothing understood");
-      else if (recognizer.mode() === "fixed") fallBackToDetection();
+      else if (recognizer.mode() === "fixed" || pairInUse) fallBackToDetection();
       else rotateDetection("nothing understood", languageBase((Array.isArray(browserLanguages) && browserLanguages[0]) || "") || "en");
     }
     diag("speech not recognised", { empty: Boolean(r && r.empty), silent: Boolean(r && r.silent), mode: recognizer ? recognizer.mode() : null });
@@ -316,6 +316,7 @@ export function createTranscriptionEngine({
   // The picked language does not match what is spoken: listen with detection instead, at the next pause (and tell the person).
   function fallBackToDetection() {
     recentConfidences.length = 0;
+    pairInUse = false;
     set({ fellBackToDetection: true });
     recognizer.requestRestart({ mode: "detect", locale: null, candidates: candidatesNow() });
   }
@@ -431,10 +432,18 @@ export function createTranscriptionEngine({
   }
 
   // What my own recognizer listens for: the language I said I speak; else the language detection locked on; else automatic detection.
+  let pairInUse = false; // listening for the picked language + English together (not plain detection, not one fixed language)
+  const listenerLocale = () => (state.peerReadLang !== NONE && canTranscribeLanguage(state.peerReadLang) ? localeForLanguage(state.peerReadLang) : null);
   function recognitionConfig() {
     const lang = state.speakLang;
     const targets = targetsFor(state.peerReadLang);
-    if (lang !== NONE && canTranscribeLanguage(lang) && !state.fellBackToDetection) return { mode: "fixed", locale: speakLocale(lang), candidates: [], targets };
+    if (lang !== NONE && canTranscribeLanguage(lang) && !state.fellBackToDetection) {
+      // TRANSCRIPT_LANGUAGE_ID=pair: the picked language AND English (English second), so a whole English sentence is heard as English.
+      const pair = config.languageId === "pair" ? pairCandidates({ pickedLocale: speakLocale(lang), listenerLocale: listenerLocale(), browserLanguages, profileCountry }) : null;
+      pairInUse = Boolean(pair);
+      return pair ? { mode: "detect", locale: null, candidates: pair, targets } : { mode: "fixed", locale: speakLocale(lang), candidates: [], targets };
+    }
+    pairInUse = false;
     if (state.lockedLang) return { mode: "fixed", locale: state.lockedLang, candidates: [], targets };
     const candidates = candidatesNow();
     return { mode: "detect", locale: null, candidates, targets };
@@ -577,7 +586,9 @@ export function createTranscriptionEngine({
     if (tier === "unclear") speakNoteUntil = now() + SPEAK_NOTE_MS; // "Not understood - please repeat"
     const verdict = echo.check({ text: f.text, confidence: f.confidence, durationMs: f.durationMs });
     const unsupported = state.unsupportedSpeech;
-    const languageSource = state.speakLang !== NONE && canTranscribeLanguage(state.speakLang) && !state.fellBackToDetection ? "declared" : "auto";
+    // declared = the language the person picked; in pair mode a sentence heard as the OTHER language of the pair was found by the recognizer: auto
+    const picked = state.speakLang !== NONE && canTranscribeLanguage(state.speakLang) && !state.fellBackToDetection;
+    const languageSource = picked && !(pairInUse && languageBase(f.srcLang) !== languageBase(speakLocale(state.speakLang))) ? "declared" : "auto";
 
     // Always saved, flags and all (the transcript is our proof). Echo and unclear lines are saved but never shown live or sent on.
     uploader.addLine({
@@ -613,7 +624,8 @@ export function createTranscriptionEngine({
       badRun = bad ? badRun + 1 : 0;
       if (badRun >= UNLOCK_BAD_RUN) unlockLanguage("2 sentences in a row unclear or empty");
       else if (lockMisses.filter(Boolean).length >= 2) unlockLanguage("low confidence in 2 of 3 sentences");
-    } else if (recognizer.mode() === "fixed") {
+    } else if (recognizer.mode() === "fixed" || pairInUse) {
+      // one fixed language, or the picked language + English: two low-confidence sentences in the last three = neither fits: detect (and say so)
       recentConfidences.push(f.confidence);
       if (safetyNetTriggered(recentConfidences)) fallBackToDetection();
     } else if (maybeLockLanguage(f)) {
@@ -651,6 +663,11 @@ export function createTranscriptionEngine({
   function handleIncomingLang(msg) {
     if (!mine(msg) || typeof msg.lang !== "string") return;
     set({ peerReadLang: msg.lang });
+    // an English speaker's second language is the one the listener reads: when that changes, listen for the new pair (at the next pause)
+    if (recognizer && config.languageId === "pair" && state.speakLang !== NONE && languageBase(state.speakLang) === "en" && !state.fellBackToDetection) {
+      const next = recognitionConfig(), cur = recognizer.current();
+      if (cur && JSON.stringify([next.mode, next.locale, next.candidates]) !== JSON.stringify([cur.mode, cur.locale, cur.candidates])) recognizer.requestRestart(next);
+    }
     if (recognizer) { const targetsNow = recognizer.setTargets(targetsFor(msg.lang)); diag("listener language received", { listenerHears: msg.lang, targetsNow }); } // on the RUNNING recognizer: no restart
     else diag("listener language received before the recognizer was up", { listenerHears: msg.lang });
   }
