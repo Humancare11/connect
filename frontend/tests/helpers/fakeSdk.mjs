@@ -74,6 +74,7 @@ export function createFakeSdk() {
     constructor(cfg, audioConfig) { this.cfg = cfg; this.audioConfig = audioConfig; this.requests = []; this.fail = false; this.closed = false; log.synths.push(this); }
     speakSsmlAsync(ssml, ok, fail) {
       this.requests.push(ssml);
+      if (this.synthesizing && !this.fail) this.synthesizing(this, { result: { audioData: new ArrayBuffer(4) } });
       if (this.fail) { ok({ reason: 1, errorDetails: "synthesis failed" }); return; }
       ok({ reason: sdk.ResultReason.SynthesizingAudioCompleted, audioData: new ArrayBuffer(8) });
     }

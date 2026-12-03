@@ -513,6 +513,9 @@ export function createTranscriptionEngine({
       const sc = sdk.SpeechConfig.fromAuthorizationToken(token, region);
       sc.speechSynthesisOutputFormat = sdk.SpeechSynthesisOutputFormat.Riff24Khz16BitMonoPcm;
       synth = new sdk.SpeechSynthesizer(sc, null); // audio is returned to us and played through OUR unlocked audio context
+      // Measurement only (nothing is played from it): when did the FIRST chunk of the sentence's audio arrive, against the whole of it?
+      // The difference is what streaming the voice would save. Requests run one after another, so a chunk belongs to the oldest unfinished one.
+      synth.synthesizing = () => { const head = synthFlight[0]; if (head && head.firstChunkMs === null) head.firstChunkMs = Math.round(nowPerf() - head.t0); };
     }
     synth.authorizationToken = token;
     return synth;
@@ -537,6 +540,7 @@ export function createTranscriptionEngine({
   }
 
   // Makes the sound for one sentence: { audioData, synthMs, cold } or null when this language has no voice (the subtitle alone is shown).
+  const synthFlight = []; // requests handed to the synthesizer and not yet finished: { t0, firstChunkMs }
   function synthesize(item) {
     const language = getLanguage(item.lang);
     const voice = voiceForLanguage(item.lang);
@@ -545,9 +549,19 @@ export function createTranscriptionEngine({
     const cold = !synth;
     const text = String(item.text).replace(/&/g, "&amp;").replace(/</g, "&lt;");
     const ssml = `<speak version='1.0' xml:lang='${language.locale}'><voice name='${voice}'>${text}</voice></speak>`;
-    return ensureSynth().then((s) => new Promise((resolve, reject) =>
-      s.speakSsmlAsync(ssml, (r) => (r && r.reason === sdk.ResultReason.SynthesizingAudioCompleted ? resolve({ audioData: r.audioData, synthMs: Math.round(nowPerf() - t0), cold }) : reject(new Error("synthesis failed"))), reject)
-    ));
+    return ensureSynth().then((s) => new Promise((resolve, reject) => {
+      const flight = { t0: nowPerf(), firstChunkMs: null };
+      synthFlight.push(flight);
+      const done = () => { const i = synthFlight.indexOf(flight); if (i >= 0) synthFlight.splice(i, 1); };
+      s.speakSsmlAsync(ssml, (r) => {
+        done();
+        if (r && r.reason === sdk.ResultReason.SynthesizingAudioCompleted) {
+          const synthMs = Math.round(nowPerf() - t0);
+          diag("timing: voice synthesis", { id: item.id, synthMs, firstChunkMs: flight.firstChunkMs, couldSaveMs: flight.firstChunkMs === null ? null : Math.max(0, Math.round(nowPerf() - flight.t0) - flight.firstChunkMs), bytes: r.audioData ? r.audioData.byteLength : 0, chars: String(item.text).length, coldStart: cold });
+          resolve({ audioData: r.audioData, synthMs, cold });
+        } else reject(new Error("synthesis failed"));
+      }, (e) => { done(); reject(e); });
+    }));
   }
 
   async function playVoice(item) {

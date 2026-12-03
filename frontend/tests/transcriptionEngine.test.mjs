@@ -720,6 +720,9 @@ test("speed: timing lines - my sentence (stopped -> final), the caption arriving
   assert.ok(started, "the voice-started line exists");
   for (const k of ["captionToVoiceMs", "waitedForEarlierSentencesMs", "synthMs", "decodeMs", "audioMs"]) assert.equal(typeof started[1][k], "number", k);
   assert.equal(started[1].coldStart, false, "the synthesizer was warmed when the language was picked");
+  const made = lines.find(([w]) => w === "[tr-diag] timing: voice synthesis");
+  assert.ok(made, "the synthesis measurement line exists (first chunk against the whole sentence: what streaming would save)");
+  for (const k of ["synthMs", "firstChunkMs", "couldSaveMs", "bytes", "chars"]) assert.equal(typeof made[1][k], "number", k);
   const everything = JSON.stringify(lines);
   for (const word of ["Guten Tag", "Good day", "How are you", "Wie geht"]) assert.equal(everything.includes(word), false, `no words in the diagnostics: ${word}`);
 });
