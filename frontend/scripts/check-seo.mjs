@@ -319,6 +319,41 @@ if (checkDist) {
       if (title.length > MAX_TITLE) warn(`[meta] blog ${route} title is ${title.length} chars (max ${MAX_TITLE}; edit it in the admin panel)`);
       if (desc.length > MAX_DESC) warn(`[meta] blog ${route} description is ${desc.length} chars (max ${MAX_DESC}; edit it in the admin panel)`);
     }
+    // Blog list pages /blogs/page/N: indexable, self-canonical, prev/next chain, never in the sitemap.
+    const listDir = path.join(distDir, "blogs", "page");
+    const listPages = fs.existsSync(listDir)
+      ? fs.readdirSync(listDir).filter((n) => /^\d+$/.test(n)).map(Number).sort((a, b) => a - b)
+      : [];
+    listPages.forEach((n, i) => {
+      if (n !== i + 2) err(`[pagination] ${distRel}/blogs/page/ has a gap: expected page ${i + 2}, found ${n}`);
+    });
+    const lastListPage = listPages.length ? listPages[listPages.length - 1] : 1;
+    const listHref = (n) => SITE_ORIGIN + (n > 1 ? `/blogs/page/${n}` : "/blogs");
+    for (let n = 1; n <= lastListPage; n++) {
+      const route = n > 1 ? `/blogs/page/${n}` : "/blogs";
+      const file = path.join(distDir, route.slice(1), "index.html");
+      if (!fs.existsSync(file)) continue; // page 1 is reported by the map checks above
+      const html = fs.readFileSync(file, "utf8");
+      const links = tagsOf(html, "link");
+      const rel = (r) => links.filter((l) => l.rel === r).map((l) => l.href);
+      if (n > 1) {
+        const canonical = rel("canonical");
+        if (canonical.length !== 1 || canonical[0] !== SITE_ORIGIN + route) err(`[pagination] ${route} canonical is ${canonical.join(", ") || "missing"}`);
+        if (/noindex/i.test(tagsOf(html, "meta").find((m) => m.name === "robots")?.content || "")) err(`[pagination] ${route} is noindex`);
+        if (seen.has(SITE_ORIGIN + route)) err(`[pagination] ${route} is listed in ${distRel}/sitemap.xml`);
+        checkDomainTags(route, html, "pagination");
+      }
+      const wantPrev = n > 1 ? [listHref(n - 1)] : [];
+      const wantNext = n < lastListPage ? [listHref(n + 1)] : [];
+      if (JSON.stringify(rel("prev")) !== JSON.stringify(wantPrev)) err(`[pagination] ${route} rel=prev is ${rel("prev").join(", ") || "missing"}, expected ${wantPrev.join(", ") || "none"}`);
+      if (JSON.stringify(rel("next")) !== JSON.stringify(wantNext)) err(`[pagination] ${route} rel=next is ${rel("next").join(", ") || "missing"}, expected ${wantNext.join(", ") || "none"}`);
+      for (let m = 1; m <= lastListPage; m++) {
+        const href = m > 1 ? `/blogs/page/${m}` : "/blogs";
+        if (!html.includes(`href="${href}"`)) err(`[pagination] ${route} does not link to ${href}`);
+      }
+    }
+    if (dynamicRoutes.size > 9 && !listPages.length) warn(`[pagination] more than 9 blog posts but no /blogs/page/N pages were prerendered`);
+
     // Every indexable map page needs its own H1.
     for (const [h1, pages] of Object.entries(h1Pages)) {
       if (pages.length > 1) err(`[h1] "${h1}" is the H1 of ${pages.length} pages: ${pages.join(", ")}`);

@@ -1,9 +1,12 @@
 import { useState, useEffect } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Helmet } from "react-helmet-async";
 import "./Blogs.css";
 import SEO from "../../components/Seo";
 import { fetchBlogs, blogImageSrc } from "../../api/blogApi";
 import { usePrerendered } from "../../seo/prerenderData";
+import { SITE_ORIGIN } from "../../seo/routes";
+import { blogsPageHref, parseBlogsPage, blogsPageSeo } from "../../seo/blogPagination";
 
 import heroBg from "../../assets/BannerImages/blog-banner.webp";
 
@@ -25,17 +28,46 @@ const ALL_CATEGORIES = ["All"];
 
 export default function BlogPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const { page: pageSegment } = useParams();
   const [activeCategory, setActiveCategory] = useState("All");
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
-  // The first page of posts is fetched at build time and is already in the prerendered HTML (so the
-  // post links are crawlable); start from it, then refresh from the API as before.
-  const prerenderedList = usePrerendered("blogs:list");
-  const [data, setData] = useState(prerenderedList || { blogs: [], page: 1, total: 0, totalPages: 1 });
-  const [loadedKey, setLoadedKey] = useState(prerenderedList ? "1||All" : null);
 
+  // Page 1 is /blogs, page N is /blogs/page/N (each one indexable, see src/seo/blogPagination.js). The old ?page=N
+  // links still work: they are replaced by the path below.
+  const fromPath = pageSegment !== undefined ? parseBlogsPage(pageSegment) : null;
   const pageParam = parseInt(searchParams.get("page") || "1", 10);
-  const rawPage = isNaN(pageParam) || pageParam < 1 ? 1 : pageParam;
+  const rawPage = pageSegment !== undefined ? fromPath || 1 : isNaN(pageParam) || pageParam < 1 ? 1 : pageParam;
+
+  // Each page's posts are fetched at build time and are already in the prerendered HTML (so the post links are
+  // crawlable); start from them when they are for this page, then refresh from the API as before.
+  const prerenderedData = usePrerendered("blogs:list");
+  const prerenderedList = prerenderedData && Number(prerenderedData.page) === rawPage ? prerenderedData : null;
+  const prerenderedKey = prerenderedList ? `${rawPage}||All` : null;
+  const [data, setData] = useState(prerenderedList || { blogs: [], page: 1, total: 0, totalPages: 1 });
+  const [loadedKey, setLoadedKey] = useState(prerenderedKey);
+
+  useEffect(() => {
+    // /blogs/page/1 and invalid page numbers go to /blogs; /blogs?page=N goes to /blogs/page/N.
+    if (pageSegment !== undefined && !fromPath) navigate("/blogs", { replace: true });
+    else if (pageSegment === undefined && searchParams.has("page")) {
+      const next = new URLSearchParams(searchParams);
+      next.delete("page");
+      const query = next.toString();
+      navigate(blogsPageHref(rawPage) + (query ? `?${query}` : ""), { replace: true });
+    }
+  }, [pageSegment, fromPath, searchParams, rawPage, navigate]);
+
+  // Filtering (search) starts again from page 1.
+  const resetToFirstPage = () => {
+    if (pageSegment !== undefined) navigate("/blogs", { replace: true });
+    else if (searchParams.has("page")) {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete("page");
+      setSearchParams(nextParams, { replace: true });
+    }
+  };
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 300);
@@ -65,8 +97,8 @@ export default function BlogPage() {
       .catch((err) => {
         if (controller.signal.aborted || err?.code === "ERR_CANCELED") return;
         console.error("Failed to load blogs:", err);
-        // Keep the prerendered first page on screen if the refresh fails.
-        if (!(prerenderedList && requestKey === "1||All")) setData({ blogs: [], page: 1, total: 0, totalPages: 1 });
+        // Keep the prerendered page on screen if the refresh fails.
+        if (!(prerenderedList && requestKey === prerenderedKey)) setData({ blogs: [], page: 1, total: 0, totalPages: 1 });
         setLoadedKey(requestKey);
       });
     return () => controller.abort();
@@ -99,39 +131,36 @@ export default function BlogPage() {
   // eslint-disable-next-line no-unused-vars
   const handleCategoryChange = (cat) => {
     setActiveCategory(cat);
-    if (searchParams.has("page")) {
-      const nextParams = new URLSearchParams(searchParams);
-      nextParams.delete("page");
-      setSearchParams(nextParams, { replace: true });
-    }
+    resetToFirstPage();
   };
 
   const handleSearch = (e) => {
     setSearchQuery(e.target.value);
-    if (searchParams.has("page")) {
-      const nextParams = new URLSearchParams(searchParams);
-      nextParams.delete("page");
-      setSearchParams(nextParams, { replace: true });
-    }
+    resetToFirstPage();
   };
 
   const goTo = (page) => {
     if (page < 1 || page > totalPages) return;
-    const nextParams = new URLSearchParams(searchParams);
-    if (page === 1) {
-      nextParams.delete("page");
-    } else {
-      nextParams.set("page", String(page));
-    }
-    setSearchParams(nextParams);
+    navigate(blogsPageHref(page) + (searchParams.toString() ? `?${searchParams}` : ""));
     document
       .getElementById("blog-grid")
       ?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
+  // Page N > 1 has its own title and description; prev/next point at the neighbouring pages (unfiltered list only).
+  const outOfRange = !loading && rawPage > totalPages;
+  const pageSeo = rawPage > 1 ? { ...blogsPageSeo(rawPage), ...(outOfRange ? { robots: "noindex, follow" } : {}) } : {};
+  const showRelLinks = !debouncedSearch && activeCategory === "All" && (pageSegment === undefined || fromPath);
+
   return (
     <>
-      <SEO />
+      <SEO {...pageSeo} />
+      {showRelLinks && (
+        <Helmet>
+          {currentPage > 1 && <link rel="prev" href={SITE_ORIGIN + blogsPageHref(currentPage - 1)} />}
+          {currentPage < totalPages && <link rel="next" href={SITE_ORIGIN + blogsPageHref(currentPage + 1)} />}
+        </Helmet>
+      )}
       <div className="blog-page">
         {/* ── HERO ── */}
         <section>
@@ -182,11 +211,7 @@ export default function BlogPage() {
                     className="search-clear"
                     onClick={() => {
                       setSearchQuery("");
-                      if (searchParams.has("page")) {
-                        const nextParams = new URLSearchParams(searchParams);
-                        nextParams.delete("page");
-                        setSearchParams(nextParams, { replace: true });
-                      }
+                      resetToFirstPage();
                     }}
                     aria-label="Clear search"
                   >
@@ -306,11 +331,7 @@ export default function BlogPage() {
                 className="card-btn"
                 onClick={() => {
                   setSearchQuery("");
-                  if (searchParams.has("page")) {
-                    const nextParams = new URLSearchParams(searchParams);
-                    nextParams.delete("page");
-                    setSearchParams(nextParams, { replace: true });
-                  }
+                  resetToFirstPage();
                 }}
               >
                 Clear filters
@@ -348,17 +369,22 @@ export default function BlogPage() {
               Prev
             </button>
 
+            {/* Page numbers are real links (/blogs, /blogs/page/N) so crawlers can reach every page of posts. */}
             {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-              <button
+              <Link
                 key={page}
-                type="button"
+                to={blogsPageHref(page) + (searchParams.toString() ? `?${searchParams}` : "")}
                 className={`page-btn num-btn${currentPage === page ? " active" : ""}`}
-                onClick={() => goTo(page)}
+                onClick={() =>
+                  document
+                    .getElementById("blog-grid")
+                    ?.scrollIntoView({ behavior: "smooth", block: "start" })
+                }
                 aria-label={`Page ${page}`}
                 aria-current={currentPage === page ? "page" : undefined}
               >
                 {page}
-              </button>
+              </Link>
             ))}
 
             <button

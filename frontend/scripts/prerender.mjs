@@ -19,6 +19,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadEnv } from "vite";
 import { SEO_ROUTES, isIndexable } from "../src/seo/routes.js";
 import { REDIRECTS } from "../src/seo/redirects.js";
+import { blogsPageHref } from "../src/seo/blogPagination.js";
 import { fetchBlogPages, fetchBlogIndexPage, fetchDoctorPages, fetchUsdPricing, fetchUsdServices } from "./prerender-data.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -190,10 +191,24 @@ if (!skipApi) {
     console.warn(`prerender: could not fetch service prices (${error.message}); service pages are prerendered without a price`);
   }
 }
-// The /blogs index embeds its first page of posts so the post links are in the HTML.
+// The /blogs index embeds its first page of posts so the post links are in the HTML. Pages 2..N of the list are
+// prerendered at /blogs/page/N the same way (indexable, but not in the sitemap: they are not in the manifest).
+const blogListPages = [];
 if (blogIndex) {
   const index = pages.find((p) => p.route === "/blogs");
   if (index) index.data = { "blogs:list": blogIndex };
+  const totalPages = Math.max(1, Number(blogIndex.totalPages) || 1);
+  try {
+    for (let n = 2; n <= totalPages; n++) {
+      const list = await fetchBlogIndexPage(env, n);
+      const route = blogsPageHref(n);
+      pages.push({ route, data: { "blogs:list": list }, kind: "blog-list" });
+      blogListPages.push(route);
+    }
+  } catch (error) {
+    console.error(`prerender: could not fetch a page of the blog list: ${error.message}`);
+    process.exit(1);
+  }
 }
 for (const p of dynamic) pages.push({ route: p.route, data: { [p.key]: p.record }, kind: p.kind, lastmod: p.lastmod });
 if (usdPricing) for (const page of pages) page.data = { ...(page.data || {}), "pricing:usd": usdPricing };
@@ -268,5 +283,5 @@ fs.writeFileSync(
 const seconds = ((Date.now() - started) / 1000).toFixed(1);
 console.log(
   `prerender: ${rendered} pages (${staticRoutes.length} static, ${dynamic.filter((p) => p.kind === "blog").length} blog posts, ` +
-    `${dynamic.filter((p) => p.kind === "doctor").length} doctor profiles) + 404.html in ${seconds}s`
+    `${dynamic.filter((p) => p.kind === "doctor").length} doctor profiles, ${blogListPages.length} blog list pages) + 404.html in ${seconds}s`
 );

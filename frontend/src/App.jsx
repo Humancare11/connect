@@ -1316,6 +1316,7 @@ export function AppLayout() {
                 />
                 <Route path="/medical-services" element={<Services />} />
                 <Route path="/blogs" element={<Blogs />} />
+                <Route path="/blogs/page/:page" element={<Blogs />} />
                 <Route path="/corporates" element={<Corporates />} />
                 <Route path="/contact-us" element={<Contact />} />
                 <Route path="/login" element={<Login />} />
