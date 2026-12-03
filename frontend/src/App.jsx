@@ -27,6 +27,7 @@ import "./App.css";
 
 import Header from "./components/Header";
 import Footer from "./components/Footer";
+import RelatedLinks from "./components/RelatedLinks/RelatedLinks";
 import CallErrorBoundary from "./components/CallErrorBoundary";
 import ErrorBoundary from "./components/ui/ErrorBoundary";
 import PageH1 from "./components/ui/PageH1";
@@ -3532,6 +3533,7 @@ export function AppLayout() {
           </HasMainContext.Provider>
         </MainWrap>
 
+        {!hideLayout && <RelatedLinks />}
         {!hideLayout && <Footer />}
       </Suspense>
     </MotionConfig>
