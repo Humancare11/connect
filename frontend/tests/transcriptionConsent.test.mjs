@@ -23,6 +23,7 @@ function fakeEngine(log, name) {
     unlockAudio() { calls.push("unlock"); },
     setReadLanguage(c) { calls.push(`read:${c}`); },
     setSpeakLanguage(c) { calls.push(`speak:${c}`); },
+    setMyLanguage(c) { calls.push(`my:${c}`); },
     setSubtitlesEnabled(v) { calls.push(`subs:${v}`); },
     setVoiceEnabled(v) { calls.push(`voice:${v}`); },
     setMuted(v) { calls.push(`muted:${v}`); },
@@ -62,6 +63,9 @@ function call(over = {}) {
       socket: sock(me, other), http, appointmentId: APPT, idleState: idle, defaultSpeakLang: over.defaultSpeakLang,
       setTimer: (fn) => { queueMicrotask(fn); return 0; }, clearTimer: () => {},
     });
+    // "Your language" is required before Yes. These older tests are about the opt-in rules, so their Yes brings a language along, unless a test asks otherwise.
+    const rawConsent = controller.setConsent;
+    controller.setConsent = (answer) => { if (answer === "yes" && !over.noLanguage && !over.defaultSpeakLang && controller.getState().speakLang === "none") controller.setMyLanguage("hi"); return rawConsent(answer); };
     return { controller, posts, engines, status: () => controller.getState().consent.status, state: () => controller.getState() };
   };
   return { doctor: side("doctor", "patient"), patient: side("patient", "doctor"), log, messages, handlers };
@@ -202,6 +206,7 @@ test("two people who have not answered never start a message loop", async () => 
 test("what the person chose before (language, subtitles, mute, connected) goes into each new engine; the call end stops everything", async () => {
   const c = call();
   await both(c);
+  c.patient.controller.setSpeakLanguage("es"); // speaking and hearing differ (the advanced option): both are passed on as they are
   c.patient.controller.setReadLanguage("hi");
   c.patient.controller.setMuted(true);
   c.patient.controller.setCallConnected(true);
@@ -210,25 +215,26 @@ test("what the person chose before (language, subtitles, mute, connected) goes i
   await c.patient.controller.setConsent("yes");
   await settle();
   const calls = c.patient.engines[0].calls;
-  for (const expected of ["read:hi", "muted:true", "connected:true", "subs:true", "voice:true"]) assert.ok(calls.includes(expected), expected);
+  for (const expected of ["read:hi", "speak:es", "muted:true", "connected:true", "subs:true", "voice:true"]) assert.ok(calls.includes(expected), expected);
   await c.patient.controller.stop();
   assert.equal(calls.includes("stop"), true);
   assert.equal(c.patient.status(), "hidden");
 });
 
-test("the consent question carries 'Which language will you speak?': preselected, one tap; a yes without a tap uses the preselected language, a tap on another one wins", async () => {
+test("the consent question carries 'Your language': preselected only from the profile; a yes without a tap uses it, a tap on another one wins; one choice is both speaking and hearing", async () => {
   const c = call({ defaultSpeakLang: "hi" });
   await both(c);
   assert.equal(c.patient.state().consent.speakDefault, "hi", "the screen preselects it");
   assert.equal(c.doctor.state().consent.speakDefault, "hi");
   await c.patient.controller.setConsent("yes"); // one tap: the preselected language
-  await c.doctor.controller.setSpeakLanguage("en"); // the doctor picks English instead, then says yes
+  await c.doctor.controller.setMyLanguage("en"); // the doctor picks English instead, then says yes
   assert.equal(c.doctor.state().speakLang, "en", "shown as chosen before any engine exists");
+  assert.equal(c.doctor.state().readLang, "en", "the same choice is what they hear");
   await c.doctor.controller.setConsent("yes");
   await settle();
-  assert.ok(c.patient.engines[0].calls.includes("speak:hi"), "the engine starts with the preselected language");
-  assert.ok(c.doctor.engines[0].calls.includes("speak:en"), "and with the tapped one");
-  assert.ok(!c.doctor.engines[0].calls.includes("speak:hi"));
+  assert.ok(c.patient.engines[0].calls.includes("my:hi"), "the engine starts with the preselected language, for speaking and hearing");
+  assert.ok(c.doctor.engines[0].calls.includes("my:en"), "and with the tapped one");
+  assert.ok(!c.doctor.engines[0].calls.includes("my:hi"));
 });
 
 test("saying No does not need a language", async () => {
@@ -237,4 +243,18 @@ test("saying No does not need a language", async () => {
   await c.patient.controller.setConsent("no");
   assert.equal(c.patient.status(), "off");
   assert.equal(c.patient.engines.length, 0);
+});
+
+test("no language is guessed: without a profile language nothing is preselected and Yes is refused until a language is chosen", async () => {
+  const c = call({ noLanguage: true });
+  await both(c);
+  assert.equal(c.patient.state().consent.speakDefault, "", "nothing preselected");
+  await c.patient.controller.setConsent("yes");
+  assert.equal(c.patient.status(), "ask", "still asking");
+  assert.match(c.patient.state().consent.note, /Choose your language/);
+  assert.equal(c.patient.posts.length, 0, "nothing was saved or sent");
+  c.patient.controller.setMyLanguage("hi");
+  await c.patient.controller.setConsent("yes");
+  assert.equal(c.patient.status(), "waiting");
+  assert.equal(c.patient.state().consent.note, "");
 });

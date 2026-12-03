@@ -25,11 +25,11 @@ export function TranscriptButtons({ handle, trPanel, setTrPanel }) {
 }
 
 // The badge, notice, hints and subtitles over the video.
-export function TranscriptionLayer({ handle, role, ownLanguageCode }) {
+export function TranscriptionLayer({ handle, role }) {
   const state = useTranscriptionState(handle);
   return (
     <TranscriptionBoundary phase={state.phase}>
-      <TranscriptionOverlay state={state} actions={handle.actions} role={role} ownLanguageCode={ownLanguageCode} />
+      <TranscriptionOverlay state={state} actions={handle.actions} role={role} />
     </TranscriptionBoundary>
   );
 }

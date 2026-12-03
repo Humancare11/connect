@@ -30,7 +30,7 @@ export function createConsentController({
   appointmentId,
   idleState, // the state shown while there is no engine (a copy of the "off" state)
   version = CONSENT_VERSION,
-  defaultSpeakLang = "", // the language preselected in "Which language will you speak?" (from the profile / browser)
+  defaultSpeakLang = "", // preselected in "Your language": only a language the profile states, else "" (the person must tap one)
   setTimer = (fn, ms) => setTimeout(fn, ms),
   clearTimer = (id) => clearTimeout(id),
   log = () => {}, // diagnostics: codes only, never text
@@ -103,8 +103,11 @@ export function createConsentController({
     unsubInner = engine.subscribe(refresh);
     // what the person had chosen before (language, subtitles, mute...) goes into the fresh engine
     try {
-      if (settings.readLang !== "none") engine.setReadLanguage(settings.readLang);
-      if (settings.speakLang !== "none") engine.setSpeakLanguage(settings.speakLang);
+      if (settings.speakLang !== "none" && settings.speakLang === settings.readLang) engine.setMyLanguage(settings.speakLang);
+      else {
+        if (settings.readLang !== "none") engine.setReadLanguage(settings.readLang);
+        if (settings.speakLang !== "none") engine.setSpeakLanguage(settings.speakLang);
+      }
       engine.setSubtitlesEnabled(settings.subtitlesEnabled);
       engine.setVoiceEnabled(settings.voiceEnabled);
       engine.setMuted(settings.muted);
@@ -186,8 +189,9 @@ export function createConsentController({
       if (!started || stopped) return;
       if (answer === "yes") {
         if (saving) return;
-        // the language question is required: a yes without a tap on it means the preselected language
-        if (settings.speakLang === "none" && defaultSpeakLang) settings.speakLang = defaultSpeakLang;
+        // "Your language" is required: a yes needs a language, the preselected one (from the profile) or one the person tapped
+        if (settings.speakLang === "none" && defaultSpeakLang) { settings.speakLang = defaultSpeakLang; settings.readLang = defaultSpeakLang; }
+        if (settings.speakLang === "none") { note = "Choose your language first."; refresh(); return; }
         try { if (!ctx) ctx = createAudioContext(); if (ctx && ctx.resume) Promise.resolve(ctx.resume()).catch(() => {}); } catch { /* subtitles still work */ }
         saving = true; note = "";
         refresh();
@@ -235,6 +239,8 @@ export function createConsentController({
     unlockAudio() {
       try { if (inner) inner.unlockAudio(); else { if (!ctx) ctx = createAudioContext(); if (ctx && ctx.resume) Promise.resolve(ctx.resume()).catch(() => {}); } } catch { /* no audio */ }
     },
+    // "Your language": one choice for speaking and hearing
+    setMyLanguage(code) { settings.speakLang = code; settings.readLang = code; note = ""; if (inner) inner.setMyLanguage(code); else refresh(); },
     setReadLanguage(code) { settings.readLang = code; if (inner) inner.setReadLanguage(code); else refresh(); },
     setSpeakLanguage(code) { settings.speakLang = code; if (inner) inner.setSpeakLanguage(code); else refresh(); },
     setSubtitlesEnabled(on) { settings.subtitlesEnabled = Boolean(on); if (inner) inner.setSubtitlesEnabled(on); else refresh(); },

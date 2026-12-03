@@ -6,7 +6,7 @@ import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { createTranscriptionEngine } from "./engine.js";
 import { createConsentController } from "./consentController.js";
 import { loadSpeechSdk } from "./loadSpeechSdk.js";
-import { suggestSpeakLanguage } from "./candidates.js";
+import { profileSpeakLanguage } from "./candidates.js";
 import { canTranscribeLanguage } from "./languages.js";
 
 export const OFF_STATE = Object.freeze({
@@ -39,7 +39,7 @@ export const OFF_STATE = Object.freeze({
 
 const noop = () => {};
 export const OFF_ACTIONS = Object.freeze({
-  start: noop, stop: noop, setConsent: noop, unlockAudio: noop, setReadLanguage: noop, setSpeakLanguage: noop, setSubtitlesEnabled: noop, setVoiceEnabled: noop, setMuted: noop,
+  start: noop, stop: noop, setConsent: noop, unlockAudio: noop, setReadLanguage: noop, setSpeakLanguage: noop, setMyLanguage: noop, setSubtitlesEnabled: noop, setVoiceEnabled: noop, setMuted: noop,
   swapMicStream: noop, setCallConnected: noop, dismissHint: noop, onPeerJoined: noop, onSocketReconnected: noop,
 });
 
@@ -58,7 +58,7 @@ export function useTranscription(params) {
 
 // Returns { active, actions, subscribe, getState }. Call actions.start() once the call is connected and the local microphone exists.
 export function useTranscriptionEngine(params) {
-  const { active, role, appointmentId, config, http, socket, getLocalStream, getRemoteElements, browserLanguages, profileCountry } = params || {};
+  const { active, role, appointmentId, config, http, socket, getLocalStream, getRemoteElements, browserLanguages, profileCountry, profileLanguage } = params || {};
   const timeZone = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch { return ""; } })();
   // Creating an engine only builds objects: no network, no timers, no listeners until start() is called. So it is safe to create it
   // while rendering, and the effect below only has to stop it when the call screen goes away.
@@ -82,7 +82,7 @@ export function useTranscriptionEngine(params) {
     });
     // consent mode (the server's default): there is no engine until both people have said yes, and it is rebuilt each time they do
     if (config && config.mode === "consent") {
-      return createConsentController({ createEngine: build, createAudioContext: newAudioContext, socket, http, appointmentId, idleState: OFF_STATE, defaultSpeakLang: suggestSpeakLanguage(browserLanguages || (typeof navigator !== "undefined" ? navigator.languages || [navigator.language] : []), canTranscribeLanguage) });
+      return createConsentController({ createEngine: build, createAudioContext: newAudioContext, socket, http, appointmentId, idleState: OFF_STATE, defaultSpeakLang: profileSpeakLanguage(profileLanguage, canTranscribeLanguage) });
     }
     return build();
     // The engine belongs to one call and one person; a changed config object alone must not replace it.
@@ -116,6 +116,7 @@ export function useTranscriptionEngine(params) {
           unlockAudio: () => engine.unlockAudio(),
           setReadLanguage: (code) => engine.setReadLanguage(code),
           setSpeakLanguage: (code) => engine.setSpeakLanguage(code),
+          setMyLanguage: (code) => engine.setMyLanguage(code),
           setSubtitlesEnabled: (on) => engine.setSubtitlesEnabled(on),
           setVoiceEnabled: (on) => engine.setVoiceEnabled(on),
           setMuted: (on) => engine.setMuted(on),

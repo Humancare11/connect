@@ -103,13 +103,12 @@ export function profileCountryCode(value) {
 // such as "hi"), or the device's time zone is India (Asia/Kolkata): a doctor has no country on the profile, and a browser set to en-US on a
 // laptop in India is common. Everyone else keeps their browser's English, then their country's, then en-US.
 const INDIC_BARE = new Set(["hi", "ta", "te", "mr", "gu", "kn", "ml", "pa"]);
-// The language to preselect in "Which language will you speak?": the first browser language we can transcribe, else English.
-export function suggestSpeakLanguage(browserLanguages = [], canTranscribe = () => true) {
-  for (const l of Array.isArray(browserLanguages) ? browserLanguages : []) {
-    const base = String(l || "").toLowerCase().split(/[-_]/)[0];
-    if (base && canTranscribe(base)) return base;
-  }
-  return "en";
+// The language to preselect in "Your language": only one the person's PROFILE states (a patient's language), never a guess from the
+// browser (an English browser on a Hindi speaker's laptop is common) and never English by default. No profile language: nothing is
+// preselected and the person must tap a language before Yes.
+export function profileSpeakLanguage(profileLanguage = "", canTranscribe = () => true) {
+  const base = String(profileLanguage || "").toLowerCase().split(/[-_]/)[0];
+  return base && canTranscribe(base) ? base : "";
 }
 export const isIndiaTimeZone = (tz) => /^Asia\/(Kolkata|Calcutta)$/.test(String(tz || ""));
 export function englishChoice({ browserLanguages = [], profileCountry = "", timeZone = "" } = {}) {

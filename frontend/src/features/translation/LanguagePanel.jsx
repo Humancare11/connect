@@ -33,7 +33,7 @@ export default function LanguagePanel({ open, onClose, state, actions }) {
   return (
     <aside className="hc-tr__panel" role="dialog" aria-label="Language">
       <div className="hc-tr__panel-head">
-        <h2 className="hc-tr__panel-title">Language</h2>
+        <h2 className="hc-tr__panel-title">Hear in another language</h2>
         <button type="button" className="hc-tr__close" onClick={onClose} aria-label="Close the language panel">
           <FiX />
         </button>

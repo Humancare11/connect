@@ -170,6 +170,11 @@ describe("live transcript in two real browser tabs", { skip: skipReason || false
       assert.equal(await hc(page, "Boolean(window.__sdk)"), false, "the speech SDK is not even loaded");
     }
 
+    // "Your language" is required: nothing is preselected (no profile language here), so Yes waits for a tap on a language
+    assert.equal(await patient.getByRole("button", { name: "Yes", exact: true }).isDisabled(), true, "Yes is disabled until a language is chosen");
+    await patient.getByRole("group", { name: "Your language" }).getByRole("button", { name: "Hindi" }).click();
+    assert.equal(await patient.getByRole("button", { name: "Yes", exact: true }).isDisabled(), false);
+
     // one Yes is not enough, and nobody can say it for the other
     await patient.getByRole("button", { name: "Yes", exact: true }).click();
     await patient.getByText("Waiting for the other person to agree").waitFor();
@@ -179,6 +184,7 @@ describe("live transcript in two real browser tabs", { skip: skipReason || false
     assert.deepEqual(await consentPosts(patient), ["accepted:consent-v0-placeholder"], "the yes is saved with the wording version");
 
     // the doctor's Yes: both start
+    await doctor.getByRole("group", { name: "Your language" }).getByRole("button", { name: "English" }).click();
     await doctor.getByRole("button", { name: "Yes", exact: true }).click();
     for (const page of [doctor, patient]) {
       await page.getByText("Transcribing", { exact: true }).waitFor();
@@ -201,6 +207,7 @@ describe("live transcript in two real browser tabs", { skip: skipReason || false
     await question(patient).waitFor();
     await patient.waitForTimeout(600);
     assert.equal(await recognizers(patient) + (await recognizers(doctor)), 0, "not on until the patient says yes");
+    await patient.getByRole("group", { name: "Your language" }).getByRole("button", { name: "Hindi" }).click();
     await patient.getByRole("button", { name: "Yes", exact: true }).click();
     for (const page of [doctor, patient]) await page.getByText("Transcribing", { exact: true }).waitFor();
     await context.close();

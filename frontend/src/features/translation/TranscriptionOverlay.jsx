@@ -6,7 +6,7 @@
 // Nothing is drawn unless the engine is running, so with the feature off the call screen is exactly as it was.
 import { useMemo, useState } from "react";
 import { FiVolume2, FiX } from "react-icons/fi";
-import { LANGUAGE_LIST } from "./languages.js";
+import { LANGUAGE_LIST, languageName } from "./languages.js";
 import { SPEAKING_TEXT, TRANSLATING_TEXT, TRANSLATION_UNAVAILABLE } from "./realVoiceGuard.js";
 import { DIDNT_CATCH_TEXT, MACHINE_TRANSLATED, CONSENT_DETAIL, CONSENT_OFF, CONSENT_QUESTION, CONSENT_SAVING, CONSENT_WAITING, NOTICE_LINE_1, NOTICE_LINE_2, NOTICE_LINE_3, NOT_UNDERSTOOD_TEXT, HEADPHONES_HINT, RECONNECTING_TEXT, WRONG_LANGUAGE_HINT, peerUnsupportedNote } from "./uiModel.js";
 import "./translation.css";
@@ -113,7 +113,8 @@ export function DoctorHint({ hint, onTurnOn, onDismiss }) {
 }
 
 // The opt-in: the question, the wait for the other person, and the "off" state with a way back. consent = state.consent.
-// "Which language will you speak?" asked together with the question: required, preselected, so it is one tap on Yes.
+// "Your language" asked together with the question: one choice for speaking and hearing. Required: nothing is preselected unless the
+// profile states a language, and Yes stays disabled until one is chosen.
 export function SpeakChoice({ chosen, onChoose, onUnlock = () => {} }) {
   const [other, setOther] = useState(false);
   const options = useMemo(() => LANGUAGE_LIST.filter((l) => l.canTranscribe && l.code !== "hi" && l.code !== "en"), []);
@@ -122,8 +123,8 @@ export function SpeakChoice({ chosen, onChoose, onUnlock = () => {} }) {
     <button type="button" className={`hc-tr__small-btn ${chosen === code ? "hc-tr__small-btn--primary" : ""}`} aria-pressed={chosen === code} onClick={() => { onUnlock(); onChoose(code); }}>{label}</button>
   );
   return (
-    <div className="hc-tr__speak-choice" role="group" aria-label="Which language will you speak?">
-      <strong>Which language will you speak?</strong>
+    <div className="hc-tr__speak-choice" role="group" aria-label="Your language">
+      <strong>Your language</strong>
       <span className="hc-tr__actions">
         {btn("hi", "Hindi")}
         {btn("en", "English")}
@@ -134,6 +135,22 @@ export function SpeakChoice({ chosen, onChoose, onUnlock = () => {} }) {
           </select>
         ) : <button type="button" className="hc-tr__small-btn" onClick={() => setOther(true)}>Other…</button>}
       </span>
+    </div>
+  );
+}
+
+// "You: Hindi · Doctor: English" with a one-tap change. The other person's language is the one they chose in "Your language".
+export function LanguageSummary({ state, role, actions }) {
+  const [changing, setChanging] = useState(false);
+  if (!state || state.phase !== "running") return null;
+  const mine = state.speakLang && state.speakLang !== "none" ? languageName(state.speakLang) : "not chosen";
+  const peer = state.peerReadLang && state.peerReadLang !== "none" ? languageName(state.peerReadLang) : "not chosen yet";
+  const peerRole = role === "doctor" ? "Patient" : "Doctor";
+  return (
+    <div className="hc-tr__summary" role="status">
+      <span>You: <strong>{mine}</strong> · {peerRole}: <strong>{peer}</strong></span>
+      <button type="button" className="hc-tr__small-btn" onClick={() => setChanging((v) => !v)} aria-expanded={changing}>{changing ? "Done" : "Change"}</button>
+      {changing && <SpeakChoice chosen={state.speakLang} onChoose={(code) => { actions.setMyLanguage(code); setChanging(false); }} onUnlock={actions.unlockAudio} />}
     </div>
   );
 }
@@ -149,29 +166,29 @@ export function ConsentPanel({ consent, actions, speakLang = "none" }) {
           <>
             <strong>{CONSENT_QUESTION}</strong>
             <span>{CONSENT_DETAIL}</span>
-            {consent.speakDefault && <SpeakChoice chosen={chosen} onChoose={(code) => actions.setSpeakLanguage(code)} onUnlock={actions.unlockAudio} />}
+            <SpeakChoice chosen={chosen} onChoose={(code) => actions.setMyLanguage(code)} onUnlock={actions.unlockAudio} />
           </>
         )}
         {status === "waiting" && <strong>{saving ? CONSENT_SAVING : CONSENT_WAITING}</strong>}
-        {status === "off" && <strong>{CONSENT_OFF}</strong>}
+        {status === "off" && <><strong>{CONSENT_OFF}</strong>{!chosen && <SpeakChoice chosen={chosen} onChoose={(code) => actions.setMyLanguage(code)} onUnlock={actions.unlockAudio} />}</>}
         {note && <span role="alert">{note}</span>}
       </div>
       <span className="hc-tr__actions">
         {status === "ask" && (
           <>
-            <button type="button" className="hc-tr__small-btn hc-tr__small-btn--primary" disabled={saving} onClick={() => actions.setConsent("yes")}>Yes</button>
+            <button type="button" className="hc-tr__small-btn hc-tr__small-btn--primary" disabled={saving || !chosen} onClick={() => actions.setConsent("yes")}>Yes</button>
             <button type="button" className="hc-tr__small-btn" disabled={saving} onClick={() => actions.setConsent("no")}>No</button>
           </>
         )}
         {status === "waiting" && !saving && <button type="button" className="hc-tr__small-btn" onClick={() => actions.setConsent("no")}>Cancel</button>}
-        {status === "off" && <button type="button" className="hc-tr__small-btn hc-tr__small-btn--primary" disabled={saving} onClick={() => actions.setConsent("yes")}>Turn on</button>}
+        {status === "off" && <button type="button" className="hc-tr__small-btn hc-tr__small-btn--primary" disabled={saving || !chosen} onClick={() => actions.setConsent("yes")}>Turn on</button>}
       </span>
     </div>
   );
 }
 
-// state / actions come from useTranscription(); role is "doctor" or "patient"; ownLanguageCode is the language "Turn on" picks for the doctor.
-export default function TranscriptionOverlay({ state, actions, role, ownLanguageCode = "en" }) {
+// state / actions come from useTranscription(); role is "doctor" or "patient".
+export default function TranscriptionOverlay({ state, actions, role }) {
   const [noticeClosed, setNoticeClosed] = useState(false);
   const consent = state && state.consent;
   if (consent && consent.status !== "on") {
@@ -183,7 +200,8 @@ export default function TranscriptionOverlay({ state, actions, role, ownLanguage
   const banner = peerUnsupportedNote(role, state.peerSpeechLang);
   const turnOn = () => {
     actions.unlockAudio(); // inside the tap
-    actions.setReadLanguage(ownLanguageCode);
+    // my own language, as I chose it (never a guess from the browser); without one the hint is only closed
+    if (state.speakLang && state.speakLang !== "none") actions.setMyLanguage(state.speakLang);
     actions.dismissHint();
   };
 
@@ -198,6 +216,7 @@ export default function TranscriptionOverlay({ state, actions, role, ownLanguage
         {state.speakNote === "not_understood" && <div className="hc-tr__reconnect" role="alert">{NOT_UNDERSTOOD_TEXT}</div>}
         {state.fellBackToDetection && state.readLang !== "none" && <div className="hc-tr__banner" role="status">{WRONG_LANGUAGE_HINT}</div>}
         {state.headphonesHint && <div className="hc-tr__banner" role="status">{HEADPHONES_HINT}</div>}
+        <LanguageSummary state={state} role={role} actions={actions} />
         <TranslationStatus status={state.translationStatus} />
         {banner && <div className="hc-tr__banner" role="status">{banner}</div>}
         <SpeakPrompt state={state} onAnswer={(code) => actions.setSpeakLanguage(code)} onUnlock={actions.unlockAudio} />

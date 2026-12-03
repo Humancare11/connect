@@ -86,6 +86,9 @@ export function createTranscriptionEngine({
 } = {}) {
   const thresholds = normalizeThresholds(config.thresholds);
   const diag = (what, data) => { try { log(`[tr-diag] ${what}`, data); } catch { /* never into the call */ } };
+  // How old a caption was when it arrived, by the server's clock against this device's. A device clock that is clearly off (a negative age,
+  // or over a minute) gives nothing: null, and the line says clockOff instead of a number nobody can use.
+  const relayAge = (at) => { if (typeof at !== "number") return null; const age = now() - at; return age < 0 || age > 60000 ? null : age; };
   let lastReannounceAt = -Infinity;
   const seenPartial = new Set(); // sentence ids whose first partial was already logged
   const listeners = new Set();
@@ -220,7 +223,7 @@ export function createTranscriptionEngine({
       if (t.final) {
         finalRecvPerf.set(t.id, nowPerf());
         while (finalRecvPerf.size > MAX_TIMING_IDS) finalRecvPerf.delete(finalRecvPerf.keys().next().value);
-        diag("timing: caption received", { id: t.id, relayAgeMs: typeof t.at === "number" ? now() - t.at : null, note: "relayAgeMs uses the server clock, so it is approximate" });
+        diag("timing: caption received", { id: t.id, relayAgeMs: relayAge(t.at), clockOff: relayAge(t.at) === null && typeof t.at === "number", note: "relayAgeMs uses the server clock, so it is approximate" });
       } else if (t.outcome === "subtitle") warmVoice("the other person is speaking");
       diag("caption received", { id: t.id, final: t.final, from: t.from, srcLang: t.srcLang, tier: t.tier, iHear: t.myLang, translationsInCaption: t.targets, subtitlesOn: state.subtitlesEnabled, outcome: t.outcome });
       // The speaker's caption has no translation in my language: it never learned my language (a lost lang-changed). Say it again, at most every 5 s.
@@ -799,13 +802,18 @@ export function createTranscriptionEngine({
     },
 
     // The LANGUAGE button. "none" = Real voice (no translation): the default.
-    setReadLanguage(code) {
+    // "Your language": one choice for both what I speak and what I hear. The advanced setReadLanguage() can still hear another language.
+    setMyLanguage(code) {
+      api.setSpeakLanguage(code);
+      api.setReadLanguage(code, "your language");
+    },
+    setReadLanguage(code, source = "language panel") {
       const lang = code === NONE || getLanguage(code) ? code : NONE;
       if (lang === state.readLang) return;
       set({ readLang: lang, subtitle: lang === NONE ? null : state.subtitle });
       if (lang === NONE) voiceQueue.clear();
       announcer.announce(lang);
-      diag("I hear", { language: lang });
+      diag("I hear", { language: lang, source });
       if (lang !== NONE) warmVoice("language picked");
       if (lang !== NONE && tokens && tokens.resetServerFailures()) { tokens.refresh().catch(() => {}); set({}); } // picking a language again = try once more
       // What I HEAR does not change what I speak: my own recognizer is left alone.

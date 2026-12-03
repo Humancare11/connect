@@ -159,6 +159,21 @@ test("overlay: nothing unless the engine is running (flag off = today's call scr
   assert.equal(render(h(O, { state: null, actions, role: "doctor" })), "");
 });
 
+test("overlay: both languages are on the screen (You: ... - Doctor: ...) and the consent question needs a language before Yes", () => {
+  const O = mods.overlay.default;
+  const html = render(h(O, { state: { ...baseState, speakLang: "hi", peerReadLang: "en" }, actions, role: "patient" }));
+  assert.match(html, /You: <strong>Hindi<\/strong>/);
+  assert.match(html, /Doctor: <strong>English<\/strong>/);
+  assert.match(html, />Change</);
+  const doc = render(h(O, { state: { ...baseState, speakLang: "en", peerReadLang: "none" }, actions, role: "doctor" }));
+  assert.match(doc, /Patient: <strong>not chosen yet<\/strong>/);
+  const ask = (speakLang, speakDefault) => render(h(O, { state: { ...baseState, speakLang, consent: { status: "ask", note: "", saving: false, speakDefault } }, actions, role: "patient" }));
+  assert.match(ask("none", ""), /<button[^>]*disabled=""[^>]*>Yes<\/button>/, "no language chosen: Yes is disabled");
+  assert.doesNotMatch(ask("hi", ""), /<button[^>]*disabled=""[^>]*>Yes<\/button>/, "a chosen language enables Yes");
+  assert.doesNotMatch(ask("none", "hi"), /<button[^>]*disabled=""[^>]*>Yes<\/button>/, "a profile language is preselected");
+  assert.match(ask("none", ""), /Your language/);
+});
+
 test("overlay: badge and notice while running; reconnecting, banner and hint only when they apply", () => {
   const O = mods.overlay.default;
   const html = render(h(O, { state: baseState, actions, role: "patient" }));

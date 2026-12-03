@@ -6259,7 +6259,6 @@ export default function VideoCall() {
             <TranscriptionLayer
               handle={tr}
               role={isDoctor ? "doctor" : "patient"}
-              ownLanguageCode={String((typeof navigator !== "undefined" && navigator.language) || "en").split("-")[0].toLowerCase()}
             />
           )}
 

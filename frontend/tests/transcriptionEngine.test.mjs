@@ -913,3 +913,29 @@ test("pair listening, detection locked on Hindi: English stays the second candid
   await settle();
   assert.equal(off.rec().auto, null, "without the server setting nothing changes");
 });
+
+test("'Your language': one choice sets what I speak and what I hear; the advanced listening choice still works on its own; the log says where a choice came from", async () => {
+  const lines = [];
+  const t = await running({ log: (what, data) => lines.push([what, data]) });
+  t.engine.setMyLanguage("hi");
+  assert.equal(t.engine.getState().speakLang, "hi");
+  assert.equal(t.engine.getState().readLang, "hi");
+  assert.equal(lines.find(([w]) => w === "[tr-diag] I hear")[1].source, "your language");
+  t.engine.setReadLanguage("de"); // advanced: hear another language, still speaking Hindi
+  assert.equal(t.engine.getState().readLang, "de");
+  assert.equal(t.engine.getState().speakLang, "hi");
+  assert.equal(lines.filter(([w]) => w === "[tr-diag] I hear").pop()[1].source, "language panel");
+});
+
+test("a device clock that is clearly off gives no caption age (null and clockOff), a sane one gives the age", async () => {
+  const lines = [];
+  const t = await running({ log: (what, data) => lines.push([what, data]) });
+  t.engine.setReadLanguage("de");
+  t.socket.receive("caption", { appointmentId: APPT, from: "doctor", id: "k1", final: true, text: "Hello", srcLang: "en-US", conf: 0.9, tr: { de: "Hallo" }, at: t.clock.now() + 118000 });
+  t.socket.receive("caption", { appointmentId: APPT, from: "doctor", id: "k2", final: true, text: "Hello again", srcLang: "en-US", conf: 0.9, tr: { de: "Hallo nochmal" }, at: t.clock.now() - 200 });
+  await settle(); await settle();
+  const got = lines.filter(([w]) => w === "[tr-diag] timing: caption received").map(([, d]) => d);
+  assert.deepEqual([got[0].relayAgeMs, got[0].clockOff], [null, true]);
+  assert.equal(got[1].relayAgeMs, 200);
+  assert.equal(got[1].clockOff, false);
+});

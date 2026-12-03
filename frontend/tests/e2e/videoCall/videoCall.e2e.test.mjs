@@ -226,7 +226,10 @@ function suite(label, flagOn, aloneOnly = false) {
         for (const page of [doctorPage, patientPage]) await page.getByText("Turn on translation and transcript?").waitFor({ timeout: 20000 });
         assert.equal(await hasLanguage(doctorPage), false, "no controls before the yes");
         assert.equal(await hasLanguage(patientPage), false);
-        for (const page of [doctorPage, patientPage]) await page.getByRole("button", { name: "Yes", exact: true }).click();
+        for (const page of [doctorPage, patientPage]) {
+          await page.getByRole("group", { name: "Your language" }).getByRole("button", { name: "English" }).click();
+          await page.getByRole("button", { name: "Yes", exact: true }).click();
+        }
         await doctorPage.getByRole("button", { name: /language/i }).first().waitFor({ timeout: 20000 });
         assert.equal(await hasLanguage(patientPage), true);
       } else {
