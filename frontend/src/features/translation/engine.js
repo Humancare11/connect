@@ -712,6 +712,8 @@ export function createTranscriptionEngine({
           getToken: async (force) => { if (force) await tokens.refresh().catch(() => {}); return tokens.getToken(); },
           attachSink: (fn) => { sinkFn = fn; },
           onPartial, onFinal, onNoMatch,
+          onCanceled: (c) => diag("recognizer cancelled", c), // why Azure ended a session (reason, error code, a short technical detail: no words)
+          onSessionEnd: (e) => diag("recognizer session ended", e), // what a session produced before it ended: partials / finals / no-match counts, how long it lived, why it ended
           onSessionConfig: (c) => { const en = englishChoice({ browserLanguages, profileCountry }); diag("recognizer listening", { mode: c.mode, locale: c.locale, candidates: c.candidates, targets: c.targets, english: en.locale, englishWhy: en.why, profileCountry: profileCountryCode(profileCountry) }); },
           onStatus: (status) => { set({ recognizerStatus: status, reconnecting: status === "reconnecting" }); refreshMyStatus(); },
           onGap: addGap,

@@ -195,6 +195,38 @@ test("a recognized result with no translation is still a sentence (saved, shown)
   assert.deepEqual(out.finals.map((f) => [f.text, f.tr]), [["Mujhe kal se dard hai", {}]]);
 });
 
+test("diagnostics: why a session was cancelled (reason, error code, a short detail: never any words) and what each session produced before it ended", async () => {
+  const cancels = [], ends = [];
+  const { sdk, ctl, clock } = setup({ onCanceled: (c) => cancels.push(c), onSessionEnd: (e) => ends.push(e) });
+  await ctl.start(detect());
+  const first = sdk.log.recognizers[0];
+  first.say("Mujhe", { en: "I" }, { lang: "hi-IN" });
+  first.finish("Mujhe dard hai", { en: "I am in pain" }, { lang: "hi-IN", conf: 0.8 });
+  first.nothing();
+  await clock.advance(5000);
+  first.fail("Connection was closed by the remote host. Error code: 1007. Error details: Unsupported language pair x".repeat(5), 2);
+  assert.equal(cancels.length, 1);
+  assert.deepEqual([cancels[0].reason, cancels[0].errorCode, cancels[0].errorName], ["Error", 2, "BadRequestParameters"]);
+  assert.ok(cancels[0].errorDetails.length <= 200 && cancels[0].errorDetails.startsWith("Connection was closed"));
+  assert.equal(ends.length, 1, "the failed session reported what it had produced");
+  assert.deepEqual([ends[0].partials, ends[0].finals, ends[0].noMatches, ends[0].why, ends[0].mode], [1, 1, 1, "failed", "detect"]);
+  assert.ok(ends[0].lifeMs >= 5000);
+});
+
+test("diagnostics: a swapped-out session reports its counts too, so 'the new session produced nothing' is visible", async () => {
+  const ends = [];
+  const { sdk, ctl, clock } = setup({ onSessionEnd: (e) => ends.push(e) });
+  await ctl.start(detect());
+  const old = sdk.log.recognizers[0];
+  ctl.requestRestart({ mode: "fixed", locale: "hi-IN", candidates: [] });
+  old.finish("Mujhe dard hai", { en: "I am in pain" }, { lang: "hi-IN", conf: 0.8 });
+  await settle(); await settle();
+  await clock.advance(4000);
+  ctl.stop();
+  assert.deepEqual(ends.map((e) => [e.mode, e.finals, e.why]), [["detect", 1, "replaced"], ["fixed", 0, "stopped"]]);
+  assert.equal(ends[1].locale, "hi-IN");
+});
+
 // -------------------------------------------------------------------------------------------------------- failures and reconnecting
 test("Azure drops the connection: the call goes on, status says reconnecting, a new session is built after a backoff, and the gap is reported", async () => {
   const { clock, sdk, out, ctl } = setup();

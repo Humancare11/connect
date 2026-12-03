@@ -6,6 +6,7 @@ export function createFakeSdk() {
 
   sdk.ResultReason = { TranslatedSpeech: 7, RecognizedSpeech: 3, NoMatch: 0, SynthesizingAudioCompleted: 9 };
   sdk.CancellationReason = { Error: 1, EndOfStream: 2 };
+  sdk.CancellationErrorCode = { 0: "NoError", 1: "AuthenticationFailure", 2: "BadRequestParameters", 3: "TooManyRequests", 4: "ConnectionFailure", 5: "ServiceTimeout", 6: "ServiceError", 7: "RuntimeError", 8: "Forbidden" };
   sdk.OutputFormat = { Detailed: "Detailed" };
   sdk.PropertyId = { SpeechServiceConnection_LanguageIdMode: "LIDMODE", SpeechServiceResponse_JsonResult: "JSONRESULT", Speech_SegmentationSilenceTimeoutMs: "SEGSIL" };
   sdk.AudioStreamFormat = { getWaveFormatPCM: (rate, bits, channels) => ({ rate, bits, channels }) };
@@ -57,7 +58,7 @@ export function createFakeSdk() {
     say(text, tr, extra) { this.recognizing && this.recognizing(null, { result: resultOf(text, tr, extra) }); }
     finish(text, tr, extra) { this.recognized && this.recognized(null, { result: resultOf(text, tr, extra) }); }
     nothing() { this.recognized && this.recognized(null, { result: resultOf("", {}, { reason: sdk.ResultReason.NoMatch }) }); }
-    fail() { this.canceled && this.canceled(null, { reason: sdk.CancellationReason.Error, errorDetails: "x" }); }
+    fail(errorDetails = "x", errorCode = 4) { this.canceled && this.canceled(null, { reason: sdk.CancellationReason.Error, errorDetails, errorCode }); }
     endOfStream() { this.canceled && this.canceled(null, { reason: sdk.CancellationReason.EndOfStream }); }
     begin() { this.sessionStarted && this.sessionStarted(); }
   }

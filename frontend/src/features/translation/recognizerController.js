@@ -28,6 +28,8 @@ export function createRecognizerController({
   onGap = () => {}, // ({ reason: "recognizer_down", startedPerf, durationMs })
   onSessionStarted = () => {},
   onSessionConfig = () => {}, // ({ mode, locale, candidates, targets }) every time a session starts listening: first start, a change, a reconnect
+  onCanceled = () => {}, // ({ reason, errorCode, errorName, errorDetails }) Azure ended a session: why (a short technical detail, never any words)
+  onSessionEnd = () => {}, // ({ mode, locale, candidates, partials, finals, noMatches, lifeMs, why }) a session ended: what it produced (counts only)
   nowPerf = () => (typeof performance !== "undefined" ? performance.now() : Date.now()),
   setTimer = (fn, ms) => setTimeout(fn, ms),
   clearTimer = (id) => clearTimeout(id),
@@ -88,10 +90,11 @@ export function createRecognizerController({
       sc.speechRecognitionLanguage = cfg.locale;
       rec = new sdk.TranslationRecognizer(sc, audio);
     }
-    const mine = { rec, push, cfg, closed: false };
+    const mine = { rec, push, cfg, closed: false, reported: false, stats: { partials: 0, finals: 0, noMatches: 0, startedPerf: nowPerf() } };
     rec.recognizing = (s, e) => {
       if (session !== mine && !(building && building.target === mine)) return;
       const r = extract(e.result, cfg);
+      if (r.text) mine.stats.partials += 1;
       if (r.text) { onPartial({ text: r.text, tr: r.tr, srcLang: r.srcLang }); resetIdle(); }
     };
     rec.recognized = (s, e) => {
@@ -99,11 +102,12 @@ export function createRecognizerController({
       // (its last final) before the stop answers. That final is real speech and must not be lost; anything else from it is ignored.
       if (session !== mine && !mine.draining) return;
       const reason = e.result && e.result.reason;
-      if (reason === sdk.ResultReason.NoMatch) { onNoMatch({ durationMs: Math.round((Number(e.result.duration) || 0) / 10000) }); return; }
+      if (reason === sdk.ResultReason.NoMatch) { mine.stats.noMatches += 1; onNoMatch({ durationMs: Math.round((Number(e.result.duration) || 0) / 10000) }); return; }
       // A recognized sentence with no translation (reason RecognizedSpeech) is still a sentence: saved and shown, never dropped silently.
       if (reason !== sdk.ResultReason.TranslatedSpeech && reason !== sdk.ResultReason.RecognizedSpeech) return;
       const r = extract(e.result, cfg);
       if (!r.text.replace(/[\s.,!?]/g, "")) { onNoMatch({ durationMs: r.durationMs, empty: true }); return; } // "" or "." is not a sentence: speech that was not understood
+      mine.stats.finals += 1;
       onFinal(r);
       if (session === mine) maybeApplyPending();
     };
@@ -112,6 +116,11 @@ export function createRecognizerController({
       if (mine.closed) return;
       const endOfStream = sdk.CancellationReason && e && e.reason === sdk.CancellationReason.EndOfStream;
       if (endOfStream) return;
+      try {
+        const code = e && Number.isInteger(e.errorCode) ? e.errorCode : null;
+        const names = sdk.CancellationReason ? Object.keys(sdk.CancellationReason).find((k) => sdk.CancellationReason[k] === (e && e.reason)) : "";
+        onCanceled({ reason: names || String(e && e.reason), errorCode: code, errorName: code !== null && sdk.CancellationErrorCode ? sdk.CancellationErrorCode[code] || null : null, errorDetails: String((e && e.errorDetails) || "").slice(0, 200) });
+      } catch { /* diagnostics must never break the call */ }
       handleFailure(mine);
     };
     await new Promise((resolve, reject) => rec.startContinuousRecognitionAsync(resolve, (err) => reject(new Error(String(err)))));
@@ -119,9 +128,13 @@ export function createRecognizerController({
   }
 
   // drain: the session is being replaced while the person may be mid-sentence; its last final (handed over while it stops) is still delivered.
-  function closeSession(s, { drain = false } = {}) {
+  function closeSession(s, { drain = false, why = "closed" } = {}) {
     if (!s || s.closed) return;
     s.closed = true;
+    if (!s.reported) {
+      s.reported = true;
+      try { onSessionEnd({ mode: s.cfg.mode, locale: s.cfg.locale || null, candidates: [...(s.cfg.candidates || [])], partials: s.stats.partials, finals: s.stats.finals, noMatches: s.stats.noMatches, lifeMs: Math.max(0, Math.round(nowPerf() - s.stats.startedPerf)), why }); } catch { /* diagnostics must never break the call */ }
+    }
     const done = () => { s.draining = false; try { s.rec.close(); } catch { /* closed */ } };
     if (drain) s.draining = true;
     try { s.rec.stopContinuousRecognitionAsync(done, done); } catch { s.draining = false; /* already stopped */ }
@@ -140,7 +153,7 @@ export function createRecognizerController({
     if (downSince === null) downSince = nowPerf();
     attachSink(null);
     session = null;
-    closeSession(failed);
+    closeSession(failed, { why: "failed" });
     setStatus("reconnecting");
     scheduleRetry();
   }
@@ -154,7 +167,7 @@ export function createRecognizerController({
       if (stopped) return;
       try {
         const s = await buildSession(config, { forceToken: attempts > 1 });
-        if (stopped) { closeSession(s); return; }
+        if (stopped) { closeSession(s, { why: "stopped" }); return; }
         adoptSession(s);
         if (downSince !== null) {
           onGap({ reason: "recognizer_down", startedPerf: downSince, durationMs: Math.max(0, Math.round(nowPerf() - downSince)) });
@@ -185,11 +198,11 @@ export function createRecognizerController({
     try {
       const fresh = await buildSession({ ...next, targets: new Set(targets) });
       building.target = fresh;
-      if (stopped) { closeSession(fresh); return; }
+      if (stopped) { closeSession(fresh, { why: "stopped" }); return; }
       const old = session;
       config = { ...next, targets: new Set(targets) };
       adoptSession(fresh); // the new session gets the audio first...
-      closeSession(old, { drain: true }); // ...then the old one is let go (its last, unfinished sentence still comes through)
+      closeSession(old, { drain: true, why: "replaced" }); // ...then the old one is let go (its last, unfinished sentence still comes through)
     } catch {
       pendingConfig = next; // try again at the next pause
     } finally {
@@ -206,7 +219,7 @@ export function createRecognizerController({
       setStatus("starting");
       try {
         const s = await buildSession(config);
-        if (stopped) { closeSession(s); return; }
+        if (stopped) { closeSession(s, { why: "stopped" }); return; }
         adoptSession(s);
         setStatus("running");
       } catch {
@@ -242,7 +255,7 @@ export function createRecognizerController({
       clearTimer(retryTimer); retryTimer = null;
       clearTimer(idleTimer); idleTimer = null;
       attachSink(null);
-      closeSession(session);
+      closeSession(session, { why: "stopped" });
       session = null;
       if (downSince !== null) { onGap({ reason: "recognizer_down", startedPerf: downSince, durationMs: Math.max(0, Math.round(nowPerf() - downSince)) }); downSince = null; }
       setStatus("stopped");

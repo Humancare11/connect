@@ -149,6 +149,19 @@ test("every recognized segment is saved as its OWN row, with how long it was spo
   assert.deepEqual(rows.map((r) => [r.original, r.durationMs]), [["Mujhe kal se", 1400], ["bahut tez dard hai", 2100]]);
 });
 
+test("diagnostics (words never included): a cancelled session and every ended session are logged with their counts", async () => {
+  const lines = [];
+  const t = await running({ log: (...a) => lines.push(a) });
+  say(t, "Mujhe kal se dard hai", { en: "I have had pain since yesterday" }, { lang: "hi-IN", conf: 0.9, durationMs: 2000 });
+  t.rec().fail("Connection was closed by the remote host. Error code: 1006", 4);
+  await settle();
+  const text = JSON.stringify(lines);
+  assert.match(text, /recognizer cancelled/);
+  assert.match(text, /ConnectionFailure/);
+  assert.match(text, /recognizer session ended/);
+  assert.doesNotMatch(text, /Mujhe|pain since yesterday/, "no spoken words in the diagnostics");
+});
+
 test("microphone audio flows into the recognizer once it is running", async () => {
   const t = await running();
   feedAudio(t.audio, 3);
