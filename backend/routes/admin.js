@@ -11,6 +11,9 @@ const {
   processDoctorPayout,
 } = require("../controllers/adminController");
 const { getDeletionRequests } = require("../controllers/deletionRequestController");
+const {
+  listIncompleteProfiles, getIncompleteProfile, deleteIncompleteProfile, bulkDeleteIncompleteProfiles,
+} = require("../controllers/incompleteProfilesController");
 const { verifyAdminToken, adminOnly, superAdminOnly } = require("../middleware/verifyToken");
 
 router.get("/stats", verifyAdminToken, adminOnly, getAdminStats);
@@ -39,6 +42,12 @@ router.put("/users/:id/disable",       verifyAdminToken, superAdminOnly, disable
 router.delete("/users/:id", verifyAdminToken, adminOnly, deleteUser);
 router.put("/users/:id/delete-request/approve", verifyAdminToken, adminOnly, approveUserDeleteRequest);
 router.put("/users/:id/delete-request/reject",  verifyAdminToken, adminOnly, rejectUserDeleteRequest);
+
+// Incomplete Profiles: signups that started but have no account yet. bulk-delete stays above /:id.
+router.get("/incomplete-profiles",               verifyAdminToken, adminOnly, listIncompleteProfiles);
+router.post("/incomplete-profiles/bulk-delete",  verifyAdminToken, adminOnly, bulkDeleteIncompleteProfiles);
+router.get("/incomplete-profiles/:id",           verifyAdminToken, adminOnly, getIncompleteProfile);
+router.delete("/incomplete-profiles/:id",        verifyAdminToken, adminOnly, deleteIncompleteProfile);
 
 router.get("/doctor-payments",                  verifyAdminToken, adminOnly,      getDoctorPayments);
 router.put("/doctor-payments/:id/mark-paid",    verifyAdminToken, superAdminOnly, markDoctorPayout);

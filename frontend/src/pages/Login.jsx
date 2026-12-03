@@ -515,6 +515,9 @@ export default function AuthPage() {
         password: registerForm.password,
         mobile: registerForm.mobile,
         name: registerForm.name,
+        country: registerForm.country,
+        state: registerForm.state,
+        city: registerForm.city,
         privacyConsent: registerForm.privacyConsent,
         hipaaConsent: registerForm.hipaaConsent,
       });
@@ -572,6 +575,9 @@ export default function AuthPage() {
         password: registerForm.password,
         mobile: registerForm.mobile,
         name: registerForm.name,
+        country: registerForm.country,
+        state: registerForm.state,
+        city: registerForm.city,
         privacyConsent: registerForm.privacyConsent,
         hipaaConsent: registerForm.hipaaConsent,
       });
