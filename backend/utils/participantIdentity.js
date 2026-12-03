@@ -25,18 +25,23 @@ async function collectParticipantIdentities(req, validate) {
   };
 
   add(req.user); // already verified by the route's auth middleware
-  for (const [cookie, role] of PARTICIPANT_COOKIES) {
+  // The login that verifyToken just checked in THIS request is not checked again (same session id and person): a second check of the
+  // same session is a second round trip to the database for the same answer. Any OTHER login in the browser is still checked, and the
+  // checks for those go out together; the order of the identities stays the order of PARTICIPANT_COOKIES.
+  const checked = req.user && req.user.sid ? { sid: String(req.user.sid), id: String(req.user.id), role: req.user.role } : null;
+  const found = await Promise.all(PARTICIPANT_COOKIES.map(async ([cookie, role]) => {
     const token = req.cookies?.[cookie];
-    if (!token) continue;
+    if (!token) return null;
     try {
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
-      if (decoded.role !== role) continue;
-      if (!(await validate(decoded))) continue;
-      add(decoded);
+      if (decoded.role !== role) return null;
+      if (checked && String(decoded.sid) === checked.sid && String(decoded.id) === checked.id && decoded.role === checked.role) return decoded;
+      return (await validate(decoded)) ? decoded : null;
     } catch {
-      // invalid / expired cookie: ignore
+      return null; // invalid / expired cookie: ignore
     }
-  }
+  }));
+  for (const decoded of found) add(decoded);
   return out;
 }
 

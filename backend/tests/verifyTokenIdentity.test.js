@@ -74,3 +74,63 @@ describe("verifyToken identity selection (unchanged behaviour)", () => {
     assert.equal(await validateDecodedSession({ id: String(ids.user), role: "user", sid: String(new mongoose.Types.ObjectId()) }), false);
   });
 });
+
+// Fewer round trips per request (a database far away makes each one cost ~200 ms): same answers, fewer waits.
+describe("session checks cost fewer database round trips (same answers)", () => {
+  const User = require("../models/User");
+  const RevokedToken = require("../models/RevokedToken");
+  const { collectParticipantIdentities } = require("../utils/participantIdentity");
+  let mongod;
+  before(async () => { mongod = await MongoMemoryServer.create(); await mongoose.connect(mongod.getUri()); });
+  after(async () => { await mongoose.disconnect(); await mongod.stop(); });
+
+  test("the three reads of validateDecodedSession start together (they wait for the slowest, not for the sum)", async () => {
+    const uid = new mongoose.Types.ObjectId(), sid = new mongoose.Types.ObjectId();
+    await mongoose.connection.collection("users").insertOne({ _id: uid });
+    await Session.collection.insertOne({ _id: sid, userId: String(uid), role: "user", lastActivityAt: new Date(), expiresAt: new Date(Date.now() + 3600e3) });
+    const started = [];
+    const wrap = (model, name, fn) => { const orig = model[name]; model[name] = function (...a) { started.push(model.modelName + "." + name); const q = orig.apply(this, a); return fn ? fn(q) : q; }; return () => { model[name] = orig; }; };
+    const undo = [wrap(Session, "findById"), wrap(RevokedToken, "exists"), wrap(User, "findById")];
+    try {
+      const p = validateDecodedSession({ sid: String(sid), id: String(uid), role: "user" });
+      assert.deepEqual(started.sort(), ["RevokedToken.exists", "Session.findById", "User.findById"], "all three were started before any of them was awaited");
+      assert.equal(await p, true);
+    } finally { undo.forEach((u) => u()); }
+  });
+
+  test("same answers as before: unknown session, revoked session, revoked token, disabled account, wrong person, wrong role", async () => {
+    const uid = new mongoose.Types.ObjectId(), did = new mongoose.Types.ObjectId();
+    await mongoose.connection.collection("users").insertOne({ _id: uid, accountDisabled: false });
+    await mongoose.connection.collection("doctors").insertOne({ _id: did, accountDisabled: true });
+    const mk = async (userId, role, extra = {}) => { const sid = new mongoose.Types.ObjectId(); await Session.collection.insertOne({ _id: sid, userId: String(userId), role, lastActivityAt: new Date(), expiresAt: new Date(Date.now() + 3600e3), ...extra }); return { sid: String(sid), id: String(userId), role }; };
+    assert.equal(await validateDecodedSession(await mk(uid, "user")), true);
+    assert.equal(await validateDecodedSession({ sid: String(new mongoose.Types.ObjectId()), id: String(uid), role: "user" }), false, "unknown session");
+    assert.equal(await validateDecodedSession(await mk(uid, "user", { revokedAt: new Date() })), false, "revoked session");
+    const withRevokedToken = await mk(uid, "user");
+    await RevokedToken.collection.insertOne({ sessionId: withRevokedToken.sid, userId: String(uid), expiresAt: new Date(Date.now() + 3600e3) });
+    assert.equal(await validateDecodedSession(withRevokedToken), false, "revoked token");
+    assert.equal(await validateDecodedSession(await mk(did, "doctor")), false, "disabled doctor");
+    assert.equal(await validateDecodedSession({ ...(await mk(uid, "user")), id: String(did) }), false, "session of someone else");
+    assert.equal(await validateDecodedSession({ ...(await mk(uid, "user")), role: "doctor" }), false, "wrong role");
+  });
+
+  test("the login verifyToken just checked is not checked again; another login in the browser still is, and the order is kept", async () => {
+    const jwtLib = require("jsonwebtoken");
+    const mkTok = (id, role, sid) => jwtLib.sign({ id: String(id), role, sid: String(sid), email: "x@e.co" }, process.env.JWT_SECRET);
+    const u = new mongoose.Types.ObjectId(), d = new mongoose.Types.ObjectId(), su = new mongoose.Types.ObjectId(), sd = new mongoose.Types.ObjectId();
+    const calls = [];
+    const validate = async (decoded) => { calls.push(decoded.role); await new Promise((r) => setTimeout(r, 20)); return true; };
+    const doctorTok = mkTok(d, "doctor", sd), userTok = mkTok(u, "user", su);
+    const req = { user: jwtLib.decode(doctorTok), cookies: { doctorToken: doctorTok, userToken: userTok } };
+    const ids = await collectParticipantIdentities(req, validate);
+    assert.deepEqual(calls, ["user"], "only the other login is checked");
+    assert.deepEqual(ids.map((i) => i.role), ["doctor", "user"]);
+    const start = Date.now();
+    calls.length = 0;
+    const both = await collectParticipantIdentities({ user: null, cookies: { doctorToken: doctorTok, userToken: userTok } }, validate);
+    assert.deepEqual(both.map((i) => i.role), ["user", "doctor"], "the cookie order, not the finishing order");
+    assert.ok(Date.now() - start < 38, "the two checks ran together");
+    const bad = await collectParticipantIdentities({ user: null, cookies: { doctorToken: doctorTok, userToken: userTok } }, async (x) => x.role === "user");
+    assert.deepEqual(bad.map((i) => i.role), ["user"], "a login that does not validate is left out");
+  });
+});

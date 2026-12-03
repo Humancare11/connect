@@ -108,19 +108,20 @@ function clearAuthCookies(res, role = "user") {
 async function validateDecodedSession(decoded) {
   if (!decoded?.sid || decoded.type === "refresh") return false;
 
-  const session = await Session.findById(decoded.sid);
+  // The three reads do not depend on each other, so they go out together (one round trip to the database instead of three one after
+  // the other; with a far-away database that is most of a request's time). The answer is the same as when they ran one by one.
+  const isUserRole = ["user", "admin", "superadmin", "paymentadmin", "employeeadmin", "partner"].includes(decoded.role);
+  const [session, revoked, account] = await Promise.all([
+    Session.findById(decoded.sid),
+    RevokedToken.exists({ sessionId: String(decoded.sid), userId: String(decoded.id) }),
+    isUserRole ? User.findById(decoded.id).select("accountDisabled disabledAt role").lean()
+      : decoded.role === "doctor" ? Doctor.findById(decoded.id).select("accountDisabled disabledAt").lean() : Promise.resolve(undefined),
+  ]);
   if (!session || session.revokedAt) return false;
   if (session.userId !== String(decoded.id) || session.role !== decoded.role) return false;
-  const revoked = await RevokedToken.exists({ sessionId: String(decoded.sid), userId: String(decoded.id) });
   if (revoked) return false;
-
-  if (["user", "admin", "superadmin", "paymentadmin", "employeeadmin", "partner"].includes(decoded.role)) {
-    const user = await User.findById(decoded.id).select("accountDisabled disabledAt role").lean();
-    if (!user || user.accountDisabled) return false;
-  }
-  if (decoded.role === "doctor") {
-    const doctor = await Doctor.findById(decoded.id).select("accountDisabled disabledAt").lean();
-    if (!doctor || doctor.accountDisabled) return false;
+  if (isUserRole || decoded.role === "doctor") {
+    if (!account || account.accountDisabled) return false;
   }
 
   if (Date.now() - session.lastActivityAt.getTime() > INACTIVITY_TIMEOUT_MS) {
