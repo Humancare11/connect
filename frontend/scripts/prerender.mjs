@@ -20,7 +20,7 @@ import { loadEnv } from "vite";
 import { SEO_ROUTES, isIndexable } from "../src/seo/routes.js";
 import { REDIRECTS } from "../src/seo/redirects.js";
 import { blogsPageHref } from "../src/seo/blogPagination.js";
-import { fetchBlogPages, fetchBlogIndexPage, fetchDoctorPages, fetchUsdPricing, fetchUsdServices } from "./prerender-data.mjs";
+import { fetchBlogPages, fetchBlogIndexPage, fetchDoctorPages, fetchServicesList, fetchUsdPricing, fetchUsdServices } from "./prerender-data.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // --out / --ssr-out: the client and SSR build folders. scripts/build-sites.mjs builds dist/ + dist-ssr/ for .co and
@@ -189,6 +189,17 @@ if (!skipApi) {
     if (!Object.keys(usdServices).length) usdServices = null;
   } catch (error) {
     console.warn(`prerender: could not fetch service prices (${error.message}); service pages are prerendered without a price`);
+  }
+}
+// /medical-services embeds the services list so its prerendered HTML shows the services (the page refreshes it after
+// loading, as before). A failure only costs that content, so it warns.
+if (!skipApi) {
+  try {
+    const list = await fetchServicesList(env);
+    const servicesPage = pages.find((p) => p.route === "/medical-services");
+    if (servicesPage && list.length) servicesPage.data = { ...(servicesPage.data || {}), "services:list": list };
+  } catch (error) {
+    console.warn(`prerender: could not fetch the services list (${error.message}); /medical-services is prerendered without it`);
   }
 }
 // The /blogs index embeds its first page of posts so the post links are in the HTML. Pages 2..N of the list are
