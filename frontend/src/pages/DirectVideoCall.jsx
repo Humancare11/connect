@@ -38,6 +38,15 @@ import {
   shouldHoldCall,
 } from "../utils/keepLiveCall";
 import { probeSocketAlive } from "../utils/socketLiveness";
+import {
+  DIRECT_NOT_IN_ROOM_EVENTS,
+  JOIN_CONFIRM_TIMEOUT_MS,
+  RESEND_WINDOW_MS,
+  SHORT_SIGNAL_TTL_MS,
+  candidateIsCurrent,
+  createRejoinBudget,
+  createSignalingGate,
+} from "../utils/signalingGate";
 import { useSlowConnectNotice } from "../utils/slowConnectNotice";
 import { createLocalMediaRecovery, hasEndedTrack } from "../utils/localMediaRecovery";
 import { createPinActionRunner } from "../utils/directPinRunner";
@@ -83,6 +92,12 @@ const MEDIA_CONSTRAINTS = {
     facingMode: "user",
   },
 };
+
+// How long the Retry button stays disabled after a tap.
+const MANUAL_RETRY_GUARD_MS = 10_000;
+
+// Shown to a device whose call was taken over by another device.
+const CONTINUED_ELSEWHERE_MESSAGE = "This call continued on another device.";
 
 const mediaErrorMessage = (err) => {
   if (!navigator.mediaDevices?.getUserMedia) {
@@ -862,6 +877,22 @@ export default function DirectVideoCall() {
   const joinedOnceRef = useRef(false);
   const joinRetryTimerRef = useRef(null);
   const rejoinRoomRef = useRef(() => {});
+  const lastRetryTapAtRef = useRef(0);
+  // Every offer, answer, ICE candidate and the like goes through this gate. It
+  // holds them until the server has answered this socket's join with
+  // "direct-room-joined" - the server drops signaling from a socket that is not
+  // in the room (not_in_room), and a join can be refused or still on its way
+  // after a reconnect. See utils/signalingGate.js. Never call socket.emit for
+  // an event in DIRECT_GATED_EVENTS directly (src/utils/directSignalingEmits.test.mjs).
+  const directGateRef = useRef(null);
+  if (!directGateRef.current) {
+    directGateRef.current = createSignalingGate({
+      emit: (event, payload) => socket.emit(event, payload),
+      currentSocketId: () => (socket.connected ? socket.id || "" : ""),
+      candidateEvent: "direct-ice-candidate",
+    });
+  }
+  const directGate = directGateRef.current;
   // The stall banner reads "Waiting for the other person to reconnect…"
   // instead of the generic text — set immediately on the server's
   // peer-socket-down event (this side's own connection is fine, only the
@@ -1257,9 +1288,9 @@ export default function DirectVideoCall() {
   const precallRoomJoinedRef = useRef(false);
   const sendPrecheck = useCallback(() => {
     if (!precallRoomJoinedRef.current || !precallSummaryRef.current || !socket.connected) return;
-    socket.emit("direct-precall-check", { roomId, checks: precallSummaryRef.current });
+    directGate.send("direct-precall-check", { roomId, checks: precallSummaryRef.current }, { ttlMs: SHORT_SIGNAL_TTL_MS });
     precallSummaryRef.current = null;
-  }, [roomId]);
+  }, [roomId, directGate]);
   const keepPrecheck = useCallback(
     (checks) => {
       precallSummaryRef.current = checks;
@@ -1716,6 +1747,8 @@ export default function DirectVideoCall() {
     directCallStatsTimerRef.current = null;
     if (cleanupDoneRef.current) return;
     cleanupDoneRef.current = true;
+    // Nothing queued may go out after the call is over.
+    directGate.reset();
     socket.emit("leave-direct-room", { roomId });
     clearTimeout(iceRestartTimerRef.current);
     iceRestartTimerRef.current = null;
@@ -1757,7 +1790,7 @@ export default function DirectVideoCall() {
     }
     stopCallTimer();
     stopStatsCollection();
-  }, [roomId, stopCallTimer, stopStatsCollection, stopMutedReminderMeter]);
+  }, [roomId, directGate, stopCallTimer, stopStatsCollection, stopMutedReminderMeter]);
 
   // Connected, the other camera on, but no new picture: utils/remoteVideoWatch.js.
   useEffect(() => {
@@ -1812,6 +1845,50 @@ export default function DirectVideoCall() {
 
     startedRef.current = true;
     iceConfigPromiseRef.current = fetchDirectRoomIceConfig(roomId);
+
+    // Join / refusal / rejoin state for the signaling gate (see directGateRef).
+    // `signalingStopped`: a refusal (superseded, duplicate tab, seat taken over,
+    // room closed or refused) ended this attempt - nothing is sent or rejoined.
+    let signalingStopped = false;
+    let joinConfirmTimer = null;
+    let rejoinTimer = null;
+    let lastJoin = null;
+    let freshSocketTried = false;
+    const rejoinBudget = createRejoinBudget();
+    const clearJoinTimers = () => {
+      window.clearTimeout(joinConfirmTimer);
+      joinConfirmTimer = null;
+    };
+    const stopSignaling = () => {
+      signalingStopped = true;
+      clearJoinTimers();
+      window.clearTimeout(rejoinTimer);
+      rejoinTimer = null;
+      directGate.reset();
+    };
+
+    // An offer (or restart offer) goes out only while it is still the pending
+    // one on its own connection; a resend after a refusal is dropped otherwise.
+    const sendOfferThroughGate = (pc, offerId) => {
+      directGate.send(
+        "direct-video-offer",
+        { roomId, offer: pc.localDescription, offerId },
+        {
+          id: offerId,
+          ttlMs: SHORT_SIGNAL_TTL_MS,
+          isCurrent: () =>
+            pcRef.current === pc &&
+            pc.signalingState === "have-local-offer" &&
+            pendingOfferIdRef.current === offerId,
+        },
+      );
+    };
+    const isStillUnhealthy = (pc) =>
+      Boolean(pc) &&
+      pc.signalingState !== "closed" &&
+      pc.connectionState !== "connected" &&
+      pc.iceConnectionState !== "connected" &&
+      pc.iceConnectionState !== "completed";
 
     const flushPendingCandidates = async () => {
       const pc = pcRef.current;
@@ -1945,7 +2022,7 @@ export default function DirectVideoCall() {
             dtlsFingerprint: extractDtlsFingerprint(pc.localDescription?.sdp),
           },
         );
-        socket.emit("direct-video-offer", { roomId, offer: pc.localDescription, offerId });
+        sendOfferThroughGate(pc, offerId);
         armOfferAnswerTimeout(offerId);
       } catch (err) {
         console.error("[direct-video-call] ICE restart offer failed", err);
@@ -2348,7 +2425,15 @@ export default function DirectVideoCall() {
         retryDebugLog(retryDebugRole, roomId, "handleOffer:answer_sent", {
           offerId: incomingOfferId || null,
         });
-        socket.emit("direct-video-answer", { roomId, answer: pc.localDescription, offerId: incomingOfferId });
+        directGate.send(
+          "direct-video-answer",
+          { roomId, answer: pc.localDescription, offerId: incomingOfferId },
+          {
+            id: incomingOfferId,
+            ttlMs: SHORT_SIGNAL_TTL_MS,
+            isCurrent: () => pcRef.current === pc && pc.signalingState === "stable",
+          },
+        );
         // TEMPORARY (RETRY_DEBUG): watch whether media actually starts
         // flowing on this pc after answering this offer.
         retryDebugPollInboundVideoStats(pc, retryDebugRole, roomId, "handleOffer:post_answer");
@@ -2790,6 +2875,7 @@ export default function DirectVideoCall() {
 
     const handleRoomClosed = ({ msg } = {}) => {
       if (!mountedRef.current) return;
+      stopSignaling();
       setEndedReason("closed");
       setClosedMsg(msg || "");
       cleanupCall();
@@ -2798,6 +2884,7 @@ export default function DirectVideoCall() {
 
     const handleDuplicateSession = () => {
       if (!mountedRef.current) return;
+      stopSignaling();
       cleanupCall();
       setStage("error");
       setErrorInfo({ code: "duplicate_session", msg: "This meeting was opened in another tab or window." });
@@ -2809,11 +2896,12 @@ export default function DirectVideoCall() {
     // cleanly here; the new tab's own call is unaffected by this one.
     const handleSeatTakenOver = () => {
       if (!mountedRef.current) return;
+      stopSignaling();
       cleanupCall();
       setStage("error");
       setErrorInfo({
         code: "seat_taken_over",
-        msg: "This call is now open in another browser or device.",
+        msg: CONTINUED_ELSEWHERE_MESSAGE,
       });
     };
 
@@ -2845,6 +2933,7 @@ export default function DirectVideoCall() {
 
     const handleRoomError = ({ code, msg } = {}) => {
       if (!mountedRef.current) return;
+      stopSignaling();
       cleanupCall();
       // A PIN room's stored sessionToken turned out to be invalid (malformed/
       // tampered — a genuinely superseded-but-well-formed token gets
@@ -2865,12 +2954,15 @@ export default function DirectVideoCall() {
     // device, or an admin regenerated this role's PIN with "end current
     // session" checked. Either way the old PIN/token no longer works, so
     // send this device back to PIN entry with the server's own message.
-    const handleSessionSuperseded = ({ msg } = {}) => {
+    const handleSessionSuperseded = () => {
       if (!mountedRef.current) return;
+      stopSignaling();
       cleanupCall();
       storeSessionToken(roomId, "");
       sessionTokenRef.current = "";
-      setPinError(msg || "Your session has ended. Please enter the PIN again.");
+      // The server says only that this session is no longer the current one: the
+      // call was taken over from another device, or its PIN was replaced.
+      setPinError(CONTINUED_ELSEWHERE_MESSAGE + " Enter the PIN to bring it back to this device.");
       setPinDigits("");
       setStage("pin");
     };
@@ -2923,7 +3015,11 @@ export default function DirectVideoCall() {
 
     const requestPeerIceRestart = () => {
       if (!restartBackoffRef.current.tryAcquire()) return;
-      socket.emit("direct-ice-restart-request", { roomId });
+      directGate.send(
+        "direct-ice-restart-request",
+        { roomId },
+        { ttlMs: SHORT_SIGNAL_TTL_MS, isCurrent: () => isStillUnhealthy(pcRef.current) },
+      );
     };
 
     // Self-heals a degraded/dropped connection instead of only waiting on
@@ -3068,7 +3164,7 @@ export default function DirectVideoCall() {
       // peer connection up) — fired once per call, on the first connect
       // only, not on every reconnect. See server.js's "connected" handler.
       if (!hasConnectedOnceRef.current) {
-        socket.emit("direct-call-connected", { roomId });
+        directGate.send("direct-call-connected", { roomId });
       }
       hasConnectedOnceRef.current = true;
       peerPresentRef.current = true;
@@ -3343,7 +3439,16 @@ export default function DirectVideoCall() {
 
       pc.onicecandidate = (event) => {
         if (event.candidate) {
-          socket.emit("direct-ice-candidate", { roomId, candidate: event.candidate });
+          const candidate = event.candidate;
+          directGate.send(
+            "direct-ice-candidate",
+            { roomId, candidate },
+            {
+              // Not for a connection that was rebuilt or restarted since.
+              isCurrent: () =>
+                pcRef.current === pc && candidateIsCurrent(candidate, pc.localDescription?.sdp),
+            },
+          );
         }
       };
 
@@ -3454,7 +3559,7 @@ export default function DirectVideoCall() {
               dtlsFingerprint: extractDtlsFingerprint(pc.localDescription?.sdp),
             },
           );
-          socket.emit("direct-video-offer", { roomId, offer: pc.localDescription, offerId });
+          sendOfferThroughGate(pc, offerId);
           armOfferAnswerTimeout(offerId);
         } catch (err) {
           console.error("[direct-video-call] negotiationneeded failed", err);
@@ -3609,7 +3714,7 @@ export default function DirectVideoCall() {
       }
     };
 
-    const joinRoom = () => {
+    const emitJoin = () =>
       socket.emit("join-direct-room", {
         roomId,
         guestId: guestIdRef.current,
@@ -3617,7 +3722,90 @@ export default function DirectVideoCall() {
         sessionToken: sessionTokenRef.current,
         tabId,
       });
+
+    // The join is answered with "direct-room-joined" (success) or a refusal
+    // event. Until that arrives nothing else is sent (the gate). If it does not
+    // arrive: ask once more on this same socket, then take a fresh socket once,
+    // then stop and offer Retry. Never "send anyway": a refused or unanswered
+    // socket stays silent.
+    const armJoinConfirm = (socketId) => {
+      clearJoinTimers();
+      const stillWaiting = () =>
+        mountedRef.current &&
+        !signalingStopped &&
+        socket.connected &&
+        socket.id === socketId &&
+        !directGate.isOpen();
+      joinConfirmTimer = window.setTimeout(() => {
+        if (!stillWaiting()) return;
+        console.warn("[direct-video-call] direct_room_join_unconfirmed - asking again", { socketId });
+        emitJoin();
+        joinConfirmTimer = window.setTimeout(() => {
+          if (!stillWaiting()) return;
+          if (!freshSocketTried) {
+            freshSocketTried = true;
+            console.warn("[direct-video-call] direct_room_join_unconfirmed - taking a fresh socket", { socketId });
+            // "connect" on the new socket runs joinRoom.
+            socket.disconnect();
+            socket.connect();
+            return;
+          }
+          console.warn("[direct-video-call] direct_room_join_unconfirmed - giving up", { socketId });
+          setJoinRetryPhase("failed");
+        }, JOIN_CONFIRM_TIMEOUT_MS);
+      }, JOIN_CONFIRM_TIMEOUT_MS);
+    };
+
+    // Every way of joining (connect, retry after a refusal, rejoin after
+    // not_in_room, the Retry button) comes through here, so the join always
+    // remembers which socket and which gate epoch it was sent for.
+    const joinRoom = () => {
+      if (signalingStopped) return;
+      if (!socket.connected) {
+        socket.connect(); // "connect" joins
+        return;
+      }
+      lastJoin = { socketId: socket.id, epoch: directGate.epochNow() };
+      emitJoin();
+      armJoinConfirm(lastJoin.socketId);
       resyncConnectionStateFromPeerConnection();
+    };
+
+    // The socket left the room, or may have: hold everything from now on.
+    const handleSocketDisconnect = () => {
+      clearJoinTimers();
+      window.clearTimeout(rejoinTimer);
+      rejoinTimer = null;
+      directGate.close();
+    };
+
+    // The server says this socket is not in the room although it was told it
+    // was (a restart lost it, or the join was overtaken): join again, then
+    // send again what was refused. Never after a refusal event (superseded,
+    // duplicate, seat taken, closed) - that sets signalingStopped.
+    const handleNotInRoom = (event) => {
+      if (!DIRECT_NOT_IN_ROOM_EVENTS.includes(event)) return;
+      // Not open: a join is already on its way (or this is a repeat).
+      if (rejoinTimer || signalingStopped || !directGate.isOpen()) return;
+      const delay = rejoinBudget.next();
+      if (delay === null) {
+        console.warn("[direct-video-call] direct_signaling_not_in_room_exhausted - stopping signaling", { event });
+        directGate.reset();
+        setJoinRetryPhase("failed");
+        return;
+      }
+      directGate.close();
+      directGate.requeueSince(Date.now() - RESEND_WINDOW_MS);
+      console.warn("[direct-video-call] direct_signaling_not_in_room_rejoining", { event, delayMs: delay });
+      rejoinTimer = window.setTimeout(() => {
+        rejoinTimer = null;
+        if (!mountedRef.current || signalingStopped || !socket.connected) return;
+        joinRoom();
+      }, delay);
+    };
+    const handleSignalingError = ({ event, code } = {}) => {
+      if (!mountedRef.current || signalingStopped) return;
+      if (code === "not_in_room") handleNotInRoom(event);
     };
 
     // Socket.IO v4 event order on a reconnect: the Manager's "reconnect"
@@ -3753,15 +3941,23 @@ export default function DirectVideoCall() {
     };
 
     socket.on("connect", joinRoom);
+    socket.on("disconnect", handleSocketDisconnect);
+    socket.on("signaling-error", handleSignalingError);
     socket.io.on("reconnect", handleSocketReconnect);
     // Socket-originated refusals only: "full" and "server_error" can clear on
     // their own (the guest's own stale socket still being evicted, a DB blip),
     // so they are retried with backoff; every other code is final. Local
     // failures (e.g. RTCPeerConnection construction) still go straight to
     // handleRoomError.
-    rejoinRoomRef.current = joinRoom;
+    rejoinRoomRef.current = () => {
+      freshSocketTried = false;
+      joinRoom();
+    };
     const handleJoinRefused = (payload = {}) => {
       if (!mountedRef.current) return;
+      // Refused: no confirmation will come for this join. The gate stays closed.
+      clearJoinTimers();
+      directGate.close();
       if (!isRetryableDirectCode(payload.code) || (payload.code === "full" && !joinedOnceRef.current)) {
         handleRoomError(payload);
         return;
@@ -3781,6 +3977,16 @@ export default function DirectVideoCall() {
       }, delay);
     };
     const handleJoinAccepted = (payload) => {
+      if (!mountedRef.current || signalingStopped) return;
+      // First: open the gate for the socket and epoch this join was sent for, so
+      // what was waiting goes out, in order, before anything below sends more.
+      // A reply that does not belong to the current connection is ignored.
+      const confirmed = lastJoin
+        ? directGate.confirm(lastJoin.socketId, lastJoin.epoch)
+        : directGate.confirm(socket.id);
+      if (!confirmed) return;
+      clearJoinTimers();
+      freshSocketTried = false;
       joinedOnceRef.current = true;
       joinDenyAttemptRef.current = 0;
       window.clearTimeout(joinRetryTimerRef.current);
@@ -3822,8 +4028,13 @@ export default function DirectVideoCall() {
       // running setup again after this cleanup completes.
       startedRef.current = false;
       socket.off("connect", joinRoom);
+      socket.off("disconnect", handleSocketDisconnect);
+      socket.off("signaling-error", handleSignalingError);
       socket.io.off("reconnect", handleSocketReconnect);
       window.clearTimeout(joinRetryTimerRef.current);
+      clearJoinTimers();
+      window.clearTimeout(rejoinTimer);
+      rejoinTimer = null;
       socket.off("direct-room-joined", handleJoinAccepted);
       socket.off("direct-room-error", handleJoinRefused);
       socket.off("direct-peer-joined", handlePeerJoined);
@@ -3934,12 +4145,12 @@ export default function DirectVideoCall() {
   // way, it only ever reads what the PEER announces.
   const announceMediaState = useCallback(() => {
     if (!socket.connected) return;
-    socket.emit("direct-media-state", {
+    directGate.send("direct-media-state", {
       roomId,
       isMicOff: !micOnRef.current,
       isCamOff: !camOnRef.current,
     });
-  }, [roomId]);
+  }, [roomId, directGate]);
 
   const toggleMic = useCallback(() => {
     const audioTracks = localStreamRef.current?.getAudioTracks() ?? [];
@@ -4194,6 +4405,11 @@ export default function DirectVideoCall() {
   // connect. Mirrors VideoCall.jsx's forceReconnect.
   const forceReconnect = useCallback(() => {
     if (reconnectInProgressRef.current) return;
+    // Not while the join is still being confirmed (a reconnect or rejoin is
+    // pending), and not again within 10 s of the last tap.
+    if (socket.connected && !directGate.isOpen()) return;
+    if (Date.now() - lastRetryTapAtRef.current < MANUAL_RETRY_GUARD_MS) return;
+    lastRetryTapAtRef.current = Date.now();
     // TEMPORARY (RETRY_DEBUG)
     retryDebugLog(isInitiatorRef.current ? "initiator" : "guest", roomId, "forceReconnect:TAPPED", {
       pcConnectionState: pcRef.current?.connectionState ?? null,
@@ -4220,10 +4436,12 @@ export default function DirectVideoCall() {
     // releaseManualReconnectGuard) or 5s pass, whichever comes first — NOT
     // merely until the rebuild call returns, which is well before the new
     // connection actually works.
-    manualReconnectCooldownTimerRef.current = window.setTimeout(releaseManualReconnectGuard, 5000);
+    manualReconnectCooldownTimerRef.current = window.setTimeout(releaseManualReconnectGuard, MANUAL_RETRY_GUARD_MS);
 
     if (socket.connected) {
-      socket.emit("direct-manual-retry", { roomId });
+      // Recorded server-side only. Never queued: a retry that waited for a
+      // rejoin would be recorded long after the tap. Not sent while not in the room.
+      if (directGate.isOpen()) socket.emit("direct-manual-retry", { roomId });
       // The actual teardown/rebuild is delegated to requestPcRebuild
       // (manual: true) — it bypasses the automatic-rebuild rate limit and,
       // if an automatic rebuild happens to already be in flight, preempts
@@ -4236,7 +4454,7 @@ export default function DirectVideoCall() {
       socket.connect();
       releaseManualReconnectGuard();
     }
-  }, [roomId, releaseManualReconnectGuard]);
+  }, [roomId, directGate, releaseManualReconnectGuard]);
 
   const sendChatMessage = useCallback(
     (event) => {
@@ -4244,7 +4462,7 @@ export default function DirectVideoCall() {
       if (chatSendCooldownTimerRef.current) return;
       const text = chatText.trim();
       if (!text) return;
-      socket.emit("direct-room-message", { roomId, text });
+      directGate.send("direct-room-message", { roomId, text }, { many: true });
       setMessages((prev) => [
         ...prev,
         {
@@ -4262,7 +4480,7 @@ export default function DirectVideoCall() {
         setChatSendCoolingDown(false);
       }, CHAT_SEND_COOLDOWN_MS);
     },
-    [chatText, roomId, guestName],
+    [chatText, roomId, guestName, directGate],
   );
 
   useEffect(() => () => window.clearTimeout(chatSendCooldownTimerRef.current), []);
@@ -4315,6 +4533,11 @@ export default function DirectVideoCall() {
         </div>
         <h2>Can't join this meeting</h2>
         <p>{errorInfo?.msg}</p>
+        {errorInfo?.code === "seat_taken_over" && (
+          <button type="button" className="hc-vc__gate-btn" onClick={() => window.location.reload()}>
+            Bring the call back to this device
+          </button>
+        )}
         <Link to="/" className="hc-vc__gate-btn">
           Return Home
         </Link>
@@ -4764,7 +4987,7 @@ export default function DirectVideoCall() {
                     type="button"
                     className="hc-vc__rx-btn-primary"
                     onClick={forceReconnect}
-                    disabled={manualReconnecting}
+                    disabled={manualReconnecting || joinRetryPhase === "retrying"}
                   >
                     {manualReconnecting ? "Reconnecting…" : "Retry"}
                   </button>
