@@ -230,6 +230,18 @@ routes:
   - type: rewrite
     source: /ask-a-question
     destination: /200.html
+  - type: rewrite
+    source: /uti-treatment-online
+    destination: /200.html
+  - type: rewrite
+    source: /cold-flu-treatment-online
+    destination: /200.html
+  - type: rewrite
+    source: /doctors-note-online
+    destination: /200.html
+  - type: rewrite
+    source: /prescription-refill-online
+    destination: /200.html
   # Doctor profiles: prerendered ones are real files; new ones render in the browser until the next build.
   - type: rewrite
     source: /doctors/*
