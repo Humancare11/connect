@@ -30,7 +30,7 @@ const PAGE = {
   sticky: "Cold & flu visit · one-time fee",
   book: "/category-consultant?category=general&condition=Cold%20%26%20Flu",
   cardTitle: "Your cold & flu visit includes",
-  included: ["Board-certified physician", "Prescription sent to your pharmacy, if appropriate", "Doctor's note included", "24-hour follow-up support", "HIPAA-secure session"],
+  included: ["Board-certified physician", "Prescription sent to your pharmacy, if appropriate", "24-hour follow-up support", "HIPAA-secure session"],
   introH: "Online urgent care for cold and flu",
   introP:
     (price) =>
@@ -185,7 +185,7 @@ export default function ColdFluPage() {
 
                 <ul className="hc-badges">
                   <li><span className="hc-bi">{ICONS.doc}</span>Board-certified physicians</li>
-                  <li><span className="hc-bi">{ICONS.lock}</span>HIPAA-secure video</li>
+                  <li><span className="hc-bi">{ICONS.lock}</span>Secure Video Consultation</li>
                   <li><span className="hc-bi">{ICONS.home}</span>No waiting room</li>
                   <li><span className="hc-bi">{ICONS.shield}</span>LegitScript certified</li>
                 </ul>
@@ -214,7 +214,7 @@ export default function ColdFluPage() {
                       </div>
                     </div>
                     <BookButton href={s.book} cta="card" service={s.key} pulse arrow className="hc-btn-lg hc-btn-full">{s.cta}</BookButton>
-                    <p className="hc-card-foot">Secure, HIPAA-compliant booking</p>
+                    <p className="hc-card-foot">Secure Video Consultation</p>
                   </div>
                 </aside>
               </div>

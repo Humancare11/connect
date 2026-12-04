@@ -33,7 +33,6 @@ const PAGE = {
   included: [
     "Board-certified physician",
     "Prescription sent to your pharmacy, if appropriate",
-    "Doctor's note",
     "24-hour follow-up support",
     "HIPAA-secure session",
   ],
@@ -327,7 +326,7 @@ export default function UtiPage() {
                     <span className="hc-bi">{ICONS.doc}</span>Board-certified physicians
                   </li>
                   <li>
-                    <span className="hc-bi">{ICONS.lock}</span>HIPAA-secure video
+                    <span className="hc-bi">{ICONS.lock}</span>Secure Video Consultation
                   </li>
                   <li>
                     <span className="hc-bi">{ICONS.home}</span>No waiting room
@@ -373,7 +372,7 @@ export default function UtiPage() {
                     >
                       {s.cta}
                     </BookButton>
-                    <p className="hc-card-foot">Secure, HIPAA-compliant booking</p>
+                    <p className="hc-card-foot">Secure Video Consultation</p>
                   </div>
                 </aside>
               </div>

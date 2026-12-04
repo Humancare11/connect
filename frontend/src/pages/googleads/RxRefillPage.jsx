@@ -33,7 +33,6 @@ const PAGE = {
   included: [
     "Board-certified physician",
     "E-prescription to your pharmacy, if appropriate",
-    "Doctor's note",
     "Same-day consultations",
     "HIPAA-secure session",
   ],
@@ -329,7 +328,7 @@ export default function RxRefillPage() {
                     <span className="hc-bi">{ICONS.doc}</span>Board-certified physicians
                   </li>
                   <li>
-                    <span className="hc-bi">{ICONS.lock}</span>HIPAA-secure video
+                    <span className="hc-bi">{ICONS.lock}</span>Secure Video Consultation
                   </li>
                   <li>
                     <span className="hc-bi">{ICONS.home}</span>No waiting room
@@ -375,7 +374,7 @@ export default function RxRefillPage() {
                     >
                       {s.cta}
                     </BookButton>
-                    <p className="hc-card-foot">Secure, HIPAA-compliant booking</p>
+                    <p className="hc-card-foot">Secure Video Consultation</p>
                   </div>
                 </aside>
               </div>
