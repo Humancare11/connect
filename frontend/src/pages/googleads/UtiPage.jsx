@@ -28,8 +28,7 @@ const PAGE = {
       ? `Book UTI Visit – ${price}`
       : "Book UTI Visit",
   sticky: "UTI visit · one-time fee",
-  // TODO (developer): replace with this service's service-consultant link if one exists
-  book: "https://humancareconnect.co/appointment-booking",
+  book: "/category-consultant?category=general&condition=Urinary%20Tract%20Infection%20%28UTI%29",
   cardTitle: "Your UTI visit includes",
   included: [
     "Board-certified physician",

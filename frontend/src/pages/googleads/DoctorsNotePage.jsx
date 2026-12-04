@@ -28,7 +28,7 @@ const PAGE = {
       ? `Book Doctor's Note Visit – ${price}`
       : "Book Doctor's Note Visit",
   sticky: "Doctor's note visit · one-time fee",
-  book: "https://humancareconnect.co/service-consultant?service=doctor-notes-sick-notes",
+  book: "/service-consultant?service=doctor-notes-sick-notes",
   cardTitle: "Your visit includes",
   included: [
     "Board-certified physician",

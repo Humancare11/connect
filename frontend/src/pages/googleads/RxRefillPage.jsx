@@ -28,7 +28,7 @@ const PAGE = {
       ? `Book Refill Visit – ${price}`
       : "Book Refill Visit",
   sticky: "Refill visit · one-time fee",
-  book: "https://humancareconnect.co/service-consultant?service=online-prescription-refills",
+  book: "/service-consultant?service=online-prescription-refills",
   cardTitle: "Your refill visit includes",
   included: [
     "Board-certified physician",
