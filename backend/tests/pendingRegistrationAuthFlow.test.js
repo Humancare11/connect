@@ -157,14 +157,49 @@ describe("signup handlers and pending registrations", () => {
   });
 
   describe("register", () => {
-    test("a successful registration deletes the pending record", async () => {
+    test("a successful registration keeps the record, marked completed with the new account id", async () => {
       await call(sendRegisterOTP, registerForm());
       assert.ok(await findPending("asha@example.com"));
 
       const out = await call(register, registerForm({ otp: "123456" }));
       assert.equal(out.status, 201, JSON.stringify(out.body));
       assert.equal(out.body.user.email, "asha@example.com");
-      assert.equal(await PendingRegistration.countDocuments(), 0);
+
+      assert.equal(await PendingRegistration.countDocuments(), 1);
+      const doc = await findPending("asha@example.com");
+      assert.equal(doc.pendingStep, "completed");
+      assert.ok(doc.completedAt instanceof Date);
+      assert.equal(String(doc.userId), String(out.body.user._id));
+    });
+
+    test("Send OTP takes over the browser's live draft (same record, step otp)", async () => {
+      const draftId = "6f1c2d3e-4b5a-4c6d-8e7f-9a0b1c2d3e4f";
+      await PendingRegistration.create({
+        email: "asha@example.com", signupMethod: "email", pendingStep: "typing", draftId, name: "Ash",
+      });
+      const before = await findPending("asha@example.com");
+      const out = await call(sendRegisterOTP, registerForm({ draftId }));
+      assert.equal(out.status, 200);
+      assert.deepEqual(out.body, { msg: "OTP sent to your email." });
+      const doc = await findPending("asha@example.com");
+      assert.equal(String(doc._id), String(before._id), "the same record, not a new one");
+      assert.equal(doc.pendingStep, "otp");
+      assert.equal(doc.name, "Asha Rao");
+      assert.equal(await PendingRegistration.countDocuments(), 1);
+    });
+
+    test("an account created after the admin deleted the earlier one is completed again", async () => {
+      await call(sendRegisterOTP, registerForm());
+      const first = await call(register, registerForm({ otp: "123456" }));
+      await User.deleteMany({}); // the admin deleted the account
+      await call(sendRegisterOTP, registerForm({ name: "Asha Again" }));
+      assert.equal((await findPending("asha@example.com")).pendingStep, "otp");
+      const second = await call(register, registerForm({ otp: "123456", name: "Asha Again" }));
+      assert.equal(second.status, 201);
+      const doc = await findPending("asha@example.com");
+      assert.equal(doc.pendingStep, "completed");
+      assert.equal(String(doc.userId), String(second.body.user._id));
+      assert.notEqual(String(doc.userId), String(first.body.user._id));
     });
 
     test("a wrong OTP leaves the pending record in place", async () => {
@@ -175,17 +210,17 @@ describe("signup handlers and pending registrations", () => {
       assert.ok(await findPending("asha@example.com"));
     });
 
-    test("a failure deleting the pending record never fails the registration", async () => {
+    test("a failure marking the record completed never fails the registration", async () => {
       await call(sendRegisterOTP, registerForm());
-      const original = PendingRegistration.deleteOne;
+      const original = PendingRegistration.updateOne;
       const originalError = console.error;
-      PendingRegistration.deleteOne = async () => { throw new Error("db down"); };
+      PendingRegistration.updateOne = async () => { throw new Error("db down"); };
       console.error = () => {};
       try {
         const out = await call(register, registerForm({ otp: "123456" }));
         assert.equal(out.status, 201);
       } finally {
-        PendingRegistration.deleteOne = original;
+        PendingRegistration.updateOne = original;
         console.error = originalError;
       }
     });
@@ -225,7 +260,7 @@ describe("signup handlers and pending registrations", () => {
       assert.equal((await findPending("gita@example.com")).name, "Gita Email");
     });
 
-    test("completing the profile creates the account and deletes the pending record", async () => {
+    test("completing the profile creates the account and marks the record completed", async () => {
       await call(googleAuthUser, { accessToken: "tok" });
       const out = await call(googleAuthUser, {
         accessToken: "tok",
@@ -237,7 +272,12 @@ describe("signup handlers and pending registrations", () => {
       });
       assert.equal(out.status, 201, JSON.stringify(out.body));
       assert.equal(out.body.msg, "Registration successful.");
-      assert.equal(await PendingRegistration.countDocuments(), 0);
+      assert.equal(await PendingRegistration.countDocuments(), 1);
+      const doc = await findPending("gita@example.com");
+      assert.equal(doc.signupMethod, "google");
+      assert.equal(doc.pendingStep, "completed");
+      assert.ok(doc.completedAt instanceof Date);
+      assert.equal(String(doc.userId), String(out.body.user._id));
     });
 
     test("an existing user signing in with Google creates no pending record", async () => {

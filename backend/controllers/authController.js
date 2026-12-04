@@ -168,12 +168,14 @@ const sendRegisterOTP = async (req, res) => {
 
     // Admin "Incomplete Profiles": keep what was entered until the OTP is verified. Best-effort
     // (never throws). An invalid location is simply not kept; it never fails this request.
-    const { country, state, city } = req.body;
+    // draftId: the browser's live draft of this form (validated in the helper), taken over here.
+    const { country, state, city, draftId } = req.body;
     const pendingLocation = buildLocationUpdate({ country, state, city }, { country: "", state: "", city: "" });
     await pendingRegistration.savePendingEmailRegistration(req, {
       email: clean,
       name,
       mobile: mobileValue,
+      draftId,
       ...(pendingLocation.error ? {} : pendingLocation.set),
     });
 
@@ -233,8 +235,8 @@ const register = async (req, res) => {
       signupMethod: "email",
       ...detectRegistrationClient(req),
     });
-    // The signup is complete: it no longer belongs on Incomplete Profiles. Best-effort.
-    await pendingRegistration.clearPendingRegistration(clean);
+    // The signup is complete: its Incomplete Profiles record is kept, marked completed. Best-effort.
+    await pendingRegistration.markPendingRegistrationCompleted(clean, user._id);
     await rememberPassword({ userId: user._id, userType: "user", passwordHash: hashed });
 
     await recordConsent(req, user);
@@ -968,8 +970,8 @@ const googleAuthUser = async (req, res) => {
       signupMethod: "google",
       ...detectRegistrationClient(req),
     });
-    // The signup is complete: it no longer belongs on Incomplete Profiles. Best-effort.
-    await pendingRegistration.clearPendingRegistration(email);
+    // The signup is complete: its Incomplete Profiles record is kept, marked completed. Best-effort.
+    await pendingRegistration.markPendingRegistrationCompleted(email, user._id);
     await recordConsent(req, user);
     if (location.skipped) {
       await recordActivity(req, {

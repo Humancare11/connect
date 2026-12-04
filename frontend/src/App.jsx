@@ -23,7 +23,6 @@ import {
   useSyncExternalStore,
 } from "react";
 import "./App.css";
-
 import Header from "./components/Header";
 import Footer from "./components/Footer";
 import CallErrorBoundary from "./components/CallErrorBoundary";
@@ -35,6 +34,12 @@ import { TextWidget } from "@livechat/widget-react";
 import LiveChatTracker from "./features/livechat/LiveChatTracker";
 import LiveChatWidgetLoader from "./features/livechat/LiveChatWidgetLoader";
 import { isTrackablePath as isPublicPagePath } from "./features/livechat/useVisitorTracker";
+
+import UtiPage from "./pages/googleads/UtiPage";
+import ColdFluPage from "./pages/googleads/ColdFluPage";
+import DoctorsNotePage from "./pages/googleads/DoctorsNotePage";
+import RxRefillPage from "./pages/googleads/RxRefillPage";
+
 
 const CookieBanner = lazy(() => import("./components/CookieBanner"));
 
@@ -3402,6 +3407,12 @@ export function AppLayout() {
                   path="/telehealth-for-hypertension"
                   element={<TelehealthforHypertension />}
                 />
+
+
+                <Route path="/uti-treatment-online" element={<UtiPage />} />
+<Route path="/cold-flu-treatment-online" element={<ColdFluPage />} />
+<Route path="/doctors-note-online" element={<DoctorsNotePage />} />
+<Route path="/prescription-refill-online" element={<RxRefillPage />} />
                 {/* PRIVACY  */}
                 {/* <Route path="/privacy-concerns" element={<PrivacyConcerns />} /> */}
                 {/* demo */}

@@ -3,6 +3,7 @@ const router = express.Router();
 const { getClientIp } = require("../utils/clientIp");
 const { resolveRequestCurrency } = require("../utils/currencyConfig");
 const { lookupLocation } = require("../utils/geoIp");
+const { Country } = require("country-state-city");
 
 // Tiny in-memory per-IP limiter: this is a public endpoint that may touch the
 // database and the GeoIP file, so it is capped per IP. The site asks once per visitor session (the browser remembers the answer), but a
@@ -47,6 +48,23 @@ router.get("/currency", limiter, async (req, res) => {
     // The browser retries (with backoff) and keeps showing a skeleton meanwhile.
     res.status(503).set("Retry-After", "2").json({ msg: "Could not work out your currency right now. Please try again shortly." });
   }
+});
+
+// GET /api/geo/country - public. The visitor's country from the request IP (offline GeoIP), used only to preselect the
+// Country and phone code on the register / Google complete-profile forms. Nothing is stored or logged; an unknown or
+// private IP, a missing GeoIP file or any failure answers "" and the form keeps its own default. Never cached.
+//   -> { country: "US" | "" }
+router.get("/country", limiter, async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  let country = "";
+  try {
+    const location = await lookupLocation(getClientIp(req));
+    const name = location?.country || "";
+    if (name) country = Country.getAllCountries().find((c) => c.name === name)?.isoCode || "";
+  } catch {
+    country = "";
+  }
+  res.json({ country });
 });
 
 module.exports = router;
