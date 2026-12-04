@@ -2993,6 +2993,11 @@ io.on("connection", (socket) => {
           break;
         }
       }
+      // Every successful join is answered with "direct-room-joined": the web
+      // client holds all signaling until it arrives (utils/signalingGate.js),
+      // so a join answered with nothing would leave the call unable to start.
+      const { isInitiator: recoveredIsInitiator } = getDirectRoomRole(roomId, guestId);
+      socket.emit("direct-room-joined", { roomId, isInitiator: recoveredIsInitiator, resumedCall: true });
       if (recoveredPeerName) {
         socket.emit("direct-peer-joined", { name: recoveredPeerName, resumedCall: true });
       }
