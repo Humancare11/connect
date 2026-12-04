@@ -49,7 +49,11 @@ export const NOINDEX_EXACT = [
   "/category-consultant",
   "/service-consultant",
   "/profile",
-  "/ask-a-question"
+  "/ask-a-question",
+  "/uti-treatment-online",
+  "/cold-flu-treatment-online",
+  "/doctors-note-online",
+  "/prescription-refill-online"
 ];
 
 export const SEO_ROUTES = {
@@ -142,6 +146,7 @@ export const SEO_ROUTES = {
   "/chronic-care/pulmonology/sleep-apnea-screening": {"title":"Sleep Apnea Treatment Online | Virtual Sleep Health Consultation","description":"Consult a licensed provider online for sleep apnea, loud snoring, interrupted breathing, daytime fatigue, and personalized sleep health guidance.","lastmod":"2026-08-24"},
   "/chronic-kidney-disease": {"title":"Chronic Kidney Disease Management | Long-Term Kidney Health Support","description":"Protect your kidney health with ongoing symptom monitoring, lifestyle guidance, and personalized support for chronic kidney disease and long-term care needs.","lastmod":"2026-08-24"},
   "/chronic-medication-management": {"title":"Chronic Medication Management Online | Medication Review & Refills","description":"Keep long-term medications on track with online medication reviews, refills and adherence support from licensed providers through Humancare Connect.","lastmod":"2026-09-28"},
+  "/cold-flu-treatment-online": {"robots":"noindex,nofollow"},
   "/conditions": {"title":"Consult a Doctor Online for Symptoms | Virtual Healthcare | Humancare Connect","description":"Consult a doctor online about your symptoms with Humancare Connect. Get expert medical advice and treatment guidance through secure virtual healthcare visits.","lastmod":"2026-08-08"},
   "/conditions-treated-through-telemedicine": {"title":"How to Choose the Best Telemedicine Provider: 10 Key Factors","description":"Learn how to choose the best telemedicine provider by evaluating doctor qualifications, specialties, security, technology, patient support, and more.","lastmod":"2026-09-02"},
   "/contact-dermatitis": {"title":"Contact Dermatitis Treatment Online | Telemedicine Services","description":"Get expert contact dermatitis treatment online with trusted telemedicine services. Book an online doctor appointment, connect with a licensed provider.","lastmod":"2026-08-24"},
@@ -165,6 +170,7 @@ export const SEO_ROUTES = {
   "/doctor-dashboard/settings": {"robots":"noindex,nofollow"},
   "/doctor-login": {"robots":"noindex,nofollow","title":"Doctor Login | Humancare Connect"},
   "/doctors-note": {"title":"Doctor's Note Online | Telemedicine Medical Documentation","description":"Get a doctor's note online through trusted telemedicine. Connect with a licensed provider and receive medical documentation when clinically appropriate.","lastmod":"2026-08-24"},
+  "/doctors-note-online": {"robots":"noindex,nofollow"},
   "/emergency-contraception-guidance": {"title":"Emergency Contraception Online | Fast & Confidential Care","description":"Need emergency contraception advice? Connect with a licensed provider online for confidential guidance, birth control support, treatment recommendations.","lastmod":"2026-08-24"},
   "/emergency-teleconsultation-abroad": {"title":"Emergency Teleconsultation Abroad | Online Travel Medical Care","description":"Get urgent medical support while traveling abroad. Connect with a licensed provider online for emergency teleconsultation, travel health advice.","lastmod":"2026-08-24"},
   "/employee-dashboard": {"robots":"noindex,nofollow"},
@@ -302,6 +308,7 @@ export const SEO_ROUTES = {
   "/postpartum-concerns": {"title":"Postpartum Care Online | Recovery & Postnatal Health Support","description":"Get expert postpartum care online. Connect with a licensed provider for recovery after childbirth, breastfeeding support, mood changes, healing concerns.","lastmod":"2026-08-24"},
   "/pregnancy-related-questions": {"title":"Pregnancy Questions Online | Expert Pregnancy Guidance & Support","description":"Get trusted answers to pregnancy-related questions online. Connect with a licensed provider for pregnancy symptoms, nutrition, medication safety, prenatal care.","lastmod":"2026-08-24"},
   "/premature-ejaculation": {"title":"Premature Ejaculation Treatment Online | Men's Sexual Health Care","description":"Get discreet online treatment for premature ejaculation. Connect with a licensed provider for early ejaculation, sexual performance concerns.","lastmod":"2026-08-24"},
+  "/prescription-refill-online": {"robots":"noindex,nofollow"},
   "/primary-care-provider": {"title":"Primary Care Doctor Online (PCP) | Same Day Virtual Care | Humancare Connect","description":"Connect with a licensed Primary Care Doctor online for preventive care, sick visits, prescription refills, chronic condition management, lab orders.","lastmod":"2026-08-19"},
   "/privacy-policy": {"title":"Privacy Policy | Humancare Connect","description":"Read how Humancare Connect collects, uses, stores and protects your personal and health information when you use our telemedicine services and website.","lastmod":"2026-09-26","global":true,"schema":["WebPage"]},
   "/profile": {"robots":"noindex,nofollow"},
@@ -382,6 +389,7 @@ export const SEO_ROUTES = {
   "/user/profile-settings": {"robots":"noindex,nofollow"},
   "/user/raise-ticket": {"robots":"noindex,nofollow"},
   "/uti-symptoms-causes-treatment-&-when-to-see-a-doctor": {"title":"UTI Symptoms, Causes, Treatment & When to See a Doctor","description":"Learn about UTI symptoms, causes, treatment, antibiotics for UTIs, prevention, and when to see a doctor. Get expert online care with Humancare Connect.","lastmod":"2026-09-02"},
+  "/uti-treatment-online": {"robots":"noindex,nofollow"},
   "/vomiting": {"title":"Vomiting Treatment Online | Nausea & Digestive Care","description":"Get fast care for vomiting symptoms, nausea, dehydration, and stomach discomfort. Connect with an online provider for treatment guidance and recovery support.","lastmod":"2026-08-24"},
   "/vomiting-diarrhea-children": {"title":"Vomiting and Diarrhea in Children | Pediatric Care Online","description":"Get trusted pediatric care for vomiting and diarrhea in children. Connect with an online provider for symptom evaluation, hydration guidance.","lastmod":"2026-08-24"},
   "/weight-and-nutrition": {"title":"Online Weight & Nutrition Care | Virtual Diet & Wellness Consultation | Humancare Connect","description":"Access online weight and nutrition care with trusted healthcare professionals. Get virtual consultations for weight management, healthy eating.","lastmod":"2026-10-01"},

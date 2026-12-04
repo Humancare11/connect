@@ -178,6 +178,121 @@ describe("admin incomplete profiles API", () => {
     });
   });
 
+  describe("typing and completed steps", () => {
+    test("the step filter accepts typing and completed; the default shows every step", async () => {
+      await seed([
+        { pendingStep: "typing" },
+        { pendingStep: "otp" },
+        { signupMethod: "google", pendingStep: "profile" },
+        { pendingStep: "completed", completedAt: new Date(BASE + 5 * DAY) },
+        { signupMethod: "google", pendingStep: "completed", completedAt: new Date(BASE + 6 * DAY) },
+      ]);
+      assert.equal((await call(listIncompleteProfiles)).body.total, 5);
+      assert.equal((await call(listIncompleteProfiles, { query: { step: "typing" } })).body.total, 1);
+      assert.equal((await call(listIncompleteProfiles, { query: { step: "completed" } })).body.total, 2);
+      assert.equal((await call(listIncompleteProfiles, { query: { step: "completed", method: "google" } })).body.total, 1);
+    });
+
+    test("completed rows carry the tag fields, completedAt and userId, and are verified for both methods", async () => {
+      const completedAt = new Date(BASE + 9 * DAY);
+      const userId = new mongoose.Types.ObjectId();
+      await seed([
+        { email: "e@example.com", signupMethod: "email", pendingStep: "completed", completedAt, userId },
+        { email: "g@example.com", signupMethod: "google", pendingStep: "completed", completedAt, userId },
+        { email: "t@example.com", signupMethod: "email", pendingStep: "typing" },
+      ]);
+      // The accounts exist, as they would for completed signups.
+      await User.create([
+        { name: "E", email: "e@example.com", password: "x", role: "user" },
+        { name: "G", email: "g@example.com", password: "x", role: "user" },
+      ]);
+      const rows = Object.fromEntries((await call(listIncompleteProfiles)).body.rows.map((r) => [r.email, r]));
+      for (const email of ["e@example.com", "g@example.com"]) {
+        assert.equal(rows[email].completed, true);
+        assert.equal(rows[email].pendingStep, "completed");
+        assert.equal(rows[email].emailVerified, true, "no Unverified badge on a completed row");
+        assert.equal(new Date(rows[email].completedAt).getTime(), completedAt.getTime());
+        assert.equal(rows[email].userId, String(userId));
+        assert.equal(rows[email].alreadyRegistered, false, "Completed replaces Already registered");
+      }
+      assert.equal(rows["t@example.com"].completed, false);
+      assert.equal(rows["t@example.com"].emailVerified, false);
+      assert.equal(rows["t@example.com"].completedAt, null);
+      assert.ok(rows["t@example.com"].updatedAt, "typing rows show when they were last updated");
+    });
+
+    test("completed rows can be deleted, singly and in bulk", async () => {
+      const docs = await seed([
+        { pendingStep: "completed", completedAt: new Date() },
+        { pendingStep: "completed", completedAt: new Date() },
+        { pendingStep: "completed", completedAt: new Date() },
+      ]);
+      assert.equal((await call(deleteIncompleteProfile, { params: { id: String(docs[0]._id) } })).status, 200);
+      const bulk = await call(bulkDeleteIncompleteProfiles, { body: { ids: [String(docs[1]._id), String(docs[2]._id)] } });
+      assert.equal(bulk.body.deletedCount, 2);
+      assert.equal(await PendingRegistration.countDocuments(), 0);
+    });
+  });
+
+  describe("cost of one poll", () => {
+    const { _internals: { buildFilter, SORTS } } = require("../controllers/incompleteProfilesController");
+
+    const stagesOf = (plan, out = []) => {
+      if (!plan || typeof plan !== "object") return out;
+      if (plan.stage) out.push(plan.stage);
+      for (const key of ["inputStage", "queryPlan"]) stagesOf(plan[key], out);
+      for (const child of plan.inputStages || []) stagesOf(child, out);
+      return out;
+    };
+
+    test("every sort the page offers is read from an index (no in-memory sort), with and without filters", async () => {
+      await seed(Array.from({ length: 30 }, (_, i) => ({
+        pendingStep: ["typing", "otp", "profile", "completed"][i % 4],
+        signupMethod: i % 2 ? "google" : "email",
+      })));
+      const queries = [{}, { step: "typing" }, { method: "google" }, { step: "otp", method: "email" },
+        { from: "2026-11-05", to: "2026-11-20" }, { q: "user 1" }];
+      for (const query of queries) {
+        for (const [name, sort] of Object.entries(SORTS)) {
+          const explained = await PendingRegistration.find(buildFilter(query)).sort(sort).skip(0).limit(20).explain("queryPlanner");
+          const stages = stagesOf(explained.queryPlanner.winningPlan);
+          assert.ok(stages.includes("IXSCAN"), `${JSON.stringify(query)} ${name}: ${stages}`);
+          assert.ok(!stages.includes("SORT"), `${JSON.stringify(query)} ${name}: in-memory sort (${stages})`);
+          assert.ok(!stages.includes("COLLSCAN"), `${JSON.stringify(query)} ${name}: collection scan (${stages})`);
+        }
+      }
+    });
+
+    test("an unfiltered poll runs only the page query and a metadata count; the account check is skipped when every row is completed", async () => {
+      await seed([
+        { pendingStep: "completed", completedAt: new Date() },
+        { pendingStep: "completed", completedAt: new Date() },
+      ]);
+      const ops = [];
+      mongoose.set("debug", (collection, method) => ops.push(`${collection}.${method}`));
+      try {
+        const out = await call(listIncompleteProfiles);
+        assert.equal(out.body.total, 2);
+      } finally {
+        mongoose.set("debug", false);
+      }
+      assert.deepEqual(ops.sort(), ["pendingregistrations.estimatedDocumentCount", "pendingregistrations.find"]);
+    });
+
+    test("a filtered poll counts with the same filter, and checks accounts once for the page's open rows", async () => {
+      await seed([{ pendingStep: "otp" }, { pendingStep: "otp" }, { pendingStep: "typing" }]);
+      const ops = [];
+      mongoose.set("debug", (collection, method) => ops.push(`${collection}.${method}`));
+      try {
+        const out = await call(listIncompleteProfiles, { query: { step: "otp" } });
+        assert.equal(out.body.total, 2);
+      } finally {
+        mongoose.set("debug", false);
+      }
+      assert.deepEqual(ops.sort(), ["pendingregistrations.countDocuments", "pendingregistrations.find", "users.find"]);
+    });
+  });
+
   describe("get one", () => {
     test("returns the row and logs the view", async () => {
       const [doc] = await seed([{ email: "one@example.com", name: "One" }]);

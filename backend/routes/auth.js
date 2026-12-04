@@ -12,6 +12,7 @@ const {
   requestAccountDeletion, cancelAccountDeletion,
 } = require("../controllers/authController");
 
+const { registerDraft } = require("../controllers/registerDraftController");
 const requireMinAppVersion                                              = require("../middleware/requireMinAppVersion");
 const authMiddleware                                                    = require("../middleware/authMiddleware");
 const { verifyUserToken, verifyAdminToken, verifyEmployeeAdminToken, verifyPartnerToken } = require("../middleware/verifyToken");
@@ -20,11 +21,14 @@ const {
   loginLimiter,
   otpRequestLimiter,
   otpVerifyLimiter,
+  registerDraftLimiter,
 } = require("../middleware/rateLimiters");
 
 // ── User auth ─────────────────────────────────────────────────────────────────
 router.post("/send-register-otp", requireMinAppVersion, otpRequestLimiter, sendRegisterOTP);
 router.post("/register",          requireMinAppVersion, otpVerifyLimiter, registrationLimiter, register);
+// Live draft of the register form for admin Incomplete Profiles. Public, best-effort, always 204.
+router.post("/register-draft",    registerDraftLimiter, registerDraft);
 router.post("/login",             loginLimiter, login);
 router.post("/refresh",           refresh);
 router.post("/logout",            logout);

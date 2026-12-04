@@ -53,6 +53,9 @@ export default function CategoryAppointmentConfirm() {
   const displayTime = time || (isNextAvailability ? NEXT_AVAILABILITY_LABEL : "");
   const [date, setDate] = useState(pending?.formData?.date || "");
   const [stage, setStage] = useState("form"); // form | details | payment | confirming | success
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [stage]);
   const [reports, setReports] = useState([]);
   const [uploading, setUploading] = useState(false);
   const [dragOver, setDragOver] = useState(false);
