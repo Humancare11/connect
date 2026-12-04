@@ -298,6 +298,8 @@ export default function ManageDoctors() {
         email.toLowerCase().includes(q) ||
         doctorNumericId === q;
       if (!matchSearch) return false;
+      // A typed search looks across every tab; the tabs apply only when the box is empty.
+      if (q) return true;
 
       const status = getProgress(row).status;
       const requestType = getRequestType(row);
@@ -363,6 +365,12 @@ export default function ManageDoctors() {
         </div>
 
         <DoctorFilters {...doctorFilters} />
+
+        {search.trim() && (
+          <p className="adp-sub" role="status" style={{ padding: "10px 22px 0" }}>
+            Showing search results from all tabs
+          </p>
+        )}
 
         {loading ? (
           <div className="adp-loading">
