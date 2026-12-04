@@ -28,8 +28,7 @@ const PAGE = {
       ? `Book Cold & Flu Visit – ${price}`
       : "Book Cold & Flu Visit",
   sticky: "Cold & flu visit · one-time fee",
-  // TODO (developer): replace with the Cold & Flu service-consultant link if one exists
-  book: "https://humancareconnect.co/appointment-booking",
+  book: "/category-consultant?category=general&condition=Cold%20%26%20Flu",
   cardTitle: "Your cold & flu visit includes",
   included: ["Board-certified physician", "Prescription sent to your pharmacy, if appropriate", "Doctor's note included", "24-hour follow-up support", "HIPAA-secure session"],
   introH: "Online urgent care for cold and flu",
