@@ -22,6 +22,7 @@ import { buildCallStatsSample } from "../utils/callStatsSample";
 import { flagEnabled } from "../utils/featureFlags";
 import AudioOnlyOffer from "../components/AudioOnlyOffer";
 import { isAdaptiveVideoEnabled } from "../utils/adaptiveVideo";
+import { directWaitingView } from "../utils/directCallStatus";
 import { useAdaptiveVideo } from "../utils/useAdaptiveVideo";
 import PreCallCheck from "../components/PreCallCheck";
 import { usePrecallCheck } from "../utils/usePrecallCheck";
@@ -620,6 +621,9 @@ export default function DirectVideoCall() {
   const beingMonitoredRef = useRef(false);
   const [peerLeftNotice, setPeerLeftNotice] = useState(false);
   const [peerName, setPeerName] = useState("");
+  // Whether the other person is in the room. Display only (see directCallStatus.js):
+  // nothing but the waiting text and the peer's label reads it.
+  const [peerPresent, setPeerPresent] = useState(false);
   // Guards an accidental exit (mobile back-swipe / gesture, tab close) from
   // silently dropping the call — the user has to confirm.
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
@@ -1769,6 +1773,7 @@ export default function DirectVideoCall() {
     pendingRemoteOfferRef.current = null;
     pendingCandidatesRef.current = [];
     peerPresentRef.current = false;
+    setPeerPresent(false);
     // Invalidate any in-flight setupPeerConnection run.
     pcSetupGenerationRef.current += 1;
     localMediaPromiseRef.current = null;
@@ -2618,6 +2623,7 @@ export default function DirectVideoCall() {
         clearWaitingForOldPeer();
       }
       peerPresentRef.current = true;
+      setPeerPresent(true);
       setPeerLeftNotice(false);
       setPeerName(name || "");
       // The peer's mic/camera state before this (re)join is unknown until
@@ -2813,6 +2819,7 @@ export default function DirectVideoCall() {
       // ICE-restart offers / restart-requests into an empty room and raising
       // a "Reconnecting…" banner over a call that's really just waiting.
       peerPresentRef.current = false;
+      setPeerPresent(false);
       setPeerLeftNotice(true);
       setPeerName("");
       setCallStatus("waiting");
@@ -3168,6 +3175,7 @@ export default function DirectVideoCall() {
       }
       hasConnectedOnceRef.current = true;
       peerPresentRef.current = true;
+      setPeerPresent(true);
       // The "resuming an earlier session" story ends once we're connected —
       // any later peer-join is a fresh negotiation and should read as such.
       resumedSessionRef.current = false;
@@ -4752,10 +4760,9 @@ export default function DirectVideoCall() {
     );
   }
 
-  const waitingForPeer = callStatus === "waiting";
-  const connecting = callStatus === "connecting";
-  const reconnecting = callStatus === "reconnecting";
   const connected = callStatus === "connected";
+  // The words shown while not connected: only waiting when nobody else is in the room.
+  const waitingView = directWaitingView({ callStatus, peerPresent, hasPin, role, peerName });
 
   const pipStyle =
     pipPos.x !== null
@@ -4807,7 +4814,7 @@ export default function DirectVideoCall() {
           </span>
           <div className="hc-vc__meta-party-text">
             <span className="hc-vc__infobar-label">Participant</span>
-            <span className="hc-vc__infobar-name">{peerName || "Guest"}</span>
+            <span className="hc-vc__infobar-name">{waitingView.peerLabel}</span>
           </div>
           {connected && (peerMicOff || peerCamOff) && (
             <div className="hc-vc__peer-media-badges">
@@ -4906,16 +4913,8 @@ export default function DirectVideoCall() {
                     </span>
                   </div>
                 </div>
-                <p className="hc-vc__waiting-title">
-                  {waitingForPeer && "Waiting for the other participant to join..."}
-                  {connecting && `Connecting${peerName ? ` to ${peerName}` : ""}...`}
-                  {reconnecting && "Reconnecting..."}
-                </p>
-                <p className="hc-vc__waiting-sub">
-                  {waitingForPeer && "Share the meeting link with the other person to begin."}
-                  {connecting && "Both participants are ready. Video starting soon."}
-                  {reconnecting && "Restoring your connection to the call."}
-                </p>
+                <p className="hc-vc__waiting-title">{waitingView.title}</p>
+                <p className="hc-vc__waiting-sub">{waitingView.sub}</p>
               </div>
             )}
 

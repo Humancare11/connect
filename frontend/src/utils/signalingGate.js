@@ -9,8 +9,9 @@ export const SIGNAL_TTL_MS = 60_000;
 export const MAX_QUEUED_CANDIDATES = 100;
 // Offers and restart requests go stale quickly: after this they are dropped, not sent.
 export const SHORT_SIGNAL_TTL_MS = 10_000;
-// How long to wait for a join to be confirmed before sending it again, and
-// then before sending anyway (a server without the acknowledgement).
+// How long to wait for a join to be confirmed before asking again on the same
+// socket; after a second wait the page takes one fresh socket, then stops and
+// offers Retry. Nothing is ever sent without a confirmation.
 export const JOIN_CONFIRM_TIMEOUT_MS = 8000;
 
 // Signaling the server refuses from a socket that is not in the room.

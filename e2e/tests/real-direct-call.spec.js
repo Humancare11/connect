@@ -129,6 +129,11 @@ scenario("0b doctor alone for 60 s", async ({ mk, notes }) => {
   notes.push(`join asked ${doctor.seen("join-direct-room", "out").length}x`);
   for (const s of samples) notes.push(s);
   expect(joined.length, "direct-room-joined never arrived").toBeGreaterThan(0);
+  // A doctor alone is only waiting, for the patient: no "ready", no "Reconnecting", no "Guest".
+  for (const sample of samples) {
+    expect(sample, "a lone doctor must be told it is waiting").toContain('title="Waiting for the patient to join..."');
+    expect(sample).toContain('label="Waiting for the patient"');
+  }
 });
 
 // ── 0c. The doctor alone refreshes (a "resumed" join with nobody else there) ──
@@ -145,6 +150,9 @@ scenario("0c doctor alone, then refreshes, waits 30 s", async ({ mk, notes }) =>
   notes.push(`screen after 30 s alone: title="${s.title}" sub="${s.sub.slice(0, 45)}" label="${s.label}"`);
   const hypothesisA = /Reconnecting/.test(s.title) && joined.includes(true);
   notes.push(`hypothesis A (alone, rejoined with the same session -> "Reconnecting"): ${hypothesisA ? "CONFIRMED" : "not seen"}`);
+  expect(joined.includes(true), "the refresh should be a resumed join").toBe(true);
+  expect(s.title, "a resumed but lone doctor must be told it is waiting").toBe("Waiting for the patient to join...");
+  expect(s.label).toBe("Waiting for the patient");
 });
 
 // ── 0. Redirect probe: does the PIN session survive .co -> .in ───────────────
