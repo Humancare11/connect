@@ -295,6 +295,7 @@ for (const [tag, doctorUrl, patientUrl] of [
 // role is held again by the new browser (it did on UAT/production: label "Guest").
 scenario("7 doctor reopens in a NEW browser within 30 s: patient must not be told 'left'", async ({ mk, notes }) => {
   const { doctor, patient } = await startCall(mk, notes);
+  await sleep(11_000); // the server refuses a second takeover within 10 s (the doctor's own join may have been one)
   await doctor.close(); // like closing the window: the socket just drops
   const doctor2 = await mk("doctor-new-browser");
   await doctor2.joinWithPin(env.urlIn, env.doctorPin);
