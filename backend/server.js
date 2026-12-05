@@ -1674,6 +1674,17 @@ function roleDisplayName(role) {
 // replaced here by two fixed, named slots whose ownership is decided by a
 // signed session token, not join order. See utils/directSessionToken.js
 // and the doctorSession/patientSession fields on DirectVideoRoom.
+// A different guest id has taken over a PIN role (a new browser or device). The
+// guest that held it before is not who the other side is waiting for any more,
+// so its leave timer and its "socket down" state must not outlive it: left alone,
+// the timer tells the other side "participant left" 30 s later although the role
+// is held again. Only called once the new holder has really joined.
+function releaseReplacedRoleHolder(roomId, room, oldGuestId, newGuestId, socket) {
+  if (!oldGuestId || oldGuestId === newGuestId) return;
+  directLeaveTimers.cancel(directLeaveKey(roomId, oldGuestId));
+  if (directPresenceDown.clearDown(roomId, oldGuestId)) socket.to(room).emit("direct-peer-socket-up");
+}
+
 async function handlePinRoomJoin(socket, roomDoc, { roomId, guestId, sessionToken, tabId: rawTabId }) {
   const decoded = sessionToken ? verifySessionToken(sessionToken) : null;
   if (!decoded || String(decoded.roomId) !== String(roomId) || (decoded.role !== "doctor" && decoded.role !== "patient")) {
@@ -1722,6 +1733,11 @@ async function handlePinRoomJoin(socket, roomDoc, { roomId, guestId, sessionToke
   // already held the slot before — i.e. this isn't the first join-direct-
   // room call right after verify-direct-pin created it.
   const resumedCall = current?.sessionId === sessionId;
+
+  // Whoever held this role before (directly, or before a takeover that has just
+  // handed it to this guest) no longer does.
+  const previousGuestId = current?.guestId && current.guestId !== guestId ? current.guestId : current?.previousGuestId;
+  releaseReplacedRoleHolder(roomId, room, previousGuestId, guestId, socket);
 
   slots[role] = { guestId, socketId: socket.id, sessionId, tabId, lastTakeoverAt: current?.lastTakeoverAt || 0 };
   directRoomSockets.set(socket.id, { roomId, guestId, name: roleDisplayName(role), role });
@@ -2880,7 +2896,11 @@ io.on("connection", (socket) => {
       socket.emit("direct-pin-error", { code: "server_error", msg: "Could not verify this meeting. Please try again." });
       return;
     }
-    slots[role] = { guestId, socketId: null, sessionId, lastTakeoverAt: Date.now() };
+    // The old holder's leave timer keeps running until the new device has really
+    // joined (if it never does, the other side must still hear that they left);
+    // the join then releases it (releaseReplacedRoleHolder).
+    const previousGuestId = current?.guestId && current.guestId !== guestId ? current.guestId : current?.previousGuestId;
+    slots[role] = { guestId, socketId: null, sessionId, lastTakeoverAt: Date.now(), ...(previousGuestId ? { previousGuestId } : {}) };
 
     logDirectRoom("session_taken_over", { roomId, guestId, socketId: socket.id, role });
     socket.emit("direct-pin-ok", { role, sessionToken: signSessionToken({ roomId, role, sessionId }) });
@@ -3474,6 +3494,16 @@ io.on("connection", (socket) => {
 
     directRoomSockets.delete(socket.id);
 
+    // This guest no longer holds its PIN role (another device or browser took it
+    // over): nobody is waiting for it, so no "socket down", no leave timer.
+    if (meta.role) {
+      const holder = directPinRoomSlots.get(roomId)?.[meta.role];
+      if (holder && holder.guestId !== guestId) {
+        logDirectRoom("disconnected", { roomId, guestId, socketId: socket.id, role: meta.role, disconnect_reason: "role_replaced", socketIoReason: reason });
+        return;
+      }
+    }
+
     // Immediate, pre-grace-period signal — see appointmentSocketDown's
     // "disconnect" handler above for the same idea applied to appointment
     // rooms. Resolved by direct-peer-socket-up on rejoin (handlePinRoomJoin
@@ -3542,7 +3572,14 @@ io.on("connection", (socket) => {
 
       directPresenceDown.clearDown(roomId, guestId);
 
-      if (!sameGuestStillInRoom) {
+      // A PIN role that a live socket of ANOTHER guest holds again is not empty:
+      // the other side is still talking to someone.
+      const pinHolder = meta.role ? directPinRoomSlots.get(roomId)?.[meta.role] : null;
+      const roleHeldElsewhere = Boolean(
+        pinHolder && pinHolder.guestId !== guestId && pinHolder.socketId && io.sockets.sockets.has(pinHolder.socketId),
+      );
+
+      if (!sameGuestStillInRoom && !roleHeldElsewhere) {
         io.to(room).emit("direct-participant-left", { reason: LEFT_REASONS.GRACE_EXPIRED });
         const remaining = io.sockets.adapter.rooms.get(room);
         if (!remaining || remaining.size === 0) scheduleDirectRoomRolesCleanup(roomId);
