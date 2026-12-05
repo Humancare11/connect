@@ -310,6 +310,11 @@ export async function liveMediaTracks(page) {
   });
 }
 
+// The pre-call camera/mic gate: take its big "join anyway" button.
+export async function passGate(page) {
+  await page.getByTestId("gate-continue").click({ timeout: 20_000 });
+}
+
 export { newParty, overrideGetUserMedia, setGumMode, jsHeapUsed };
 
 // ── Fixture: a doctor + a patient, each in its own context ─────────────────

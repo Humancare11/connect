@@ -40,6 +40,10 @@ import {
 } from "../utils/keepLiveCall";
 import { probeSocketAlive } from "../utils/socketLiveness";
 import { createNetworkRecovery, fastReconnectEnabled } from "../utils/networkRecovery";
+import { mediaProblems, recordDeviceErrors } from "../utils/mediaErrors";
+import MediaGate from "../components/MediaGate";
+import { gateChecks, gateChoice, gateReasons } from "../utils/mediaGate";
+import { useGateReport } from "../utils/useGateReport";
 import {
   DIRECT_NOT_IN_ROOM_EVENTS,
   JOIN_CONFIRM_TIMEOUT_MS,
@@ -136,6 +140,8 @@ async function getCallMediaStream() {
     } catch (secondErr) {
       const partialStream = new MediaStream();
       let lastErr = secondErr;
+      let videoError = null;
+      let audioError = null;
       try {
         const videoOnly = await navigator.mediaDevices.getUserMedia({
           audio: false,
@@ -144,6 +150,7 @@ async function getCallMediaStream() {
         videoOnly.getTracks().forEach((track) => partialStream.addTrack(track));
       } catch (videoErr) {
         lastErr = videoErr;
+        videoError = videoErr;
       }
       try {
         const audioOnly = await navigator.mediaDevices.getUserMedia({
@@ -153,8 +160,16 @@ async function getCallMediaStream() {
         audioOnly.getTracks().forEach((track) => partialStream.addTrack(track));
       } catch (audioErr) {
         lastErr = audioErr;
+        audioError = audioErr;
       }
-      if (partialStream.getTracks().length > 0) return partialStream;
+      if (partialStream.getTracks().length > 0) {
+        return recordDeviceErrors(partialStream, { video: videoError, audio: audioError });
+      }
+      try {
+        lastErr.deviceErrors = { video: videoError, audio: audioError };
+      } catch {
+        // A frozen error object: the pre-call check falls back to its name.
+      }
       throw lastErr;
     }
   }
@@ -351,6 +366,9 @@ const AUTO_REBUILD_MAX_COUNT = 3;
 const AUTO_REBUILD_WINDOW_MS = 60000;
 const KEEP_LIVE_CALL_ENABLED = flagEnabled(import.meta.env.VITE_RTC_KEEP_LIVE_CALL);
 const PRECALL_CHECK_ENABLED = flagEnabled(import.meta.env.VITE_RTC_PRECALL_CHECK);
+// Joining is held while a failed camera or microphone is shown, until the user
+// picks how to go on. ON unless set to exactly "false".
+const PRECALL_BLOCK_ENABLED = flagEnabled(import.meta.env.VITE_RTC_PRECALL_BLOCK);
 const ADAPTIVE_VIDEO_ENABLED = isAdaptiveVideoEnabled(import.meta.env.VITE_RTC_ADAPTIVE_VIDEO);
 // This page sets no sender limits of its own: the browser's defaults come back.
 const FULL_CAMERA_TUNING = {};
@@ -584,6 +602,18 @@ export default function DirectVideoCall() {
   const [previewMicOn, setPreviewMicOn] = useState(true);
   const [previewCamOn, setPreviewCamOn] = useState(true);
   const [previewError, setPreviewError] = useState("");
+  // The devices that failed, for the pre-join gate: [{ device, reason, message }].
+  const [mediaBlock, setMediaBlock] = useState([]);
+  const [joinAnyway, setJoinAnyway] = useState(false);
+  const joinAnywayRef = useRef(false);
+  const joinFormRef = useRef(null);
+  const gateInfoRef = useRef({}); // reason codes and choice, for the call report
+  useGateReport(stage === "prejoin" && mediaBlock.length > 0 && !joinAnyway, () => ({
+    roomId,
+    guestId: guestIdRef.current,
+    sessionToken: sessionTokenRef.current,
+    checks: gateChecks(mediaBlock),
+  }));
   // 0..1 local mic loudness for the pre-join preview's level bar — see
   // utils/micLevelMeter.js. Never sent anywhere.
   const [previewMicLevel, setPreviewMicLevel] = useState(0);
@@ -1228,6 +1258,9 @@ export default function DirectVideoCall() {
   useEffect(() => {
     if (stage !== "prejoin") return;
     setPreviewError("");
+    setMediaBlock([]);
+    setJoinAnyway(false);
+    joinAnywayRef.current = false;
     let cancelled = false;
     let micMeter = null;
     let micMeterRaf = null;
@@ -1282,6 +1315,12 @@ export default function DirectVideoCall() {
           camera: stream.getVideoTracks().length > 0,
           microphone: stream.getAudioTracks().length > 0,
         });
+        const problems = PRECALL_BLOCK_ENABLED ? mediaProblems({ stream }) : [];
+        if (problems.length) gateInfoRef.current = gateReasons(problems);
+        else if (gateInfoRef.current.cameraReason || gateInfoRef.current.microphoneReason) {
+          gateInfoRef.current = { ...gateInfoRef.current, choice: "retry_fixed" };
+        }
+        setMediaBlock(problems);
         startMicMeter(stream);
       }
     };
@@ -1301,6 +1340,15 @@ export default function DirectVideoCall() {
           "Camera/microphone access is taking too long. Check permissions and try again, or join without them.",
         );
         setPrecallMedia({ camera: false, microphone: false });
+        if (PRECALL_BLOCK_ENABLED) {
+          const problems = ["camera", "microphone"].map((device) => ({
+            device,
+            reason: "timeout",
+            message: `${device === "camera" ? "Camera" : "Microphone"}: the browser has not answered yet. Answer its permission prompt or close the app using it, then retry.`,
+          }));
+          gateInfoRef.current = gateReasons(problems);
+          setMediaBlock(problems);
+        }
         // Don't abandon it — adopt it if it eventually arrives instead of
         // leaving a live stream nobody ever attaches.
         mediaPromise.then(adopt).catch((err) => {
@@ -1314,6 +1362,11 @@ export default function DirectVideoCall() {
         if (!cancelled) {
           setPreviewError(mediaErrorMessage(err));
           setPrecallMedia({ camera: false, microphone: false });
+          if (PRECALL_BLOCK_ENABLED) {
+            const problems = mediaProblems({ error: err, secure: Boolean(navigator.mediaDevices?.getUserMedia) });
+            gateInfoRef.current = gateReasons(problems);
+            setMediaBlock(problems);
+          }
         }
       }
     })();
@@ -1342,7 +1395,7 @@ export default function DirectVideoCall() {
   const precallRoomJoinedRef = useRef(false);
   const sendPrecheck = useCallback(() => {
     if (!precallRoomJoinedRef.current || !precallSummaryRef.current || !socket.connected) return;
-    directGate.send("direct-precall-check", { roomId, checks: precallSummaryRef.current }, { ttlMs: SHORT_SIGNAL_TTL_MS });
+    directGate.send("direct-precall-check", { roomId, checks: { ...precallSummaryRef.current, ...gateInfoRef.current } }, { ttlMs: SHORT_SIGNAL_TTL_MS });
     precallSummaryRef.current = null;
   }, [roomId, directGate]);
   const keepPrecheck = useCallback(
@@ -4164,6 +4217,8 @@ export default function DirectVideoCall() {
     (event) => {
       event.preventDefault();
       if (joining) return;
+      // A failed camera or microphone: not until fixed or chosen on the gate.
+      if (mediaBlock.length > 0 && !joinAnywayRef.current) return;
 
       // PIN rooms identify each side by role (Doctor/Patient), not a typed
       // name — the server never uses guestName for them (see
@@ -4200,7 +4255,7 @@ export default function DirectVideoCall() {
       joinedRef.current = true;
       setStage("call");
     },
-    [joining, guestName, previewMicOn, previewCamOn, hasPin],
+    [joining, guestName, previewMicOn, previewCamOn, hasPin, mediaBlock],
   );
 
   // Side effect (enabling/disabling the track) is kept out of the setState
@@ -4765,7 +4820,21 @@ export default function DirectVideoCall() {
             </div>
           )}
 
-          {previewError && (
+          {mediaBlock.length > 0 && !joinAnyway && (
+            <MediaGate
+              problems={mediaBlock}
+              onContinue={() => {
+                gateInfoRef.current = { ...gateInfoRef.current, choice: gateChoice(mediaBlock).choice };
+                joinAnywayRef.current = true;
+                setJoinAnyway(true);
+                joinFormRef.current?.requestSubmit();
+              }}
+              onRetry={retryPreview}
+              phoneHint={hasPin ? "Open this link on your phone and enter your PIN there." : "Open this link on your phone."}
+            />
+          )}
+
+          {previewError && !(mediaBlock.length > 0 && !joinAnyway) && (
             <button type="button" className="dvcall-btn-secondary" onClick={retryPreview}>
               Retry Camera/Mic
             </button>
@@ -4784,7 +4853,7 @@ export default function DirectVideoCall() {
             <PreCallCheck className="dvcall-precall" media={precallMedia} relay={precallRelay} />
           )}
 
-          <form className="dvcall-prejoin-form" onSubmit={joinMeeting}>
+          <form className="dvcall-prejoin-form" onSubmit={joinMeeting} ref={joinFormRef}>
             {hasPin ? (
               role && (
                 <p className="dvcall-prejoin-role">
@@ -4812,7 +4881,11 @@ export default function DirectVideoCall() {
                 {nameError}
               </p>
             )}
-            <button type="submit" className="dvcall-btn-primary" disabled={joining}>
+            <button
+              type="submit"
+              className="dvcall-btn-primary"
+              disabled={joining || (mediaBlock.length > 0 && !joinAnyway)}
+            >
               {joining ? "Joining…" : "Join now"}
             </button>
           </form>

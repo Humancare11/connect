@@ -314,6 +314,18 @@ function createCallReportRecorder({ CallReport, logger = console, now = () => Da
     return write(id, update, { upsert: false });
   }
 
+  // Gave up at the camera/mic gate, so possibly never joined: this may be the
+  // first thing known about the call. Callers check the person is a participant.
+  function onGateAbandoned({ appointmentId, kind, role, checks }) {
+    const id = String(appointmentId || "");
+    if (!id || !ROLES.includes(role)) return undefined;
+    const precheck = sanitizePrecheck(checks);
+    const t = now();
+    const update = newUpdate(t, kind);
+    addEvent(update, t, "gate_abandoned", role, precheck ? { checks: precheck } : undefined);
+    return write(id, update);
+  }
+
   // The appointment was completed / cancelled by the system.
   function onCallEnded({ appointmentId, reason }) {
     const id = String(appointmentId || "");
@@ -349,7 +361,7 @@ function createCallReportRecorder({ CallReport, logger = console, now = () => Da
     await Promise.allSettled(Array.from(chains.values()));
   }
 
-  return { onJoin, onDrop, onLeft, onConnected, onJoinDenied, onClientEvent, onCallEnded, onStats, flushStats, openSegmentSec, flush, _states: states };
+  return { onJoin, onDrop, onLeft, onConnected, onJoinDenied, onClientEvent, onGateAbandoned, onCallEnded, onStats, flushStats, openSegmentSec, flush, _states: states };
 }
 
 module.exports = { createCallReportRecorder, CLIENT_EVENT_TYPES, CLIENT_EVENT_MAX_PER_ROLE, EVENT_CAP, RETENTION_MS, INFERRED_CONNECTED_MIN_SEC, STATS_FOLD_MIN_GAP_MS, STATS_FLUSH_MS };

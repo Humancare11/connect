@@ -4,7 +4,7 @@
 // grants permission via the camera-error banner's "Retry". Also covers the
 // HIGH fix: that same Retry button must not hang forever on a stuck prompt.
 import { DOCTOR_STATE, PATIENT_STATE } from "../global-setup.js";
-import {
+import { passGate,
   expect,
   newParty,
   overrideGetUserMedia,
@@ -23,7 +23,7 @@ const url = () => `/video-call/${process.env.TEST_APPOINTMENT_ID}`;
 // never exists in this scenario, and Playwright's .click() would then wait
 // on it indefinitely.
 function mediaErrorRetryButton(page) {
-  return page.locator(".hc-vc__error-bar button");
+  return page.locator(".hc-vc__error-bar button", { hasText: /^Retry/ });
 }
 
 test.describe("appointment call — camera/mic denied", () => {
@@ -40,6 +40,7 @@ test.describe("appointment call — camera/mic denied", () => {
         patient.page.goto(url(), { timeout: 20_000, waitUntil: "domcontentloaded" }),
       ]);
 
+      await passGate(patient.page);
       // Patient: camera-error banner with a way to retry, not a hang.
       await expect(patient.page.locator(".hc-vc__error-bar")).toBeVisible({ timeout: 15_000 });
 
@@ -67,7 +68,7 @@ test.describe("appointment call — camera/mic denied", () => {
     }
   });
 
-  test("doctor denies camera/mic: joins receive-only, patient still receives doctor's video after doctor's Retry", async ({
+  test("doctor denies camera/mic: held at the gate, then joins receive-only, patient still receives doctor's video after doctor's Retry", async ({
     browser,
     baseURL,
   }) => {
@@ -80,7 +81,12 @@ test.describe("appointment call — camera/mic denied", () => {
         patient.page.goto(url(), { timeout: 20_000, waitUntil: "domcontentloaded" }),
       ]);
 
-      await expect(doctor.page.locator(".hc-vc__error-bar")).toBeVisible({ timeout: 15_000 });
+      // Held at the gate with the reason; the patient does not see the doctor arrive.
+      const gate = doctor.page.getByTestId("media-gate");
+      await expect(gate).toContainText(/permission is blocked/i, { timeout: 15_000 });
+      await doctor.page.waitForTimeout(3_000);
+      await expect(patient.page.locator(".hc-vc__timer")).toHaveCount(0);
+      await passGate(doctor.page);
 
       // Patient is still the offerer and has real media — doctor (no local
       // tracks) must still join and receive the patient's video. handleOffer
@@ -121,6 +127,7 @@ test.describe("appointment call — camera/mic denied", () => {
         doctor.page.goto(url(), { timeout: 20_000, waitUntil: "domcontentloaded" }),
         patient.page.goto(url(), { timeout: 20_000, waitUntil: "domcontentloaded" }),
       ]);
+      await passGate(patient.page);
       await expect(patient.page.locator(".hc-vc__error-bar")).toBeVisible({ timeout: 15_000 });
 
       // Longer than RETRY_MEDIA_PERMISSIONS_TIMEOUT_MS (10s): the prompt

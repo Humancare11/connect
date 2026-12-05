@@ -60,6 +60,7 @@ const { sanitizeCapabilities } = require("./utils/clientCapabilities");
 const { sanitizeTurnHost } = require("./utils/turnHost");
 const { turnProviderWarning } = require("./utils/cloudflareTurn");
 const { sanitizePrecheck } = require("./utils/precallChecks");
+const { createGateWatch } = require("./utils/gateWatch");
 const { resolveBindHost } = require("./utils/bindHost");
 const { RELAY_PROTOCOLS, ICE_TYPES } = require("./utils/callStatsAggregator");
 const { describeJoinClient, describeClientLabel, observeUserAgent } = require("./utils/clientDescriptor");
@@ -812,7 +813,9 @@ function logRoomMembership(event, socketId, detail = "") {
   console.log(`[room] ${event} socket=${socketId}${detail ? ` ${detail}` : ""}`);
 }
 
+const callGateLimiter = makeSocketLimiter({ windowMs: 10_000, max: 6 });
 const SOCKET_LIMITERS = [
+  callGateLimiter,
   callConnectedLimiter,
   callStatsLimiter,
   callWatchLimiter,
@@ -1847,7 +1850,40 @@ function resolveDirectGuestRole(roomId, guestId, explicitRole) {
 // rejection was only ever socket.emit'd to the client, never logged here.
 // roomId/guestId are opaque, non-secret tokens (see DIRECT_ROOM_ID_PATTERN /
 // DIRECT_GUEST_ID_PATTERN) — safe to log in full, unlike an auth token.
+// People waiting at the pre-call camera/mic gate (see the "call-gate" handler).
+const gateWatch = createGateWatch({
+  onAbandon: ({ kind, roomId, guestId, appointmentId, appointmentKind, role, checks }) => {
+    if (kind === "direct") logDirectRoom("gate_abandoned", { roomId, guestId, role, checks });
+    else callReportRecorder.onGateAbandoned({ appointmentId, kind: appointmentKind, role, checks });
+  },
+});
+
+// Who is at the gate, if they may be in this call; otherwise null. No PIN or
+// token is kept or logged.
+async function gateEntry(socket, { appointmentId, userId, role, token, roomId, guestId, sessionToken, checks }) {
+  const clean = sanitizePrecheck(checks);
+  if (appointmentId) {
+    const access = await canSocketAccessAppointment(socket, appointmentId, { userId, role, token });
+    if (!access.allowed) return null;
+    return {
+      key: `appointment:${appointmentId}:${access.identity.userId}`,
+      info: { kind: "appointment", appointmentId: String(appointmentId), appointmentKind: access.kind, role: callReportRole(access.identity.role), checks: clean },
+    };
+  }
+  if (!DIRECT_ROOM_ID_PATTERN.test(String(roomId || "")) || !DIRECT_GUEST_ID_PATTERN.test(String(guestId || ""))) return null;
+  const roomDoc = await DirectVideoRoom.findOne({ roomId });
+  if (!roomDoc || roomDoc.status !== "active") return null;
+  let pinRole;
+  if (roomDoc.doctorPinEncrypted) {
+    const session = sessionToken ? verifySessionToken(sessionToken) : null;
+    if (!session || session.roomId !== roomId) return null;
+    pinRole = session.role;
+  }
+  return { key: `direct:${roomId}:${guestId}`, info: { kind: "direct", roomId, guestId, role: pinRole, checks: clean } };
+}
+
 function logDirectRoom(event, { roomId, guestId, role, socketId, ...extra } = {}) {
+  if (event === "joined") gateWatch.joined(`direct:${roomId}:${guestId}`);
   const resolvedRole = resolveDirectGuestRole(roomId, guestId, role);
   console.info(`[direct-room] ${event}`, { roomId, guestId, role: resolvedRole, socketId, ...extra });
 
@@ -2334,6 +2370,7 @@ io.on("connection", (socket) => {
     answerJoin(true);
     logRoomMembership("joined", socket.id, "how=new");
     appointmentLeaveTimers.cancel(appointmentLeaveKey(appointmentId, socketUserId));
+    gateWatch.joined(`appointment:${appointmentId}:${access.identity.userId}`);
     recordJoinForReport();
     alertAppointmentJoined(appointmentId, String(userId || socket.userId || socket.id));
 
@@ -2390,6 +2427,32 @@ io.on("connection", (socket) => {
         ),
       });
     }
+  });
+
+  // Waiting at the pre-call camera/mic gate ("held"), or leaving it without
+  // joining ("left"). Chained so a "left" never overtakes its "held".
+  socket.on("call-gate", (payload = {}) => {
+    if (!callGateLimiter.allow(socket.id)) return;
+    const previous = socket.data.gate || Promise.resolve(null);
+    socket.data.gate = previous
+      .then(async (key) => {
+        if (payload?.state === "left") {
+          if (key) gateWatch.left(key);
+          return null;
+        }
+        if (payload?.state !== "held") return key;
+        const entry = await gateEntry(socket, payload);
+        if (!entry) return key;
+        gateWatch.held(entry.key, socket.id, entry.info);
+        return entry.key;
+      })
+      .catch((err) => {
+        console.warn("[call-gate] not recorded:", err.message);
+        return null;
+      });
+  });
+  socket.on("disconnect", () => {
+    socket.data.gate?.then(() => gateWatch.disconnected(socket.id));
   });
 
   socket.on("leave-appointment-room", ({ appointmentId }) => {

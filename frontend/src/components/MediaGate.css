@@ -1,0 +1,75 @@
+.hc-gate {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 420px;
+  padding: 18px;
+  border: 1px solid #f59e0b;
+  border-radius: 12px;
+  background: #fffbeb;
+  color: #1f2937;
+  text-align: left;
+}
+
+.hc-gate ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.hc-gate button {
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 1px solid #9ca3af;
+  border-radius: 8px;
+  background: #fff;
+  color: #1f2937;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hc-gate .hc-gate__primary {
+  min-height: 56px;
+  border-color: #1d4ed8;
+  background: #1d4ed8;
+  color: #fff;
+  font-size: 18px;
+}
+
+.hc-gate small {
+  text-align: center;
+}
+
+.hc-gate__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.hc-gate__phone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.hc-gate__phone input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px;
+  font-size: 13px;
+}
+
+/* Appointment call: over the call screen, since that page has no pre-join step. */
+.hc-gate--overlay {
+  position: fixed;
+  z-index: 60;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: calc(100% - 32px);
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+}

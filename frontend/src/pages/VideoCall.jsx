@@ -36,6 +36,10 @@ import AudioOnlyOffer from "../components/AudioOnlyOffer";
 import { isAdaptiveVideoEnabled } from "../utils/adaptiveVideo";
 import { useAdaptiveVideo } from "../utils/useAdaptiveVideo";
 import PreCallCheck from "../components/PreCallCheck";
+import { mediaProblems, recordDeviceErrors } from "../utils/mediaErrors";
+import MediaGate from "../components/MediaGate";
+import { gateChecks, gateChoice, gateReasons } from "../utils/mediaGate";
+import { useGateReport } from "../utils/useGateReport";
 import { detectInAppBrowser } from "../utils/inAppBrowser";
 import { usePrecallCheck } from "../utils/usePrecallCheck";
 import {
@@ -628,6 +632,9 @@ const WEB_CLIENT_CAPABILITIES = { peerRebuild: true, iceRestart: true };
 const DOCTOR_ICE_RESTART_ENABLED = flagEnabled(import.meta.env.VITE_RTC_DOCTOR_ICE_RESTART);
 const KEEP_LIVE_CALL_ENABLED = flagEnabled(import.meta.env.VITE_RTC_KEEP_LIVE_CALL);
 const PRECALL_CHECK_ENABLED = flagEnabled(import.meta.env.VITE_RTC_PRECALL_CHECK);
+// Joining is held while a failed camera or microphone is shown, until the user
+// picks how to go on. ON unless set to exactly "false".
+const PRECALL_BLOCK_ENABLED = flagEnabled(import.meta.env.VITE_RTC_PRECALL_BLOCK);
 // Doctor-side downgrade for a peer that lacks peerRebuild (an older mobile
 // build): instead of rebuilding the doctor's pc — which that peer could not
 // follow, since it can't apply an answer carrying a new DTLS fingerprint —
@@ -724,6 +731,8 @@ const getConsultationMediaStream = async () => {
       );
       const partialStream = new MediaStream();
       let lastErr = secondErr;
+      let videoError = null;
+      let audioError = null;
 
       try {
         const videoOnly = await navigator.mediaDevices.getUserMedia({
@@ -734,6 +743,7 @@ const getConsultationMediaStream = async () => {
       } catch (videoErr) {
         logger.warn("Video-only media failed:", videoErr.name);
         lastErr = videoErr;
+        videoError = videoErr;
       }
 
       try {
@@ -745,12 +755,18 @@ const getConsultationMediaStream = async () => {
       } catch (audioErr) {
         logger.warn("Audio-only media failed:", audioErr.name);
         lastErr = audioErr;
+        audioError = audioErr;
       }
 
       if (partialStream.getTracks().length > 0) {
-        return partialStream;
+        return recordDeviceErrors(partialStream, { video: videoError, audio: audioError });
       }
 
+      try {
+        lastErr.deviceErrors = { video: videoError, audio: audioError };
+      } catch {
+        // A frozen error object: the pre-call check falls back to its name.
+      }
       throw lastErr;
     }
   }
@@ -1299,6 +1315,33 @@ export default function VideoCall() {
     labelsAvailable: false,
   });
   const [retryingMedia, setRetryingMedia] = useState(false);
+  // The failed devices while joining is held: [{ device, reason, message }].
+  const [gateProblems, setGateProblems] = useState([]);
+  const gateProblemsRef = useRef([]);
+  const gateDoneRef = useRef(false); // chosen, or already joined: never held again
+  const gateInfoRef = useRef({}); // reason codes and choice, for the call report
+  const joinAnywayRef = useRef(null);
+  const gateApplies = () => PRECALL_BLOCK_ENABLED && !gateDoneRef.current;
+  const holdJoin = (problems) => {
+    gateProblemsRef.current = problems;
+    gateInfoRef.current = gateReasons(problems);
+    setGateProblems(problems);
+    setCamError(true);
+    setCamErrorReason(problems.map((problem) => problem.message).join(" "));
+    setDeviceCheck((prev) => ({ ...prev, status: "failed" }));
+  };
+  const releaseHold = (choice) => {
+    if (gateProblemsRef.current.length) gateInfoRef.current = { ...gateInfoRef.current, choice };
+    gateProblemsRef.current = [];
+    setGateProblems([]);
+  };
+  useGateReport(gateProblems.length > 0, () => ({
+    appointmentId,
+    userId: isDoctor ? doctorId : userId,
+    role: isDoctor ? "doctor" : "user",
+    token: getUserAuthToken(isDoctor ? "doctor" : "user"),
+    checks: gateChecks(gateProblemsRef.current),
+  }));
   const [completing, setCompleting] = useState(false);
   const [peerLeft, setPeerLeft] = useState(false);
   const [apptClosedByOther, setApptClosedByOther] = useState("");
@@ -1804,15 +1847,15 @@ export default function VideoCall() {
   const [precallMedia, setPrecallMedia] = useState(null);
   useEffect(() => {
     // Once the first camera/microphone request has settled, either way.
-    if (precallMedia || !(isReady || camError)) return;
+    if (precallMedia || gateProblems.length || !(isReady || camError)) return;
     const tracks = localStreamRef.current?.getTracks() || [];
     setPrecallMedia({
       camera: tracks.some((t) => t.kind === "video" && t.readyState === "live"),
       microphone: tracks.some((t) => t.kind === "audio" && t.readyState === "live"),
     });
-  }, [isReady, camError, precallMedia]);
+  }, [isReady, camError, precallMedia, gateProblems]);
   const reportPrecheck = useCallback(
-    (checks) => reportCallEvent("precall_check", undefined, { checks }),
+    (checks) => reportCallEvent("precall_check", undefined, { checks: { ...checks, ...gateInfoRef.current } }),
     [reportCallEvent],
   );
   const precallRelay = usePrecallCheck({
@@ -2025,6 +2068,7 @@ export default function VideoCall() {
     if (!socket.connected || !isReadyRef.current) return false;
     if (joinedSocketIdRef.current === socket.id) return true;
 
+    gateDoneRef.current = true;
     joinedSocketIdRef.current = socket.id || "";
     setConnectionState((prev) => (prev === "connected" ? prev : "connecting"));
 
@@ -3198,6 +3242,25 @@ export default function VideoCall() {
       scheduleIceRestart();
     };
 
+    // The gate's big button: enter the room with what there is.
+    joinAnywayRef.current = () => {
+      if (!mounted) return;
+      const tracks = localStreamRef.current?.getTracks() || [];
+      releaseHold(gateChoice(gateProblemsRef.current).choice);
+      gateDoneRef.current = true;
+      // The patient makes the offer: it must still ask for what it cannot send.
+      if (!isDoctor) ensureRecvOnlyTransceivers(pc);
+      setIsReady(true);
+      isReadyRef.current = true;
+      logVideoEvent("join_anyway", { tracks: tracks.map((t) => t.kind) });
+      if (socket.connected) joinRoom();
+      if (!tracks.some((t) => t.kind === "video")) {
+        window.setTimeout(() => {
+          if (mounted) sendRequest("camera-state", { isCamOff: true });
+        }, 500);
+      }
+    };
+
     // Get local media after a lightweight device check.
     (async () => {
       try {
@@ -3218,7 +3281,15 @@ export default function VideoCall() {
           retryDebugLog(isDoctor ? "doctor" : "patient", appointmentId, "media:acquire_timed_out", {
             timeoutMs: MEDIA_ACQUIRE_TIMEOUT_MS,
           });
-          if (mounted) {
+          if (mounted && gateApplies()) {
+            holdJoin(
+              ["camera", "microphone"].map((device) => ({
+                device,
+                reason: "timeout",
+                message: `${device === "camera" ? "Camera" : "Microphone"}: the browser has not answered yet. Answer its permission prompt or close the app using it, then retry.`,
+              })),
+            );
+          } else if (mounted) {
             setCamError(true);
             setCamErrorReason(
               "Your camera or microphone is taking too long to respond. The call will connect without it — tap Retry, or check that no other app is using it.",
@@ -3242,6 +3313,17 @@ export default function VideoCall() {
               }
               await attachLocalMediaStream(lateStream, pc);
               void verifyLocalPlaybackLiveness(lateStream, pc);
+              if (gateProblemsRef.current.length) {
+                const problems = gateApplies() ? mediaProblems({ stream: lateStream }) : [];
+                if (problems.length) {
+                  holdJoin(problems);
+                  return;
+                }
+                releaseHold("retry_fixed");
+                setIsReady(true);
+                isReadyRef.current = true;
+                if (socket.connected) joinRoom();
+              }
               setCamError(false);
               setCamErrorReason("");
               setDeviceCheck((prev) => ({ ...prev, status: "ready" }));
@@ -3275,6 +3357,15 @@ export default function VideoCall() {
         await attachLocalMediaStream(stream, pc);
         void verifyLocalPlaybackLiveness(stream, pc);
 
+        if (mounted && gateApplies()) {
+          const problems = mediaProblems({ stream });
+          if (problems.length) {
+            logVideoEvent("join_held_media", { problems: problems.map((p) => `${p.device}:${p.reason}`) });
+            holdJoin(problems);
+            resolveLocalReady(true);
+            return;
+          }
+        }
         if (mounted) {
           setIsReady(true);
           isReadyRef.current = true;
@@ -3306,6 +3397,13 @@ export default function VideoCall() {
           name: err.name,
           message: err.message,
         });
+        if (mounted && gateApplies()) {
+          const problems = mediaProblems({ error: err, secure: Boolean(navigator.mediaDevices?.getUserMedia) });
+          logVideoEvent("join_held_media", { problems: problems.map((p) => `${p.device}:${p.reason}`) });
+          holdJoin(problems);
+          resolveLocalReady(false);
+          return;
+        }
         if (mounted) {
           setCamError(true);
           setCamErrorReason(mediaErrorMessage(err));
@@ -6033,6 +6131,16 @@ export default function VideoCall() {
       await attachLocalMediaStream(stream, pc);
       void verifyLocalPlaybackLiveness(stream, pc);
 
+      // Still held at the gate: let in by Retry only once every device works.
+      if (gateProblemsRef.current.length) {
+        const problems = gateApplies() ? mediaProblems({ stream }) : [];
+        if (problems.length) {
+          holdJoin(problems);
+          return;
+        }
+        releaseHold("retry_fixed");
+      }
+
       setIsReady(true);
       isReadyRef.current = true;
       setCamError(false);
@@ -6107,9 +6215,13 @@ export default function VideoCall() {
         retryDebugLog("doctor", appointmentId, "retryMediaPermissions:requested_peer_rebuild", {});
       }
     } catch (err) {
-      setCamError(true);
-      setCamErrorReason(mediaErrorMessage(err));
-      setDeviceCheck((prev) => ({ ...prev, status: "failed" }));
+      if (gateProblemsRef.current.length && gateApplies()) {
+        holdJoin(mediaProblems({ error: err, secure: Boolean(navigator.mediaDevices?.getUserMedia) }));
+      } else {
+        setCamError(true);
+        setCamErrorReason(mediaErrorMessage(err));
+        setDeviceCheck((prev) => ({ ...prev, status: "failed" }));
+      }
       logVideoEvent("media_retry_failed", {
         name: err.name,
         message: err.message,
@@ -7245,8 +7357,19 @@ export default function VideoCall() {
           )}
         </div>
       </div>
+      {gateProblems.length > 0 && (
+        <MediaGate
+          className="hc-gate--overlay"
+          problems={gateProblems}
+          onContinue={() => joinAnywayRef.current?.()}
+          onRetry={retryMediaPermissions}
+          retrying={retryingMedia}
+          onLeave={() => navigate(resolveHomePath(), { replace: true })}
+          phoneHint="Sign in to your account on the phone, then open this link."
+        />
+      )}
       {/* Cam error banner */}
-      {camError && (
+      {camError && gateProblems.length === 0 && (
         <div className="hc-vc__error-bar">
           <FiAlertTriangle />{" "}
           {camErrorReason ||

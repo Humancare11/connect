@@ -67,6 +67,8 @@ function describeEvent(event) {
       return `${name}'s video connection was rebuilt${d.reason ? ` (${d.reason.replace(/_/g, " ")})` : ""}`;
     case "ice_failed":
       return `${name}'s network path failed`;
+    case "gate_abandoned":
+      return `${name} left at the camera/mic check without joining${d.checks ? `: ${describePrecheck(d.checks)}` : ""}`;
     case "precall_check":
       return `${name}'s pre-call check: ${describePrecheck(d.checks)}`;
     default:

@@ -18,7 +18,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { LOCAL_MONGO_URI } from "../helpers/env.js";
 import { createDirectRoom } from "../helpers/directRoomSeed.js";
-import {
+import { passGate,
   bothRecovered,
   expect,
   liveMediaTracks,
@@ -50,6 +50,13 @@ async function writeLogs(name, ...parties) {
   for (const p of parties) {
     fs.writeFileSync(path.join(RESULTS_DIR, `${name}-${p.role}.log`), await p.logs.text());
   }
+}
+
+// A guest whose camera and microphone fail: the gate's button joins.
+async function joinThroughGate(party, roomId, name) {
+  await party.page.goto(`/direct-video-call/${roomId}`, { waitUntil: "domcontentloaded" });
+  await party.page.getByLabel("Your name").fill(name);
+  await passGate(party.page);
 }
 
 test.describe("direct call — extra coverage", () => {
@@ -192,7 +199,7 @@ test.describe("direct call — extra coverage", () => {
     const guest = await newParty(browser, "guest", null, baseURL);
     await overrideGetUserMedia(guest.page, { kind: "deny" });
     try {
-      await Promise.all([joinAsGuest(host, roomId, "Host D1"), joinAsGuest(guest, roomId, "Guest D1")]);
+      await Promise.all([joinAsGuest(host, roomId, "Host D1"), joinThroughGate(guest, roomId, "Guest D1")]);
       // Guest still SEES/HEARS the host despite sending nothing.
       await waitForVideoFlowing(guest.page, { timeoutMs: 20_000, label: "guest (recvonly)" });
       // Host must know the guest actually connected, not stuck waiting.
@@ -224,9 +231,9 @@ test.describe("direct call — extra coverage", () => {
       if (!guestFirst) joins.reverse();
       try {
         const [[first, firstName], [second, secondName]] = joins;
-        await joinAsGuest(first, roomId, firstName);
+        await (first === guest ? joinThroughGate : joinAsGuest)(first, roomId, firstName);
         await expect(first.page.locator(".hc-vc__waiting")).toBeVisible({ timeout: 20_000 });
-        await joinAsGuest(second, roomId, secondName);
+        await (second === guest ? joinThroughGate : joinAsGuest)(second, roomId, secondName);
         await waitForVideoFlowing(guest.page, { timeoutMs: 20_000, label: "guest (recvonly)" });
         await expect(host.page.locator(".hc-vc__waiting")).toBeHidden({ timeout: 20_000 });
 
@@ -274,7 +281,7 @@ test.describe("direct call — extra coverage", () => {
     const guest = await newParty(browser, "guest", null, baseURL);
     await overrideGetUserMedia(guest.page, { kind: "deny" });
     try {
-      await Promise.all([joinAsGuest(host, roomId, "Host D3"), joinAsGuest(guest, roomId, "Guest D3")]);
+      await Promise.all([joinAsGuest(host, roomId, "Host D3"), joinThroughGate(guest, roomId, "Guest D3")]);
       await waitForVideoFlowing(guest.page, { timeoutMs: 20_000, label: "guest (recvonly)" });
 
       // Longer than RETRY_MEDIA_TIMEOUT_MS (10s): the prompt never answers.
