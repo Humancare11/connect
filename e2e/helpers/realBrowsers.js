@@ -148,15 +148,17 @@ export class Party {
     // This PIN may still be held by an earlier browser: take it over.
     const takeover = this.page.getByRole("button", { name: /Disconnect other device and join here/ });
     const prejoin = this.page.getByRole("button", { name: /Join now|^Join/ }).first();
-    await Promise.race([
-      takeover.waitFor({ timeout: 15_000 }).then(() => "takeover"),
-      prejoin.waitFor({ timeout: 15_000 }).then(() => "prejoin"),
-    ]).then(async (which) => {
-      if (which === "takeover") {
-        await takeover.click();
-        await prejoin.waitFor({ timeout: 15_000 });
-      }
-    });
+    // The loser of the race must not be left rejecting on its own timeout
+    // (that surfaced as a failure of whatever scenario was running 15 s later).
+    const which = await Promise.race([
+      takeover.waitFor({ timeout: 15_000 }).then(() => "takeover", () => null),
+      prejoin.waitFor({ timeout: 15_000 }).then(() => "prejoin", () => null),
+    ]);
+    if (which === null) throw new Error("after the PIN: neither the takeover question nor the Join button appeared");
+    if (which === "takeover") {
+      await takeover.click();
+      await prejoin.waitFor({ timeout: 15_000 });
+    }
   }
 
   async clickJoin() {

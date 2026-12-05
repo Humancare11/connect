@@ -170,15 +170,15 @@ scenario("0 redirect probe (.co link)", async ({ mk, notes }) => {
   // Same profile: the link again.
   await patient.goto(env.urlCo);
   const again = await Promise.race([
-    patient.page.locator(".dvcall-pin-boxes").waitFor({ timeout: 8_000 }).then(() => "asks for the PIN again"),
-    patient.page.getByRole("button", { name: /Join now|^Join/ }).first().waitFor({ timeout: 8_000 }).then(() => "goes straight to Join (session kept)"),
-  ]).catch(() => "neither screen within 8 s");
+    patient.page.locator(".dvcall-pin-boxes").waitFor({ timeout: 8_000 }).then(() => "asks for the PIN again", () => null),
+    patient.page.getByRole("button", { name: /Join now|^Join/ }).first().waitFor({ timeout: 8_000 }).then(() => "goes straight to Join (session kept)", () => null),
+  ]).then((v) => v ?? "neither screen within 8 s");
   notes.push(`the .co link again in the same profile: ${again}`);
   await patient.goto(env.urlIn);
   const other = await Promise.race([
-    patient.page.locator(".dvcall-pin-boxes").waitFor({ timeout: 8_000 }).then(() => "asks for the PIN"),
-    patient.page.getByRole("button", { name: /Join now|^Join/ }).first().waitFor({ timeout: 8_000 }).then(() => "goes straight to Join"),
-  ]).catch(() => "neither screen within 8 s");
+    patient.page.locator(".dvcall-pin-boxes").waitFor({ timeout: 8_000 }).then(() => "asks for the PIN", () => null),
+    patient.page.getByRole("button", { name: /Join now|^Join/ }).first().waitFor({ timeout: 8_000 }).then(() => "goes straight to Join", () => null),
+  ]).then((v) => v ?? "neither screen within 8 s");
   notes.push(`the .in link in the same profile: ${other}`);
 });
 
@@ -195,9 +195,10 @@ async function refreshAndRejoin(party, pin, notes) {
   const t = Date.now();
   await party.page.reload({ waitUntil: "domcontentloaded" });
   const next = await Promise.race([
-    party.page.locator(".dvcall-pin-boxes").waitFor({ timeout: 20_000 }).then(() => "pin"),
-    party.page.getByRole("button", { name: /Join now|^Join/ }).first().waitFor({ timeout: 20_000 }).then(() => "join"),
+    party.page.locator(".dvcall-pin-boxes").waitFor({ timeout: 20_000 }).then(() => "pin", () => null),
+    party.page.getByRole("button", { name: /Join now|^Join/ }).first().waitFor({ timeout: 20_000 }).then(() => "join", () => null),
   ]);
+  if (next === null) throw new Error("after the refresh: neither the PIN form nor the Join button appeared");
   if (next === "pin") {
     notes.push(`${party.label}: the PIN was asked again after the refresh`);
     await party.enterPin(pin);
@@ -252,6 +253,9 @@ scenario("4 patient network cut 10 s: time to video recovery", async ({ mk, note
 // ── 5. Takeover by a third browser with the doctor PIN ───────────────────────
 scenario("5 takeover: third browser with the doctor PIN", async ({ mk, notes }) => {
   const { doctor, patient } = await startCall(mk, notes);
+  // The doctor's own join may itself have been a takeover of the previous scenario's
+  // leftover seat; the server refuses a second takeover within 10 s by design.
+  await sleep(11_000);
   const third = await mk("doctor-device-2");
   const t = Date.now();
   await third.joinWithPin(env.urlIn, env.doctorPin); // enterPin takes the seat over
