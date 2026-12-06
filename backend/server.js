@@ -1665,6 +1665,20 @@ function isSocketInDirectRoom(socket, roomId) {
   return !!meta && String(meta.roomId) === String(roomId) && socket.rooms.has(room);
 }
 
+// A join that was answered with a refusal instead of a confirmation. Without this
+// line a socket that was only ever refused never appears in the logs (the 4 Dec
+// incident). Console only, nothing is stored. Deliberately masked: room id first
+// 8 characters, a fixed reason code, role and socket id. Never a PIN, token,
+// guest id or full room/appointment id.
+function maskRoomId(id) {
+  return typeof id === "string" && /^[A-Za-z0-9_-]+$/.test(id) ? id.slice(0, 8) : "-";
+}
+function logJoinRefused(kind, socket, roomId, reason, role) {
+  console.log(
+    `[join-refused] kind=${kind} room=${maskRoomId(roomId)} role=${String(role || "-").replace(/[^A-Za-z0-9_]/g, "_").slice(0, 20)} socket=${socket.id} reason=${String(reason || "unknown").replace(/[^A-Za-z0-9_]/g, "_").slice(0, 40)}`
+  );
+}
+
 function roleDisplayName(role) {
   return role === "doctor" ? "Doctor" : "Patient";
 }
@@ -1688,12 +1702,14 @@ function releaseReplacedRoleHolder(roomId, room, oldGuestId, newGuestId, socket)
 async function handlePinRoomJoin(socket, roomDoc, { roomId, guestId, sessionToken, tabId: rawTabId }) {
   const decoded = sessionToken ? verifySessionToken(sessionToken) : null;
   if (!decoded || String(decoded.roomId) !== String(roomId) || (decoded.role !== "doctor" && decoded.role !== "patient")) {
+    logJoinRefused("direct", socket, roomId, "pin_required", undefined);
     socket.emit("direct-room-error", { code: "pin_required", msg: "Please enter the PIN to join." });
     return;
   }
   const { role, sessionId } = decoded;
   const sessionField = role === "doctor" ? "doctorSession" : "patientSession";
   if (!roomDoc[sessionField]?.sessionId || roomDoc[sessionField].sessionId !== sessionId) {
+    logJoinRefused("direct", socket, roomId, "session_superseded", role);
     socket.emit("direct-session-superseded", { msg: "Your session has ended. Please enter the new PIN." });
     return;
   }
@@ -1710,6 +1726,7 @@ async function handlePinRoomJoin(socket, roomDoc, { roomId, guestId, sessionToke
   const tabId = typeof rawTabId === "string" && DIRECT_GUEST_ID_PATTERN.test(rawTabId) ? rawTabId : "";
   const duplicateNotice = { msg: "This meeting was opened in another tab or window." };
   if (tabId && slots.displacedTabs.has(tabId)) {
+    logJoinRefused("direct", socket, roomId, "duplicate_tab", role);
     socket.emit("direct-duplicate-session", duplicateNotice);
     return;
   }
@@ -2114,7 +2131,10 @@ io.on("connection", (socket) => {
     // (or that it will not be). Older clients send none.
     const answerJoin = (ok, reason) => {
       if (typeof ack === "function") ack(ok ? { ok: true } : { ok: false, reason });
-      if (!ok) logRoomMembership("join_denied", socket.id, `reason=${reason}`);
+      if (!ok) {
+        logRoomMembership("join_denied", socket.id, `reason=${reason}`);
+        logJoinRefused("appointment", socket, String(appointmentId || ""), reason, role);
+      }
     };
     logRoomMembership("join_requested", socket.id);
     if (!appointmentId) {
@@ -2134,7 +2154,7 @@ io.on("connection", (socket) => {
       });
       console.warn("[socket] appointment room access denied", {
         socketId: socket.id,
-        appointmentId,
+        appointment: maskRoomId(String(appointmentId)),
         reason: access.reason,
         userId: access.identity?.userId || socket.userId || null,
         role: access.identity?.role || socket.userRole || null,
@@ -2908,10 +2928,12 @@ io.on("connection", (socket) => {
 
   socket.on("join-direct-room", async ({ roomId, guestId, name, sessionToken, tabId } = {}) => {
     if (!roomId || typeof roomId !== "string" || !DIRECT_ROOM_ID_PATTERN.test(roomId)) {
+      logJoinRefused("direct", socket, roomId, "invalid_room_id", undefined);
       socket.emit("direct-room-error", { code: "invalid", msg: "This meeting link is invalid." });
       return;
     }
     if (!guestId || typeof guestId !== "string" || !DIRECT_GUEST_ID_PATTERN.test(guestId)) {
+      logJoinRefused("direct", socket, roomId, "invalid_guest_id", undefined);
       socket.emit("direct-room-error", { code: "invalid", msg: "Could not join — please reload and try again." });
       return;
     }
@@ -2922,12 +2944,14 @@ io.on("connection", (socket) => {
     } catch (err) {
       console.error("[direct-room] lookup error:", err.message);
       logDirectRoom("rejected", { roomId, guestId, socketId: socket.id, reason: "server_error", disconnect_reason: "server_error" });
+      logJoinRefused("direct", socket, roomId, "server_error", undefined);
       socket.emit("direct-room-error", { code: "server_error", msg: "Could not verify this meeting. Please try again." });
       return;
     }
 
     if (!roomDoc) {
       logDirectRoom("rejected", { roomId, guestId, socketId: socket.id, reason: "not_found" });
+      logJoinRefused("direct", socket, roomId, "not_found", undefined);
       socket.emit("direct-room-error", { code: "not_found", msg: "This meeting link is invalid." });
       return;
     }
@@ -2954,6 +2978,7 @@ io.on("connection", (socket) => {
         reason: roomDoc.status,
         disconnect_reason: roomDoc.status === "expired" ? "link_expired" : undefined,
       });
+      logJoinRefused("direct", socket, roomId, roomDoc.status === "expired" ? "expired" : "closed", undefined);
       socket.emit("direct-room-error", {
         code: roomDoc.status === "expired" ? "expired" : "closed",
         msg: roomDoc.status === "expired"
@@ -3096,6 +3121,7 @@ io.on("connection", (socket) => {
           reservedSeats: roomEntry.seats.size,
           maxParticipants,
         });
+        logJoinRefused("direct", socket, roomId, "full", undefined);
         socket.emit("direct-room-error", { code: "full", msg: "This meeting already has two participants." });
         return;
       }
@@ -3155,6 +3181,7 @@ io.on("connection", (socket) => {
         reservedSeats: roomEntry.seats.size,
         maxParticipants,
       });
+      logJoinRefused("direct", socket, roomId, "full_toctou", undefined);
       socket.emit("direct-room-error", { code: "full", msg: "This meeting already has two participants." });
       return;
     }

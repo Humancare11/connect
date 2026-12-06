@@ -214,3 +214,24 @@ test("PIN room: a token that does not belong to the room is refused with pin_req
   assert.equal(refused.answer.event, "direct-room-error");
   assert.equal(refused.answer.payload.code, "pin_required");
 });
+
+test("every refused join is written to the log with its reason, and the line is masked", async () => {
+  // An appointment join with no appointment id is refused before any auth lookup.
+  const appt = await stack.connect();
+  appt.emit("join-appointment-room", {});
+  await stack.waitFor(appt, "room-access-denied");
+  appt.close();
+  await sleep(300);
+  const logs = stack.logs();
+  const lines = logs.split(String.fromCharCode(10)).filter((l) => l.includes("[join-refused]"));
+  const direct = lines.filter((l) => l.includes("kind=direct")).map((l) => /reason=(\S+)/.exec(l)[1]);
+  for (const reason of ["invalid_room_id", "not_found", "closed", "expired", "invalid_guest_id", "pin_required", "session_superseded", "duplicate_tab", "full"]) {
+    assert.ok(direct.includes(reason), `no join_refused line with reason ${reason} (saw ${[...new Set(direct)].join(", ")})`);
+  }
+  assert.ok(lines.some((l) => l.includes("kind=appointment") && l.includes("reason=invalid_appointment")), "appointment refusal not logged");
+  for (const l of lines) {
+    assert.match(l, /^\[join-refused\] kind=(direct|appointment) room=\S{1,8} role=\S+ socket=\S+ reason=\w+$/, `unexpected line shape: ${l}`);
+    assert.ok(!/[a-f0-9]{16,}/i.test(l.replace(/socket=\S+/, "")), `full id leaked: ${l}`);
+    assert.ok(!/guest-/.test(l), `guest id leaked: ${l}`);
+  }
+});
