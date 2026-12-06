@@ -215,6 +215,51 @@ test("PIN room: a token that does not belong to the room is refused with pin_req
   assert.equal(refused.answer.payload.code, "pin_required");
 });
 
+// A forced reconnect (network change): the client opens a new socket while the
+// server may still hold the old one (half-open). The new join must be accepted
+// as a resume, never refused as duplicate_tab / session_superseded, and the old
+// socket going away later must not take the guest out of the room.
+function collect(socket, events) {
+  const seen = [];
+  for (const e of events) socket.on(e, (p) => seen.push({ event: e, payload: p }));
+  return seen;
+}
+
+test("plain room: forced reconnect while the server still holds the old socket is accepted as resumed, and the late close of the old socket changes nothing", async () => {
+  const roomId = await stack.makeDirectRoom();
+  const peer = await joinPlain(roomId, "guest-fr-peer-001", {}, { answersPing: true });
+  const peerSeen = collect(peer.socket, ["direct-participant-left", "direct-peer-socket-down"]);
+  const oldSock = await joinPlain(roomId, "guest-fr-0000001", {}, { answersPing: true });
+  assert.equal(oldSock.answer.event, "direct-room-joined");
+  const fresh = await joinPlain(roomId, "guest-fr-0000001", {}, { answersPing: true });
+  assert.equal(fresh.answer.event, "direct-room-joined", "must not be refused");
+  assert.equal(fresh.answer.payload.resumedCall, true);
+  oldSock.socket.close(); // the half-open socket finally times out on the server
+  await sleep(1500);
+  assert.deepEqual(peerSeen.map((x) => x.event), [], "peer must see no left / socket-down");
+  fresh.socket.emit("direct-ice-candidate", { roomId, candidate: { candidate: "" } });
+  const reply = await Promise.race([stack.waitFor(fresh.socket, "signaling-error", { timeout: 1200 }).then(() => "error", () => "ok")]);
+  assert.equal(reply, "ok", "the new socket must still be in the room");
+});
+
+test("PIN room: forced reconnect (same guest id, session and tab) while the old socket is still held is accepted as resumed, never duplicate_tab or superseded", async () => {
+  const { roomId, verify, joinPin } = await pinRoom();
+  const { ok } = await verify("222222", "guest-fr-pin-0001");
+  const oldSock = await joinPin("guest-fr-pin-0001", ok.sessionToken, "tab-fr-pin-000001");
+  assert.equal(oldSock.answer.event, "direct-room-joined");
+  const fresh = await joinPin("guest-fr-pin-0001", ok.sessionToken, "tab-fr-pin-000001");
+  assert.equal(fresh.answer.event, "direct-room-joined");
+  assert.equal(fresh.answer.payload.resumedCall, true);
+  oldSock.socket.close();
+  await sleep(1500);
+  fresh.socket.emit("direct-ice-candidate", { roomId, candidate: { candidate: "" } });
+  const reply = await stack.waitFor(fresh.socket, "signaling-error", { timeout: 1200 }).then(() => "error", () => "ok");
+  assert.equal(reply, "ok", "the new socket must still be in the room");
+  // And a second forced reconnect right after is accepted too.
+  const third = await joinPin("guest-fr-pin-0001", ok.sessionToken, "tab-fr-pin-000001");
+  assert.equal(third.answer.event, "direct-room-joined");
+});
+
 test("every refused join is written to the log with its reason, and the line is masked", async () => {
   // An appointment join with no appointment id is refused before any auth lookup.
   const appt = await stack.connect();
