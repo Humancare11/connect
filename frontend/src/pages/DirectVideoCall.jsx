@@ -987,7 +987,10 @@ export default function DirectVideoCall() {
       // so use it to kick an immediate recovery check (and reconnect the
       // socket right away rather than waiting out its backoff delay).
       if (!socket.connected) socket.connect();
-      else {
+      else if (fastReconnectEnabled(import.meta.env.VITE_RTC_FAST_RECONNECT)) {
+        // The fast-recovery controller (below) does its own probe and reconnect;
+        // two of them would restart each other's new socket.
+      } else {
         void probeSocketAlive(socket).then((alive) => {
           if (alive) return;
           socket.disconnect();

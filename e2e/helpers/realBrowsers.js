@@ -76,7 +76,7 @@ function parsePackets(raw) {
   return out;
 }
 
-const CONSOLE_FILTER = /socket|room|signal|not_in_room|signaling-error|ice|reconnect|direct-video-call/i;
+const CONSOLE_FILTER = /network-recovery|socket|room|signal|not_in_room|signaling-error|ice|reconnect|direct-video-call/i;
 
 export class Party {
   constructor(label, run) {
@@ -87,7 +87,7 @@ export class Party {
     this.pageErrors = [];
   }
 
-  async open({ headless = false } = {}) {
+  async open({ headless = false, blackhole = false } = {}) {
     this.browser = await chromium.launch({
       headless,
       args: [
@@ -98,6 +98,20 @@ export class Party {
     });
     this.context = await this.browser.newContext({ permissions: ["camera", "microphone"], viewport: { width: 1000, height: 720 } });
     await this.context.addInitScript(TRACK_PCS);
+    // Half-open sockets, like a phone that changed network: the websocket stays
+    // "open" for the page and the server, but nothing crosses any more. Only the
+    // connections that exist when blackholeNow() is called go dead; a new
+    // connection (after the reconnect) is proxied normally.
+    this.wsProxies = [];
+    if (blackhole) {
+      await this.context.routeWebSocket(/\/socket\.io\//, (ws) => {
+        const server = ws.connectToServer();
+        const proxy = { dead: false };
+        this.wsProxies.push(proxy);
+        ws.onMessage((m) => !proxy.dead && server.send(m));
+        server.onMessage((m) => !proxy.dead && ws.send(m));
+      });
+    }
     this.page = await this.context.newPage();
     this.redirects = [];
     const t0 = () => ((Date.now() - this.run.t0) / 1000).toFixed(1);
@@ -128,6 +142,10 @@ export class Party {
       if (frame === this.page.mainFrame()) this.redirects.push(scrub(frame.url()).replace(/\?.*$/, ""));
     });
     return this;
+  }
+
+  blackholeNow() {
+    for (const p of this.wsProxies) p.dead = true;
   }
 
   seen(name, dir = "in") {

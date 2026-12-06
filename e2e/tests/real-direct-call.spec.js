@@ -56,8 +56,8 @@ const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g
 function scenario(name, fn) {
   test(name, async () => {
     const parties = [];
-    const mk = async (label) => {
-      const p = await new Party(label, run).open({ headless: local });
+    const mk = async (label, opts = {}) => {
+      const p = await new Party(label, run).open({ headless: local, ...opts });
       parties.push(p);
       return p;
     };
@@ -83,9 +83,9 @@ function scenario(name, fn) {
 }
 
 // Doctor first, then the patient; returns once both see the other's video.
-async function startCall(mk, notes, { doctorUrl = env.urlIn, patientUrl = env.urlIn } = {}) {
-  const doctor = await mk("doctor");
-  const patient = await mk("patient");
+async function startCall(mk, notes, { doctorUrl = env.urlIn, patientUrl = env.urlIn, blackhole = false } = {}) {
+  const doctor = await mk("doctor", { blackhole });
+  const patient = await mk("patient", { blackhole });
   await doctor.joinWithPin(doctorUrl, env.doctorPin);
   const joined = Date.now();
   await patient.joinWithPin(patientUrl, env.patientPin);
@@ -312,4 +312,100 @@ scenario("7 doctor reopens in a NEW browser within 30 s: patient must not be tol
   notes.push(`40 s later: doctor sees label "${ds.label}" title "${ds.title}"; patient sees label "${ps.label}" title "${ps.title}"`);
   expect(lefts.length, "the patient was told the doctor left although the doctor is back").toBe(0);
   await waitForVideoFlowing(patient.page, { timeoutMs: 15_000, label: "patient still has video" });
+});
+
+// ── 8. Fast recovery after a network change ──────────────────────────────────
+// A switch of network is simulated with context.setOffline (the page gets the
+// "offline"/"online" events and its websocket and polling requests fail).
+// Limit of this test: both browsers share this machine and the media goes over
+// loopback, so setOffline does not necessarily break the media path itself. What
+// it measures reliably is how long the SIGNALING takes to come back (a new
+// confirmed join) and when remote video is flowing again; a real WiFi <-> mobile
+// switch still has to be tried by hand (see the checklist).
+const nowSec = () => (Date.now() - run.t0) / 1000;
+const recoveryStarts = (party) => party.console.filter((l) => /\[network-recovery\] start/.test(l)).length;
+
+// Seconds from `fromMs` until each party has a NEW confirmed join and both have video.
+async function recoveryAfter(parties, fromMs, label, notes, { limitMs = 60_000, joinParties = parties } = {}) {
+  const fromSec = (fromMs - run.t0) / 1000;
+  const waits = joinParties.map(async (p) => {
+    
+    await expect
+      .poll(() => p.events.filter((e) => e.name === "direct-room-joined" && e.dir === "in" && e.t >= fromSec).length, {
+        timeout: limitMs,
+        message: `${p.label}: no new confirmed join after the network came back (${label})`,
+      })
+      .toBeGreaterThan(0);
+    return secondsSince(fromMs);
+  });
+  const joinSecs = await Promise.all(waits);
+  await Promise.all(parties.map((p) => waitForVideoFlowing(p.page, { timeoutMs: limitMs, label: `${p.label} ${label}` })));
+  const total = secondsSince(fromMs);
+  notes.push(`${label}: join confirmed after ${joinSecs.join("/")} s, video flowing after ${total} s`);
+  return total;
+}
+
+scenario("8 patient offline 4 s then online: video back in under 10 s", async ({ mk, notes }) => {
+  const { doctor, patient } = await startCall(mk, notes, { blackhole: true });
+  await sleep(3000);
+  patient.blackholeNow();
+  await patient.context.setOffline(true);
+  await sleep(4000);
+  const back = Date.now();
+  await patient.context.setOffline(false);
+  const secs = await recoveryAfter([patient, doctor], back, "patient network back", notes, { joinParties: [patient] });
+  notes.push(`recovery runs: patient ${recoveryStarts(patient)}, doctor ${recoveryStarts(doctor)}`);
+  expect(secs, "seconds from the network coming back until video flows").toBeLessThan(10);
+});
+
+scenario("8b both sides offline and online at the same time (glare)", async ({ mk, notes }) => {
+  const { doctor, patient } = await startCall(mk, notes, { blackhole: true });
+  await sleep(3000);
+  doctor.blackholeNow();
+  patient.blackholeNow();
+  await Promise.all([doctor.context.setOffline(true), patient.context.setOffline(true)]);
+  await sleep(4000);
+  const back = Date.now();
+  await Promise.all([doctor.context.setOffline(false), patient.context.setOffline(false)]);
+  const secs = await recoveryAfter([patient, doctor], back, "both back", notes);
+  notes.push(`recovery runs: patient ${recoveryStarts(patient)}, doctor ${recoveryStarts(doctor)}`);
+  await Promise.all([doctor, patient].map(async (p) => expect((await p.screen()).title, `${p.label} is not stuck`).not.toMatch(/Reconnecting|Connecting/)));
+  expect(secs, "seconds until video flows on both sides").toBeLessThan(15);
+});
+
+scenario("8d storm: 5 offline/online flips in 20 s, then recovery", async ({ mk, notes }) => {
+  const { doctor, patient } = await startCall(mk, notes, { blackhole: true });
+  await sleep(3000);
+  const stormStart = Date.now();
+  for (let i = 0; i < 5; i++) {
+    patient.blackholeNow();
+    await patient.context.setOffline(true);
+    await sleep(2000);
+    await patient.context.setOffline(false);
+    await sleep(2000);
+  }
+  const last = Date.now();
+  const secs = await recoveryAfter([patient, doctor], last - 4000, "after the storm", notes, { limitMs: 60_000, joinParties: [patient] });
+  const elapsed = (Date.now() - stormStart) / 1000;
+  const starts = recoveryStarts(patient);
+  notes.push(`storm lasted ${elapsed.toFixed(0)} s; patient recovery runs ${starts} (limit: 1 per 10 s => ${Math.floor(elapsed / 10) + 1})`);
+  expect(starts, "recovery runs must not exceed one per 10 s").toBeLessThanOrEqual(Math.floor(elapsed / 10) + 1);
+  expect(secs).toBeLessThan(30);
+});
+
+// 8c. A network switch with NO offline/online event (the usual WiFi -> mobile case):
+// the old websocket goes half-open and only navigator.connection reports a change.
+// The change event is dispatched by the test (Chromium has no way to switch network
+// here). With the fast-recovery flag off nothing reacts until the socket's own ping
+// timeout (about 25 s); with it on the socket is probed and replaced at once.
+scenario("8c network change without offline/online event: video back in under 10 s", async ({ mk, notes }) => {
+  const { doctor, patient } = await startCall(mk, notes, { blackhole: true });
+  await sleep(3000);
+  patient.blackholeNow();
+  await sleep(2000);
+  const changed = Date.now();
+  await patient.page.evaluate(() => navigator.connection?.dispatchEvent(new Event("change")));
+  const secs = await recoveryAfter([patient, doctor], changed, "connection change", notes, { joinParties: [patient] });
+  notes.push(`recovery runs: patient ${recoveryStarts(patient)}`);
+  expect(secs, "seconds from the connection change until video flows").toBeLessThan(10);
 });

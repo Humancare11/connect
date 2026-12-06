@@ -115,10 +115,14 @@ test("offline at run time: nothing is sent, the next online event recovers", asy
   await h.advance(600);
   assert.deepEqual(h.calls, { probe: 0, reconnect: 0, restart: 0 });
   h.st.online = true;
+  h.api.trigger("online"); // straight after the offline one: it did not use up the window
+  await h.advance(600);
+  assert.equal(h.calls.restart, 1, "online right after offline recovers at once");
+  h.st.online = true;
   await h.advance(10_000);
   h.api.trigger("online");
   await h.advance(600);
-  assert.equal(h.calls.restart, 1);
+  assert.equal(h.calls.restart, 2);
 });
 
 test("storm: 5 offline/online flips in 20 s -> at most one recovery per 10 s, and one after the last flip", async () => {

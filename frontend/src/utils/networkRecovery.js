@@ -75,16 +75,17 @@ export function createNetworkRecovery({
       rerun = true;
       return;
     }
+    if (!isOnline()) {
+      // Nothing can be sent, so this is not a recovery run and does not use up
+      // the rate limit. The "online" event starts the real one.
+      log("offline_wait", { reason });
+      return;
+    }
     running = true;
     lastStartAt = now();
     runs += 1;
     log("start", { reason, run: runs });
     try {
-      if (!isOnline()) {
-        // Nothing can be sent. The "online" event starts the next recovery.
-        log("offline_wait", { reason });
-        return;
-      }
       const alive = await probeSocket();
       if (disposed) return;
       if (!alive) {
