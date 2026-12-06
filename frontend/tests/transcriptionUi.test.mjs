@@ -319,3 +319,31 @@ test("the question's buttons answer through setSpeakLanguage with the language c
   assert.match(src, /actions\.setSpeakLanguage\(code\)/);
   assert.doesNotMatch(src.slice(src.indexOf("export function SpeakPrompt"), src.indexOf("export function TranscribingBadge")), /setReadLanguage/);
 });
+
+// ---------- TRANSCRIPT_MODE=terms: the call screen ----------
+test("terms mode: only the small Transcribing badge. No question, no notice card, no language chips, no hint asking to turn translation on, no peer language", () => {
+  const O = mods.overlay.default;
+  const state = { ...baseState, terms: true, speakLang: "none", peerReadLang: "hi", speakAsked: false, hint: { name: "Hindi", locale: "hi-IN" }, peerSpeechLang: "" };
+  for (const role of ["doctor", "patient"]) {
+    const html = render(h(O, { state, actions, role }));
+    assert.match(html, /Transcribing/, `${role}: the badge is there`);
+    for (const bad of ["Turn on translation", "Which language will you speak", "Your language", "Hindi", "You:", "Patient:", "Doctor:", "not chosen", ">Yes<", ">No<", ">Skip<", ui.NOTICE_LINE_1, "Turn off"]) {
+      assert.ok(!html.includes(bad), `${role}: "${bad}" must not be on the call screen`);
+    }
+    assert.ok(!/<button/.test(html), `${role}: nothing to tap, nothing blocks the call`);
+  }
+  assert.equal(render(h(O, { state: { ...state, phase: "idle" }, actions, role: "patient" })), "", "nothing before the engine runs");
+});
+
+test("terms mode: the live status lines and the subtitles still show (they are not questions)", () => {
+  const O = mods.overlay.default;
+  const state = { ...baseState, terms: true, reconnecting: true, speakNote: "not_understood", subtitle: { id: "x", text: "How are you?", final: true } };
+  const html = render(h(O, { state, actions, role: "patient" }));
+  assert.ok(html.includes(ui.RECONNECTING_TEXT) && html.includes(ui.NOT_UNDERSTOOD_TEXT) && html.includes("How are you?"));
+});
+
+test("the old overlay is unchanged outside terms mode (the notice card is still there)", () => {
+  const O = mods.overlay.default;
+  const html = render(h(O, { state: { ...baseState, terms: false }, actions, role: "patient" }));
+  assert.ok(html.includes(ui.NOTICE_LINE_1));
+});

@@ -187,8 +187,30 @@ export function ConsentPanel({ consent, actions, speakLang = "none" }) {
   );
 }
 
+// TRANSCRIPT_MODE=terms: only the small "Transcribing" badge, the live status lines (reconnecting, not understood...) and the subtitles. No question,
+// no notice card, no language chips, no "You: ... - Patient: ..." line, no hint asking to turn translation on: consent is in the Terms &
+// Agreement, and what a person hears is chosen only with the LANGUAGE button (it is never shown to the other person).
+export function TermsOverlay({ state, role }) {
+  if (!state || !SHOWN_PHASES.has(state.phase)) return null;
+  const banner = peerUnsupportedNote(role, state.peerSpeechLang);
+  return (
+    <>
+      <div className="hc-tr__top">
+        <TranscribingBadge />
+        {state.reconnecting && <ReconnectingNotice />}
+        {state.listenNote === "didnt_catch" && <div className="hc-tr__reconnect" role="alert">{DIDNT_CATCH_TEXT}</div>}
+        {state.speakNote === "not_understood" && <div className="hc-tr__reconnect" role="alert">{NOT_UNDERSTOOD_TEXT}</div>}
+        {state.headphonesHint && <div className="hc-tr__banner" role="status">{HEADPHONES_HINT}</div>}
+        <TranslationStatus status={state.translationStatus} />
+        {banner && <div className="hc-tr__banner" role="status">{banner}</div>}
+      </div>
+      <Subtitles subtitle={state.subtitle} />
+    </>
+  );
+}
+
 // state / actions come from useTranscription(); role is "doctor" or "patient".
-export default function TranscriptionOverlay({ state, actions, role }) {
+function ClassicOverlay({ state, actions, role }) {
   const [noticeClosed, setNoticeClosed] = useState(false);
   const consent = state && state.consent;
   if (consent && consent.status !== "on") {
@@ -225,4 +247,9 @@ export default function TranscriptionOverlay({ state, actions, role }) {
       <Subtitles subtitle={state.subtitle} />
     </>
   );
+}
+
+// The mode decides which screen (a component of its own each, so neither has conditional hooks).
+export default function TranscriptionOverlay({ state, actions, role }) {
+  return state && state.terms ? <TermsOverlay state={state} role={role} /> : <ClassicOverlay state={state} actions={actions} role={role} />;
 }

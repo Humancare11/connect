@@ -84,6 +84,8 @@ export function useTranscriptionEngine(params) {
     if (config && config.mode === "consent") {
       return createConsentController({ createEngine: build, createAudioContext: newAudioContext, socket, http, appointmentId, idleState: OFF_STATE, defaultSpeakLang: profileSpeakLanguage(profileLanguage, canTranscribeLanguage) });
     }
+    // "terms" (consent is in the Terms & Agreement) and "notice": no consent controller. The engine is the transcript: it starts when the call
+    // screen starts it (the call is connected) and records from then on.
     return build();
     // The engine belongs to one call and one person; a changed config object alone must not replace it.
     // eslint-disable-next-line react-hooks/exhaustive-deps

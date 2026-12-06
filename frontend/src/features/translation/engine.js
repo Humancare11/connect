@@ -87,6 +87,9 @@ export function createTranscriptionEngine({
   getPeerLevel = null, // () => 0..1 | null: how loud the other person is (default: measured from the remote audio element's stream)
 } = {}) {
   const thresholds = normalizeThresholds(config.thresholds);
+  // TRANSCRIPT_MODE=terms: consent is in the Terms & Agreement, outside the app. The transcript is always on, nothing is asked, nobody picks
+  // a speaking language, and the call screen shows only a small "Transcribing" badge.
+  const terms = config.mode === "terms";
   const diag = (what, data) => { try { log(`[tr-diag] ${what}`, data); } catch { /* never into the call */ } };
   // How old a caption was when it arrived, by the server's clock against this device's. A device clock that is clearly off (a negative age,
   // or over a minute) gives nothing: null, and the line says clockOff instead of a number nobody can use.
@@ -99,6 +102,7 @@ export function createTranscriptionEngine({
   const speakSuggestion = ["hi", "en"].includes(firstBrowserBase) ? firstBrowserBase : "";
   let state = {
     phase: "idle", // idle | running | stopped | unavailable
+    terms, // true = TRANSCRIPT_MODE=terms (the call screen shows only the badge)
     recognizerStatus: "idle",
     reconnecting: false, // true = show "Subtitles unavailable, reconnecting…"
     readLang: NONE, // the language I want to HEAR ("none" = Real voice)
@@ -840,6 +844,14 @@ export function createTranscriptionEngine({
         // NOT on "connect" / the socket's "reconnect": the server refuses these until the room is joined again (not_in_room).
         // The server answers a confirmed join with "peer-joined" whenever the other person is there, and that resends them.
         announcer.announce(NONE);
+        // Always on: the engine starts without any tap, so the browser may keep the audio context suspended (iPhone always, others until the
+        // page has been used). The first tap or key press anywhere on the page lets it run; until then the stall check records the gap.
+        if (terms && doc && typeof doc.addEventListener === "function") {
+          const unlock = () => { if (!ctx || ctx.state !== "running") api.unlockAudio(); };
+          const kinds = ["pointerdown", "keydown", "touchend"];
+          kinds.forEach((k) => doc.addEventListener(k, unlock, { passive: true }));
+          offSocket.push(() => kinds.forEach((k) => doc.removeEventListener(k, unlock)));
+        }
 
         try {
           sdk = await loadSdk();
