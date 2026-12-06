@@ -2,6 +2,9 @@
 //
 //   lang-changed  { appointmentId, lang }     "I now read / hear <lang>" ("none" = Real voice, no translation). Sent by the LISTENER to the
 //                                             other person, whose own recognizer then adds or removes that translation target.
+//   lang-request  { appointmentId }           "tell me again which language you hear": sent by a browser that has just started (a reloaded page) or
+//                                             that may have missed a change (a reconnect). The other person answers with a lang-changed. Nothing
+//                                             else is carried: no language, no text.
 //   tr-status     { appointmentId, status }   "my recognizer is: ok | no_match | stalled | backgrounded | interrupted | down". Sent by the SPEAKER, so the
 //                                             listener learns at once that translation will not arrive and can give the real voice back.
 //   caption       { appointmentId, id, final, text, srcLang?, conf?, tr? }
@@ -50,6 +53,13 @@ function parseLangChanged(payload, allowed = null) {
   if (lang !== "none" && !(typeof lang === "string" && LANG_CODE.test(lang))) return { ok: false };
   if (lang !== "none" && allowed && !allowed.has(lang.toLowerCase())) return { ok: false };
   return { ok: true, appointmentId, lang };
+}
+
+// -> { ok: true, appointmentId } or { ok: false }
+function parseLangRequest(payload) {
+  if (!isObject(payload) || Object.keys(payload).length > MAX_PAYLOAD_KEYS) return { ok: false };
+  const appointmentId = parseAppointmentId(payload.appointmentId);
+  return appointmentId ? { ok: true, appointmentId } : { ok: false };
 }
 
 const CONSENT_ANSWERS = new Set(["yes", "no", "pending"]);
@@ -129,6 +139,19 @@ function createCaptionHandlers({ isEnabled, isInRoom, getSenderRole, allowLang, 
     return undefined;
   }
 
+  // Uses the status limiter (not the language one), so a request can never use up the budget of a real language change.
+  function onLangRequest(socket, payload) {
+    if (!isEnabled()) return;
+    const parsed = parseLangRequest(payload);
+    if (!parsed.ok) return reject(socket, "lang-request", "invalid_payload");
+    if (!isInRoom(socket, parsed.appointmentId)) return reject(socket, "lang-request", "not_in_room");
+    const from = speakerOf(getSenderRole(socket));
+    if (!from) return reject(socket, "lang-request", "not_allowed");
+    if (!allowStatus(socket.id)) return reject(socket, "lang-request", "rate_limited");
+    relay(socket, parsed.appointmentId, "lang-request", { appointmentId: parsed.appointmentId, from });
+    return undefined;
+  }
+
   function onStatus(socket, payload) {
     if (!isEnabled()) return;
     const parsed = parseStatus(payload);
@@ -165,7 +188,7 @@ function createCaptionHandlers({ isEnabled, isInRoom, getSenderRole, allowLang, 
     return undefined;
   }
 
-  return { onLangChanged, onCaption, onStatus, onConsent };
+  return { onLangChanged, onLangRequest, onCaption, onStatus, onConsent };
 }
 
 module.exports = {
@@ -174,6 +197,7 @@ module.exports = {
   MAX_MESSAGE_BYTES,
   cleanCaptionText,
   parseLangChanged,
+  parseLangRequest,
   parseCaption,
   parseStatus,
   parseConsent,

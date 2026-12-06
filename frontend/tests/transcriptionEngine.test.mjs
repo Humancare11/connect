@@ -228,8 +228,8 @@ test("my language is announced again only when the room join is confirmed (peer-
   t.engine.onSocketReconnected();
   assert.equal(t.sent("lang-changed").length, before, "the room is not joined again yet: the server would refuse it (not_in_room)");
   t.socket.receive("peer-joined", {});
-  t.engine.onPeerJoined();
-  assert.equal(t.sent("lang-changed").length, before + 2);
+  t.engine.onPeerJoined(); // the call page's own call for the same join: one announcement, not two (the server allows few language messages)
+  assert.equal(t.sent("lang-changed").length, before + 1);
   assert.ok(t.sent("lang-changed").every((m) => m.lang === "none" && m.appointmentId === APPT));
 });
 

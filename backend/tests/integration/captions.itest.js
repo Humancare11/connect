@@ -48,6 +48,19 @@ describe("live captions, feature ON", () => {
     closeAll(doctor, patient);
   });
 
+  test("lang-request goes to the other person only, with who asked, and nothing else", async () => {
+    const { doctor, patient } = await bothJoined(stack);
+    const id = String(stack.ids.appointmentId);
+    doctor.emit("lang-request", { appointmentId: id, from: "patient", lang: "hi", text: "secret" });
+    assert.deepEqual(await stack.waitFor(patient, "lang-request"), { appointmentId: id, from: "doctor" });
+    patient.emit("lang-request", { appointmentId: id });
+    assert.deepEqual(await stack.waitFor(doctor, "lang-request"), { appointmentId: id, from: "patient" });
+    await sleep(200);
+    assert.equal(got(doctor, "lang-request").length, 1, "the sender does not get its own request back");
+    assert.equal(got(patient, "lang-request").length, 1);
+    closeAll(doctor, patient);
+  });
+
   test("lang-changed goes to the other person, both ways, with who changed it", async () => {
     const { doctor, patient } = await bothJoined(stack);
     patient.emit("lang-changed", { appointmentId: String(stack.ids.appointmentId), lang: "hi", from: "doctor" });

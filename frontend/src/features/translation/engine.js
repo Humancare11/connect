@@ -62,6 +62,7 @@ const ECHO_HINT_AFTER = 3;
 const STREAM_LEAD_MS = 120; // the streamed voice starts when about this much sound is ready
 const WARM_VOICE_EVERY_MS = 4000; // the connection to the voice service is touched at most this often (while the other person speaks)
 const MAX_TIMING_IDS = 50;
+const LANG_SYNC_MIN_MS = 400; // two "peer-joined" in a row (the engine's own and the call page's) are one sync: the server allows few language messages
 
 export function createTranscriptionEngine({
   role, // "doctor" | "patient"
@@ -434,6 +435,24 @@ export function createTranscriptionEngine({
       }, ms);
     };
     arm(SUBTITLE_HOLD_MS);
+  }
+
+  // Neither of us may depend on a message that was lost (the server remembers nothing and refuses events from someone who has not joined
+  // the room yet): on start, whenever the other person (re)joins, and whenever they ask, I say which language I hear, and I ask which one they
+  // hear. A request only ever gets a lang-changed back, never another request, so this cannot loop.
+  let lastLangSyncAt = -Infinity;
+  function syncLanguages(why, { atStart = false } = {}) {
+    if (!started || stopped) return;
+    if (!atStart) {
+      // only repeated "peer joined" signals are merged; the start-up request never swallows the first one (it confirms the room join)
+      const t = now();
+      if (t - lastLangSyncAt < LANG_SYNC_MIN_MS) return;
+      lastLangSyncAt = t;
+      announcer.resend();
+      statusAnnouncer.resend();
+    }
+    try { socket.emit("lang-request", { appointmentId }); } catch { /* the socket is down: the next join asks again */ }
+    diag("languages synced", { why, iHear: state.readLang });
   }
 
   // The translation targets: English (the record) and the language the other person reads. Never more than two.
@@ -853,10 +872,14 @@ export function createTranscriptionEngine({
         listen("lang-changed", handleIncomingLang);
         listen("caption", handleIncomingCaption);
         listen("tr-status", handleIncomingStatus);
-        listen("peer-joined", () => { announcer.resend(); statusAnnouncer.resend(); });
+        listen("peer-joined", () => syncLanguages("peer joined"));
+        listen("lang-request", (msg) => { if (mine(msg) && !stopped) { announcer.resend(); diag("language asked for: sent again", { iHear: state.readLang }); } });
         // NOT on "connect" / the socket's "reconnect": the server refuses these until the room is joined again (not_in_room).
         // The server answers a confirmed join with "peer-joined" whenever the other person is there, and that resends them.
-        announcer.announce(NONE);
+        // What I hear NOW (a language picked before the engine started is kept): announcing "none" here wiped a pick made earlier, and the other
+        // person's browser then translated for nobody ("Patient: not chosen yet", the doctor's speech never reached the patient).
+        announcer.announce(state.readLang);
+        syncLanguages("started", { atStart: true }); // the language was just announced: only the request is new
         // Always on: the engine starts without any tap, so the browser may keep the audio context suspended (iPhone always, others until the
         // page has been used). The first tap or key press anywhere on the page lets it run; until then the stall check records the gap.
         if (terms && doc && typeof doc.addEventListener === "function") {
@@ -912,6 +935,7 @@ export function createTranscriptionEngine({
     // The LANGUAGE button. "none" = Real voice (no translation): the default.
     // "Your language": one choice for both what I speak and what I hear. The advanced setReadLanguage() can still hear another language.
     setMyLanguage(code) {
+      if (terms) { api.setReadLanguage(code, "language panel"); return; } // terms: only what I HEAR; what I speak is detected
       api.setSpeakLanguage(code);
       api.setReadLanguage(code, "your language");
     },
@@ -969,7 +993,7 @@ export function createTranscriptionEngine({
       refreshGuard();
     },
     dismissHint() { set({ hint: null }); },
-    onPeerJoined() { announcer.resend(); statusAnnouncer.resend(); },
+    onPeerJoined() { syncLanguages("peer joined (call page)"); },
     onSocketReconnected() { /* nothing to send yet: the room join is not confirmed; the "peer-joined" that follows it resends */ },
     handleIncomingCaption,
     handleIncomingLang,

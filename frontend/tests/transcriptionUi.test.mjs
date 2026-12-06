@@ -347,3 +347,11 @@ test("the old overlay is unchanged outside terms mode (the notice card is still 
   const html = render(h(O, { state: { ...baseState, terms: false }, actions, role: "patient" }));
   assert.ok(html.includes(ui.NOTICE_LINE_1));
 });
+
+test("terms mode: the LANGUAGE panel says what you speak is detected and that the other person does not see your choice; the old text stays outside terms", () => {
+  const L = mods.language.default;
+  const open = (terms) => render(h(L, { open: true, onClose: noop, state: { ...baseState, terms }, actions }));
+  assert.ok(open(true).includes(ui.LANGUAGE_HELP_TERMS) && !open(true).includes(ui.LANGUAGE_HELP));
+  assert.ok(open(false).includes(ui.LANGUAGE_HELP) && !open(false).includes(ui.LANGUAGE_HELP_TERMS));
+  assert.ok(open(true).includes("Real voice (no translation)"), "real voice stays the default first choice");
+});

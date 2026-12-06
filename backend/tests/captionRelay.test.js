@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const { MAX_TEXT, MAX_MESSAGE_BYTES, cleanCaptionText, parseLangChanged, parseCaption, createCaptionHandlers, parseStatus, STATUSES } = require("../utils/speech/captionRelay");
+const { MAX_TEXT, MAX_MESSAGE_BYTES, cleanCaptionText, parseLangChanged, parseLangRequest, parseCaption, createCaptionHandlers, parseStatus, STATUSES } = require("../utils/speech/captionRelay");
 
 const SECRET = "ZEBRA-CAPTION-SECRET";
 const APPT = "64b7f0c2a1b2c3d4e5f60718";
@@ -213,6 +213,7 @@ describe("nothing is ever logged", () => {
     const server = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
     assert.ok(server.includes('socket.on("lang-changed", (payload) => captionHandlers.onLangChanged(socket, payload));'));
     assert.ok(server.includes('socket.on("caption", (payload) => captionHandlers.onCaption(socket, payload));'));
+    assert.ok(server.includes('socket.on("lang-request", (payload) => captionHandlers.onLangRequest(socket, payload));'));
     assert.ok(server.includes('socket.on("tr-status", (payload) => captionHandlers.onStatus(socket, payload));'));
     assert.ok(server.slice(server.indexOf("const SOCKET_LIMITERS = ["), server.indexOf("];", server.indexOf("const SOCKET_LIMITERS = ["))).includes("trStatusLimiter"));
     const list = server.slice(server.indexOf("const SOCKET_LIMITERS = ["), server.indexOf("];", server.indexOf("const SOCKET_LIMITERS = [")));
@@ -253,6 +254,45 @@ describe("tr-status (the speaker's recognizer health, so the listener can unmute
     const out = setup({ isInRoom: () => false }); out.h.onStatus(out.socket, ST());
     const role = setup({ getSenderRole: () => "admin" }); role.h.onStatus(role.socket, ST());
     const rate = setup({ allowStatus: () => false }); rate.h.onStatus(rate.socket, ST());
+    assert.deepEqual([bad, out, role, rate].map((x) => x.calls.reject[0].code), ["invalid_payload", "not_in_room", "not_allowed", "rate_limited"]);
+    for (const x of [bad, out, role, rate]) assert.equal(x.calls.relay.length, 0);
+  });
+});
+
+describe("lang-request (a browser that just started asks the other person which language they hear)", () => {
+  const RQ = (extra = {}) => ({ appointmentId: APPT, ...extra });
+  function setup(over = {}) {
+    const calls = { relay: [], reject: [], status: 0, lang: 0 };
+    const deps = {
+      isEnabled: () => true, isInRoom: () => true, getSenderRole: () => "doctor",
+      allowLang: () => { calls.lang++; return true; }, allowCaption: () => true, allowStatus: () => { calls.status++; return true; },
+      relay: (s, appointmentId, event, payload) => calls.relay.push({ appointmentId, event, payload }),
+      reject: (s, event, code) => calls.reject.push({ event, code }), now: () => 1,
+      ...over,
+    };
+    return { calls, socket: { id: "s1" }, h: createCaptionHandlers(deps) };
+  }
+  test("only an appointment id is accepted; everything else is dropped", () => {
+    assert.deepEqual(parseLangRequest(RQ({ lang: "hi", text: SECRET })), { ok: true, appointmentId: APPT });
+    for (const bad of [null, undefined, "x", 5, [], {}, RQ({ appointmentId: "" }), RQ({ appointmentId: 5 }), RQ({ appointmentId: "x".repeat(65) }), Object.fromEntries(Array.from({ length: 25 }, (_, i) => [`k${i}`, 1]))]) {
+      assert.equal(parseLangRequest(bad).ok, false, JSON.stringify(bad)?.slice(0, 60));
+    }
+  });
+  test("relayed as { appointmentId, from } with the role from the socket and nothing else; uses the status limiter, never the language one", () => {
+    const { calls, socket, h } = setup({ getSenderRole: () => "user" });
+    h.onLangRequest(socket, RQ({ from: "doctor", lang: "hi", text: SECRET }));
+    assert.deepEqual(calls.relay, [{ appointmentId: APPT, event: "lang-request", payload: { appointmentId: APPT, from: "patient" } }]);
+    assert.deepEqual([calls.status, calls.lang], [1, 0]);
+    assert.equal(JSON.stringify(calls).includes(SECRET), false);
+  });
+  test("flag off: ignored silently. Bad payload, outsider, wrong role and rate limit each get a code and are never relayed", () => {
+    const off = setup({ isEnabled: () => false });
+    off.h.onLangRequest(off.socket, RQ());
+    assert.deepEqual([off.calls.relay.length, off.calls.reject.length], [0, 0]);
+    const bad = setup(); bad.h.onLangRequest(bad.socket, { appointmentId: 5 });
+    const out = setup({ isInRoom: () => false }); out.h.onLangRequest(out.socket, RQ());
+    const role = setup({ getSenderRole: () => "admin" }); role.h.onLangRequest(role.socket, RQ());
+    const rate = setup({ allowStatus: () => false }); rate.h.onLangRequest(rate.socket, RQ());
     assert.deepEqual([bad, out, role, rate].map((x) => x.calls.reject[0].code), ["invalid_payload", "not_in_room", "not_allowed", "rate_limited"]);
     for (const x of [bad, out, role, rate]) assert.equal(x.calls.relay.length, 0);
   });

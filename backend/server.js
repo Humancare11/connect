@@ -2679,6 +2679,7 @@ io.on("connection", (socket) => {
   // Live transcript: "which language I read" and live captions, relayed to the other person in the call room. Ignored unless
   // TRANSCRIPTION_ENABLED=true. See utils/speech/captionRelay.js for every rule (and the promise that no payload is ever logged).
   socket.on("lang-changed", (payload) => captionHandlers.onLangChanged(socket, payload));
+  socket.on("lang-request", (payload) => captionHandlers.onLangRequest(socket, payload));
   socket.on("caption", (payload) => captionHandlers.onCaption(socket, payload));
   socket.on("tr-status", (payload) => captionHandlers.onStatus(socket, payload));
   socket.on("tr-consent", (payload) => captionHandlers.onConsent(socket, payload));

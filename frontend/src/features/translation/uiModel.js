@@ -15,6 +15,8 @@ export const CONSENT_SAVING = "Saving your answer…";
 export const CONSENT_OFF = "Translation and transcript are off.";
 export const RECONNECTING_TEXT = "Subtitles unavailable, reconnecting…";
 export const LANGUAGE_HELP = "Choose the language you want to HEAR. If you also choose the language you speak, recognition is more accurate.";
+// terms mode: what you speak is detected, and what you choose here is not shown to the other person
+export const LANGUAGE_HELP_TERMS = "Choose the language you want to HEAR. The language you speak is detected automatically, and the other person does not see what you choose.";
 export const DIDNT_CATCH_TEXT = "Didn't catch that - please ask them to repeat";
 export const NOT_UNDERSTOOD_TEXT = "Not understood - please repeat";
 export const WRONG_LANGUAGE_HINT = "You may be speaking a different language than selected";
