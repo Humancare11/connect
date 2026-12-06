@@ -41,15 +41,15 @@ describe("consent mode: the answers on the notice record, the speech token gate 
   const make = () => Appointment.create({ patientId, doctorId, date: "2026-11-01", time: "10:00 AM", status: "confirmed" });
   const stored = (id) => Appointment.findById(id).select("+transcriptNotice").lean();
 
-  async function startAll() {
+  async function startAll(modeName = "consent") {
     const app = express();
     app.use(express.json());
-    app.use("/api/appointments/:id", createAppointmentTranscriptRouter({ auth: fakeAuth, noticeLimiter: pass, writeLimiter: pass, readLimiter: pass, isEnabled: () => true, mode: () => "consent", now: () => T0 }));
+    app.use("/api/appointments/:id", createAppointmentTranscriptRouter({ auth: fakeAuth, noticeLimiter: pass, writeLimiter: pass, readLimiter: pass, isEnabled: () => true, mode: () => modeName, now: () => T0 }));
     const service = createSpeechTokenService({
       fetchFn: async () => ({ ok: true, status: 200, text: async () => "azure-token" }),
       getConfig: () => ({ ok: true, key: "test-azure-key-0123456789abcdef", region: "eastus" }),
     });
-    app.use("/api/speech-token", createSpeechTokenRouter({ auth: fakeAuth, limiter: pass, service, isEnabled: () => true, mode: () => "consent" }));
+    app.use("/api/speech-token", createSpeechTokenRouter({ auth: fakeAuth, limiter: pass, service, isEnabled: () => true, mode: () => modeName }));
     const server = await new Promise((resolve) => { const s = http.createServer(app).listen(0, "127.0.0.1", () => resolve(s)); });
     servers.push(server);
     const base = `http://127.0.0.1:${server.address().port}`;
@@ -101,6 +101,20 @@ describe("consent mode: the answers on the notice record, the speech token gate 
     assert.equal((await token(patient())).status, 403, "the doctor turned it off: no new token for anyone");
     assert.equal(await consentAllowsTranscription({ kind: "appointment", appointmentId: b._id, current: true }), false);
     assert.equal(await consentAllowsTranscription({ kind: "appointment", appointmentId: b._id, current: false }), true, "both did agree at some time");
+  });
+
+  test("terms mode: consent is outside the app, so the token and the saved lines need no answer from anyone", async () => {
+    const b = await make();
+    const call = await startAll("terms");
+    assert.equal((await call("GET", `/api/speech-token?appointmentId=${b._id}`, patient())).status, 200);
+    assert.equal((await call("GET", `/api/speech-token?appointmentId=${b._id}`, doctor())).status, 200);
+    const send = (who, n) => call("POST", `/api/appointments/${b._id}/transcript`, who, { items: [{ type: "line", clientId: `line-0000${n}`, original: "hello", translations: { en: "hello" }, sourceLang: "en-US", confidence: 0.9 }] });
+    assert.equal((await send(patient(), 1)).body.accepted, 1);
+    assert.equal((await send(doctor(), 2)).body.accepted, 1);
+    // an answer sent anyway is not recorded as a consent answer
+    await call("POST", `/api/appointments/${b._id}/transcript-notice`, patient(), { consent: "declined" });
+    assert.equal((await call("GET", `/api/speech-token?appointmentId=${b._id}`, patient())).status, 200, "a stray \"declined\" cannot switch it off");
+    assert.equal((await send(patient(), 3)).body.accepted, 1);
   });
 
   test("saved lines wait for both people; a line spoken while both agreed still arrives after one turned it off", async () => {

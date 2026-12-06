@@ -44,7 +44,7 @@ const noticeEntrySchema = () =>
       // replaces shownAt. null when the browser sent nothing usable.
       clientShownAt: { type: Date, default: null },
       // The mode in force when this was recorded (TRANSCRIPT_MODE), set by the server. "notice" today.
-      mode: { type: String, enum: ["notice", "consent"], default: "notice" },
+      mode: { type: String, enum: ["notice", "consent", "terms"], default: "notice" },
       // Only meaningful in "consent" mode (a later consent screen): what the person chose. Always "" in notice mode.
       // consent mode: the person's LATEST answer, and every answer they gave (when, what, which wording), oldest first, the last 50
       consent: { type: String, enum: ["", "accepted", "declined"], default: "" },
@@ -159,7 +159,7 @@ async function recordNoticeShown({ kind, appointmentId, userId, role, version, u
     userAgent: String(userAgent || "").slice(0, 300),
     ip: String(ip || "").slice(0, MAX_IP_LENGTH),
     clientShownAt: sanitizeClientTime(clientShownAt, now),
-    mode: mode === "consent" ? "consent" : "notice",
+    mode: mode === "consent" || mode === "terms" ? mode : "notice", // "terms": consent is in the Terms & Agreement, there is no answer to record
     // the browser's choice only counts in consent mode, and only if it is one of the two real answers
     consent: mode === "consent" && (consent === "accepted" || consent === "declined") ? consent : "",
   };

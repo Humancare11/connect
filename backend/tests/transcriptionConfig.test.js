@@ -59,7 +59,9 @@ describe("TRANSCRIPT_MODE", () => {
     assert.equal(mode(" NOTICE "), "notice");
     assert.equal(mode("consent"), "consent");
     assert.equal(mode(" Consent "), "consent");
-    assert.deepEqual(config.TRANSCRIPT_MODES, ["notice", "consent"]);
+    assert.equal(mode("terms"), "terms");
+    assert.equal(mode(" TERMS "), "terms");
+    assert.deepEqual(config.TRANSCRIPT_MODES, ["notice", "consent", "terms"]);
     const warnings = [];
     const real = console.warn;
     console.warn = (...a) => warnings.push(a.join(" "));
@@ -67,6 +69,7 @@ describe("TRANSCRIPT_MODE", () => {
       assert.equal(mode("concent"), "consent");
       assert.equal(mode("yes"), "consent");
       assert.equal(mode("<script>"), "consent");
+      assert.equal(mode("term"), "consent");
     } finally {
       console.warn = real;
     }
@@ -118,6 +121,8 @@ describe("GET /api/transcription/config", () => {
   test("flag on, and the mode: shown exactly", async () => {
     const on = await start({ enabled: true });
     assert.deepEqual((await on(someone())).body, { enabled: true, mode: "notice", noticeVersion: "v1", confidence: { unclearBelow: 0.4, lowBelow: 0.7 }, speed: { segmentationSilenceMs: 600 }, languages: ["en", "hi", "es"], languageId: "off", voiceStream: false });
+    const terms = await start({ enabled: true, mode: "terms" });
+    assert.equal((await terms(someone("doctor"))).body.mode, "terms");
     const consent = await start({ enabled: true, mode: "consent" });
     assert.deepEqual((await consent(someone("doctor"))).body, { enabled: true, mode: "consent", noticeVersion: "v1", confidence: { unclearBelow: 0.4, lowBelow: 0.7 }, speed: { segmentationSilenceMs: 600 }, languages: ["en", "hi", "es"], languageId: "off", voiceStream: false });
   });
@@ -279,6 +284,23 @@ describe("the mode in force is stored with the notice and with every saved row",
         const entry = (await stored(kind, b._id)).transcriptNotice.patient;
         assert.deepEqual([entry.mode, entry.consent], ["consent", expected], String(JSON.stringify(sent)));
       }
+    });
+
+    test(`terms mode (${kind}): the mode "terms" is stored with the notice and with every row; no consent answer is needed or kept; a choice sent by the browser is ignored`, async () => {
+      const b = await make(kind);
+      const call = await start("terms");
+      const early = await call("POST", `/${b._id}/transcript`, patient(), { items: [line] });
+      assert.equal(early.status, 200, "nothing asks for a consent answer: the first line is saved at once");
+      assert.equal(early.body.accepted, 1);
+      const r = await call("POST", `/${b._id}/transcript-notice`, patient(), { consent: "accepted" });
+      assert.deepEqual([r.body.mode, r.body.consent], ["terms", ""]);
+      const entry = (await stored(kind, b._id)).transcriptNotice.patient;
+      assert.deepEqual([entry.mode, entry.consent], ["terms", ""]);
+      assert.deepEqual(entry.consentLog || [], []);
+      const row = await TranscriptSegment.findOne({ appointmentId: b._id }).lean();
+      assert.equal(row.captureMode, "terms");
+      const view = await call("GET", `/${b._id}/transcript`, doctor());
+      assert.deepEqual(view.body.segments.map((s) => s.captureMode), ["terms"]);
     });
 
     test(`every saved row (${kind}) carries the mode it was saved under, and the transcript view shows it; notice mode blocks nothing, consent mode waits for both people`, async () => {

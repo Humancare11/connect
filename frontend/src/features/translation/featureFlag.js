@@ -49,7 +49,7 @@ export function normalizeServerConfig(data) {
   const silence = data.speed && data.speed.segmentationSilenceMs;
   return {
     serverEnabled: data.enabled === true,
-    mode: data.mode === "consent" ? "consent" : "notice",
+    mode: data.mode === "consent" || data.mode === "terms" ? data.mode : "notice",
     noticeVersion,
     thresholds: normalizeThresholds(data.confidence),
     // how much silence ends a sentence (ms); null = leave the Azure default

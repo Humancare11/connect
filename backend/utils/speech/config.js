@@ -11,9 +11,13 @@
 //   TRANSCRIPT_MODE                       "consent" (default) = opt-in per call: each person is asked and must say yes, and if either says
 //                                         no (or turns it off) it stops for both. The server then also refuses a speech token and saved
 //                                         lines until both have said yes (their answers are on the booking's notice record).
-//                                         "notice" = people are only told the call is transcribed (the old behaviour). The mode in force is
-//                                         stored on every notice and saved row and is sent to the app by GET /api/transcription/config.
-//                                         Anything that is not exactly "notice" or "consent" is treated as "consent", with a one-time warning.
+//                                         "notice" = people are only told the call is transcribed (the old behaviour).
+//                                         "terms" = consent is given outside the app, in our Terms & Agreement: the transcript is always on
+//                                         when the feature is enabled, the speech token and the saving of lines ask for no consent answer,
+//                                         and the call screen shows only a small "Transcribing" badge.
+//                                         The mode in force is stored on every notice and saved row and is sent to the app by
+//                                         GET /api/transcription/config. Anything that is not exactly "notice", "consent" or "terms" is
+//                                         treated as "consent", with a one-time warning.
 //   TRANSCRIPT_SEGMENTATION_SILENCE_MS    how much silence (milliseconds) ends a spoken sentence for the live translation, so the finished
 //                                         sentence and its translated voice come sooner. 200 to 3000, default 600. "default" (or 0) = leave
 //                                         the Azure default (no setting sent). Sent to the app by GET /api/transcription/config.
@@ -26,7 +30,7 @@ const DEFAULT_UNCLEAR_BELOW = 0.4;
 const DEFAULT_LOW_BELOW = 0.7;
 const DEFAULT_LATE_UPLOAD_MINUTES = 30;
 const MAX_LATE_UPLOAD_MINUTES = 60 * 24 * 30;
-const TRANSCRIPT_MODES = ["notice", "consent"];
+const TRANSCRIPT_MODES = ["notice", "consent", "terms"];
 let warnedBadMode = false;
 
 function isTranscriptionEnabled(env = process.env) {
@@ -97,8 +101,8 @@ function getLanguageIdMode(env = process.env) {
   return String(env.TRANSCRIPT_LANGUAGE_ID ?? "").trim().toLowerCase() === "pair" ? "pair" : "off";
 }
 
-// "consent" (the default: opt-in per call, both people must say yes, nothing is transcribed or sent to Azure before) or "notice" (people
-// are only told; kept for old setups). Unset or empty = consent. A value that is neither is treated as consent (the safe side) and
+// "consent" (the default: opt-in per call, both people must say yes, nothing is transcribed or sent to Azure before), "notice" (people
+// are only told; kept for old setups) or "terms" (consent is in the Terms & Agreement, outside the app: always on). Unset or empty = consent. A value that is neither is treated as consent (the safe side) and
 // reported once in the log (the value is a setting, not a secret).
 function getTranscriptMode(env = process.env) {
   const raw = String(env.TRANSCRIPT_MODE ?? "").trim().toLowerCase();
@@ -106,7 +110,7 @@ function getTranscriptMode(env = process.env) {
   if (TRANSCRIPT_MODES.includes(raw)) return raw;
   if (!warnedBadMode) {
     warnedBadMode = true;
-    console.warn(`[transcription] TRANSCRIPT_MODE="${String(env.TRANSCRIPT_MODE).slice(0, 30)}" is not "notice" or "consent"; using "consent".`);
+    console.warn(`[transcription] TRANSCRIPT_MODE="${String(env.TRANSCRIPT_MODE).slice(0, 30)}" is not "notice", "consent" or "terms"; using "consent".`);
   }
   return "consent";
 }

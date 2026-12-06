@@ -10,7 +10,8 @@ const { getEnabledLanguages } = require("../utils/speech/languages");
 // What the call screen needs to know before it starts the live transcript feature, for any signed-in person:
 //   { enabled, mode, noticeVersion, confidence, speed, languages }
 //     enabled        the server switch TRANSCRIPTION_ENABLED (default off). When false the screen must behave exactly as before.
-//     mode           "notice" (people are told) or "consent" (reserved for a later consent screen; today only a label).
+//     mode           "notice" (people are told), "consent" (opt-in per call) or "terms" (consent is in the Terms & Agreement, outside the app:
+//                    the transcript is always on and nothing asks for an answer).
 //     noticeVersion  the wording version of the "this call is being transcribed" notice the app should show.
 //     confidence     { unclearBelow, lowBelow }: the same thresholds the server uses when it saves a line, so what the app shows live
 //                    (lighter, or hidden) and what is stored always agree.

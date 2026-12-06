@@ -43,6 +43,9 @@ test("build flag ON and server ON: active, with the mode and wording version the
   assert.equal(CONFIG_PATH, "/api/transcription/config");
   const consent = await loadTranscriptionConfig({ http: http({ enabled: true, mode: "consent", noticeVersion: "v2" }), buildEnabled: true });
   assert.deepEqual([consent.active, consent.mode, consent.noticeVersion], [true, "consent", "v2"]);
+  const terms = await loadTranscriptionConfig({ http: http({ enabled: true, mode: "terms" }), buildEnabled: true });
+  assert.deepEqual([terms.active, terms.mode], [true, "terms"], "consent is in the Terms & Agreement: the call screen only shows the badge");
+  assert.equal((await loadTranscriptionConfig({ http: http({ enabled: true, mode: "termz" }), buildEnabled: true })).mode, "notice", "anything else is the old behaviour");
 });
 
 test("build flag ON but server OFF: inactive (the server switch wins)", async () => {
