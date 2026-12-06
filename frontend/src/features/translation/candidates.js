@@ -151,3 +151,34 @@ export function buildCandidateLocales({ pickedLocale = null, browserLanguages = 
   // Language detection wants at least two candidates: after leaving a language out, one more common language fills the gap.
   return list.length >= 2 || max < 2 ? list : dedupeByLanguage([...list, ...FILLERS.filter(keep)]).slice(0, 2);
 }
+
+// TRANSCRIPT_MODE=terms: nobody says which language they speak, so the recognizer listens for ALL the languages the server switched on
+// (TRANSCRIPT_LANGUAGES, default en, hi, es), one locale each: English first (en-IN for an Indian person), Hindi, Spanish, then the rest in the
+// table's order, at most `max`. Each locale keeps the person's own region where known (a browser es-MX stays es-MX, a US profile gets es-US).
+// excludeBases: languages left OUT for a second opinion (the wrong-language safety net); at least two always remain.
+export function termsCandidates({ browserLanguages = [], profileCountry = "", timeZone = "", max = MAX_CANDIDATES, excludeBases = [] } = {}) {
+  const countryList = COUNTRY_LOCALES[String(profileCountry || "").toUpperCase()] || [];
+  const browser = Array.isArray(browserLanguages) ? browserLanguages.slice(0, 20).map(normalizeBrowserLanguage) : [];
+  const excluded = new Set((excludeBases || []).map((b) => String(b).toLowerCase()));
+  const localeOf = (base) => (base === "en" ? englishChoice({ browserLanguages, profileCountry, timeZone }).locale
+    : browser.find((l) => l && languageBase(l) === base) || countryList.find((l) => languageBase(l) === base && supported(l)) || defaultLocaleForBase(base));
+  const bases = [...new Set(LANGUAGE_LIST.filter((l) => l.canTranscribe).map((l) => languageBase(l.code)))];
+  const LAUNCH = ["en", "hi", "es"]; // the launch languages come first, whatever else is switched on
+  const order = [...LAUNCH.filter((b) => bases.includes(b)), ...bases.filter((b) => !LAUNCH.includes(b))];
+  const all = dedupeByLanguage(order.map(localeOf));
+  const kept = all.filter((l) => !excluded.has(languageBase(l)));
+  const list = (kept.length >= 2 ? kept : all).slice(0, Math.max(2, max));
+  return list.length >= 2 ? list : dedupeByLanguage([...list, ...FILLERS]).slice(0, 2);
+}
+
+// While the speaker's language is locked (terms mode) the recognizer still listens for ONE more language, so a whole sentence in the other
+// language (Hinglish, a doctor who switches to Hindi, an English sentence from a Hindi speaker) is heard as itself instead of being forced into
+// the locked one. For a locked non-English language the second is English; for locked English it is the language the other person speaks (when
+// known from their captions), else Hindi, else the first other language that is switched on.
+export function termsSecond({ lockedLocale, peerSpeechLang = "", browserLanguages = [], profileCountry = "", timeZone = "" } = {}) {
+  const lockedBase = languageBase(lockedLocale);
+  if (lockedBase !== "en") return englishChoice({ browserLanguages, profileCountry, timeZone }).locale;
+  const all = termsCandidates({ browserLanguages, profileCountry, timeZone, max: 10 });
+  const peer = languageBase(peerSpeechLang);
+  return all.find((l) => peer && peer !== "en" && languageBase(l) === peer) || all.find((l) => languageBase(l) === "hi") || all.find((l) => languageBase(l) !== "en") || null;
+}

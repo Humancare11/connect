@@ -9,7 +9,7 @@
 //
 // Safe by construction: nothing here ever throws into the call, nothing is logged, nothing is kept in browser storage, and when the
 // feature is off the engine is simply never created.
-import { buildCandidateLocales, englishChoice, pairCandidates, profileCountryCode } from "./candidates.js";
+import { buildCandidateLocales, englishChoice, pairCandidates, profileCountryCode, termsCandidates, termsSecond } from "./candidates.js";
 import { createCaptionReceiver, createCaptionSender, createLangAnnouncer, createStatusAnnouncer } from "./captionProtocol.js";
 import { confidenceTier, normalizeThresholds, safetyNetTriggered } from "./confidence.js";
 import { defaultLog } from "./diagnostics.js";
@@ -336,7 +336,9 @@ export function createTranscriptionEngine({
     recognizer.requestRestart({ mode: "detect", locale: null, candidates: candidatesNow() });
   }
 
-  const candidatesNow = () => buildCandidateLocales({ browserLanguages, profileCountry, timeZone, excludeBases: detectExcluded });
+  const candidatesNow = () => (terms
+    ? termsCandidates({ browserLanguages, profileCountry, timeZone, excludeBases: detectExcluded }) // every language that is switched on
+    : buildCandidateLocales({ browserLanguages, profileCountry, timeZone, excludeBases: detectExcluded }));
 
   // Detection keeps hearing the wrong language (Hindi heard as English at low confidence, or nothing understood at all): ask again.
   // First without the language it keeps picking; if that gives nonsense too, with the normal list again.
@@ -452,6 +454,17 @@ export function createTranscriptionEngine({
   function recognitionConfig() {
     const lang = state.speakLang;
     const targets = targetsFor(state.peerReadLang);
+    if (terms) {
+      // Nobody picks a speaking language: continuous language identification among the languages that are switched on. Once one language is
+      // locked (see maybeLockLanguage) it is still listened for TOGETHER with one more, so the other language is never forced into it.
+      pairInUse = false;
+      if (state.lockedLang) {
+        const second = termsSecond({ lockedLocale: state.lockedLang, peerSpeechLang: state.peerSpeechLang, browserLanguages, profileCountry, timeZone });
+        if (second) { pairInUse = true; return { mode: "detect", locale: null, candidates: [state.lockedLang, second], targets }; }
+        return { mode: "fixed", locale: state.lockedLang, candidates: [], targets };
+      }
+      return { mode: "detect", locale: null, candidates: candidatesNow(), targets };
+    }
     if (lang !== NONE && canTranscribeLanguage(lang) && !state.fellBackToDetection) {
       // TRANSCRIPT_LANGUAGE_ID=pair: the picked language AND English (English second), so a whole English sentence is heard as English.
       const pair = config.languageId === "pair" ? pairCandidates({ pickedLocale: speakLocale(lang), listenerLocale: listenerLocale(), browserLanguages, profileCountry, timeZone }) : null;
@@ -916,6 +929,7 @@ export function createTranscriptionEngine({
 
     // The one-tap question at the start ("Which language will you speak?") or the panel: what I SPEAK. "none" = not said (detected automatically).
     setSpeakLanguage(code) {
+      if (terms) return; // nobody picks a speaking language in terms mode: it is always detected
       const lang = code === NONE || getLanguage(code) ? code : NONE;
       const unsupported = lang !== NONE && !canTranscribeLanguage(lang);
       recentConfidences.length = 0;
