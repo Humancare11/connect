@@ -51,6 +51,16 @@ export function englishRecord(seg) {
   return text && text.trim().toLowerCase() !== String(seg.original || "").trim().toLowerCase() ? text : "";
 }
 
+// The language the LISTENER chose (when they chose one): every saved translation that is neither English (the record) nor the language that
+// was spoken. [{ code, language, text }], oldest language first; empty when nobody picked a language for that line.
+export function otherTranslations(seg) {
+  const tr = (seg && seg.translations) || {};
+  const spoken = languageBase(seg && seg.sourceLang);
+  return Object.entries(tr)
+    .filter(([code, text]) => { const base = languageBase(code); return base !== "en" && base !== spoken && String(text || "").trim() !== ""; })
+    .map(([code, text]) => ({ code: code.toLowerCase(), language: languageName(code), text: String(text) }));
+}
+
 // One sentence that Azure cut at a pause comes back as several saved rows. The rows stay as they are (the record); for READING, lines of
 // the same speaker whose speech follows the previous one within MERGE_GAP_MS are shown as one. A line is never joined when it carries a
 // mark that must stay visible on its own (possible echo, written before the notice, language not supported), when the language differs,
@@ -70,6 +80,13 @@ export function mergeLinesForDisplay(segments) {
     out.push({ parts: [seg] });
   }
   return out;
+}
+
+// The listener's-language texts of the rows shown as one line, joined per language in order.
+function mergeOthers(parts) {
+  const out = new Map();
+  for (const p of parts) for (const o of otherTranslations(p)) out.set(o.code, out.has(o.code) ? { ...out.get(o.code), text: `${out.get(o.code).text} ${o.text}` } : o);
+  return [...out.values()];
 }
 
 // Shapes the answer for display. Unknown or missing parts become empty, never an exception.
@@ -92,6 +109,7 @@ export function buildTranscriptView(data) {
       text: parts.length === 1 ? seg.original : joined(parts.map((p) => p.original)),
       english: parts.length === 1 ? englishRecord(seg) : joined(parts.map((p) => englishRecord(p) || p.original)),
       language: languageName(seg.sourceLang),
+      others: mergeOthers(parts), // the listener's own language, when they picked one
       marks,
       parts: parts.length, // how many saved rows are shown as this one line (the rows themselves are never merged)
       hidden: parts.every((p) => Boolean(p.hidden)), // not shown in the live panel

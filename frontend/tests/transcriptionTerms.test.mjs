@@ -76,3 +76,45 @@ test("the old modes do not listen for taps (nothing changes for them)", async ()
   assert.equal(p.state().terms, false);
   assert.ok(["pointerdown", "keydown", "touchend"].every((k) => !handlers.has(k) || handlers.get(k).size === 0));
 });
+
+// ---------------------------------------------------------------------------------------------------------------- the saved line and the voice
+const HINDI = "मुझे कल सुबह से बहुत तेज सिर दर्द हो रहा है";
+const SPANISH = "Tengo un dolor de cabeza fuerte desde ayer por la mañana";
+const ENGLISH = "I have had a bad headache since yesterday morning";
+const spokenText = (side) => side.sdk.log.synths.flatMap((s) => s.requests).join("\n");
+
+test("saved line = original + English + the listener's pick; the voice reads EXACTLY the saved translation; no pick = only original + English and no voice", async () => {
+  const call = createTermsCall();
+  const patient = await call.begin("patient");
+  const doctor = await call.begin("doctor");
+  // nobody picked anything yet: the patient's Hindi sentence is saved with its English record only; the doctor hears the real voice
+  await call.say("patient", HINDI, { en: ENGLISH }, { lang: "hi-IN", conf: 0.9, durationMs: 4000 });
+  await call.advance(2100);
+  assert.deepEqual(Object.keys(patient.calls.items.at(-1).translations), ["en"]);
+  assert.equal(doctor.state().subtitle, null);
+  assert.equal(spokenText(doctor), "");
+  // the doctor picks Spanish: the patient's next sentence is saved with English AND Spanish, and the doctor hears exactly the saved Spanish
+  doctor.engine.setReadLanguage("es");
+  await call.advance(1000);
+  assert.ok(patient.rec().targetLanguages.includes("es") && patient.rec().targetLanguages.includes("en"));
+  await call.say("patient", HINDI, { en: ENGLISH, es: SPANISH }, { lang: "hi-IN", conf: 0.9, durationMs: 4000 });
+  await call.advance(3000);
+  const saved = patient.calls.items.at(-1);
+  assert.equal(saved.original, HINDI);
+  assert.deepEqual(saved.translations, { en: ENGLISH, es: SPANISH });
+  assert.equal(doctor.state().subtitle.text, saved.translations.es, "the subtitle is the saved Spanish");
+  assert.ok(spokenText(doctor).includes(`>${saved.translations.es}</voice>`), "the voice reads the saved Spanish, word for word");
+  assert.ok(!spokenText(doctor).includes(ENGLISH), "not the English record");
+});
+
+test("the speaker's own language picked by the listener: the voice reads the speaker's own words, which are the saved original", async () => {
+  const call = createTermsCall();
+  const patient = await call.begin("patient");
+  const doctor = await call.begin("doctor");
+  patient.engine.setReadLanguage("hi");
+  await call.advance(1000);
+  await call.say("doctor", "कृपया बैठिए", { en: "Please sit down" }, { lang: "hi-IN", conf: 0.9, durationMs: 2000 });
+  await call.advance(3000);
+  assert.equal(doctor.calls.items.at(-1).original, "कृपया बैठिए");
+  assert.ok(spokenText(patient).includes(">कृपया बैठिए</voice>"));
+});

@@ -37,7 +37,8 @@ export function TranscriptBody({ view }) {
                   {it.language && <span>{it.language}</span>}
                 </div>
                 <p className="hc-tr__line-text" dir="auto">{it.text === null || it.text === undefined ? "(could not be read)" : it.text}</p>
-                {it.english && <p className="hc-tr__line-translation" dir="auto">{it.english}</p>}
+                {it.english && <p className="hc-tr__line-translation" dir="auto"><span className="hc-tr__lang-tag">English</span> {it.english}</p>}
+                {it.others && it.others.map((o) => <p key={o.code} className="hc-tr__line-translation" lang={o.code} dir="auto"><span className="hc-tr__lang-tag">{o.language}</span> {o.text}</p>)}
                 {it.marks.length > 0 && (
                   <div className="hc-tr__marks">
                     {it.marks.map((m) => <span key={m.key} className={`hc-tr__mark hc-tr__mark--${m.tone}`}>{m.label}</span>)}

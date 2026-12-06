@@ -198,3 +198,43 @@ test("the Delete button exists only for admins (canDelete) and only while there 
   // the confirm button is the only caller of the request
   assert.equal((src.match(/deleteTranscript\(/g) || []).length, 1);
 });
+
+// ---------- the saved line: original + English (when the original is not English) + the listener's own language, if they picked one ----------
+test("saved line shows the original, the English record and the language the listener picked; nothing extra when nobody picked one", () => {
+  const picked = vm.buildTranscriptView(answer([line({ original: "mujhe bukhar hai", translations: { en: "I have a fever", es: "Tengo fiebre" } })])).items[0];
+  assert.equal(picked.text, "mujhe bukhar hai");
+  assert.equal(picked.english, "I have a fever");
+  assert.deepEqual(picked.others, [{ code: "es", language: "Spanish", text: "Tengo fiebre" }]);
+  const nobody = vm.buildTranscriptView(answer([line({ translations: { en: "hello" } })])).items[0];
+  assert.deepEqual(nobody.others, []);
+});
+
+test("an English original with the listener's language: no English copy of itself, only the listener's language", () => {
+  const it = vm.buildTranscriptView(answer([line({ sourceLang: "en-IN", original: "How are you feeling?", translations: { en: "How are you feeling?", hi: "आप कैसा महसूस कर रहे हैं?" } })])).items[0];
+  assert.equal(it.english, "", "never a copy of the same words");
+  assert.deepEqual(it.others.map((o) => [o.code, o.language]), [["hi", "Hindi"]]);
+});
+
+test("the language that was spoken is never listed again as a translation; empty translations are ignored; a regional code is still its language", () => {
+  const it = vm.buildTranscriptView(answer([line({ sourceLang: "hi-IN", original: "namaste", translations: { en: "hello", hi: "namaste", "es-MX": " ", fr: "bonjour" } })])).items[0];
+  assert.deepEqual(it.others.map((o) => o.code), ["fr"]);
+});
+
+test("rows of one sentence read as one line keep ONE entry per language, joined in order", () => {
+  const rows = [
+    line({ id: "a", spokeAt: at(3), spokenMs: 3000, original: "Mujhe kal se", translations: { en: "I since yesterday", es: "Yo desde ayer" } }),
+    line({ id: "b", spokeAt: at(7), spokenMs: 3800, original: "bahut tez dard hai", translations: { en: "have a very sharp pain", es: "tengo un dolor fuerte" } }),
+  ];
+  const it = vm.buildTranscriptView(answer(rows)).items[0];
+  assert.equal(it.parts, 2);
+  assert.deepEqual(it.others, [{ code: "es", language: "Spanish", text: "Yo desde ayer tengo un dolor fuerte" }]);
+});
+
+test("the viewer shows the English record and the listener's language, each with its language name", () => {
+  const view = vm.buildTranscriptView(answer([line({ original: "mujhe bukhar hai", translations: { en: "I have a fever", es: "Tengo fiebre" } })]));
+  const html = m.renderToStaticMarkup(m.React.createElement(m.viewer.TranscriptBody, { view }));
+  assert.ok(html.includes("mujhe bukhar hai") && html.includes("I have a fever") && html.includes("Tengo fiebre"));
+  assert.ok(html.includes(">English<") && html.includes(">Spanish<"));
+  const none = m.renderToStaticMarkup(m.React.createElement(m.viewer.TranscriptBody, { view: vm.buildTranscriptView(answer([line()])) }));
+  assert.ok(!none.includes(">Spanish<") && none.includes("hello"));
+});

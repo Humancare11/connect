@@ -36,6 +36,20 @@ describe("lang-changed payload", () => {
   });
 });
 
+describe("the voice reads exactly what is saved", () => {
+  // The translated voice speaks the text the RELAY delivered; the transcript row stores the text the SAVE path cleaned. They must clean alike.
+  const { cleanText } = require("../utils/speech/transcriptSegments");
+  test("the relay and the saved row clean any text the same way", () => {
+    const samples = ["  hello\u0000\n\tworld  ", "नमस्ते   दुनिया", "Tengo ​ fiebre\u0085hoy", "a\r\nb", "ok", " spaced ", "tab\tand\u007fdel"];
+    for (const s of samples) assert.equal(cleanCaptionText(s), cleanText(s).value, JSON.stringify(s));
+  });
+  test("a caption's translation and the same translation as a saved row come out identical", () => {
+    const tr = { es: "  Tengo\u0000 un   dolor\nfuerte  ", en: "I have a\t bad headache" };
+    const relayed = parseCaption({ appointmentId: APPT, id: "c1", final: true, text: "x", tr }).caption.tr;
+    for (const [code, text] of Object.entries(tr)) assert.equal(relayed[code], cleanText(text).value, code);
+  });
+});
+
 describe("caption payload", () => {
   test("a good caption is kept, with only the known fields", () => {
     const out = parseCaption(cap({ from: "doctor", role: "doctor", at: 1, extra: "x", evil: { a: 1 } }));
