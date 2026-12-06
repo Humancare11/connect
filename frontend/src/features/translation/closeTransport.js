@@ -38,7 +38,8 @@ export function createCloseTransport({
     return pending.then(async (res) => {
       if (!res.ok) {
         const error = new Error(`transcript upload answered ${res.status}`);
-        error.response = { status: res.status, headers: { "retry-after": res.headers && res.headers.get ? res.headers.get("retry-after") : null } };
+        const data = await res.json().catch(() => undefined);
+        error.response = { status: res.status, data, headers: { "retry-after": res.headers && res.headers.get ? res.headers.get("retry-after") : null } };
         throw error;
       }
       return { data: await res.json().catch(() => ({})) };

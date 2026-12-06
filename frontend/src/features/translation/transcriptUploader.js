@@ -7,6 +7,11 @@
 //   • 413 (body too big) halves the batch and retries at once, down to one row;
 //   • a row the server refuses one by one (`rejected`) can never succeed, so only those are dropped, and counted;
 //   • 403 / 404 (not allowed, feature off, unknown booking) stop the uploading: rows are kept, nothing is hammered;
+//     EXCEPT a 403 that says "not_active" (the booking is not confirmed YET) or "consent_required" (not both agreed YET): those can change
+//     while the call goes on, so the rows are kept and retried slowly (15 s up to 60 s) instead of giving up for the rest of the call;
+//   • a line longer than the server's 2000 characters is cut to fit (the server would refuse the whole row);
+//   • flush({leaving:true}) always sends what is left, even if a normal send is in flight right then (that request dies with the page;
+//     the server stores a row once per clientId, so sending it again is harmless);
 //   • flush() is called when the person leaves, and sends everything that is left;
 //   • the age of a row (ageMs) is measured by this browser's own stopwatch at the moment of sending, so a wrong clock cannot move a row.
 // Nothing here writes to a log, and rows are never stored in the browser (no localStorage): the words only live in memory.
@@ -16,6 +21,19 @@ export const MAX_BATCH = 25;
 export const FLUSH_INTERVAL_MS = 2000;
 export const MAX_QUEUE = 5000;
 const STOP_STATUSES = new Set([403, 404]);
+export const MAX_TEXT = 2000; // the server's limit for one text (original or one translation)
+const WAIT_CODES = new Set(["not_active", "consent_required"]); // a 403 with one of these may be answered differently later
+const codeOf = (error) => {
+  const code = error && error.response && error.response.data && error.response.data.code;
+  return typeof code === "string" ? code : "";
+};
+const clip = (s) => (typeof s === "string" && s.length > MAX_TEXT ? s.slice(0, MAX_TEXT) : s);
+const clipAll = (tr) => {
+  if (!tr || typeof tr !== "object") return tr;
+  const out = {};
+  for (const [k, v] of Object.entries(tr)) out[k] = clip(v);
+  return out;
+};
 
 export function createTranscriptUploader({
   post, // async (items, { final, leaving }) => response with .data = { accepted, duplicates, rejected: [{ index, clientId, reason }] }
@@ -52,7 +70,11 @@ export function createTranscriptUploader({
 
   function toItem(row) {
     if (row.kind === "gap") return { type: "gap", clientId: row.clientId, reason: row.fields.reason, durationMs: row.fields.durationMs, ageMs: Math.max(0, Math.round(nowPerf() - (row.fields.startedPerf ?? row.createdPerf))) };
-    return { type: "line", clientId: row.clientId, ...row.fields, ageMs: Math.max(0, Math.round(nowPerf() - row.createdPerf)) };
+    return { type: "line", clientId: row.clientId, ...row.fields, original: clip(row.fields.original), translations: clipAll(row.fields.translations), ageMs: Math.max(0, Math.round(nowPerf() - row.createdPerf)) };
+  }
+
+  function settle(batch) {
+    for (const row of batch) { const i = queue.indexOf(row); if (i >= 0) queue.splice(i, 1); }
   }
 
   // Sends one batch from the front of the queue. Returns true if it went through (or was settled for good), false if it must be retried.
@@ -65,10 +87,11 @@ export function createTranscriptUploader({
       stats.failedAttempts += 1;
       const status = statusOf(error);
       if (status === 413 && batchSize > 1) { batchSize = Math.max(1, Math.floor(batchSize / 2)); return "retry-now"; }
+      if (status === 403 && WAIT_CODES.has(codeOf(error))) { stats.waitingForServer = (stats.waitingForServer || 0) + 1; return { backoff: backoffDelay(Math.min(failures, 2), { baseMs: 15000, maxMs: 60000, random }) }; }
       if (STOP_STATUSES.has(status)) { stopped = `status_${status}`; onStopped({ status }); return "stopped"; }
       if (status === 400) {
         // The server will never accept this exact batch. Drop only these rows (counted), so one bad batch cannot block everything.
-        queue.splice(0, batch.length);
+        settle(batch);
         stats.rejected += batch.length;
         stats.rejectedReasons.bad_batch = (stats.rejectedReasons.bad_batch || 0) + batch.length;
         return "ok";
@@ -84,14 +107,15 @@ export function createTranscriptUploader({
     }
     stats.accepted += Number(data.accepted) || 0;
     stats.duplicates += Number(data.duplicates) || 0;
-    queue.splice(0, batch.length);
+    settle(batch);
     failures = 0;
     if (batchSize < MAX_BATCH) batchSize = Math.min(MAX_BATCH, batchSize * 2);
     return "ok";
   }
 
   async function drain(final = false, leaving = false) {
-    if (sending || stopped) return;
+    // a page that is going away must not wait for a normal send that dies with it: it sends everything itself (duplicates are harmless)
+    if ((sending && !leaving) || stopped) return;
     sending = true;
     try {
       while (queue.length > 0 && !stopped) {
