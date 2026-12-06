@@ -355,3 +355,32 @@ test("terms mode: the LANGUAGE panel says what you speak is detected and that th
   assert.ok(open(false).includes(ui.LANGUAGE_HELP) && !open(false).includes(ui.LANGUAGE_HELP_TERMS));
   assert.ok(open(true).includes("Real voice (no translation)"), "real voice stays the default first choice");
 });
+
+// ---------- the call screen's transcript parts, as the call page mounts them (the hook-based parts cannot be rendered on the server with live state,
+// so what makes them show or hide is checked in the source, and what they draw is checked above on the overlay itself) ----------
+const readSrc = (rel) => fs.readFileSync(path.join(root, rel), "utf8").replace(/\r\n/g, "\n");
+
+test("source check: in terms mode there is no consent controller, so the buttons are never hidden and no consent card can exist; the consent mode keeps both", () => {
+  const hook = readSrc("src/features/translation/useTranscription.js");
+  assert.ok(hook.includes('config && config.mode === "consent"'), "the consent controller is built only for the consent mode");
+  assert.ok(!/mode === "terms"[^\n]*createConsentController/.test(hook));
+  const parts = readSrc("src/features/translation/CallScreenParts.jsx");
+  assert.ok(parts.includes('if (state.consent && state.consent.status !== "on") return null;'), "buttons wait for the consent only when there is a consent object (never in terms mode)");
+  assert.ok(parts.includes("<TranscriptionOverlay"), "the call screen mounts the overlay that picks the terms screen from the state");
+  const page = readSrc("src/pages/VideoCall.jsx");
+  for (const name of ["ConsentPanel", "SpeakChoice", "SpeakPrompt", "LanguageSummary"]) assert.ok(!page.includes(name), `${name} is not mounted by the call page itself`);
+});
+
+test("source check: the terms screen does not even reference the question, the chips, the summary line or the hint components", () => {
+  const src = readSrc("src/features/translation/TranscriptionOverlay.jsx");
+  const body = src.slice(src.indexOf("export function TermsOverlay"), src.indexOf("function ClassicOverlay"));
+  assert.ok(body.length > 200);
+  for (const name of ["SpeakChoice", "SpeakPrompt", "ConsentPanel", "LanguageSummary", "DoctorHint", "TranscribingNotice", "peerReadLang"]) assert.ok(!body.includes(name), name);
+});
+
+test("the consent card and the 'Your language' chips are still drawn by the classic screen (the consent mode keeps them)", () => {
+  const O = mods.overlay.default;
+  const ask = { ...baseState, phase: "idle", terms: false, consent: { status: "ask", note: "", saving: false, speakDefault: "" } };
+  const html = render(h(O, { state: ask, actions, role: "patient" }));
+  assert.ok(html.includes("Your language") && html.includes(">Yes<") && html.includes(">No<"));
+});
