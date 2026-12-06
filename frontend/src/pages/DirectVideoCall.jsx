@@ -39,6 +39,7 @@ import {
   shouldHoldCall,
 } from "../utils/keepLiveCall";
 import { probeSocketAlive } from "../utils/socketLiveness";
+import { createNetworkRecovery, fastReconnectEnabled } from "../utils/networkRecovery";
 import {
   DIRECT_NOT_IN_ROOM_EVENTS,
   JOIN_CONFIRM_TIMEOUT_MS,
@@ -850,6 +851,11 @@ export default function DirectVideoCall() {
   // socket's transport are independent failure domains), instead of only
   // reacting to the next scheduled ICE-restart timer tick or socket
   // reconnect event.
+  // Fast recovery after a network change (see utils/networkRecovery.js). Off unless
+  // VITE_RTC_FAST_RECONNECT is set at build time. The effect further down creates
+  // the controller; the big call effect fills restartIceForRecoveryRef.
+  const fastRecoveryRef = useRef(null);
+  const restartIceForRecoveryRef = useRef(() => {});
   const kickIceRecoveryRef = useRef(() => {});
   // Same cross-effect invocation pattern as kickIceRecoveryRef just above —
   // assigned inside the Step-3 effect (where handleConnectedState and
@@ -1000,6 +1006,47 @@ export default function DirectVideoCall() {
     return () => {
       window.removeEventListener("offline", handleOffline);
       window.removeEventListener("online", handleOnline);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!fastReconnectEnabled(import.meta.env.VITE_RTC_FAST_RECONNECT)) return undefined;
+    const ctl = createNetworkRecovery({
+      isOnline: () => typeof navigator === "undefined" || navigator.onLine !== false,
+      isCallActive: () => stageRef.current === "call",
+      probeSocket: () => probeSocketAlive(socket, 2000),
+      reconnectSocket: () => {
+        // Not connected: connect() is a no-op while an attempt is already running,
+        // so a slow handshake is not restarted. Connected but dead: new socket.
+        if (!socket.connected) {
+          socket.connect();
+          return;
+        }
+        socket.disconnect();
+        socket.connect();
+      },
+      isJoinConfirmed: () => socket.connected && directGate.isOpen(),
+      isIceHealthy: () => {
+        const pc = pcRef.current;
+        return Boolean(pc) && (pc.connectionState === "connected" || pc.iceConnectionState === "connected" || pc.iceConnectionState === "completed");
+      },
+      restartIce: () => restartIceForRecoveryRef.current(),
+      log: (event, detail) => console.info("[network-recovery]", event, detail),
+    });
+    fastRecoveryRef.current = ctl;
+    const onOnline = () => ctl.trigger("online");
+    const onOffline = () => ctl.trigger("offline");
+    const onConnectionChange = () => ctl.trigger("connection_change");
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    const conn = typeof navigator !== "undefined" ? navigator.connection : null;
+    conn?.addEventListener?.("change", onConnectionChange);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+      conn?.removeEventListener?.("change", onConnectionChange);
+      ctl.dispose();
+      fastRecoveryRef.current = null;
     };
   }, []);
 
@@ -3611,6 +3658,7 @@ export default function DirectVideoCall() {
         });
         retryDebugPrevIceStateRef.current = pc.iceConnectionState;
         if (!mountedRef.current) return;
+        fastRecoveryRef.current?.onIceState(pc.iceConnectionState);
         if (pc.iceConnectionState === "connected" || pc.iceConnectionState === "completed") {
           handleConnectedState();
         } else if (
@@ -3671,6 +3719,16 @@ export default function DirectVideoCall() {
     // See kickIceRecoveryRef's declaration — invoked directly from the
     // browser's "online" event so a network path recovering while the
     // socket itself never dropped still gets a prompt recovery check.
+    restartIceForRecoveryRef.current = () => {
+      const pc = pcRef.current;
+      if (!mountedRef.current || !peerPresentRef.current || !isStillUnhealthy(pc)) return;
+      restartBackoffRef.current.reset();
+      // Same split as scheduleIceRestart: only the initiator sends the offer, the
+      // guest asks. Nothing here touches a media track.
+      if (isInitiatorRef.current) void createAndSendIceRestartOffer();
+      else requestPeerIceRestart();
+    };
+
     kickIceRecoveryRef.current = () => {
       const pc = pcRef.current;
       if (
