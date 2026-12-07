@@ -1,4 +1,5 @@
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { callPath, safeInternalPath, signInFor } from "./callReturn.js";
 
@@ -40,4 +41,18 @@ test("every return path the app already sends to a login page is kept", () => {
     "/doctor-dashboard/appointments/64f000000000000000000000/prescription",
   ];
   for (const path of existing) assert.equal(safeInternalPath(path), path);
+});
+
+test("patient, doctor and admin sign-in all check the return path", () => {
+  for (const file of ["../pages/Login.jsx", "../pages/doctors/DoctorLogin.jsx", "../pages/admin/AdminAuth.jsx"]) {
+    const source = readFileSync(new URL(file, import.meta.url), "utf8");
+    assert.match(source, /safeInternalPath\(location\.state\?\.from\)/, file);
+    assert.doesNotMatch(source, /=\s*location\.state\?\.from/, file);
+  }
+});
+
+test("admin return paths from session expiry are kept", () => {
+  for (const path of ["/admin-dashboard/appointments?tab=today", "/superadmin-dashboard"]) {
+    assert.equal(safeInternalPath(path), path);
+  }
 });

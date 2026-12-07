@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
+import { safeInternalPath } from "../../utils/callReturn";
 import api from "../../api";
 import { useAdmin } from "../../context/AdminContext";
 import "../log.css";
@@ -35,7 +36,7 @@ export default function AdminAuthPage() {
 
   const navigate = useNavigate();
   const { login } = useAdmin();
-  const from = location.state?.from;
+  const from = safeInternalPath(location.state?.from);
 
   const handleAdminChange = (e) =>
     setAdminForm({ ...adminForm, [e.target.name]: e.target.value });

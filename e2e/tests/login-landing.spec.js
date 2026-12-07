@@ -47,6 +47,18 @@ for (const who of Object.keys(LOGINS)) {
   });
 }
 
+for (const from of ["//example.invalid/steal", "https://example.invalid/steal"]) {
+  test(`admin: the return address ${from} is ignored`, async ({ browser, baseURL }) => {
+    test.skip(!process.env.TEST_ADMIN_EMAIL, "no seeded account");
+    await withVisitor(browser, baseURL, async (page) => {
+      await openLoginWithReturn(page, LOGINS.admin.page, from);
+      await signIn(page, "admin");
+      await expect(page).toHaveURL(LOGINS.admin.home, { timeout: 30_000 });
+      expect(new URL(page.url()).origin).toBe(new URL(baseURL).origin);
+    });
+  });
+}
+
 test("account deletion policy link: signs in and goes to Profile Settings", async ({ browser, baseURL }) => {
   await withVisitor(browser, baseURL, async (page) => {
     await page.goto("/account-deletion-policy", { waitUntil: "domcontentloaded" });
@@ -61,6 +73,7 @@ for (const [who, from] of [
   ["patient", "/appointment-booking/category-confirm"],
   ["patient", "/user/appointments?tab=upcoming"],
   ["doctor", "/doctor-dashboard/patients"],
+  ["admin", "/admin-dashboard/appointments"],
 ]) {
   test(`${who} with the existing return path ${from}`, async ({ browser, baseURL }) => {
     await withVisitor(browser, baseURL, async (page) => {
