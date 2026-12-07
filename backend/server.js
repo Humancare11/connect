@@ -25,6 +25,7 @@ const jwt = require("jsonwebtoken");
 const { randomInt, randomUUID, randomBytes } = require("crypto");
 const User = require("./models/User");
 const Appointment = require("./models/Appointment");
+const CategoryConsultation = require("./models/CategoryConsultation");
 const Doctor = require("./models/Doctor");
 const Session = require("./models/Session");
 const RevokedToken = require("./models/RevokedToken");
@@ -798,6 +799,7 @@ const directPinVerifyLimiter = makeSocketLimiter({ windowMs: 10000, max: 8 });
 const signalingErrorLimiter = makeSocketLimiter({ windowMs: 1000, max: 3 });
 function rejectSignal(socket, event, code) {
   console.warn("[socket] signaling event rejected", { event, code, socketId: socket.id });
+  if (code === "not_in_room") alertNotInRoom(socket);
   if (!signalingErrorLimiter.allow(socket.id)) return undefined;
   socket.emit("signaling-error", { event, code, msg: "That request was not accepted (" + code + ")." });
   return undefined;
@@ -1135,6 +1137,7 @@ function evictAllFromAppointmentRoom(appointmentId, { reason } = {}) {
   setTimeout(() => terminatedAppointmentRooms.delete(idStr), 5 * 60 * 1000).unref();
 
   callReportRecorder.onCallEnded({ appointmentId: idStr, reason });
+  directCallAlertEngine.appointmentEnded(idStr);
 
   const room = appointmentRoomName(appointmentId);
   const socketIds = io.sockets.adapter.rooms.get(room);
@@ -1334,13 +1337,13 @@ const callMonitorRoomName = (appointmentId) => `call_monitor_${appointmentId}`;
 const directCallAlertEngine = createAlertEngine({
   AlertModel: DirectCallAlert,
   sendEmailFn: sendEmail,
-  buildReportUrl: (roomId) => {
-    const configured = String(process.env.FRONTEND_URL || "").split(",")[0].trim();
-    const origin = configured || "";
-    return origin
-      ? `${origin.replace(/\/+$/, "")}/admin-dashboard/direct-video-consultation/calls/${roomId}`
-      : "";
+  buildListUrl: (kind) => {
+    const origin = String(process.env.FRONTEND_URL || "").split(",")[0].trim();
+    const page = kind === "appointment" ? "appointments" : "direct-video-consultation";
+    return origin ? `${origin.replace(/\/+$/, "")}/admin-dashboard/${page}` : "";
   },
+  appointmentExistsFn: async (id) =>
+    Boolean((await Appointment.exists({ _id: id })) || (await CategoryConsultation.exists({ _id: id }))),
   roomLookupFn: (roomId) => DirectVideoRoom.findOne({ roomId }).select("doctorName").lean(),
 });
 
@@ -1652,7 +1655,27 @@ function isSocketInDirectRoom(socket, roomId) {
 function maskRoomId(id) {
   return typeof id === "string" && /^[A-Za-z0-9_-]+$/.test(id) ? id.slice(0, 8) : "-";
 }
-function logJoinRefused(kind, socket, roomId, reason, role) {
+// Counted only for a room that is live on this server, so a made-up id sent by a
+// stranger counts for nothing. socket.data.signalRoom: see onAny at connection.
+function alertNotInRoom(socket) {
+  const { kind, roomId } = socket.data.signalRoom || {};
+  if (!roomId) return;
+  const live = kind === "appointment" ? io.sockets.adapter.rooms.has(appointmentRoomName(roomId)) : directRoomRoles.has(roomId);
+  if (live) directCallAlertEngine.notInRoom({ kind, roomId });
+}
+
+// A join was accepted: stop the "cannot join" wait, and once two different
+// people are in the room start waiting for media.
+function alertAppointmentJoined(appointmentId, party) {
+  const id = String(appointmentId);
+  directCallAlertEngine.joinSucceeded({ kind: "appointment", roomId: id, party });
+  const members = io.sockets.adapter.rooms.get(appointmentRoomName(appointmentId)) || new Set();
+  const people = new Set([...members].map((sid) => String(socketUsers.get(sid)?.userId || io.sockets.sockets.get(sid)?.userId || sid)));
+  if (people.size >= 2) directCallAlertEngine.appointmentBothIn(id);
+}
+
+function logJoinRefused(kind, socket, roomId, reason, role, party = socket.id) {
+  directCallAlertEngine.joinRefused({ kind, roomId, party, reason });
   console.log(
     `[join-refused] kind=${kind} room=${maskRoomId(roomId)} role=${String(role || "-").replace(/[^A-Za-z0-9_]/g, "_").slice(0, 20)} socket=${socket.id} reason=${String(reason || "unknown").replace(/[^A-Za-z0-9_]/g, "_").slice(0, 40)}`
   );
@@ -1989,6 +2012,15 @@ app.set("recordExpectedDisconnectReason", (guestId, reason) => {
 });
 
 io.on("connection", (socket) => {
+  // The room the event being handled names (runs just before its handler), for
+  // the not_in_room alert.
+  socket.onAny((_event, payload) => {
+    socket.data.signalRoom = payload?.appointmentId
+      ? { kind: "appointment", roomId: String(payload.appointmentId) }
+      : payload?.roomId
+        ? { kind: "direct", roomId: String(payload.roomId) }
+        : null;
+  });
   // Contain any handler error (null payload, DB failure, ...) to this socket.
   installSocketErrorGuard(socket);
 
@@ -2112,7 +2144,7 @@ io.on("connection", (socket) => {
       if (typeof ack === "function") ack(ok ? { ok: true } : { ok: false, reason });
       if (!ok) {
         logRoomMembership("join_denied", socket.id, `reason=${reason}`);
-        logJoinRefused("appointment", socket, String(appointmentId || ""), reason, role);
+        logJoinRefused("appointment", socket, String(appointmentId || ""), reason, role, String(userId || socket.userId || socket.id));
       }
     };
     logRoomMembership("join_requested", socket.id);
@@ -2303,6 +2335,7 @@ io.on("connection", (socket) => {
     logRoomMembership("joined", socket.id, "how=new");
     appointmentLeaveTimers.cancel(appointmentLeaveKey(appointmentId, socketUserId));
     recordJoinForReport();
+    alertAppointmentJoined(appointmentId, String(userId || socket.userId || socket.id));
 
     if (appointmentPresenceDown.clearDown(appointmentId, socketUserId)) {
       socket.to(room).emit("peer-socket-up", withAppointmentId(appointmentId));
@@ -2368,6 +2401,7 @@ io.on("connection", (socket) => {
       role: callReportRole(socketUsers.get(socket.id)?.role || socket.userRole),
       how: "explicit",
     });
+    directCallAlertEngine.appointmentWaitOver(String(appointmentId));
     leaveAppointmentRoom(socket, appointmentId, roomState);
     logRoomMembership("left", socket.id, "how=explicit");
   });
@@ -2524,6 +2558,7 @@ io.on("connection", (socket) => {
     if (!appointmentId) return rejectSignal(socket, "call-connected", "invalid_payload");
     if (!isSocketInAppointmentRoom(socket, appointmentId)) return rejectSignal(socket, "call-connected", "not_in_room");
     if (!callConnectedLimiter.allow(socket.id)) return undefined;
+    directCallAlertEngine.appointmentConnected(String(appointmentId));
     callReportRecorder.onConnected({
       appointmentId: String(appointmentId),
       role: callReportRole(socketUsers.get(socket.id)?.role || socket.userRole),
@@ -2639,6 +2674,7 @@ io.on("connection", (socket) => {
       const appointmentRoom = `appointment_${appointmentId}`;
       const reportRole = callReportRole(liveIdentity?.role || socket.userRole);
       callReportRecorder.onDrop({ appointmentId: String(appointmentId), role: reportRole, reason });
+      directCallAlertEngine.appointmentWaitOver(String(appointmentId));
 
       // Immediate, pre-grace-period signal: tell whoever's left in the room
       // that the OTHER side just dropped, so they can show "waiting for the
@@ -2671,6 +2707,9 @@ io.on("connection", (socket) => {
         if (!sameUserStillInRoom) {
           callReportRecorder.onLeft({ appointmentId: String(appointmentId), role: reportRole, how: "grace_expired" });
           io.to(appointmentRoom).emit("participant-left", withAppointmentId(appointmentId, { reason: LEFT_REASONS.GRACE_EXPIRED }));
+          if (io.sockets.adapter.rooms.has(appointmentRoom)) {
+            directCallAlertEngine.droppedOut({ kind: "appointment", roomId: String(appointmentId) });
+          }
           // Deliberately NOT clearing roomActivated here: this path also
           // fires when both participants drop at once (e.g. a shared
           // network outage) and later both reconnect — clearing it would
@@ -2929,7 +2968,7 @@ io.on("connection", (socket) => {
     } catch (err) {
       console.error("[direct-room] lookup error:", err.message);
       logDirectRoom("rejected", { roomId, guestId, socketId: socket.id, reason: "server_error", disconnect_reason: "server_error" });
-      logJoinRefused("direct", socket, roomId, "server_error", undefined);
+      logJoinRefused("direct", socket, roomId, "server_error", undefined, guestId);
       socket.emit("direct-room-error", { code: "server_error", msg: "Could not verify this meeting. Please try again." });
       return;
     }
@@ -3106,7 +3145,7 @@ io.on("connection", (socket) => {
           reservedSeats: roomEntry.seats.size,
           maxParticipants,
         });
-        logJoinRefused("direct", socket, roomId, "full", undefined);
+        logJoinRefused("direct", socket, roomId, "full", undefined, guestId);
         socket.emit("direct-room-error", { code: "full", msg: "This meeting already has two participants." });
         return;
       }
@@ -3166,7 +3205,7 @@ io.on("connection", (socket) => {
         reservedSeats: roomEntry.seats.size,
         maxParticipants,
       });
-      logJoinRefused("direct", socket, roomId, "full_toctou", undefined);
+      logJoinRefused("direct", socket, roomId, "full_toctou", undefined, guestId);
       socket.emit("direct-room-error", { code: "full", msg: "This meeting already has two participants." });
       return;
     }
@@ -3187,6 +3226,7 @@ io.on("connection", (socket) => {
       resumedCall,
       ...(maskedIp ? { maskedIp } : {}),
     });
+    directCallAlertEngine.joinSucceeded({ kind: "direct", roomId, party: guestId });
     socket.emit("direct-room-joined", { roomId, isInitiator, resumedCall });
     if (existingPeerName) socket.emit("direct-peer-joined", { name: existingPeerName });
     socket.to(room).emit("direct-peer-joined", { name: guestName, resumedCall });
@@ -3595,6 +3635,7 @@ io.on("connection", (socket) => {
         io.to(room).emit("direct-participant-left", { reason: LEFT_REASONS.GRACE_EXPIRED });
         const remaining = io.sockets.adapter.rooms.get(room);
         if (!remaining || remaining.size === 0) scheduleDirectRoomRolesCleanup(roomId);
+        else directCallAlertEngine.droppedOut({ kind: "direct", roomId });
       }
     });
   });

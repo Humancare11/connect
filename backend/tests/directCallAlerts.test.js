@@ -209,7 +209,7 @@ describe("directCallAlerts", () => {
     await new Promise((r) => setImmediate(r));
   });
 
-  test("cleanupRoom clears debounce/retry/connected state for that room", async () => {
+  test("cleanupRoom clears retry/connected state but keeps the 10-minute limit", async () => {
     const { AlertModel, sendEmailFn, created } = makeFakes();
     let clock = 1_000_000;
     const engine = createAlertEngine({ AlertModel, sendEmailFn, now: () => clock, debounceMs: 600_000 });
@@ -219,9 +219,145 @@ describe("directCallAlerts", () => {
     assert.equal(created.length, 1);
 
     engine.cleanupRoom("room1");
-    // Debounce state was cleared, so an identical trigger right after raises again.
+    engine.onEvent("rejected", { roomId: "room1", extra: { reason: "full" } });
+    await new Promise((r) => setImmediate(r));
+    assert.equal(created.length, 1);
+    clock += 600_000;
     engine.onEvent("rejected", { roomId: "room1", extra: { reason: "full" } });
     await new Promise((r) => setImmediate(r));
     assert.equal(created.length, 2);
+  });
+});
+
+describe("call-problem alerts", () => {
+  const saved = {};
+  const KEYS = ["DIRECT_CALL_ALERTS_ENABLED", "DIRECT_CALL_ALERT_EMAILS", "DIRECT_CALL_ALERT_MAX_PER_HOUR"];
+  beforeEach(() => {
+    for (const k of KEYS) saved[k] = process.env[k];
+    process.env.DIRECT_CALL_ALERTS_ENABLED = "true";
+    process.env.DIRECT_CALL_ALERT_EMAILS = "ops@example.com";
+    delete process.env.DIRECT_CALL_ALERT_MAX_PER_HOUR;
+  });
+  afterEach(() => {
+    for (const k of KEYS) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+  });
+
+  const ROOM = "0123456789abcdef0123456789abcdef";
+  const wait = (ms = 30) => new Promise((r) => setTimeout(r, ms));
+  const setup = (options = {}) => {
+    const fakes = makeFakes();
+    const engine = createAlertEngine({
+      AlertModel: fakes.AlertModel,
+      sendEmailFn: fakes.sendEmailFn,
+      buildListUrl: (kind) => `https://example.com/admin/${kind}`,
+      cantJoinMs: 5,
+      neverConnectedMs: 5,
+      ...options,
+    });
+    return { ...fakes, engine };
+  };
+
+  test("the email carries 8 characters of the id and a link to the list, never the full id", async () => {
+    const { engine, emails } = setup();
+    await engine.raise("room_full", { roomId: ROOM, message: "Full." });
+    const all = `${emails[0].subject}
+${emails[0].text}`;
+    assert.match(all, /Room: 01234567$/m);
+    assert.match(all, /Calls: https:\/\/example\.com\/admin\/direct$/m);
+    assert.ok(!all.includes(ROOM.slice(0, 9)));
+  });
+
+  test("a refused join that never succeeds alerts after the wait", async () => {
+    const { engine, created } = setup();
+    engine.joinRefused({ roomId: ROOM, party: "guest-1", reason: "server_error" });
+    await wait();
+    assert.deepEqual(created.map((c) => c.type), ["cant_join"]);
+  });
+
+  test("a join that then succeeds, and an ordinary refusal, alert nothing", async () => {
+    const { engine, created } = setup();
+    engine.joinRefused({ roomId: ROOM, party: "guest-1", reason: "server_error" });
+    engine.joinSucceeded({ roomId: ROOM, party: "guest-1" });
+    engine.joinRefused({ roomId: ROOM, party: "guest-2", reason: "pin_required" });
+    engine.joinRefused({ kind: "appointment", roomId: ROOM, party: "u", reason: "appointment_ended" });
+    await wait();
+    assert.equal(created.length, 0);
+  });
+
+  test("3 refusals, or 3 not_in_room errors, alert once", async () => {
+    const { engine, emails } = setup({ cantJoinMs: 60_000 });
+    for (let i = 0; i < 4; i += 1) engine.joinRefused({ roomId: "room-a", party: "p", reason: "full" });
+    engine.notInRoom({ roomId: "room-b" });
+    engine.notInRoom({ roomId: "room-b" });
+    await wait();
+    assert.equal(emails.length, 1);
+    engine.notInRoom({ roomId: "room-b" });
+    await wait();
+    assert.equal(emails.length, 2);
+  });
+
+  test("appointment calls: email only, no badge entry", async () => {
+    const { engine, created, emails } = setup({ appointmentExistsFn: async () => true });
+    engine.appointmentBothIn(ROOM);
+    await wait();
+    assert.equal(created.length, 0);
+    assert.equal(emails.length, 1);
+    assert.match(emails[0].subject, /Appointment call alert: Both participants joined/);
+    assert.match(emails[0].text, /Appointment: 01234567$/m);
+  });
+
+  test("appointment calls: nothing once connected or after someone left", async () => {
+    const { engine, emails } = setup();
+    engine.appointmentBothIn("a1");
+    engine.appointmentConnected("a1");
+    engine.appointmentBothIn("a2");
+    engine.appointmentWaitOver("a2");
+    await wait();
+    assert.equal(emails.length, 0);
+  });
+
+  test("an appointment id that does not exist sends nothing", async () => {
+    const { engine, emails } = setup({ appointmentExistsFn: async () => false });
+    engine.droppedOut({ kind: "appointment", roomId: ROOM });
+    await wait();
+    assert.equal(emails.length, 0);
+  });
+
+  test("one alert per room per 10 minutes, even after the room is cleaned up", async () => {
+    let clock = 1_000_000;
+    const { engine, emails } = setup({ now: () => clock });
+    engine.droppedOut({ roomId: ROOM });
+    engine.cleanupRoom(ROOM);
+    engine.droppedOut({ roomId: ROOM });
+    await wait();
+    assert.equal(emails.length, 1);
+    clock += 10 * 60 * 1000;
+    engine.droppedOut({ roomId: ROOM });
+    await wait();
+    assert.equal(emails.length, 2);
+  });
+
+  test("emails are capped per hour across rooms; the badge still records", async () => {
+    process.env.DIRECT_CALL_ALERT_MAX_PER_HOUR = "2";
+    let clock = 1_000_000;
+    const { engine, emails, created } = setup({ now: () => clock });
+    for (const roomId of ["r1", "r2", "r3"]) await engine.raise("dropped_out", { roomId, message: "x" });
+    assert.equal(emails.length, 2);
+    assert.equal(created.length, 3);
+    clock += 60 * 60 * 1000;
+    await engine.raise("dropped_out", { roomId: "r4", message: "x" });
+    assert.equal(emails.length, 3);
+  });
+
+  test("switched off: nothing is sent", async () => {
+    process.env.DIRECT_CALL_ALERTS_ENABLED = "false";
+    const { engine, emails, created } = setup();
+    engine.droppedOut({ roomId: ROOM });
+    engine.joinRefused({ roomId: ROOM, party: "p", reason: "server_error" });
+    await wait();
+    assert.equal(emails.length + created.length, 0);
   });
 });

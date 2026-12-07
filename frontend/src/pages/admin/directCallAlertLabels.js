@@ -4,6 +4,9 @@ export const ALERT_LABELS = {
   repeated_retries: "Repeated reconnects",
   never_connected: "Never connected",
   pin_brute_force: "Repeated PIN verification failures",
+  cant_join: "Could not join",
+  dropped_out: "Participant dropped out",
+  signaling_errors: "Repeated join or signal errors",
 };
 
 // Unknown or missing types (e.g. a type added to the backend before this map)
