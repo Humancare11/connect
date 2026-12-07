@@ -812,6 +812,8 @@ function logRoomMembership(event, socketId, detail = "") {
 
 const SOCKET_LIMITERS = [
   callConnectedLimiter,
+  callStatsLimiter,
+  callWatchLimiter,
   signalingErrorLimiter,
   chatMessageLimiter,
   videoSdpLimiter,
@@ -839,29 +841,9 @@ app.get("/api/admin/active-users", verifyAdminToken, adminOnly, (req, res) => {
 // How long the "disconnect" handler waits before telling the peer someone
 // left (see that handler, below) — long enough to ride out a brief mobile
 // network blip without a false "left the call" notice, short enough that a
-// genuine departure is still reported promptly. Socket.IO's own
-// connectionStateRecovery window (below) is capped to this same value: a
-// recovery window longer than the grace period let a socket recover
-// invisibly at, say, 60s while the grace-period timer had already declared
-// it "left" at 10s — a real gap the peer would briefly (and wrongly) see as
-// "left the call" before self-healing. Capping the recovery window to the
-// grace period means a socket that recovers has always done so before that
-// verdict is reached, closing the gap; anything slower already falls
-// through to the (already-correct) normal-join re-eviction/re-negotiation
-// path handled in join-appointment-room.
-// 30000, not the previous 15000: aligned with DIRECT_ROOM_LEAVE_GRACE_MS
-// below, whose own comment already documents that a mobile network blip can
-// realistically take 20-50s to recover — the appointment flow (used by the
-// connect-mobile app) had never been widened to match that reasoning. Purely
-// a timing value: it only gates (a) how long the disconnect handler waits
-// before emitting participant-left, and (b) the connectionStateRecovery cap
-// just below, which is deliberately kept in sync with it (see that comment).
-// Neither Socket.IO's own room-membership tracking (io.sockets.adapter.rooms,
-// which governs the join-appointment-room seat-limit check) nor socketRooms/
-// onlineUsers bookkeeping depends on this value — a longer window only delays
-// the user-facing "participant left" notice for a genuine departure, and
-// widens the connectionStateRecovery fast-path window a reconnecting socket
-// can land in instead of falling through to the fresh-join path.
+// genuine departure is still reported promptly. 30000, aligned with
+// DIRECT_ROOM_LEAVE_GRACE_MS below: a mobile network blip can realistically take
+// 20-50s to recover. It only delays the "participant left" notice.
 const SOCKET_LEAVE_GRACE_MS = Number(process.env.SOCKET_LEAVE_GRACE_MS || 30000);
 
 // HTTP server
@@ -887,13 +869,10 @@ const io = new Server(server, {
   // false-disconnect slow mobile links (pongs are tiny).
   pingInterval: Number(process.env.SOCKET_PING_INTERVAL_MS || 10000),
   pingTimeout: Number(process.env.SOCKET_PING_TIMEOUT_MS || 15000),
-  connectionStateRecovery: {
-    maxDisconnectionDuration: Math.min(
-      Number(process.env.SOCKET_STATE_RECOVERY_MS || SOCKET_LEAVE_GRACE_MS),
-      SOCKET_LEAVE_GRACE_MS,
-    ),
-    skipMiddlewares: false,
-  },
+  // No connectionStateRecovery, on purpose: it gives a reconnect the previous
+  // socket id while the old half-open socket with that id may still be here, and
+  // the old one's ping timeout then removes the live participant (all our
+  // bookkeeping is keyed by socket id). Every client rejoins on "connect".
 });
 
 // Email module: tell open dashboards that mail changed (event carries only a mailbox id).
