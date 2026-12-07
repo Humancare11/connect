@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from "react";
+import { safeInternalPath } from "../utils/callReturn";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useGoogleSignIn } from "../hooks/useGoogleSignIn";
 import { googleEnabled } from "../utils/googleAuth";
@@ -465,7 +466,7 @@ export default function AuthPage() {
         token: getUserAuthToken(user.role),
       });
     });
-    const from = location.state?.from;
+    const from = safeInternalPath(location.state?.from);
     const doctor = location.state?.doctor;
     if (from) {
       // Replace the login page in the history: Back from the page we return to must not land on the login (or sign-up) form again.

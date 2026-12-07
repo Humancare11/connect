@@ -5,11 +5,11 @@ import QRCode from "qrcode";
 import { gateChoice, isPhoneUserAgent } from "../utils/mediaGate";
 import "./MediaGate.css";
 
-function PhoneLink({ hint }) {
+function PhoneLink({ hint, link }) {
   const [qr, setQr] = useState("");
   const [copied, setCopied] = useState(false);
   const phone = isPhoneUserAgent();
-  const url = window.location.href;
+  const url = link || window.location.href;
 
   useEffect(() => {
     if (phone) return;
@@ -34,7 +34,7 @@ function PhoneLink({ hint }) {
   );
 }
 
-export default function MediaGate({ problems, onContinue, onRetry, retrying, onLeave, phoneHint, className = "" }) {
+export default function MediaGate({ problems, onContinue, onRetry, retrying, onLeave, phoneHint, phoneLink, className = "" }) {
   const [showPhone, setShowPhone] = useState(false);
   const { label, hint } = gateChoice(problems);
   return (
@@ -62,7 +62,7 @@ export default function MediaGate({ problems, onContinue, onRetry, retrying, onL
           </button>
         )}
       </div>
-      {showPhone && <PhoneLink hint={phoneHint} />}
+      {showPhone && <PhoneLink hint={phoneHint} link={phoneLink} />}
     </div>
   );
 }

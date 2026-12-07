@@ -38,6 +38,7 @@ import { useAdaptiveVideo } from "../utils/useAdaptiveVideo";
 import PreCallCheck from "../components/PreCallCheck";
 import { mediaProblems, recordDeviceErrors } from "../utils/mediaErrors";
 import MediaGate from "../components/MediaGate";
+import { callPath, signInFor } from "../utils/callReturn";
 import { gateChecks, gateChoice, gateReasons, precallBlockEnabled } from "../utils/mediaGate";
 import { useGateReport } from "../utils/useGateReport";
 import { detectInAppBrowser } from "../utils/inAppBrowser";
@@ -6417,13 +6418,24 @@ export default function VideoCall() {
   }
 
   if (apptError) {
+    // Signed out (typically a phone that just scanned the link): sign in and come
+    // back here. Both accounts are offered when the link does not say which.
+    const signInRoles = user || doctor ? [] : requestedRole ? [requestedRole] : ["user", "doctor"];
     return (
       <div className="hc-vc__gate">
         <div className="hc-vc__gate-icon">
           <FiAlertTriangle />
         </div>
-        <h2>Access Denied</h2>
+        <h2>{signInRoles.length ? "Sign in to join your call" : "Access Denied"}</h2>
         <p>{apptError}</p>
+        {signInRoles.map((role) => {
+          const { to, state } = signInFor(appointmentId, role);
+          return (
+            <button key={role} className="hc-vc__gate-btn" onClick={() => navigate(to, { state })}>
+              Sign in as {role === "doctor" ? "doctor" : "patient"}
+            </button>
+          );
+        })}
         {/* navigate(-1) previously relied on the back-button trap effect's
             own extra pushState entry being gone by the time this renders,
             and even then just went back one history step — unreliable, and
@@ -7365,7 +7377,8 @@ export default function VideoCall() {
           onRetry={retryMediaPermissions}
           retrying={retryingMedia}
           onLeave={() => navigate(resolveHomePath(), { replace: true })}
-          phoneHint="Sign in to your account on the phone, then open this link."
+          phoneHint="Open this link on your phone and sign in if asked."
+          phoneLink={`${window.location.origin}${callPath(appointmentId, isDoctor ? "doctor" : "user")}`}
         />
       )}
       {/* Cam error banner */}

@@ -1,4 +1,5 @@
 import { useState, useRef } from "react";
+import { safeInternalPath } from "../../utils/callReturn";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useGoogleSignIn } from "../../hooks/useGoogleSignIn";
 import { googleEnabled } from "../../utils/googleAuth";
@@ -260,7 +261,7 @@ export default function DoctorAuthPage() {
 
   function afterLogin(doctor, isNewUser = false) {
     login(doctor);
-    const from = location.state?.from;
+    const from = safeInternalPath(location.state?.from);
     if (from && !isNewUser) {
       navigate(from);
       return;
