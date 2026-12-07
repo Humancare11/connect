@@ -4810,8 +4810,15 @@ export default function VideoCall() {
       setTimeout(() => setPrescriptionNotif(null), 10000);
     };
 
-    const handleRoomDenied = ({ msg, reason } = {}) => {
+    const handleRoomDenied = ({ msg, reason, appointmentStatus } = {}) => {
       if (!mounted) return;
+      // Completed or cancelled while we were offline: the same ending as the
+      // live "appointment-updated" we missed, not an "Access Denied" screen.
+      if (reason === "appointment_ended" && appointmentStatus) {
+        roomClosedRef.current = true;
+        handleApptUpdated({ status: appointmentStatus });
+        return;
+      }
       // Only a refusal that waiting cannot fix ends the call. Anything else
       // (expired token, server/DB error, room briefly full, or a reason an
       // older server never sent) is retried with backoff while the camera,

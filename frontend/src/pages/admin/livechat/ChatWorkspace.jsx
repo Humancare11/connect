@@ -157,6 +157,21 @@ export default function ChatWorkspace({ view }) {
     return () => hub.setActiveConversation("");
   }, [activeId, loadDetail]);
 
+  // Back after a dropped connection: messages sent meanwhile are not repeated.
+  const wasLiveRef = useRef(false);
+  const missedRef = useRef(false);
+  useEffect(() => {
+    if (status !== "live") {
+      if (wasLiveRef.current) missedRef.current = true;
+      return;
+    }
+    wasLiveRef.current = true;
+    if (!missedRef.current) return;
+    missedRef.current = false;
+    loadList();
+    if (activeRef.current) loadDetail(activeRef.current);
+  }, [status, loadList, loadDetail]);
+
   // ── Live updates ──────────────────────────────────────────────────────────────
 
   useEffect(() => {

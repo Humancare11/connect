@@ -46,6 +46,7 @@ export default function Appointments() {
     };
 
     const socketEvents = [
+      "connect", // back after a drop: events sent meanwhile are not repeated
       "appointment-updated",
       "new-prescription",
       "new-certificate",

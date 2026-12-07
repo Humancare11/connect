@@ -72,7 +72,7 @@ async function decideAppointmentAccess(identity, appointmentId) {
 
   const status = String(appointment.status || "").toLowerCase();
   if (TERMINAL_APPOINTMENT_STATUSES.has(status)) {
-    return { allowed: false, reason: "appointment_ended", identity, appointment, kind };
+    return { allowed: false, reason: "appointment_ended", participant: allowed, identity, appointment, kind };
   }
 
   // Not on this booking: say nothing about its status.

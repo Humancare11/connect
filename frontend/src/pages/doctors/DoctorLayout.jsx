@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate, Link, useLocation } from "react-router-dom";
 import ErrorBoundary from "../../components/ui/ErrorBoundary";
 import socket from "../../socket";
+import { onEveryConnect } from "../../utils/onEveryConnect";
 import "./DoctorLayout.css";
 import api, { getUserAuthToken } from "../../api";
 import { useDoctorAuth } from "../../context/DoctorAuthContext";
@@ -244,7 +245,9 @@ export default function DoctorLayout({ children }) {
 
   useEffect(() => {
     if (!socket.connected) socket.connect();
-    if (doctor?._id || doctor?.id) {
+    if (!(doctor?._id || doctor?.id)) return undefined;
+    // Sent again after every reconnect, or notifications stop arriving.
+    return onEveryConnect(socket, () => {
       // Pass an explicit, doctor-scoped token so the server can verify this
       // registration fresh instead of relying only on whatever this socket
       // connection's cookies looked like when it first connected — see the
@@ -256,7 +259,7 @@ export default function DoctorLayout({ children }) {
         role: "doctor",
         token: getUserAuthToken("doctor"),
       });
-    }
+    });
   }, [doctor]);
 
   /* Close drawer on route change */

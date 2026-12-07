@@ -2151,6 +2151,12 @@ io.on("connection", (socket) => {
       socket.emit("room-access-denied", {
         msg: deniedMessage(access.reason, access.identity?.role),
         reason: normalizeDenyReason(access.reason),
+        // A participant who was offline when the call was completed or cancelled
+        // missed "appointment-updated": say which it was, so the client can show
+        // the same ending. Optional; older clients ignore it. Never sent to others.
+        ...(access.participant && access.reason === "appointment_ended"
+          ? { appointmentStatus: String(access.appointment.status).toLowerCase() }
+          : {}),
       });
       console.warn("[socket] appointment room access denied", {
         socketId: socket.id,

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import api from "../../api";
 import socket, { setSocketAuthRole } from "../../socket";
+import { onEveryConnect } from "../../utils/onEveryConnect";
 import { useAdmin } from "../../context/AdminContext";
 import "./AdminDirectVideoConsultation.css";
 import { formatDate, roleLabel } from "./callReport/reportUtils";
@@ -38,6 +39,7 @@ export default function AdminDirectVideoCallDetail() {
   const [liveOpen, setLiveOpen] = useState(false);
   const [liveSamples, setLiveSamples] = useState({});
   const liveOpenRef = useRef(false);
+  const stopRewatchRef = useRef(null);
 
   const handleLiveSample = useCallback((sample) => {
     if (!sample?.guestId) return;
@@ -48,6 +50,8 @@ export default function AdminDirectVideoCallDetail() {
     if (!liveOpenRef.current) return;
     liveOpenRef.current = false;
     setLiveOpen(false);
+    stopRewatchRef.current?.();
+    stopRewatchRef.current = null;
     socket.emit("admin-unwatch-direct-room", { roomId });
     socket.off("direct-call-stats", handleLiveSample);
   }, [roomId, handleLiveSample]);
@@ -80,7 +84,9 @@ export default function AdminDirectVideoCallDetail() {
     setLiveOpen(true);
     setLiveSamples({});
     socket.on("direct-call-stats", handleLiveSample);
-    socket.emit("admin-watch-direct-room", { roomId });
+    // Subscribe again after every reconnect, or the live view stays empty.
+    stopRewatchRef.current?.();
+    stopRewatchRef.current = onEveryConnect(socket, () => socket.emit("admin-watch-direct-room", { roomId }));
   }, [roomId, handleLiveSample]);
 
   // Auto-join the watcher room on mount, leave on unmount (navigating away)

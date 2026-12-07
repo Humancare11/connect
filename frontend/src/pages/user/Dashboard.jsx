@@ -87,6 +87,7 @@ export default function Dashboard() {
     };
 
     const socketEvents = [
+      "connect", // back after a drop: events sent meanwhile are not repeated
       "appointment-updated",
       "ticket-created",
       "ticket-updated",

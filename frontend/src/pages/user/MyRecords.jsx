@@ -312,12 +312,14 @@ export default function MyRecords() {
     const onFocus   = () => queueRefresh();
     const onVisible = () => { if (document.visibilityState === "visible") queueRefresh(); };
 
+    socket.on("connect", queueRefresh); // back after a drop: events are not repeated
     socket.on("new-prescription", queueRefresh);
     socket.on("new-certificate",  queueRefresh);
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVisible);
 
     return () => {
+      socket.off("connect", queueRefresh);
       socket.off("new-prescription", queueRefresh);
       socket.off("new-certificate",  queueRefresh);
       window.removeEventListener("focus", onFocus);

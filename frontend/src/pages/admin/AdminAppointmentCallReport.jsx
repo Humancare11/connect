@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import api from "../../api";
 import socket, { setSocketAuthRole } from "../../socket";
+import { onEveryConnect } from "../../utils/onEveryConnect";
 import { useAdmin } from "../../context/AdminContext";
 import "./AdminDirectVideoConsultation.css";
 import { formatDate, roleLabel } from "./callReport/reportUtils";
@@ -85,6 +86,7 @@ export default function AdminAppointmentCallReport() {
   const [liveOpen, setLiveOpen] = useState(false);
   const [liveSamples, setLiveSamples] = useState({});
   const liveOpenRef = useRef(false);
+  const stopRewatchRef = useRef(null);
 
   const handleLiveSample = useCallback((sample) => {
     if (!sample?.role) return;
@@ -95,6 +97,8 @@ export default function AdminAppointmentCallReport() {
     if (!liveOpenRef.current) return;
     liveOpenRef.current = false;
     setLiveOpen(false);
+    stopRewatchRef.current?.();
+    stopRewatchRef.current = null;
     socket.emit("admin-unwatch-call", { appointmentId: id });
     socket.off("call-live-stats", handleLiveSample);
   }, [id, handleLiveSample]);
@@ -110,7 +114,9 @@ export default function AdminAppointmentCallReport() {
     setLiveOpen(true);
     setLiveSamples({});
     socket.on("call-live-stats", handleLiveSample);
-    socket.emit("admin-watch-call", { appointmentId: id });
+    // Subscribe again after every reconnect, or the live view stays empty.
+    stopRewatchRef.current?.();
+    stopRewatchRef.current = onEveryConnect(socket, () => socket.emit("admin-watch-call", { appointmentId: id }));
   }, [id, handleLiveSample]);
 
   useEffect(() => {
