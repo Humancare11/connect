@@ -1,9 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { gateChecks, gateChoice, gateReasons, isPhoneUserAgent } from "./mediaGate.js";
+import { gateChecks, gateChoice, gateReasons, isPhoneUserAgent, precallBlockEnabled } from "./mediaGate.js";
 
 const camera = { device: "camera", reason: "permission" };
 const microphone = { device: "microphone", reason: "in_use" };
+
+test("the gate is OFF when the build flag is unset", () => {
+  for (const unset of [undefined, null, "", " ", "0", "false"]) assert.equal(precallBlockEnabled(unset), false);
+  for (const on of ["1", "true", "on"]) assert.equal(precallBlockEnabled(on), true);
+});
 
 test("camera failed: audio only is offered", () => {
   assert.equal(gateChoice([camera]).choice, "audio_only");

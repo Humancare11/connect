@@ -1,5 +1,11 @@
 // The choices on the pre-call camera/mic gate, and what the call report is told.
 
+// VITE_RTC_PRECALL_BLOCK. Unset means OFF, like VITE_RTC_FAST_RECONNECT;
+// "1"/"true"/"on" turns the gate on.
+export function precallBlockEnabled(value) {
+  return /^(1|true|on|yes)$/i.test(String(value ?? "").trim());
+}
+
 // The big "go ahead" button. Joining is always possible.
 export function gateChoice(problems = []) {
   const camera = problems.some((p) => p.device === "camera");

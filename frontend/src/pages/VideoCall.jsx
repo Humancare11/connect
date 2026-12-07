@@ -38,7 +38,7 @@ import { useAdaptiveVideo } from "../utils/useAdaptiveVideo";
 import PreCallCheck from "../components/PreCallCheck";
 import { mediaProblems, recordDeviceErrors } from "../utils/mediaErrors";
 import MediaGate from "../components/MediaGate";
-import { gateChecks, gateChoice, gateReasons } from "../utils/mediaGate";
+import { gateChecks, gateChoice, gateReasons, precallBlockEnabled } from "../utils/mediaGate";
 import { useGateReport } from "../utils/useGateReport";
 import { detectInAppBrowser } from "../utils/inAppBrowser";
 import { usePrecallCheck } from "../utils/usePrecallCheck";
@@ -633,8 +633,8 @@ const DOCTOR_ICE_RESTART_ENABLED = flagEnabled(import.meta.env.VITE_RTC_DOCTOR_I
 const KEEP_LIVE_CALL_ENABLED = flagEnabled(import.meta.env.VITE_RTC_KEEP_LIVE_CALL);
 const PRECALL_CHECK_ENABLED = flagEnabled(import.meta.env.VITE_RTC_PRECALL_CHECK);
 // Joining is held while a failed camera or microphone is shown, until the user
-// picks how to go on. ON unless set to exactly "false".
-const PRECALL_BLOCK_ENABLED = flagEnabled(import.meta.env.VITE_RTC_PRECALL_BLOCK);
+// picks how to go on. OFF unless VITE_RTC_PRECALL_BLOCK=1.
+const PRECALL_BLOCK_ENABLED = precallBlockEnabled(import.meta.env.VITE_RTC_PRECALL_BLOCK);
 // Doctor-side downgrade for a peer that lacks peerRebuild (an older mobile
 // build): instead of rebuilding the doctor's pc — which that peer could not
 // follow, since it can't apply an answer carrying a new DTLS fingerprint —

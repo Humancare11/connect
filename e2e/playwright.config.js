@@ -88,7 +88,7 @@ if (!staging && isMainProcess) {
       // /socket.io to http://localhost:5000 — the backend started above.
       // The tests read the app's "[RETRY-DEBUG]" console lines, which are off
       // unless this is set.
-      env: { VITE_RETRY_DEBUG: "true", VITE_RTC_FAST_RECONNECT: process.env.VITE_RTC_FAST_RECONNECT ?? "1" },
+      env: { VITE_RETRY_DEBUG: "true", VITE_RTC_FAST_RECONNECT: process.env.VITE_RTC_FAST_RECONNECT ?? "1", VITE_RTC_PRECALL_BLOCK: process.env.VITE_RTC_PRECALL_BLOCK ?? "1" },
     },
   ];
 }

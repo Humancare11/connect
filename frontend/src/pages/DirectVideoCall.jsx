@@ -42,7 +42,7 @@ import { probeSocketAlive } from "../utils/socketLiveness";
 import { createNetworkRecovery, fastReconnectEnabled } from "../utils/networkRecovery";
 import { mediaProblems, recordDeviceErrors } from "../utils/mediaErrors";
 import MediaGate from "../components/MediaGate";
-import { gateChecks, gateChoice, gateReasons } from "../utils/mediaGate";
+import { gateChecks, gateChoice, gateReasons, precallBlockEnabled } from "../utils/mediaGate";
 import { useGateReport } from "../utils/useGateReport";
 import {
   DIRECT_NOT_IN_ROOM_EVENTS,
@@ -367,8 +367,8 @@ const AUTO_REBUILD_WINDOW_MS = 60000;
 const KEEP_LIVE_CALL_ENABLED = flagEnabled(import.meta.env.VITE_RTC_KEEP_LIVE_CALL);
 const PRECALL_CHECK_ENABLED = flagEnabled(import.meta.env.VITE_RTC_PRECALL_CHECK);
 // Joining is held while a failed camera or microphone is shown, until the user
-// picks how to go on. ON unless set to exactly "false".
-const PRECALL_BLOCK_ENABLED = flagEnabled(import.meta.env.VITE_RTC_PRECALL_BLOCK);
+// picks how to go on. OFF unless VITE_RTC_PRECALL_BLOCK=1.
+const PRECALL_BLOCK_ENABLED = precallBlockEnabled(import.meta.env.VITE_RTC_PRECALL_BLOCK);
 const ADAPTIVE_VIDEO_ENABLED = isAdaptiveVideoEnabled(import.meta.env.VITE_RTC_ADAPTIVE_VIDEO);
 // This page sets no sender limits of its own: the browser's defaults come back.
 const FULL_CAMERA_TUNING = {};
