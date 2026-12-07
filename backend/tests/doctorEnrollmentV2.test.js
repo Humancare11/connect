@@ -1,0 +1,243 @@
+const { test, describe, before, after, beforeEach } = require("node:test");
+const assert = require("node:assert/strict");
+const http = require("node:http");
+const express = require("express");
+const cookieParser = require("cookie-parser");
+const mongoose = require("mongoose");
+const { MongoMemoryServer } = require("mongodb-memory-server");
+
+// Isolated in-memory MongoDB only: never MONGO_URI, UAT or production.
+process.env.JWT_SECRET = process.env.JWT_SECRET || "test-secret";
+process.env.STRIPE_SECRET_KEY = process.env.STRIPE_SECRET_KEY || "sk_test_dummy_not_used";
+
+// Mocked mail provider, installed BEFORE the routes load.
+const mailer = require("../utils/sendEmail");
+const mails = [];
+mailer.sendOTPEmail = async (to, code, type) => { mails.push({ kind: type, to, code }); };
+
+const Doctor = require("../models/Doctor");
+const Enrollment = require("../models/Enrollment");
+const ClinicListing = require("../models/ClinicListing");
+const Ticket = require("../models/Ticket");
+const { validateClinicListing } = require("../utils/clinicListing");
+
+const PASSWORD = "Passw0rd!x";
+let seq = 0;
+let mongod, server, base;
+
+async function call(method, path, { body, token } = {}) {
+  const res = await fetch(`${base}${path}`, {
+    method,
+    headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  let json = null;
+  try { json = await res.json(); } catch { /* empty body */ }
+  return { status: res.status, body: json };
+}
+
+const IDENTITY = {
+  profilePhoto: "doctors/jane/photo.png", firstName: "Jane", surname: "Roe", countryCode: "+91",
+  phoneNumber: "9876543210", gender: "Prefer not to say", dob: "1985-04-02", country: "IN",
+  zip: "600001", languagesKnown: ["English"], referralSource: "online_search",
+};
+const LICENCE = {
+  registrationCountry: "IN", medicalCouncilName: "TN Medical Council", medicalRegistrationNumber: "TN-123",
+  medicalLicense: "TN-123", licenseExpiryDate: "", medicalLicenseFile: "doctors/jane/reg.pdf",
+};
+
+describe("doctor onboarding v2 (real routes, in-memory MongoDB)", () => {
+  before(async () => {
+    mongod = await MongoMemoryServer.create();
+    await mongoose.connect(mongod.getUri());
+    await Doctor.init();
+    const app = express();
+    app.use(express.json());
+    app.use(cookieParser());
+    app.use("/api/doctor", require("../routes/doctorAuth"));
+    server = http.createServer(app);
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    base = `http://127.0.0.1:${server.address().port}`;
+  });
+  after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+    await mongoose.disconnect();
+    await mongod.stop();
+  });
+  beforeEach(async () => {
+    await mongoose.connection.db.dropDatabase();
+    await Doctor.init();
+    mails.length = 0;
+  });
+
+  async function newDoctor() {
+    const email = `v2.doctor${++seq}@example.com`;
+    const name = "Jane Roe";
+    await call("POST", "/api/doctor/send-register-otp", { body: { email, name } });
+    const otp = [...mails].reverse().find((m) => m.to === email)?.code;
+    const res = await call("POST", "/api/doctor/register", {
+      body: { name, email, password: PASSWORD, confirmPassword: PASSWORD, otp },
+    });
+    return { token: res.body.accessToken, doctorId: String(res.body.doctor.id), email };
+  }
+  const save = (d, step, data) =>
+    call("PATCH", "/api/doctor/enrollment/step", { token: d.token, body: { doctorId: d.doctorId, step, data } });
+  const submit = (d, data) =>
+    call("POST", "/api/doctor/enrollment", { token: d.token, body: { doctorId: d.doctorId, onboardingVersion: 2, ...data } });
+  const stored = (d) => Enrollment.findOne({ doctorId: d.doctorId }).lean();
+
+  test("named step saves write only that step's fields and never protected ones", async () => {
+    const d = await newDoctor();
+    for (const step of ["identity", "licence", "professional", "availability", "payout"]) {
+      const res = await save(d, step, {
+        approvalStatus: "approved", verified: true, email: "other@example.com", formCompleted: true,
+        stepsDone: { payout: true }, onboardingVersion: 9, somethingUnknown: "x",
+      });
+      assert.equal(res.status, 200, step);
+    }
+    const doc = await stored(d);
+    assert.equal(doc.approvalStatus, "pending");
+    assert.equal(doc.verified, false);
+    assert.equal(doc.email, d.email);
+    assert.equal(doc.formCompleted, false);
+    assert.equal(doc.onboardingVersion, 2);
+    assert.equal(doc.somethingUnknown, undefined);
+
+    await save(d, "payout", { bankName: "Bank", firstName: "Not in this step" });
+    const after = await stored(d);
+    assert.equal(after.bankName, "Bank");
+    assert.equal(after.firstName, "Jane");
+  });
+
+  test("unknown step names are refused", async () => {
+    const d = await newDoctor();
+    for (const step of ["admin", "__proto__", "constructor", 0, 5, 1.5]) {
+      assert.equal((await save(d, step, { city: "x" })).status, 400, String(step));
+    }
+  });
+
+  test("stepsDone and progress follow the required fields", async () => {
+    const d = await newDoctor();
+    await save(d, "identity", { firstName: "Jane" });
+    let doc = await stored(d);
+    assert.equal(doc.stepsDone.identity, false);
+    assert.equal(doc.completedSteps, 0);
+    assert.equal(doc.currentStepLabel, "Identity");
+
+    await save(d, "identity", IDENTITY);
+    await save(d, "licence", LICENCE);
+    doc = await stored(d);
+    assert.equal(doc.stepsDone.identity, true);
+    assert.equal(doc.stepsDone.licence, true);
+    assert.equal(doc.completedSteps, 2);
+    assert.equal(doc.currentStepLabel, "Medical Licence");
+    assert.equal(doc.hasProfilePhoto, true);
+
+    // The old progress call cannot overwrite the v2 count.
+    await call("PATCH", "/api/doctor/enrollment/progress", { token: d.token, body: { doctorId: d.doctorId, completedSteps: 4, currentStep: 4 } });
+    assert.equal((await stored(d)).completedSteps, 2);
+
+    await save(d, "professional", { languagesKnown: [] });
+    assert.equal((await stored(d)).stepsDone.identity, false, "shared languages emptied");
+  });
+
+  test("final submit: 400 when a licence field is missing, 201 with only steps 1 and 2", async () => {
+    const d = await newDoctor();
+    const { medicalCouncilName, ...partial } = LICENCE;
+    const bad = await submit(d, { ...IDENTITY, ...partial });
+    assert.equal(bad.status, 400);
+    assert.deepEqual(bad.body.missing, ["medicalCouncilName"]);
+    assert.equal((await stored(d)).formCompleted, false);
+
+    const ok = await submit(d, { ...IDENTITY, ...LICENCE, feeInputMode: "", approvalStatus: "approved" });
+    assert.equal(ok.status, 201);
+    const doc = await stored(d);
+    assert.equal(doc.formCompleted, true);
+    assert.equal(doc.approvalStatus, "pending");
+    assert.equal(doc.onboardingVersion, 2);
+    assert.equal(doc.completedSteps, 2);
+    assert.equal(doc.currentStepLabel, "Submitted");
+  });
+
+  test("a v1 record's separate licence number is not overwritten", async () => {
+    const d = await newDoctor();
+    await Enrollment.updateOne({ doctorId: d.doctorId }, { medicalRegistrationNumber: "NPI-1", medicalLicense: "LIC-9" });
+    await save(d, "licence", LICENCE);
+    const doc = await stored(d);
+    assert.equal(doc.medicalLicense, "LIC-9");
+    assert.equal(doc.medicalRegistrationNumber, "TN-123");
+  });
+
+  test("old numeric steps 1-4 still save, without turning the record into v2", async () => {
+    const d = await newDoctor();
+    const cases = [[1, { city: "Austin" }], [2, { medicalSchool: "AIIMS" }], [3, { timezone: "Asia/Kolkata" }], [4, { ifscCode: "SWIFT1" }]];
+    for (const [step, data] of cases) assert.equal((await save(d, step, data)).status, 200, `step ${step}`);
+    const doc = await stored(d);
+    assert.equal(doc.city, "Austin");
+    assert.equal(doc.medicalSchool, "AIIMS");
+    assert.equal(doc.timezone, "Asia/Kolkata");
+    assert.equal(doc.ifscCode, "SWIFT1");
+    assert.equal(doc.onboardingVersion, 1);
+  });
+
+  test("referral accepts new and old values", async () => {
+    const d = await newDoctor();
+    for (const value of ["referral", "online_search", "social_media", "colleague", "others", "indeed", "google", "ai"]) {
+      assert.equal((await save(d, "identity", { referralSource: value })).status, 200, value);
+      assert.equal((await stored(d)).referralSource, value);
+    }
+    assert.equal((await save(d, "identity", { referralSource: "twitter" })).status, 400);
+  });
+
+  test("an approved doctor's edit is still staged for review, without v2 validation", async () => {
+    const d = await newDoctor();
+    await Enrollment.updateOne({ doctorId: d.doctorId }, { approvalStatus: "approved", formCompleted: true, onboardingVersion: 2 });
+    const res = await call("POST", "/api/doctor/enrollment", {
+      token: d.token, body: { doctorId: d.doctorId, city: "Chennai", licenseExpiryDate: "2030-01-01" },
+    });
+    assert.equal(res.status, 201);
+    const doc = await stored(d);
+    assert.equal(doc.pendingRequestType, "profile_update");
+    assert.deepEqual(doc.pendingProfileChanges.map((c) => c.field).sort(), ["city", "licenseExpiryDate"]);
+  });
+
+  test("clinic listing: validation, submit, and only the own latest one is returned", async () => {
+    const d = await newDoctor();
+    const clinic = {
+      clinicName: "City Clinic", contactPerson: "Sam", email: "front@clinic.example", phone: "+91 1", country: "India",
+      city: "Chennai", address: "1 Main Road", services: "GP, ENT",
+    };
+    const post = (body) => call("POST", "/api/doctor/clinic-listing", { token: d.token, body });
+
+    const empty = await post({ email: "empty@clinic.example" });
+    assert.equal(empty.status, 400);
+    assert.ok(empty.body.errors.clinicName && empty.body.errors.services);
+    assert.equal((await post({ ...clinic, email: "nope" })).status, 400);
+    assert.equal((await post({ ...clinic, email: "a@clinic.example", website: "javascript:alert(1)" })).status, 400);
+
+    const ok = await post({ ...clinic, website: "https://clinic.example", status: "closed", submittedByDoctorId: "x" });
+    assert.equal(ok.status, 201);
+    assert.equal(ok.body.listing.status, "new");
+    assert.equal(ok.body.listing.submittedByDoctorId, d.doctorId);
+    assert.equal(await ClinicListing.countDocuments(), 1);
+
+    const mine = await call("GET", "/api/doctor/clinic-listing", { token: d.token });
+    assert.equal(mine.body.listing.clinicName, "City Clinic");
+    const other = await newDoctor();
+    assert.equal((await call("GET", "/api/doctor/clinic-listing", { token: other.token })).body.listing, null);
+    assert.equal((await call("GET", "/api/doctor/clinic-listing")).status, 401);
+  });
+});
+
+test("clinic listing field limits and types", () => {
+  const long = validateClinicListing({ clinicName: "x".repeat(201), services: "y".repeat(2000), address: "z".repeat(2001), city: { $ne: "" } });
+  assert.ok(long.errors.clinicName);
+  assert.ok(long.errors.address);
+  assert.ok(long.errors.city);
+  assert.equal(long.errors.services, undefined);
+});
+
+test("support tickets accept the onboarding category", () => {
+  const ticket = new Ticket({ title: "t", description: "d", category: "onboarding", createdBy: new mongoose.Types.ObjectId() });
+  assert.equal(ticket.validateSync(), undefined);
+});
