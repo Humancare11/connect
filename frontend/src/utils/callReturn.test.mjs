@@ -29,3 +29,15 @@ test("each role signs in on its own page and returns to the call", () => {
   assert.deepEqual(signInFor("abc123", "user"), { to: "/login", state: { from: "/video-call/abc123?role=user" } });
   assert.equal(callPath("a/b", "anything"), "/video-call/a%2Fb?role=user");
 });
+
+test("every return path the app already sends to a login page is kept", () => {
+  const existing = [
+    "/book-appointment", // Find a doctor, doctor profile, booking page
+    "/appointment-booking/category-confirm", // category booking
+    "/user/profile-settings", // account deletion policy
+    "/appointment-booking/general-physician?x=1&y=%20z", // booking form: current pathname
+    "/user/appointments?tab=upcoming", // session expired: pathname + search
+    "/doctor-dashboard/appointments/64f000000000000000000000/prescription",
+  ];
+  for (const path of existing) assert.equal(safeInternalPath(path), path);
+});

@@ -1,0 +1,74 @@
+// Signing in without a return path still lands on the usual dashboard, and the
+// return paths the app already used still work.
+import { expect, newParty, test } from "../helpers/harness.js";
+
+const LOGINS = {
+  patient: { page: "/login", env: "PATIENT", email: "#patient-login-email", password: "#patient-login-password", home: /\/user\/dashboard/ },
+  doctor: { page: "/doctor-login", env: "DOCTOR", email: "#doctor-login-email", password: "#doctor-login-password", home: /\/doctor-dashboard/ },
+  admin: { page: "/adminauth", env: "ADMIN", email: '.login-form-box input[name="email"]', password: '.login-form-box input[name="password"]', home: /\/admin-dashboard/ },
+};
+
+async function signIn(page, who) {
+  const login = LOGINS[who];
+  await page.locator(login.email).fill(process.env[`TEST_${login.env}_EMAIL`]);
+  await page.locator(login.password).fill(process.env[`TEST_${login.env}_PASSWORD`]);
+  await page.locator("form", { has: page.locator(login.email) }).locator('button[type="submit"]').click();
+}
+
+async function withVisitor(browser, baseURL, run) {
+  const visitor = await newParty(browser, "visitor", null, baseURL);
+  try {
+    await run(visitor.page);
+  } finally {
+    await visitor.context.close();
+  }
+}
+
+// The state a <Link to="/login" state={{ from }}> or navigate() leaves behind.
+async function openLoginWithReturn(page, loginPage, from) {
+  await page.goto(loginPage, { waitUntil: "domcontentloaded" });
+  await page.evaluate(
+    ({ loginPage, from }) => {
+      history.replaceState({ usr: { from }, key: "e2e" }, "", loginPage);
+      dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+    },
+    { loginPage, from },
+  );
+}
+
+for (const who of Object.keys(LOGINS)) {
+  test(`${who}: signing in with no return path lands on the usual dashboard`, async ({ browser, baseURL }) => {
+    test.skip(!process.env[`TEST_${LOGINS[who].env}_EMAIL`], "no seeded account");
+    await withVisitor(browser, baseURL, async (page) => {
+      await page.goto(LOGINS[who].page, { waitUntil: "domcontentloaded" });
+      await signIn(page, who);
+      await expect(page).toHaveURL(LOGINS[who].home, { timeout: 30_000 });
+    });
+  });
+}
+
+test("account deletion policy link: signs in and goes to Profile Settings", async ({ browser, baseURL }) => {
+  await withVisitor(browser, baseURL, async (page) => {
+    await page.goto("/account-deletion-policy", { waitUntil: "domcontentloaded" });
+    await page.getByRole("link", { name: "Log in and go to Profile Settings" }).click();
+    await signIn(page, "patient");
+    await expect(page).toHaveURL(/\/user\/profile-settings/, { timeout: 30_000 });
+  });
+});
+
+for (const [who, from] of [
+  ["patient", "/book-appointment"],
+  ["patient", "/appointment-booking/category-confirm"],
+  ["patient", "/user/appointments?tab=upcoming"],
+  ["doctor", "/doctor-dashboard/patients"],
+]) {
+  test(`${who} with the existing return path ${from}`, async ({ browser, baseURL }) => {
+    await withVisitor(browser, baseURL, async (page) => {
+      await openLoginWithReturn(page, LOGINS[who].page, from);
+      await signIn(page, who);
+      // The destination may itself move on (nothing selected to book), so the
+      // check is where the login sent the browser.
+      await page.waitForURL((url) => url.pathname + url.search === from, { timeout: 30_000, waitUntil: "commit" });
+    });
+  });
+}
