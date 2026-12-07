@@ -98,6 +98,8 @@ export class Party {
     });
     this.context = await this.browser.newContext({ permissions: ["camera", "microphone"], viewport: { width: 1000, height: 720 } });
     await this.context.addInitScript(TRACK_PCS);
+    // No test traffic to analytics or the chat vendor.
+    await this.context.route(/googletagmanager\.com|google-analytics\.com|livechatinc\.com/, (route) => route.abort());
     // Half-open sockets, like a phone that changed network: the websocket stays
     // "open" for the page and the server, but nothing crosses any more. Only the
     // connections that exist when blackholeNow() is called go dead; a new
@@ -106,10 +108,13 @@ export class Party {
     if (blackhole) {
       await this.context.routeWebSocket(/\/socket\.io\//, (ws) => {
         const server = ws.connectToServer();
-        const proxy = { dead: false };
+        const proxy = { dead: false, page: ws, server };
         this.wsProxies.push(proxy);
         ws.onMessage((m) => !proxy.dead && server.send(m));
         server.onMessage((m) => !proxy.dead && ws.send(m));
+        // A dead connection's close never reaches the server either: it keeps the
+        // old socket until its own ping timeout.
+        ws.onClose(() => !proxy.dead && server.close());
       });
     }
     this.page = await this.context.newPage();
@@ -144,8 +149,28 @@ export class Party {
     return this;
   }
 
+  // Closes the newest websocket for the page. Clean: the server sees it close too.
+  // Half-open: the server keeps the old connection until its ping timeout.
+  dropSocket({ halfOpen }) {
+    const proxy = this.wsProxies.filter((p) => !p.dead).pop();
+    if (!proxy) throw new Error(`${this.label}: no websocket to drop`);
+    proxy.dead = true;
+    if (!halfOpen) proxy.server.close();
+    proxy.page.close();
+  }
+
   blackholeNow() {
     for (const p of this.wsProxies) p.dead = true;
+  }
+
+  // The app saw its own camera or microphone track end (its console says so).
+  mediaDied() {
+    return this.console.some((line) => /local_media_(problem_detected|recovery_gave_up)/.test(line));
+  }
+
+  mediaOutcome() {
+    const last = [...this.console].reverse().find((line) => /local_media_(problem_detected|recovered|recovery_gave_up)/.test(line));
+    return /local_media_recovered/.test(last || "") ? "recovered" : "did not come back";
   }
 
   seen(name, dir = "in") {

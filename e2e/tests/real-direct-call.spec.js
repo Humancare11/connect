@@ -53,6 +53,9 @@ async function settle() {
 
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50);
 
+const deadMedia = (parties) =>
+  parties.filter((p) => p.mediaDied()).map((p) => `${p.label} (${p.mediaOutcome()})`).join(", ");
+
 function scenario(name, fn) {
   test(name, async () => {
     const parties = [];
@@ -69,7 +72,10 @@ function scenario(name, fn) {
       record({ scenario: name, result: "PASS", seconds: secondsSince(started), notes: notes.join("; ") });
     } catch (e) {
       await Promise.all(parties.map((p) => p.screenshot(slug(name))));
-      const msg = scrub(e.message || e);
+      // A dead camera freezes the other side's video whatever the network does:
+      // say so, so it is not read as the failure under test.
+      const dead = deadMedia(parties);
+      const msg = scrub(`${dead ? `[DEAD CAMERA/MIC: ${dead}] ` : ""}${e.message || e}`);
       record({ scenario: name, result: "FAIL", seconds: secondsSince(started), notes: `${msg.split("\n")[0].slice(0, 300)} | ${notes.join("; ")}` });
       throw new Error(msg);
     } finally {
@@ -373,9 +379,26 @@ scenario("8b both sides offline and online at the same time (glare)", async ({ m
   expect(secs, "seconds until video flows on both sides").toBeLessThan(15);
 });
 
+// The old server sockets of the storm time out up to 25 s later and a wrong
+// "participant left" follows 30 s after that, so the checks wait past 60 s.
+const AFTER_STORM_MS = 65_000;
+
 scenario("8d storm: 5 offline/online flips in 20 s, then recovery", async ({ mk, notes }) => {
   const { doctor, patient } = await startCall(mk, notes, { blackhole: true });
   await sleep(3000);
+  // First one clean drop and one half-open drop, each waited out: the order that
+  // used to hand out a socket id the server was still holding.
+  const dropsStart = Date.now();
+  const joins = () => patient.seen("direct-room-joined").length;
+  for (const halfOpen of [false, true]) {
+    const before = joins();
+    const sockets = patient.wsProxies.length;
+    patient.dropSocket({ halfOpen });
+    await expect.poll(joins, { timeout: 30_000, message: "patient rejoins after a drop" }).toBeGreaterThan(before);
+    await expect.poll(() => patient.wsProxies.length, { timeout: 30_000, message: "patient back on a websocket" }).toBeGreaterThan(sockets);
+    await sleep(2000);
+  }
+  const startsBefore = recoveryStarts(patient);
   const stormStart = Date.now();
   for (let i = 0; i < 5; i++) {
     patient.blackholeNow();
@@ -385,12 +408,34 @@ scenario("8d storm: 5 offline/online flips in 20 s, then recovery", async ({ mk,
     await sleep(2000);
   }
   const last = Date.now();
-  const secs = await recoveryAfter([patient, doctor], last - 4000, "after the storm", notes, { limitMs: 60_000, joinParties: [patient] });
+  // Judged at the end, so that the signaling checks run even if video did not come back.
+  const video = await recoveryAfter([patient, doctor], last - 4000, "after the storm", notes, { limitMs: 60_000, joinParties: [patient] })
+    .then((secs) => ({ secs }), (error) => ({ error }));
   const elapsed = (Date.now() - stormStart) / 1000;
-  const starts = recoveryStarts(patient);
+  const starts = recoveryStarts(patient) - startsBefore;
+  await sleep(Math.max(0, last + AFTER_STORM_MS - Date.now()));
+
+  // Signaling: nobody was told the patient left, and the patient still receives.
+  const lefts = doctor.events.filter((e) => e.name === "direct-participant-left" && e.t >= (dropsStart - run.t0) / 1000);
+  notes.push(`doctor got direct-participant-left: ${lefts.length}`);
+  expect(lefts.length, "the doctor was told the patient left").toBe(0);
+  const toggledAt = nowSec();
+  await doctor.page.getByRole("button", { name: /^(Mute|Unmute)/i }).first().click();
+  await expect
+    .poll(() => patient.events.filter((e) => e.name === "direct-media-state" && e.dir === "in" && e.t >= toggledAt).length, {
+      timeout: 10_000,
+      message: "the patient receives nothing from the server any more",
+    })
+    .toBeGreaterThan(0);
+  notes.push("signaling checks passed");
+
+  // Media, reported on its own.
+  expect(deadMedia([doctor, patient]), "DEAD CAMERA/MIC (separate from the signaling checks, which passed)").toBe("");
+  if (video.error) throw video.error;
+  await waitForVideoFlowing(patient.page, { timeoutMs: 15_000, label: "patient 65 s after the storm" });
   notes.push(`storm lasted ${elapsed.toFixed(0)} s; patient recovery runs ${starts} (limit: 1 per 10 s => ${Math.floor(elapsed / 10) + 1})`);
   expect(starts, "recovery runs must not exceed one per 10 s").toBeLessThanOrEqual(Math.floor(elapsed / 10) + 1);
-  expect(secs).toBeLessThan(30);
+  expect(video.secs).toBeLessThan(30);
 });
 
 // 8c. A network switch with NO offline/online event (the usual WiFi -> mobile case):
