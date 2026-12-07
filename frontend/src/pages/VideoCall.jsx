@@ -72,6 +72,7 @@ import { probeSocketAlive } from "../utils/socketLiveness";
 import { buildCallStatsSample } from "../utils/callStatsSample";
 import { useSlowConnectNotice } from "../utils/slowConnectNotice";
 import { createLocalMediaRecovery, hasEndedTrack } from "../utils/localMediaRecovery";
+import { canSendCallStats, statsGateEnabled } from "../utils/callStatsGate";
 import { ensureLocalTracksSentInAnswer } from "../utils/webrtcTransceivers";
 import VisitNoteEditor from "../components/VisitNoteEditor";
 import SignDocumentOption from "../components/SignDocumentOption";
@@ -1992,7 +1993,8 @@ export default function VideoCall() {
     let stopped = false;
     const sendSample = (final) => {
       const sample = lastCallSampleRef.current;
-      if (!sample || !socket.connected) return;
+      const enabled = statsGateEnabled(import.meta.env.VITE_RTC_STATS_GATE);
+      if (!sample || !canSendCallStats({ enabled, connected: socket.connected, gateOpen: signalGate.isOpen() })) return;
       socket.emit("call-stats", { appointmentId, ...sample, reconnects: socketDropsRef.current, ...(final ? { final: true } : {}) });
       lastCallSampleSentRef.current = true;
     };
@@ -2035,7 +2037,7 @@ export default function VideoCall() {
       socket.off("disconnect", onDrop);
       sendFinalCallStatsRef.current = () => { };
     };
-  }, [appointmentId]);
+  }, [appointmentId, signalGate]);
 
   useEffect(() => {
     socket.on("disconnect", signalGate.close);
