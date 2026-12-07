@@ -20,6 +20,7 @@ import { iceRecoveryBudgetRefilled } from "../utils/iceRecoveryBudget";
 import { createRestartRequestBackoff } from "../utils/retryBackoff";
 import { buildCallStatsSample } from "../utils/callStatsSample";
 import { flagEnabled } from "../utils/featureFlags";
+import { glareFixEnabled, makeLocalOffer } from "../utils/offerGlare";
 import AudioOnlyOffer from "../components/AudioOnlyOffer";
 import { isAdaptiveVideoEnabled } from "../utils/adaptiveVideo";
 import { directWaitingView } from "../utils/directCallStatus";
@@ -365,6 +366,7 @@ const MEDIA_STALL_COOLDOWN_MS = 25000;
 const AUTO_REBUILD_MAX_COUNT = 3;
 const AUTO_REBUILD_WINDOW_MS = 60000;
 const KEEP_LIVE_CALL_ENABLED = flagEnabled(import.meta.env.VITE_RTC_KEEP_LIVE_CALL);
+const GLARE_FIX_ENABLED = glareFixEnabled(import.meta.env.VITE_RTC_GLARE_FIX);
 const PRECALL_CHECK_ENABLED = flagEnabled(import.meta.env.VITE_RTC_PRECALL_CHECK);
 // Joining is held while a failed camera or microphone is shown, until the user
 // picks how to go on. OFF unless VITE_RTC_PRECALL_BLOCK=1.
@@ -2103,6 +2105,18 @@ export default function DirectVideoCall() {
     // Shared by the peer-requested restart handler and scheduleIceRestart's
     // own self-heal path — both just need "create an iceRestart offer, tag
     // it, send it, and arm the answer watchdog."
+    // Only the patient's side (not the initiator) gives way - utils/offerGlare.js.
+    const makeOfferUnlessYielding = (pc, options) =>
+      makeLocalOffer({
+        pc,
+        options,
+        takeStash: () => (GLARE_FIX_ENABLED && !isInitiatorRef.current ? takeStashedOffer() : null),
+        rollback: safeRollback,
+        restash: (offer) => {
+          pendingRemoteOfferRef.current = offer;
+        },
+      });
+
     const createAndSendIceRestartOffer = async () => {
       const pc = pcRef.current;
       if (!pc || makingOfferRef.current) return;
@@ -2112,11 +2126,12 @@ export default function DirectVideoCall() {
       // VideoCall.jsx's createAndSendOffer guard; the next scheduleIceRestart
       // cycle (or the peer's own retry) picks this back up once stable.
       if (pc.signalingState !== "stable") return;
+      let yieldedTo = null;
       try {
         makingOfferRef.current = true;
-        const offer = await pc.createOffer({ iceRestart: true });
-        if (!mountedRef.current || pc.signalingState === "closed") return;
-        await pc.setLocalDescription(offer);
+        const made = await makeOfferUnlessYielding(pc, { iceRestart: true });
+        yieldedTo = made.stashed || null;
+        if (!mountedRef.current || made.outcome !== "send") return;
         const offerId = makeOfferId();
         pendingOfferIdRef.current = offerId;
         // TEMPORARY (RETRY_DEBUG)
@@ -2136,6 +2151,7 @@ export default function DirectVideoCall() {
         console.error("[direct-video-call] ICE restart offer failed", err);
       } finally {
         makingOfferRef.current = false;
+        if (yieldedTo) void handleOffer(yieldedTo);
       }
     };
 
@@ -3650,13 +3666,14 @@ export default function DirectVideoCall() {
           ignoreOfferRef.current
         )
           return;
+        let yieldedTo = null;
         try {
           makingOfferRef.current = true;
           // Explicit createOffer()/setLocalDescription(offer) — the implicit
           // no-arg form isn't supported on older Safari / in-app WebViews.
-          const offer = await pc.createOffer();
-          if (pc.signalingState !== "stable") return; // a remote offer raced in
-          await pc.setLocalDescription(offer);
+          const made = await makeOfferUnlessYielding(pc);
+          yieldedTo = made.stashed || null;
+          if (made.outcome !== "send") return; // raced, or answering theirs
           const offerId = makeOfferId();
           pendingOfferIdRef.current = offerId;
           // TEMPORARY (RETRY_DEBUG)
@@ -3676,6 +3693,7 @@ export default function DirectVideoCall() {
           console.error("[direct-video-call] negotiationneeded failed", err);
         } finally {
           makingOfferRef.current = false;
+          if (yieldedTo) void handleOffer(yieldedTo);
         }
       };
 

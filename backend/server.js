@@ -61,6 +61,7 @@ const { sanitizeTurnHost } = require("./utils/turnHost");
 const { turnProviderWarning } = require("./utils/cloudflareTurn");
 const { sanitizePrecheck } = require("./utils/precallChecks");
 const { createGateWatch } = require("./utils/gateWatch");
+const { createPeerResumeTracker, firstJoinFixEnabled } = require("./utils/directPeerResume");
 const { resolveBindHost } = require("./utils/bindHost");
 const { RELAY_PROTOCOLS, ICE_TYPES } = require("./utils/callStatsAggregator");
 const { describeJoinClient, describeClientLabel, observeUserAgent } = require("./utils/clientDescriptor");
@@ -1196,6 +1197,7 @@ const directRoomSockets = new Map(); // socketId -> { roomId, guestId, name }
 const directPresenceDown = createPresenceDownTracker();
 // Direct-room analogue of appointmentLeaveTimers, keyed (roomId, guestId).
 const directLeaveTimers = createGraceTimerRegistry();
+const directPeerResume = createPeerResumeTracker();
 const directLeaveKey = (roomId, guestId) => `${String(roomId)}:${String(guestId)}`;
 // roomId -> {
 //   initiatorGuestId,          // stable impolite-peer assignment (see below)
@@ -1627,6 +1629,7 @@ function clearDirectRoomRoles(roomId) {
   // doesn't linger until that admin socket disconnects.
   directRoomWatchers.delete(roomId);
   directPinRoomSlots.delete(roomId);
+  directPeerResume.forget(roomId);
   for (const key of directLastLoggedQuality.keys()) {
     if (key.startsWith(`${roomId}:`)) directLastLoggedQuality.delete(key);
   }
@@ -1795,8 +1798,14 @@ async function handlePinRoomJoin(socket, roomDoc, { roomId, guestId, sessionToke
   if (otherSlot?.socketId) {
     const otherSocket = io.sockets.sockets.get(otherSlot.socketId);
     if (otherSocket) {
-      socket.emit("direct-peer-joined", { name: roleDisplayName(otherRole), resumedCall: true });
-      otherSocket.emit("direct-peer-joined", { name: roleDisplayName(role), resumedCall: true });
+      const peerResumed = directPeerResume.peerResumed({
+        roomId,
+        joinerResumed: resumedCall,
+        firstJoinedAt: roomDoc.firstJoinedAt,
+        enabled: firstJoinFixEnabled(process.env.RTC_FIRST_JOIN_FIX),
+      });
+      socket.emit("direct-peer-joined", { name: roleDisplayName(otherRole), resumedCall: peerResumed });
+      otherSocket.emit("direct-peer-joined", { name: roleDisplayName(role), resumedCall: peerResumed });
     }
   }
 }
