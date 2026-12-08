@@ -11,7 +11,10 @@ Server (backend env file, restart needed):
 `RTC_FIRST_JOIN_FIX`, `CALL_REPORT_PROBLEMS_V2`, `RTC_RESTART_NOTICE`
 
 ## Deploy order
-Backend first, then web.
+WEB FIRST, then backend.
+
+The new backend turns off Socket.IO connection state recovery, so the web that registers again after a
+reconnect must already be live.
 
 ## Shutdown timing (important)
 PM2 must wait longer than the shutdown takes, or it kills the process mid-way (its default is 1.6 s):
