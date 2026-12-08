@@ -26,6 +26,7 @@ export default function ClinicListingForm({ doctorId, onBack }) {
   const [errors, setErrors] = useState({});
   const [message, setMessage] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [kept, setKept] = useState(false);
 
   // Prefill from the latest submitted listing, unless there is a local draft or typing has started.
   useEffect(() => {
@@ -41,9 +42,17 @@ export default function ClinicListingForm({ doctorId, onBack }) {
     return () => { active = false; };
   }, [doctorId]);
 
+  // Every change is kept in this browser until the listing is submitted.
   const set = (key) => (e) => {
-    setForm((current) => ({ ...current, [key]: e.target.value }));
+    const next = { ...form, [key]: e.target.value };
+    setForm(next);
     setMessage(null);
+    try {
+      localStorage.setItem(draftKey(doctorId), JSON.stringify(next));
+      setKept(true);
+    } catch {
+      setKept(false);
+    }
   };
 
   const saveDraft = () => {
@@ -66,6 +75,7 @@ export default function ClinicListingForm({ doctorId, onBack }) {
     try {
       await api.post("/api/doctor/clinic-listing", form);
       try { localStorage.removeItem(draftKey(doctorId)); } catch { /* storage unavailable */ }
+      setKept(false);
       setMessage({ ok: true, text: "Thank you. Your clinic listing has been submitted." });
     } catch (err) {
       setErrors(err.response?.data?.errors || {});
@@ -123,6 +133,7 @@ export default function ClinicListingForm({ doctorId, onBack }) {
         </details>
       ))}
       {message && <div className={message.ok ? "de-notice" : "de-notice de-notice-error"} role="status">{message.text}</div>}
+      <div className="de-hint" aria-live="polite">{kept ? "Draft saved on this device." : ""}</div>
       <div className="de-footbuttons">
         <button type="button" className="de-button" onClick={onBack}>← Back to doctor registration</button>
         <button type="button" className="de-button" onClick={saveDraft}>Save draft</button>

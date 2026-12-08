@@ -13,6 +13,7 @@ const Doctor = require("../models/Doctor");
 const Enrollment = require("../models/Enrollment");
 const { getS3ObjectUrl } = require("../config/s3");
 const { assertReportsBookable, BookingReportError } = require("../utils/bookingReports");
+const { uploadToken } = require("../utils/doctorDocuments");
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 const BLOCKED_EXTENSIONS = new Set([
@@ -39,6 +40,23 @@ const ALLOWED_TYPES = {
     "application/zip",
   ],
 };
+
+// Optional "purpose" of a doctor enrollment upload narrows the type and size.
+const PURPOSE_RULES = {
+  profilePhoto: { extensions: [".jpg", ".jpeg", ".png", ".webp"], maxSize: 5 * 1024 * 1024, message: "File not allowed: the photo must be a JPG, PNG or WebP image of 5 MB or smaller." },
+  document: { extensions: [".pdf"], maxSize: MAX_FILE_SIZE, message: "File not allowed: documents must be PDF files of 10 MB or smaller." },
+};
+
+function assertPurpose(purpose, originalName, size) {
+  const rule = Object.prototype.hasOwnProperty.call(PURPOSE_RULES, purpose) ? PURPOSE_RULES[purpose] : null;
+  if (!rule) return;
+  if (!rule.extensions.includes(path.extname(originalName || "").toLowerCase()) || Number(size) > rule.maxSize) {
+    throw new Error(rule.message);
+  }
+}
+
+// A doctor gets proof that this key was issued to them (see utils/doctorDocuments.js).
+const tokenFor = (req, key) => (req.user?.role === "doctor" ? { uploadToken: uploadToken(req.user.id, key) } : {});
 
 const storage = multer.memoryStorage();
 
@@ -210,6 +228,7 @@ router.post("/presign", verifyToken, presignLimiter, async (req, res) => {
     const size = Number(req.body.size);
 
     validateUploadMetadata({ originalName, contentType, size });
+    assertPurpose(req.body.purpose, originalName, size);
 
     const filename = generateStoredFilename(originalName);
     const folderKey = await resolveUploadFolder(req);
@@ -241,6 +260,7 @@ router.post("/presign", verifyToken, presignLimiter, async (req, res) => {
         name: originalName,
         type: contentType,
         size,
+        ...tokenFor(req, key),
       },
     });
   } catch (err) {
@@ -273,6 +293,7 @@ router.post("/", verifyToken, uploadLimiter, upload.single("file"), async (req, 
   try {
     const verifiedMime = await validateUploadedFile(req.file);
     req.file.mimetype = verifiedMime;
+    assertPurpose(req.body.purpose, req.file.originalname, req.file.size);
     req.file.filename = generateStoredFilename(req.file.originalname);
     const folderKey = await resolveUploadFolder(req);
     const uploaded = await storeUploadInS3(req.file, { userId: req.user.id, role: req.user.role, folderKey });
@@ -282,6 +303,7 @@ router.post("/", verifyToken, uploadLimiter, upload.single("file"), async (req, 
       name: req.file.originalname,
       type: req.file.mimetype,
       size: req.file.size,
+      ...tokenFor(req, uploaded.key),
     });
   } catch (err) {
     console.error("upload validation/storage error:", err);

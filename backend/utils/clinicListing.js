@@ -1,4 +1,5 @@
 // Validation for the "List your clinic" form (POST /api/doctor/clinic-listing).
+const { isValidName, MESSAGES } = require("./doctorFieldRules");
 
 const SHORT_MAX = 200;
 const LONG_MAX = 2000;
@@ -19,6 +20,10 @@ const CLINIC_FIELDS = {
 };
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// Digits with optional +, spaces and hyphens; 6 to 15 digits.
+const isClinicPhone = (value) => /^\+?[\d -]+$/.test(value) && /^(\D*\d){6,15}\D*$/.test(value);
+const NO_ANGLE_FIELDS = ["clinicName", "services", "address"];
 
 const isWebUrl = (value) => {
     try {
@@ -50,6 +55,11 @@ function validateClinicListing(body) {
     if (data.email && !errors.email && !EMAIL_RE.test(data.email)) errors.email = "Enter a valid email address.";
     if (data.website && !errors.website && !isWebUrl(data.website)) errors.website = "Enter a full web address, starting with http:// or https://.";
     if (data.clinicType && !CLINIC_TYPES.includes(data.clinicType)) errors.clinicType = "Choose a clinic type from the list.";
+    if (data.phone && !errors.phone && !isClinicPhone(data.phone)) errors.phone = MESSAGES.phone;
+    if (data.contactPerson && !errors.contactPerson && !isValidName(data.contactPerson, [2, SHORT_MAX])) errors.contactPerson = MESSAGES.name;
+    for (const field of NO_ANGLE_FIELDS) {
+        if (data[field] && !errors[field] && /[<>]/.test(data[field])) errors[field] = `${CLINIC_FIELDS[field].label} cannot contain < or >.`;
+    }
     return { data, errors };
 }
 

@@ -17,6 +17,7 @@ const { randomInt } = require("crypto");
 const { recordSecurityEvent } = require("../utils/securityMonitor");
 const { revokeUserSessions } = require("../utils/tokenRevocation");
 const { keyFromStoredValue } = require("../utils/uploadStorage");
+const { isSignableDoctorDocumentKey } = require("../utils/doctorDocuments");
 const { toAdminUser } = require("../utils/signupMethod");
 const { usersNeedingCountryReview } = require("../utils/countryChangeLog");
 const { createS3PresignedGetUrl, DEFAULT_EXPIRY_SECONDS } = require("../utils/s3PresignedUrl");
@@ -1266,6 +1267,10 @@ const getDoctorDocumentAccessUrl = async (req, res) => {
 
     const key = keyFromStoredValue(enrollment[field]);
     if (!key) return res.status(404).json({ msg: "Document not uploaded." });
+    if (!isSignableDoctorDocumentKey(key)) {
+      console.warn(`Refused to sign a non-doctor document key: doctor ${enrollment.doctorId}, field ${field}`);
+      return res.status(403).json({ msg: "This document cannot be opened. Ask the doctor to upload it again." });
+    }
 
     const signed = await createS3PresignedGetUrl(key, { expiresIn: DEFAULT_EXPIRY_SECONDS });
     await recordActivity(req, {

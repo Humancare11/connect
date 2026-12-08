@@ -1,3 +1,4 @@
+import { MESSAGES, isValidName } from "./enrollment/fieldRules";
 import { useState, useRef } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useGoogleSignIn } from "../../hooks/useGoogleSignIn";
@@ -315,8 +316,8 @@ export default function DoctorAuthPage() {
     clrErr();
 
     // Add these checks
-    if (!/^[a-zA-Z\s.]+$/.test(registerForm.name.trim())) {
-      return setFormError("Name must contain only letters.");
+    if (registerForm.name.trim().length >= 2 && !isValidName(registerForm.name)) {
+      return setFormError(MESSAGES.name);
     }
     if (registerForm.name.trim().length < 2) {
       return setFormError("Please enter your full name.");
@@ -748,9 +749,11 @@ export default function DoctorAuthPage() {
               placeholder="Dr. Full Name"
               value={registerForm.name}
               onChange={(e) => {
-                const value = e.target.value.replace(/[^a-zA-Z\s.]/g, "");
+                // Nothing is removed from what was typed: a wrong character is reported instead.
+                const value = e.target.value;
                 setRegisterForm((p) => ({ ...p, name: value }));
-                clrErr();
+                if (value.trim().length >= 2 && !isValidName(value)) setFormError(MESSAGES.name);
+                else clrErr();
               }}
               required
             />

@@ -1,8 +1,10 @@
 /* Doctor onboarding, from docs/design/doctor-onboarding.html. Everything is scoped
    under .de-root; the margin rules restore the browser defaults the design relies on. */
-.de-root{min-height:100vh;margin:0;background:#f2f6fc;color:#14264b;font:14px Inter,Segoe UI,Arial,sans-serif;line-height:normal;text-align:left}
+.de-root{min-height:100vh;margin:0;background:#f2f6fc;color:#14264b;font-size:14px;font-family:var(--font-secondary);line-height:normal;text-align:left}
 .de-root *{box-sizing:border-box}
-.de-root :where(h1,h2,h3,p,b,small,span,label,li,summary,button,input,select,textarea,div){font-family:Inter,Segoe UI,Arial,sans-serif;letter-spacing:normal}
+.de-root :where(h1,h2,h3,p,b,small,span,label,li,summary,button,input,select,textarea,div){font-family:var(--font-secondary);letter-spacing:normal}
+/* Brand fonts only: headings and the brand use Satoshi (--font-primary), everything else Inter (--font-secondary), as in src/index.css. */
+.de-root :where(h1,h2,h3,.de-brand){font-family:var(--font-primary)}
 .de-root h1,.de-root h2,.de-root h3{color:#14264b;font-weight:700;line-height:normal;text-transform:none}
 .de-root h2{font-size:21px;margin:.83em 0}
 .de-root h3{font-size:16.4px;margin:1em 0}

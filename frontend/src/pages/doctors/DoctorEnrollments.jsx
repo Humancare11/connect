@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Country } from "country-state-city";
-import api from "../../api";
+import api, { getUserAuthToken } from "../../api";
 import PhoneInputField, { COUNTRIES as PHONE_COUNTRIES } from "../../components/PhoneInputField";
 import { useDoctorAuth } from "../../context/DoctorAuthContext";
 import { feeBreakdown } from "../../utils/doctorFee";
@@ -13,9 +13,62 @@ import {
 } from "./enrollment/content";
 import { DocumentUpload, Field, Info, MultiSelect, PhotoUpload, Req } from "./enrollment/fields";
 import {
-  STEP_NAMES, clearDraft, isStepComplete, readDraft, stepData, stepErrors, submitData, toForm, writeDraft,
+  STEP_FORM_KEYS, STEP_NAMES, clearDraft, formErrors, formatErrors, isStepComplete, patchData, readDraft, rejectedKeys,
+  requiredErrors, stepData, stepErrors, submitData, toForm, writeDraft,
 } from "./enrollment/formModel";
+import { createAutosave, tokenNeedsRefresh } from "./enrollment/autosave";
+import { LIMITS } from "./enrollment/fieldRules";
+import { withUploadTokens } from "../../utils/uploadTokens";
 import "./DoctorEnrollments.css";
+
+const API_BASE = import.meta.env.VITE_API_URL || "";
+const STEP_URL = "/api/doctor/enrollment/step";
+// How long after a change a field is saved. Payout fields wait until the doctor leaves them.
+const AT_ONCE = new Set([
+  "profilePhoto", "medicalLicenseFile", "degreeFile", "gender", "country", "referralSource", "registrationCountry",
+  "specialization", "consultationDuration", "feeInputMode", "feeCurrency",
+]);
+const saveDelay = (key) => {
+  if (STEP_FORM_KEYS.payout.includes(key)) return null;
+  if (key === "languagesKnown") return 800;
+  return AT_ONCE.has(key) ? 0 : 1500;
+};
+const isDecided = (record) => ["approved", "rejected"].includes(record?.approvalStatus);
+
+// A closing page cannot refresh and retry, so the access token is renewed before it runs out,
+// while the doctor is still editing.
+let refreshing = null;
+let lastRefreshTry = 0;
+const keepTokenFresh = () => {
+  // At most one try in ten seconds, so a failing refresh is not repeated on every keystroke.
+  if (!refreshing && Date.now() - lastRefreshTry > 10_000 && tokenNeedsRefresh(getUserAuthToken("doctor"))) {
+    lastRefreshTry = Date.now();
+    refreshing = api
+      .post("/api/auth/refresh", null, { authRole: "doctor", skipAuthRefresh: true })
+      .catch(() => {})
+      .finally(() => { refreshing = null; });
+  }
+  return refreshing || Promise.resolve();
+};
+
+// A save that outlives the page.
+const sendOnClose = (body, mayRetry = true) => {
+  const token = getUserAuthToken("doctor");
+  fetch(`${API_BASE}${STEP_URL}`, {
+    method: "PATCH",
+    keepalive: true,
+    credentials: "include",
+    headers: { "Content-Type": "application/json", "X-Auth-Role": "doctor", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: JSON.stringify(body),
+  })
+    .then((res) => {
+      // Only reached if the page is still alive.
+      if (res.status === 401 && mayRetry) keepTokenFresh().then(() => sendOnClose(body, false));
+    })
+    .catch(() => {}); // the local draft brings the change back next time
+};
+
+const STEP_STATUS = { saving: "Saving…", saved: "All changes saved", unsaved: "Changes not saved yet", held: "Some fields need correcting", error: "Not saved –" };
 
 const STATUS_STEP = 6;
 const CLINIC_STEP = 7;
@@ -30,6 +83,13 @@ const verificationStatus = (record) => {
   return record?.formCompleted ? "Under review" : "Not submitted";
 };
 
+// The date `years` before today, as the date input writes it.
+const yearsAgo = (years) => {
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${now.getFullYear() - years}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+};
+
 const dialToIso = (dialCode) => {
   const digits = String(dialCode || "").replace(/\D/g, "");
   return (digits && PHONE_COUNTRIES.find((c) => c.dial === digits)?.code) || "auto";
@@ -38,9 +98,9 @@ const dialToIso = (dialCode) => {
 // Keeps a stored value selectable even when it is not one of the offered options.
 const withCurrent = (options, current) => (current && !options.includes(current) ? [...options, current] : options);
 
-function CountrySelect({ value, onChange, placeholder }) {
+function CountrySelect({ value, onChange, onBlur, placeholder }) {
   return (
-    <select className="de-control" value={value} onChange={(e) => onChange(e.target.value)}>
+    <select className="de-control" value={value} onChange={(e) => onChange(e.target.value)} onBlur={onBlur}>
       <option value="">{placeholder}</option>
       {value && !ALL_COUNTRIES.some((c) => c.isoCode === value) && <option value={value}>{value}</option>}
       {ALL_COUNTRIES.map((c) => <option key={c.isoCode} value={c.isoCode}>{c.name}</option>)}
@@ -81,9 +141,10 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
   const navigate = useNavigate();
   const { doctor } = useDoctorAuth();
   const [record, setRecord] = useState(initialRecord);
-  const [form, setForm] = useState(() => ({ ...toForm(initialRecord), ...readDraft(doctorId, initialRecord?.updatedAt) }));
+  const [restored] = useState(() => readDraft(doctorId, initialRecord));
+  const [form, setForm] = useState(() => ({ ...toForm(initialRecord), ...restored }));
   const [step, setStep] = useState(() => (isSubmitted(initialRecord) ? STATUS_STEP : 1));
-  const [dirty, setDirty] = useState(false);
+  const [saveState, setSaveState] = useState("idle");
   const [resubmitting, setResubmitting] = useState(false);
   const [errors, setErrors] = useState({});
   const [notice, setNotice] = useState(null);
@@ -104,9 +165,80 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
   const done = STEP_NAMES.map((name) => isStepComplete(name, record));
   const doneCount = done.filter(Boolean).length;
 
+  // The latest values, readable by saves that run after the render that started them.
+  const formRef = useRef(form);
+  const recordRef = useRef(record);
+  const apply = (changes) => {
+    formRef.current = { ...formRef.current, ...changes };
+    setForm(formRef.current);
+  };
+  const updateRecord = (saved) => {
+    recordRef.current = saved;
+    setRecord(saved);
+  };
+
+  const [autosave] = useState(() => {
+    const queue = createAutosave({
+      canSave: () => !isSubmitted(recordRef.current),
+      buildPatch: (name, keys) => patchData(name, keys, formRef.current, recordRef.current),
+      send: async (name, data) => {
+        const res = await api.patch(STEP_URL, { doctorId, step: name, data: withUploadTokens(data) });
+        const saved = res.data?.enrollment;
+        if (saved) updateRecord(saved);
+        // An admin may have decided meanwhile: the server then stores nothing.
+        return !isDecided(saved);
+      },
+      rejectedKeys,
+      onRejected: (found) => setErrors((current) => ({ ...current, ...formErrors(found) })),
+      onChange: () => {
+        setSaveState(queue.status());
+        writeDraft(doctorId, formRef.current, recordRef.current, queue.pendingKeys());
+      },
+    });
+    return queue;
+  });
+
+  // Values restored from the local draft are still unsaved.
   useEffect(() => {
-    if (dirty) writeDraft(doctorId, form, record?.updatedAt);
-  }, [dirty, doctorId, form, record?.updatedAt]);
+    for (const key of Object.keys(restored)) {
+      autosave.touch(key, STEP_NAMES.find((name) => STEP_FORM_KEYS[name].includes(key)), 0);
+    }
+  }, [autosave, restored]);
+
+  useEffect(() => {
+    const onHidden = () => { if (document.visibilityState === "hidden") autosave.flush(); };
+    // Renewed as soon as the doctor goes to a field or comes back, before there is anything to lose.
+    const onActivity = () => { if (!isSubmitted(recordRef.current)) keepTokenFresh(); };
+    const onOnline = () => autosave.retry();
+    const onPageHide = () => {
+      if (isSubmitted(recordRef.current)) return;
+      for (const [name, keys] of autosave.unsent()) {
+        const patch = patchData(name, keys, formRef.current, recordRef.current);
+        if (patch.keys.length) sendOnClose({ doctorId, step: name, data: withUploadTokens(patch.data) });
+      }
+    };
+    // Payout values are not kept in the local draft, so leaving would lose them.
+    const onBeforeUnload = (event) => {
+      if (!autosave.pendingKeys().some((key) => STEP_FORM_KEYS.payout.includes(key))) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    document.addEventListener("visibilitychange", onHidden);
+    window.addEventListener("focus", onActivity);
+    document.addEventListener("focusin", onActivity);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => {
+      document.removeEventListener("visibilitychange", onHidden);
+      window.removeEventListener("focus", onActivity);
+      document.removeEventListener("focusin", onActivity);
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      autosave.flush({ all: true }); // leaving the wizard inside the app
+    };
+  }, [autosave, doctorId]);
 
   // After the new step has rendered: a scroll started earlier is cut short by the height change.
   useEffect(() => {
@@ -114,15 +246,30 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
   }, [step]);
 
   const set = (key, value) => {
-    setForm((current) => ({ ...current, [key]: value }));
-    setDirty(true);
+    apply({ [key]: value });
+    // Languages appear on two steps; every other field belongs to one.
+    const current = STEP_NAMES[step - 1];
+    const owner = STEP_FORM_KEYS[current]?.includes(key) ? current : STEP_NAMES.find((name) => STEP_FORM_KEYS[name].includes(key));
+    if (!isSubmitted(recordRef.current)) keepTokenFresh();
+    autosave.touch(key, owner, saveDelay(key));
     setNotice(null);
     setErrors((current) => (current[key] ? { ...current, [key]: undefined } : current));
   };
-  const bind = (key) => ({ className: "de-control", value: form[key], onChange: (e) => set(key, e.target.value) });
+  // Leaving a typed field shows its format error straight away.
+  const checkField = (key) => {
+    const name = STEP_NAMES[step - 1];
+    if (!name) return;
+    const message = formatErrors(name, formRef.current, recordRef.current)[key];
+    if (message) setErrors((current) => ({ ...current, [key]: message }));
+  };
+  const bind = (key) => ({
+    className: "de-control", value: form[key], onChange: (e) => set(key, e.target.value),
+    onBlur: () => { checkField(key); autosave.blur(key); },
+  });
   const onBusy = (isBusy) => setUploads((n) => n + (isBusy ? 1 : -1));
 
   const goStep = (next) => {
+    autosave.flush({ all: true });
     setStep(next);
     setErrors({});
     setNotice(null);
@@ -144,17 +291,29 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
       });
       return true;
     }
+    // A fee the payload cannot carry must not end in "Saved".
+    if (name === "availability") {
+      const fee = formatErrors(name, form, record).feeAmount;
+      if (fee) {
+        setErrors({ feeAmount: fee });
+        setNotice({ ok: false, text: "Please correct the highlighted fields." });
+        return false;
+      }
+    }
     setBusy(true);
     try {
-      const res = await api.patch("/api/doctor/enrollment/step", { doctorId, step: name, data: stepData(name, form) });
-      const saved = res.data?.enrollment;
-      if (saved) {
-        setRecord(saved);
-        writeDraft(doctorId, form, saved.updatedAt);
-      }
+      await autosave.run(async () => {
+        const data = withUploadTokens(stepData(name, formRef.current));
+        const res = await api.patch(STEP_URL, { doctorId, step: name, data });
+        const saved = res.data?.enrollment;
+        if (saved) updateRecord(saved);
+        return isDecided(saved) ? [] : STEP_FORM_KEYS[name];
+      });
+      setErrors({});
       setNotice({ ok: true, text: "✓ Saved" });
       return true;
     } catch (err) {
+      setErrors(formErrors(err.response?.data?.errors));
       setNotice({ ok: false, text: err.response?.data?.message || "Could not save. Please check your connection and try again." });
       return false;
     } finally {
@@ -164,16 +323,17 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
 
   const continueFrom = async (number) => {
     const name = STEP_NAMES[number - 1];
-    const found = stepErrors(name, form);
+    const found = stepErrors(name, form, record);
     if (Object.keys(found).length) {
       setErrors(found);
-      setNotice({ ok: false, text: "Please complete the required fields." });
+      const missing = Object.keys(requiredErrors(name, form)).length > 0;
+      setNotice({ ok: false, text: missing ? "Please complete the required fields." : "Please correct the highlighted fields." });
       return;
     }
     if (await saveStep(name)) goStep(number + 1);
   };
 
-  const mandatoryComplete = ["identity", "licence"].every((name) => Object.keys(stepErrors(name, form)).length === 0);
+  const mandatoryComplete = ["identity", "licence"].every((name) => Object.keys(requiredErrors(name, form)).length === 0);
   const canSubmit = mandatoryComplete && !approved && (!submitted || (rejected && resubmitting));
 
   const submit = async () => {
@@ -181,19 +341,38 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
       setNotice({ ok: false, text: "Please wait for the upload to finish." });
       return;
     }
+    // Show the first step with a wrong value instead of sending it.
+    for (const [index, name] of STEP_NAMES.entries()) {
+      const found = stepErrors(name, form, record);
+      if (Object.keys(found).length) {
+        goStep(index + 1);
+        setErrors(found);
+        setNotice({ ok: false, text: "Please correct the highlighted fields." });
+        return;
+      }
+    }
     setBusy(true);
     setNotice(null);
     try {
-      const res = await api.post("/api/doctor/enrollment", { doctorId, onboardingVersion: 2, ...submitData(form) });
-      const saved = res.data?.enrollment;
+      // Waits for a save in progress, so that none can land after the submission.
+      let saved;
+      await autosave.run(async () => {
+        const payload = withUploadTokens(submitData(formRef.current));
+        const res = await api.post("/api/doctor/enrollment", { doctorId, onboardingVersion: 2, ...payload });
+        saved = res.data?.enrollment;
+        if (saved) updateRecord(saved);
+        return "all";
+      });
       clearDraft(doctorId);
-      setDirty(false);
       setResubmitting(false);
-      if (saved) {
-        setRecord(saved);
-        onComplete?.(saved);
-      }
+      if (saved) onComplete?.(saved);
     } catch (err) {
+      const fields = formErrors(err.response?.data?.errors);
+      const first = STEP_NAMES.findIndex((name) => Object.keys(stepData(name, form)).some((key) => fields[key]));
+      if (first >= 0) {
+        goStep(first + 1);
+        setErrors(fields);
+      }
       setNotice({ ok: false, text: err.response?.data?.message || "Failed to submit. Please try again." });
     } finally {
       setBusy(false);
@@ -204,10 +383,25 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
     <div className={notice.ok ? "de-notice" : "de-notice de-notice-error"} role="status">{notice.text}</div>
   );
 
+  // What happens to the doctor's changes, shown above the footer buttons.
+  const saveLine = () => {
+    if (approved) return "Your profile is approved: changes here are not saved. Use your doctor profile page.";
+    if (rejected) return "Changes are not saved automatically: they are sent when you resubmit for verification.";
+    if (submitted) return "Your application is under review. Changes are not saved automatically: press Save to update it.";
+    return STEP_STATUS[saveState] || "";
+  };
+
   const footer = (number, { saveLabel = "Save draft", continueLabel = "Continue →" } = {}) => (
     <>
       {noticeBox}
-      <div className="de-footbuttons">
+      <div className="de-hint" aria-live="polite" data-testid="autosave-status">
+        {saveLine()}
+        {!submitted && saveState === "error" && (
+          <>{" "}<button type="button" className="de-link" onClick={() => autosave.retry()}>Retry</button></>
+        )}
+      </div>
+      {/* Keeping focus in the field stops its blur error from moving the button away mid-click. */}
+      <div className="de-footbuttons" onMouseDown={(e) => e.preventDefault()}>
         {number > 1 && <button type="button" className="de-button" onClick={() => goStep(number - 1)}>← Back</button>}
         <button type="button" className="de-button" disabled={busy} onClick={() => saveStep(STEP_NAMES[number - 1])}>{saveLabel}</button>
         <button type="button" className="de-button de-blue" disabled={busy} onClick={() => continueFrom(number)}>{continueLabel}</button>
@@ -226,28 +420,32 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
         <Field label="First Name" required info="Use the name on your official documents" error={errors.firstName} group>
           <input {...bind("firstName")} aria-label="First Name" placeholder="First name" autoComplete="given-name" />
         </Field>
-        <Field label="Last Name">
+        <Field label="Last Name" error={errors.surname}>
           <input {...bind("surname")} placeholder="Last name" autoComplete="family-name" />
         </Field>
 
         <div className="de-wide de-sectionlabel">Contact</div>
         <Field label="Mobile Number" required info="Used for contact and account verification" error={errors.phoneNumber} group>
-          <PhoneInputField
-            value={form.countryCode + form.phoneNumber}
-            defaultCountry={phoneCountry}
-            placeholder="Mobile number"
-            showCountryNameInDropdown
-            onCountryChange={(meta) => {
-              setPhoneCountry(meta.code || "auto");
-              setForm((current) => ({ ...current, countryCode: meta.dialCode || current.countryCode }));
-            }}
-            onChange={(full, meta) => {
-              const digits = String(full || "").replace(/\D/g, "");
-              const dial = String(meta?.dial || "");
-              set("countryCode", dial ? `+${dial}` : "");
-              set("phoneNumber", dial && digits.startsWith(dial) ? digits.slice(dial.length) : digits);
-            }}
-          />
+          <div onBlur={() => { autosave.blur("countryCode"); autosave.blur("phoneNumber"); }}>
+            <PhoneInputField
+              value={form.countryCode + form.phoneNumber}
+              defaultCountry={phoneCountry}
+              placeholder="Mobile number"
+              showCountryNameInDropdown
+              maxLength={LIMITS.phoneNumber[1]}
+              limitIndianNumber
+              onCountryChange={(meta) => {
+                setPhoneCountry(meta.code || "auto");
+                apply({ countryCode: meta.dialCode || formRef.current.countryCode });
+              }}
+              onChange={(full, meta) => {
+                const digits = String(full || "").replace(/\D/g, "");
+                const dial = String(meta?.dial || "");
+                set("countryCode", dial ? `+${dial}` : "");
+                set("phoneNumber", dial && digits.startsWith(dial) ? digits.slice(dial.length) : digits);
+              }}
+            />
+          </div>
         </Field>
         <Field label="Email Address" required hint="🔒 Verified via OTP — this is your login email.">
           <input className="de-control" type="email" value={email} disabled readOnly />
@@ -259,20 +457,20 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
           </select>
         </Field>
         <Field label="Date of Birth" required error={errors.dob}>
-          <input {...bind("dob")} type="date" min="1900-01-01" max={new Date().toISOString().slice(0, 10)} />
+          <input {...bind("dob")} type="date" min={yearsAgo(LIMITS.age[1])} max={yearsAgo(LIMITS.age[0])} />
         </Field>
 
         <div className="de-wide de-sectionlabel">Location</div>
         <Field label="Country" required info="Country where you currently reside" error={errors.country} wide group>
           <CountrySelect value={form.country} onChange={(v) => set("country", v)} placeholder="Select country…" />
         </Field>
-        <Field label="City">
+        <Field label="City" error={errors.city}>
           <input {...bind("city")} placeholder="City" />
         </Field>
         <Field label="ZIP / Postal Code" required error={errors.zip}>
           <input {...bind("zip")} placeholder="ZIP or postal code" />
         </Field>
-        <Field label="Street Address" info="Your residential or contact address" wide group>
+        <Field label="Street Address" info="Your residential or contact address" error={errors.address} wide group>
           <input {...bind("address")} aria-label="Street Address" placeholder="Full street address" />
         </Field>
 
@@ -290,7 +488,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
           </select>
         </Field>
         {form.referralSource === "others" && (
-          <Field label="Please tell us where" wide>
+          <Field label="Please tell us where" error={errors.referralSourceOther} wide>
             <input {...bind("referralSourceOther")} maxLength={100} />
           </Field>
         )}
@@ -317,11 +515,11 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
         <Field label="Registration number *" error={errors.medicalRegistrationNumber}>
           <input {...bind("medicalRegistrationNumber")} placeholder="Licence / registration number" />
         </Field>
-        <Field label="Expiry date (if applicable)">
+        <Field label="Expiry date (if applicable)" error={errors.licenseExpiryDate}>
           <input {...bind("licenseExpiryDate")} type="date" />
         </Field>
         <DocumentUpload label="Registration certificate *" value={form.medicalLicenseFile} onChange={(v) => set("medicalLicenseFile", v)} onBusy={onBusy} error={errors.medicalLicenseFile} />
-        <DocumentUpload label="Primary qualification certificate" value={form.degreeFile} onChange={(v) => set("degreeFile", v)} onBusy={onBusy} />
+        <DocumentUpload label="Primary qualification certificate" value={form.degreeFile} onChange={(v) => set("degreeFile", v)} onBusy={onBusy} error={errors.degreeFile} />
       </div>
       <div className="de-callout">
         <b>Verification status:</b> {status} <br />
@@ -336,27 +534,27 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
       <h1>Professional Profile</h1>
       <div className="de-sub">Add information about your clinical background. You can preview what profile information may be shared.</div>
       <div className="de-fields">
-        <Field label="Primary specialty *">
+        <Field label="Primary specialty *" error={errors.specialization}>
           <select {...bind("specialization")}>
             <option value="">Select specialty</option>
             {SPECIALTIES.map((s) => <option key={s}>{s}</option>)}
           </select>
         </Field>
         {form.specialization === "Other" && (
-          <Field label="Your specialty">
+          <Field label="Your specialty" error={errors.specialization}>
             <input {...bind("specializationOther")} placeholder="Specialty" />
           </Field>
         )}
-        <Field label="Qualification">
+        <Field label="Qualification" error={errors.qualification}>
           <input {...bind("qualification")} placeholder="e.g. MBBS, MD" />
         </Field>
-        <Field label="Years of experience">
-          <input {...bind("experience")} type="number" min="0" max="80" placeholder="Years" />
+        <Field label="Years of experience" error={errors.experience}>
+          <input {...bind("experience")} type="number" min="0" max="60" step="1" placeholder="Years" />
         </Field>
-        <Field label="Languages" group>
+        <Field label="Languages" error={errors.languagesKnown} group>
           <MultiSelect options={LANGUAGES} value={form.languagesKnown} onChange={(v) => set("languagesKnown", v)} placeholder="Languages you consult in" />
         </Field>
-        <Field label="Professional bio" wide>
+        <Field label="Professional bio" error={errors.aboutDoctor} wide>
           <input {...bind("aboutDoctor")} placeholder="Short professional introduction" />
         </Field>
       </div>
@@ -381,18 +579,18 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
         <h1>Availability &amp; Consultation Fees</h1>
         <div className="de-sub">Set the schedule and fee preferences you wish to offer.</div>
         <div className="de-fields">
-          <Field label="Timezone">
+          <Field label="Timezone" error={errors.timezone}>
             <input {...bind("timezone")} placeholder="e.g. Asia/Kolkata" />
           </Field>
-          <Field label="Consultation duration">
+          <Field label="Consultation duration" error={errors.consultationDuration}>
             <select {...bind("consultationDuration")}>
               {withCurrent(DURATIONS, form.consultationDuration).map((d) => <option key={d} value={d}>{d} minutes</option>)}
             </select>
           </Field>
-          <Field label="Available days">
+          <Field label="Available days" error={errors.availableDaysText}>
             <input {...bind("availableDaysText")} placeholder="e.g. Mon–Fri" />
           </Field>
-          <Field label="Available hours">
+          <Field label="Available hours" error={errors.availableHoursText}>
             <input {...bind("availableHoursText")} placeholder="e.g. 09:00–13:00" />
           </Field>
           <Field label="How would you like to set your consultation price?" wide hint="The agreed fee split is 70% to the doctor and 30% to Humancare Connect.">
@@ -401,10 +599,10 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
               <option value="doctor">Enter the amount you want to receive (your 70%)</option>
             </select>
           </Field>
-          <Field label={form.feeInputMode === "patient" ? "Patient-facing consultation price" : "Desired doctor payout (your 70%)"}>
+          <Field label={form.feeInputMode === "patient" ? "Patient-facing consultation price" : "Desired doctor payout (your 70%)"} error={errors.feeAmount}>
             <input {...bind("feeAmount")} type="number" min="0" step="0.01" placeholder="Enter amount" />
           </Field>
-          <Field label="Currency">
+          <Field label="Currency" error={errors.feeCurrency}>
             <select {...bind("feeCurrency")}>
               <option value="">Choose currency</option>
               {withCurrent(CURRENCIES, form.feeCurrency).map((c) => <option key={c}>{c}</option>)}
@@ -439,16 +637,16 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
       <h1>Payout Details</h1>
       <div className="de-sub">Enter payment details when you are ready. Payment terms should be reviewed before you accept services.</div>
       <div className="de-fields">
-        <Field label="Country">
-          <CountrySelect value={form.payoutCountry} onChange={(v) => set("payoutCountry", v)} placeholder="Select country" />
+        <Field label="Country" error={errors.payoutCountry}>
+          <CountrySelect value={form.payoutCountry} onChange={(v) => set("payoutCountry", v)} onBlur={() => autosave.blur("payoutCountry")} placeholder="Select country" />
         </Field>
-        <Field label="Account holder name">
+        <Field label="Account holder name" error={errors.accountHolderName}>
           <input {...bind("accountHolderName")} placeholder="Account holder" />
         </Field>
-        <Field label="Bank / payment method">
+        <Field label="Bank / payment method" error={errors.bankName}>
           <input {...bind("bankName")} placeholder="Bank or payout provider" />
         </Field>
-        <Field label="Account / payout details">
+        <Field label="Account / payout details" error={errors.accountNumber}>
           <input {...bind("accountNumber")} placeholder="Account or payout details" autoComplete="off" />
         </Field>
       </div>

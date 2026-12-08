@@ -1,0 +1,69 @@
+// Doctor document fields (photo and certificates): which stored values a doctor may set,
+// and which S3 keys the document routes may sign.
+const crypto = require("crypto");
+const { keyFromStoredValue, uploadKey } = require("./uploadStorage");
+
+const DOCUMENT_FIELDS = ["profilePhoto", "idProof", "degreeFile", "medicalLicenseFile", "malpracticeInsuranceFile"];
+const PHOTO_EXTENSIONS = /\.(jpe?g|png|webp)$/i;
+const PDF_EXTENSION = /\.pdf$/i;
+const REUPLOAD_MESSAGE = "Please upload the file again.";
+
+// Proof that the server issued this key to this doctor. Stateless: HMAC over "doctorId:key".
+const uploadToken = (doctorId, key) =>
+  crypto.createHmac("sha256", process.env.JWT_SECRET).update(`${doctorId}:${key}`).digest("hex");
+
+const tokenMatches = (doctorId, key, token) => {
+  if (typeof token !== "string") return false;
+  const expected = Buffer.from(uploadToken(doctorId, key));
+  const given = Buffer.from(token);
+  return expected.length === given.length && crypto.timingSafeEqual(expected, given);
+};
+
+const safeDecode = (value) => {
+  try { return decodeURIComponent(value); } catch { return value; }
+};
+// The browser may send back a stored key as an /api/uploads/... URL, possibly percent-encoded.
+const sameDocument = (stored, sent) => {
+  const a = keyFromStoredValue(stored);
+  const b = keyFromStoredValue(sent);
+  return Boolean(a) && (a === b || safeDecode(a) === safeDecode(b));
+};
+
+// Rewrites the document fields of `data` in place to plain stored values and returns
+// { field: message } for the ones refused. Accepted: empty, the value already stored,
+// or { key, uploadToken } issued to this doctor with the right file type.
+function resolveDocumentFields(data, { doctorId, stored }) {
+  const errors = {};
+  for (const field of DOCUMENT_FIELDS) {
+    if (!Object.prototype.hasOwnProperty.call(data, field)) continue;
+    const sent = data[field];
+    if (sent === undefined || sent === null || sent === "") continue;
+
+    const isUpload = typeof sent === "object" && !Array.isArray(sent);
+    const value = isUpload ? sent.key : sent;
+    const current = stored?.[field];
+    if (typeof value !== "string") {
+      errors[field] = REUPLOAD_MESSAGE;
+    } else if (current && sameDocument(current, value)) {
+      data[field] = current;
+    } else {
+      const key = keyFromStoredValue(value);
+      const rightType = (field === "profilePhoto" ? PHOTO_EXTENSIONS : PDF_EXTENSION).test(key);
+      if (isUpload && rightType && tokenMatches(doctorId, key, sent.uploadToken)) data[field] = key;
+      else errors[field] = REUPLOAD_MESSAGE;
+    }
+  }
+  return errors;
+}
+
+// Doctor documents have only ever been written under doctors/<name>/ or the general upload
+// folder (storeUploadInS3). Anything else (patients/, invoices/, ...) is never signed here.
+function isSignableDoctorDocumentKey(key) {
+  const text = String(key || "");
+  if (!text || text.split("/").includes("..")) return false;
+  const general = uploadKey("x").slice(0, -1);
+  if (text.startsWith("doctors/")) return true;
+  return general ? text.startsWith(general) : !text.includes("/");
+}
+
+module.exports = { DOCUMENT_FIELDS, uploadToken, resolveDocumentFields, isSignableDoctorDocumentKey, REUPLOAD_MESSAGE };
