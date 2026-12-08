@@ -1,4 +1,5 @@
 import api from "../api";
+import { rememberUploadToken } from "./uploadTokens";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 
@@ -12,6 +13,7 @@ export async function uploadFileDirectToS3(file, options = {}) {
     size: file.size,
     ownerType: options.ownerType,
     ownerId: options.ownerId,
+    purpose: options.purpose,
   });
 
   try {
@@ -25,6 +27,7 @@ export async function uploadFileDirectToS3(file, options = {}) {
       throw new Error("Upload to S3 failed.");
     }
 
+    rememberUploadToken(data.file.key, data.file.uploadToken);
     return data.file;
   } catch {
     const form = new FormData();
@@ -32,7 +35,10 @@ export async function uploadFileDirectToS3(file, options = {}) {
     if (options.ownerType) form.append("ownerType", options.ownerType);
     if (options.ownerId) form.append("ownerId", options.ownerId);
 
+    if (options.purpose) form.append("purpose", options.purpose);
+
     const fallback = await api.post("/api/upload", form);
+    rememberUploadToken(fallback.data.key, fallback.data.uploadToken);
     return fallback.data;
   }
 }

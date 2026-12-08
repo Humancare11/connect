@@ -2,6 +2,7 @@
 // a step save and the final submit both use stepData().
 import { amountFromPrice, feeBreakdown } from "../../../utils/doctorFee";
 import { SPECIALTIES } from "./content";
+import { MESSAGES, validateEnrollmentFields } from "./fieldRules";
 
 export const STEP_NAMES = ["identity", "licence", "professional", "availability", "payout"];
 const DRAFT_STEPS = ["identity", "licence", "professional", "availability"];
@@ -110,7 +111,8 @@ const REQUIRED = {
   },
 };
 
-export function stepErrors(step, values) {
+// The mandatory fields of a step that are still empty.
+export function requiredErrors(step, values) {
   const errors = {};
   for (const [field, message] of Object.entries(REQUIRED[step] || {})) {
     const value = values?.[field];
@@ -120,10 +122,31 @@ export function stepErrors(step, values) {
   return errors;
 }
 
+// Server field names that the wizard shows under a different form field.
+const FORM_FIELD = { consultantFees: "feeAmount", medicalLicense: "medicalRegistrationNumber" };
+export const formErrors = (serverErrors) =>
+  Object.fromEntries(Object.entries(serverErrors || {}).map(([field, message]) => [FORM_FIELD[field] || field, message]));
+
+// Format errors of one step's values, as the server would judge them.
+export function formatErrors(step, form, record) {
+  const data = stepData(step, form);
+  const { errors } = validateEnrollmentFields(data, { stored: { ...record, dob: form.dob } });
+  // A negative or unreadable fee never reaches stepData's consultantFees: report it here.
+  if (step === "availability" && String(form.feeAmount ?? "").trim() && data.consultantFees === null) {
+    errors.consultantFees = MESSAGES.fee;
+  }
+  return formErrors(errors);
+}
+
+// Everything that stops "Continue": missing mandatory fields, then wrong formats.
+export function stepErrors(step, values, record) {
+  return { ...formatErrors(step, values, record), ...requiredErrors(step, values) };
+}
+
 // "Completed" as shown in the progress panel and checklist: judged from the saved record.
 export function isStepComplete(step, record) {
   if (!record) return false;
-  if (REQUIRED[step]) return Object.keys(stepErrors(step, record)).length === 0;
+  if (REQUIRED[step]) return Object.keys(requiredErrors(step, record)).length === 0;
   const keys = {
     professional: ["specialization", "qualification", "experience", "aboutDoctor"],
     availability: ["consultantFees", "availableDaysText", "availableHoursText"],

@@ -13,8 +13,11 @@ import {
 } from "./enrollment/content";
 import { DocumentUpload, Field, Info, MultiSelect, PhotoUpload, Req } from "./enrollment/fields";
 import {
-  STEP_NAMES, clearDraft, isStepComplete, readDraft, stepData, stepErrors, submitData, toForm, writeDraft,
+  STEP_NAMES, clearDraft, formErrors, formatErrors, isStepComplete, readDraft, requiredErrors, stepData, stepErrors,
+  submitData, toForm, writeDraft,
 } from "./enrollment/formModel";
+import { LIMITS } from "./enrollment/fieldRules";
+import { withUploadTokens } from "../../utils/uploadTokens";
 import "./DoctorEnrollments.css";
 
 const STATUS_STEP = 6;
@@ -28,6 +31,13 @@ const verificationStatus = (record) => {
   if (record?.approvalStatus === "approved") return "Approved";
   if (record?.approvalStatus === "rejected") return "Rejected";
   return record?.formCompleted ? "Under review" : "Not submitted";
+};
+
+// The date `years` before today, as the date input writes it.
+const yearsAgo = (years) => {
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${now.getFullYear() - years}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 };
 
 const dialToIso = (dialCode) => {
@@ -119,7 +129,16 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
     setNotice(null);
     setErrors((current) => (current[key] ? { ...current, [key]: undefined } : current));
   };
-  const bind = (key) => ({ className: "de-control", value: form[key], onChange: (e) => set(key, e.target.value) });
+  // Leaving a typed field shows its format error straight away.
+  const checkField = (key) => {
+    const name = STEP_NAMES[step - 1];
+    if (!name) return;
+    const message = formatErrors(name, form, record)[key];
+    if (message) setErrors((current) => ({ ...current, [key]: message }));
+  };
+  const bind = (key) => ({
+    className: "de-control", value: form[key], onChange: (e) => set(key, e.target.value), onBlur: () => checkField(key),
+  });
   const onBusy = (isBusy) => setUploads((n) => n + (isBusy ? 1 : -1));
 
   const goStep = (next) => {
@@ -144,17 +163,29 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
       });
       return true;
     }
+    // A fee the payload cannot carry must not end in "Saved".
+    if (name === "availability") {
+      const fee = formatErrors(name, form, record).feeAmount;
+      if (fee) {
+        setErrors({ feeAmount: fee });
+        setNotice({ ok: false, text: "Please correct the highlighted fields." });
+        return false;
+      }
+    }
     setBusy(true);
     try {
-      const res = await api.patch("/api/doctor/enrollment/step", { doctorId, step: name, data: stepData(name, form) });
+      const data = withUploadTokens(stepData(name, form));
+      const res = await api.patch("/api/doctor/enrollment/step", { doctorId, step: name, data });
       const saved = res.data?.enrollment;
       if (saved) {
         setRecord(saved);
         writeDraft(doctorId, form, saved.updatedAt);
       }
+      setErrors({});
       setNotice({ ok: true, text: "✓ Saved" });
       return true;
     } catch (err) {
+      setErrors(formErrors(err.response?.data?.errors));
       setNotice({ ok: false, text: err.response?.data?.message || "Could not save. Please check your connection and try again." });
       return false;
     } finally {
@@ -164,7 +195,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
 
   const continueFrom = async (number) => {
     const name = STEP_NAMES[number - 1];
-    const found = stepErrors(name, form);
+    const found = stepErrors(name, form, record);
     if (Object.keys(found).length) {
       setErrors(found);
       setNotice({ ok: false, text: "Please complete the required fields." });
@@ -173,7 +204,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
     if (await saveStep(name)) goStep(number + 1);
   };
 
-  const mandatoryComplete = ["identity", "licence"].every((name) => Object.keys(stepErrors(name, form)).length === 0);
+  const mandatoryComplete = ["identity", "licence"].every((name) => Object.keys(requiredErrors(name, form)).length === 0);
   const canSubmit = mandatoryComplete && !approved && (!submitted || (rejected && resubmitting));
 
   const submit = async () => {
@@ -181,10 +212,21 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
       setNotice({ ok: false, text: "Please wait for the upload to finish." });
       return;
     }
+    // Show the first step with a wrong value instead of sending it.
+    for (const [index, name] of STEP_NAMES.entries()) {
+      const found = stepErrors(name, form, record);
+      if (Object.keys(found).length) {
+        goStep(index + 1);
+        setErrors(found);
+        setNotice({ ok: false, text: "Please correct the highlighted fields." });
+        return;
+      }
+    }
     setBusy(true);
     setNotice(null);
     try {
-      const res = await api.post("/api/doctor/enrollment", { doctorId, onboardingVersion: 2, ...submitData(form) });
+      const payload = withUploadTokens(submitData(form));
+      const res = await api.post("/api/doctor/enrollment", { doctorId, onboardingVersion: 2, ...payload });
       const saved = res.data?.enrollment;
       clearDraft(doctorId);
       setDirty(false);
@@ -194,6 +236,12 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
         onComplete?.(saved);
       }
     } catch (err) {
+      const fields = formErrors(err.response?.data?.errors);
+      const first = STEP_NAMES.findIndex((name) => Object.keys(stepData(name, form)).some((key) => fields[key]));
+      if (first >= 0) {
+        goStep(first + 1);
+        setErrors(fields);
+      }
       setNotice({ ok: false, text: err.response?.data?.message || "Failed to submit. Please try again." });
     } finally {
       setBusy(false);
@@ -226,7 +274,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
         <Field label="First Name" required info="Use the name on your official documents" error={errors.firstName} group>
           <input {...bind("firstName")} aria-label="First Name" placeholder="First name" autoComplete="given-name" />
         </Field>
-        <Field label="Last Name">
+        <Field label="Last Name" error={errors.surname}>
           <input {...bind("surname")} placeholder="Last name" autoComplete="family-name" />
         </Field>
 
@@ -237,6 +285,8 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
             defaultCountry={phoneCountry}
             placeholder="Mobile number"
             showCountryNameInDropdown
+            maxLength={LIMITS.phoneNumber[1]}
+            limitIndianNumber
             onCountryChange={(meta) => {
               setPhoneCountry(meta.code || "auto");
               setForm((current) => ({ ...current, countryCode: meta.dialCode || current.countryCode }));
@@ -259,20 +309,20 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
           </select>
         </Field>
         <Field label="Date of Birth" required error={errors.dob}>
-          <input {...bind("dob")} type="date" min="1900-01-01" max={new Date().toISOString().slice(0, 10)} />
+          <input {...bind("dob")} type="date" min={yearsAgo(LIMITS.age[1])} max={yearsAgo(LIMITS.age[0])} />
         </Field>
 
         <div className="de-wide de-sectionlabel">Location</div>
         <Field label="Country" required info="Country where you currently reside" error={errors.country} wide group>
           <CountrySelect value={form.country} onChange={(v) => set("country", v)} placeholder="Select country…" />
         </Field>
-        <Field label="City">
+        <Field label="City" error={errors.city}>
           <input {...bind("city")} placeholder="City" />
         </Field>
         <Field label="ZIP / Postal Code" required error={errors.zip}>
           <input {...bind("zip")} placeholder="ZIP or postal code" />
         </Field>
-        <Field label="Street Address" info="Your residential or contact address" wide group>
+        <Field label="Street Address" info="Your residential or contact address" error={errors.address} wide group>
           <input {...bind("address")} aria-label="Street Address" placeholder="Full street address" />
         </Field>
 
@@ -290,7 +340,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
           </select>
         </Field>
         {form.referralSource === "others" && (
-          <Field label="Please tell us where" wide>
+          <Field label="Please tell us where" error={errors.referralSourceOther} wide>
             <input {...bind("referralSourceOther")} maxLength={100} />
           </Field>
         )}
@@ -317,11 +367,11 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
         <Field label="Registration number *" error={errors.medicalRegistrationNumber}>
           <input {...bind("medicalRegistrationNumber")} placeholder="Licence / registration number" />
         </Field>
-        <Field label="Expiry date (if applicable)">
+        <Field label="Expiry date (if applicable)" error={errors.licenseExpiryDate}>
           <input {...bind("licenseExpiryDate")} type="date" />
         </Field>
         <DocumentUpload label="Registration certificate *" value={form.medicalLicenseFile} onChange={(v) => set("medicalLicenseFile", v)} onBusy={onBusy} error={errors.medicalLicenseFile} />
-        <DocumentUpload label="Primary qualification certificate" value={form.degreeFile} onChange={(v) => set("degreeFile", v)} onBusy={onBusy} />
+        <DocumentUpload label="Primary qualification certificate" value={form.degreeFile} onChange={(v) => set("degreeFile", v)} onBusy={onBusy} error={errors.degreeFile} />
       </div>
       <div className="de-callout">
         <b>Verification status:</b> {status} <br />
@@ -336,27 +386,27 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
       <h1>Professional Profile</h1>
       <div className="de-sub">Add information about your clinical background. You can preview what profile information may be shared.</div>
       <div className="de-fields">
-        <Field label="Primary specialty *">
+        <Field label="Primary specialty *" error={errors.specialization}>
           <select {...bind("specialization")}>
             <option value="">Select specialty</option>
             {SPECIALTIES.map((s) => <option key={s}>{s}</option>)}
           </select>
         </Field>
         {form.specialization === "Other" && (
-          <Field label="Your specialty">
+          <Field label="Your specialty" error={errors.specialization}>
             <input {...bind("specializationOther")} placeholder="Specialty" />
           </Field>
         )}
-        <Field label="Qualification">
+        <Field label="Qualification" error={errors.qualification}>
           <input {...bind("qualification")} placeholder="e.g. MBBS, MD" />
         </Field>
-        <Field label="Years of experience">
-          <input {...bind("experience")} type="number" min="0" max="80" placeholder="Years" />
+        <Field label="Years of experience" error={errors.experience}>
+          <input {...bind("experience")} type="number" min="0" max="60" step="1" placeholder="Years" />
         </Field>
-        <Field label="Languages" group>
+        <Field label="Languages" error={errors.languagesKnown} group>
           <MultiSelect options={LANGUAGES} value={form.languagesKnown} onChange={(v) => set("languagesKnown", v)} placeholder="Languages you consult in" />
         </Field>
-        <Field label="Professional bio" wide>
+        <Field label="Professional bio" error={errors.aboutDoctor} wide>
           <input {...bind("aboutDoctor")} placeholder="Short professional introduction" />
         </Field>
       </div>
@@ -381,18 +431,18 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
         <h1>Availability &amp; Consultation Fees</h1>
         <div className="de-sub">Set the schedule and fee preferences you wish to offer.</div>
         <div className="de-fields">
-          <Field label="Timezone">
+          <Field label="Timezone" error={errors.timezone}>
             <input {...bind("timezone")} placeholder="e.g. Asia/Kolkata" />
           </Field>
-          <Field label="Consultation duration">
+          <Field label="Consultation duration" error={errors.consultationDuration}>
             <select {...bind("consultationDuration")}>
               {withCurrent(DURATIONS, form.consultationDuration).map((d) => <option key={d} value={d}>{d} minutes</option>)}
             </select>
           </Field>
-          <Field label="Available days">
+          <Field label="Available days" error={errors.availableDaysText}>
             <input {...bind("availableDaysText")} placeholder="e.g. Mon–Fri" />
           </Field>
-          <Field label="Available hours">
+          <Field label="Available hours" error={errors.availableHoursText}>
             <input {...bind("availableHoursText")} placeholder="e.g. 09:00–13:00" />
           </Field>
           <Field label="How would you like to set your consultation price?" wide hint="The agreed fee split is 70% to the doctor and 30% to Humancare Connect.">
@@ -401,10 +451,10 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
               <option value="doctor">Enter the amount you want to receive (your 70%)</option>
             </select>
           </Field>
-          <Field label={form.feeInputMode === "patient" ? "Patient-facing consultation price" : "Desired doctor payout (your 70%)"}>
+          <Field label={form.feeInputMode === "patient" ? "Patient-facing consultation price" : "Desired doctor payout (your 70%)"} error={errors.feeAmount}>
             <input {...bind("feeAmount")} type="number" min="0" step="0.01" placeholder="Enter amount" />
           </Field>
-          <Field label="Currency">
+          <Field label="Currency" error={errors.feeCurrency}>
             <select {...bind("feeCurrency")}>
               <option value="">Choose currency</option>
               {withCurrent(CURRENCIES, form.feeCurrency).map((c) => <option key={c}>{c}</option>)}
@@ -439,16 +489,16 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
       <h1>Payout Details</h1>
       <div className="de-sub">Enter payment details when you are ready. Payment terms should be reviewed before you accept services.</div>
       <div className="de-fields">
-        <Field label="Country">
+        <Field label="Country" error={errors.payoutCountry}>
           <CountrySelect value={form.payoutCountry} onChange={(v) => set("payoutCountry", v)} placeholder="Select country" />
         </Field>
-        <Field label="Account holder name">
+        <Field label="Account holder name" error={errors.accountHolderName}>
           <input {...bind("accountHolderName")} placeholder="Account holder" />
         </Field>
-        <Field label="Bank / payment method">
+        <Field label="Bank / payment method" error={errors.bankName}>
           <input {...bind("bankName")} placeholder="Bank or payout provider" />
         </Field>
-        <Field label="Account / payout details">
+        <Field label="Account / payout details" error={errors.accountNumber}>
           <input {...bind("accountNumber")} placeholder="Account or payout details" autoComplete="off" />
         </Field>
       </div>

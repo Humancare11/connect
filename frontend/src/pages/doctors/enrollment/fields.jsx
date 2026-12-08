@@ -75,17 +75,17 @@ const fileName = (stored) => {
   }
 };
 
-function useUpload(onChange, onBusy) {
+function useUpload(onChange, onBusy, purpose) {
   const [state, setState] = useState({ busy: false, error: "", name: "" });
   const upload = async (file) => {
     setState({ busy: true, error: "", name: file.name });
     onBusy(true);
     try {
-      const uploaded = await uploadFileDirectToS3(file);
+      const uploaded = await uploadFileDirectToS3(file, { purpose });
       onChange(uploaded.key || uploaded.url);
       setState({ busy: false, error: "", name: uploaded.name || file.name });
     } catch (err) {
-      setState({ busy: false, error: err.response?.data?.message || "Upload failed — please try again.", name: "" });
+      setState({ busy: false, error: err.response?.data?.message || err.response?.data?.msg || err.message || "Upload failed — please try again.", name: "" });
     } finally {
       onBusy(false);
     }
@@ -100,7 +100,7 @@ const isDirectUrl = (value) => /^(https?|blob):/.test(value);
 
 export function PhotoUpload({ doctorId, value, onChange, onBusy, error }) {
   const input = useRef(null);
-  const upload = useUpload(onChange, onBusy);
+  const upload = useUpload(onChange, onBusy, "profilePhoto");
   const [preview, setPreview] = useState("");
   const [signed, setSigned] = useState({ key: "", url: "" });
 
@@ -157,7 +157,7 @@ export function PhotoUpload({ doctorId, value, onChange, onBusy, error }) {
 }
 
 export function DocumentUpload({ label, value, onChange, onBusy, error }) {
-  const upload = useUpload(onChange, onBusy);
+  const upload = useUpload(onChange, onBusy, "document");
   const pick = (file) => {
     if (!file) return;
     if (!/\.pdf$/i.test(file.name)) upload.fail("Only PDF files are allowed.");
