@@ -198,7 +198,8 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
     const found = stepErrors(name, form, record);
     if (Object.keys(found).length) {
       setErrors(found);
-      setNotice({ ok: false, text: "Please complete the required fields." });
+      const missing = Object.keys(requiredErrors(name, form)).length > 0;
+      setNotice({ ok: false, text: missing ? "Please complete the required fields." : "Please correct the highlighted fields." });
       return;
     }
     if (await saveStep(name)) goStep(number + 1);
@@ -255,7 +256,8 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
   const footer = (number, { saveLabel = "Save draft", continueLabel = "Continue →" } = {}) => (
     <>
       {noticeBox}
-      <div className="de-footbuttons">
+      {/* Keeping focus in the field stops its blur error from moving the button away mid-click. */}
+      <div className="de-footbuttons" onMouseDown={(e) => e.preventDefault()}>
         {number > 1 && <button type="button" className="de-button" onClick={() => goStep(number - 1)}>← Back</button>}
         <button type="button" className="de-button" disabled={busy} onClick={() => saveStep(STEP_NAMES[number - 1])}>{saveLabel}</button>
         <button type="button" className="de-button de-blue" disabled={busy} onClick={() => continueFrom(number)}>{continueLabel}</button>
