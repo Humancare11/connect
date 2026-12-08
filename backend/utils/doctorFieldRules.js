@@ -1,15 +1,17 @@
 // Format rules for doctor enrollment fields. The same rules and messages live in
 // frontend/src/pages/doctors/enrollment/fieldRules.js: change both together.
-const { Country } = require("country-state-city");
+const { Country, State } = require("country-state-city");
 const { parsePhoneNumberFromString } = require("libphonenumber-js");
 
 // ---- shared rules: start (identical in the backend and frontend copies; a test enforces it) ----
 const MESSAGES = {
   name: "Name can only contain letters, spaces, . ' -",
+  personName: "Letters and spaces only, up to 25 characters",
   phone: "Enter a valid mobile number",
   dob: "Date of birth must be a valid date; you must be at least 18",
   gender: "Please choose from the list",
   country: "Please choose a country from the list",
+  state: "Please choose a state / province of the selected country",
   city: "Enter a valid city",
   zip: "Enter a valid ZIP / postal code",
   address: "Address is too long or has invalid characters",
@@ -19,7 +21,7 @@ const MESSAGES = {
   expired: "Your licence has expired",
   specialty: "Please choose a specialty",
   tooLong: "Too long",
-  experience: "Enter years of experience between 0 and 60",
+  experience: "Enter years of experience between 0 and 99, and no more than your age minus 18",
   bio: "Bio is too long",
   timezone: "Choose a valid timezone",
   duration: "Please choose a duration",
@@ -32,11 +34,11 @@ const MESSAGES = {
 };
 
 const LIMITS = {
-  firstName: [2, 50], surname: [1, 50], accountHolderName: [1, 100],
+  firstName: [2, 25], surname: [1, 25], fullName: [2, 50], accountHolderName: [1, 100],
   phoneNumber: [6, 14], e164Digits: 15, indianDigits: 10,
-  age: [18, 100], city: 100, zip: [3, 10], address: 500, languages: 20,
+  age: [18, 100], city: 25, zip: [3, 10], address: 200, stateText: 100, languages: 20,
   medicalCouncilName: [2, 100], medicalRegistrationNumber: [3, 30],
-  qualification: 100, specialtyText: [2, 60], experience: [0, 60], aboutDoctor: 1000,
+  qualification: 100, specialtyText: [2, 60], experience: [0, 99], aboutDoctor: 1000,
   availabilityText: 100, bankName: 100, accountNumber: [6, 34], referralSourceOther: 100,
 };
 
@@ -65,6 +67,8 @@ const FEE_CAPS = {
 // Letters include combining marks, so names written in Indic and other scripts pass.
 const NAME_CHARS = /^[\p{L}\p{M} .'’-]+$/u;
 const HAS_LETTER = /\p{L}/u;
+// First and last name: no punctuation. Signup and account holder names use NAME_CHARS.
+const PERSON_CHARS = /^[\p{L}\p{M} ]+$/u;
 const NO_ANGLES = /^[^<>]*$/;
 
 const isBlank = (value) => value === undefined || value === null || (typeof value === "string" && value.trim() === "");
@@ -75,7 +79,12 @@ const plainText = (value, max) => {
   return text !== null && text.length <= max && NO_ANGLES.test(text);
 };
 
-const isValidName = (value, limits = LIMITS.firstName) => {
+const isPersonName = (value, limits) => {
+  const text = asText(value);
+  return within(text, limits) && PERSON_CHARS.test(text) && HAS_LETTER.test(text);
+};
+
+const isValidName = (value, limits = LIMITS.fullName) => {
   const text = asText(value);
   return within(text, limits) && NAME_CHARS.test(text) && HAS_LETTER.test(text);
 };
@@ -130,6 +139,31 @@ const isCountryCode = (value) => {
   return countryCodes.has(value);
 };
 
+// Records hold a country or state as an ISO code or, from older forms, as a name.
+const sameText = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
+const findByCodeOrName = (list, value) =>
+  list.find((item) => sameText(item.isoCode, value)) || list.find((item) => sameText(item.name, value));
+const countryIso = (country) => (isBlank(country) ? "" : findByCodeOrName(Country.getAllCountries(), country)?.isoCode || "");
+const statesOf = (country) => {
+  const iso = countryIso(country);
+  return iso ? State.getStatesOfCountry(iso) : [];
+};
+const hasStates = (country) => statesOf(country).length > 0;
+// The state's code, or the value unchanged when it is not a state of that country.
+const stateCode = (country, state) =>
+  (isBlank(state) ? "" : findByCodeOrName(statesOf(country), state)?.isoCode || String(state));
+const stateName = (country, state) =>
+  (isBlank(state) ? "" : findByCodeOrName(statesOf(country), state)?.name || String(state));
+
+const isValidZip = (value, country) => {
+  const text = asText(value);
+  const iso = countryIso(country);
+  if (text === null) return false;
+  if (iso === "IN") return /^\d{6}$/.test(text);
+  if (iso === "US") return /^\d{5}(-\d{4})?$/.test(text);
+  return within(text, LIMITS.zip) && /^[A-Za-z0-9 -]+$/.test(text);
+};
+
 // The profile page stores labels such as "Asia/Kolkata (IST)": the zone is the part before the label.
 const isValidTimezone = (value) => {
   const zone = (asText(value) || "").replace(/\s+\([^()]*\)$/, "");
@@ -150,18 +184,24 @@ const isValidFee = (value, currency) => {
 };
 
 const check = (ok, message) => (ok ? "" : message);
+const countryOf = ({ data, stored }) => (isBlank(data.country) ? stored.country : data.country);
 
 // field -> (value, context) => message, or "" when valid. context: { data, stored, now }.
 const RULES = {
-  firstName: (v) => check(isValidName(v, LIMITS.firstName), MESSAGES.name),
-  surname: (v) => check(isValidName(v, LIMITS.surname), MESSAGES.name),
+  firstName: (v) => check(isPersonName(v, LIMITS.firstName), MESSAGES.personName),
+  surname: (v) => check(isPersonName(v, LIMITS.surname), MESSAGES.personName),
+  state: (v, context) => {
+    const states = statesOf(countryOf(context));
+    const ok = states.length ? Boolean(findByCodeOrName(states, v)) : plainText(v, LIMITS.stateText);
+    return check(ok, MESSAGES.state);
+  },
   gender: (v, { stored }) => check(GENDERS.includes(v) || (LEGACY_GENDERS.includes(v) && stored.gender === v), MESSAGES.gender),
   dob: (v, { now }) => check(isAdultDob(v, now), MESSAGES.dob),
   country: (v) => check(isCountryCode(v), MESSAGES.country),
   registrationCountry: (v) => check(isCountryCode(v), MESSAGES.country),
   payoutCountry: (v) => check(isCountryCode(v), MESSAGES.country),
   city: (v) => check(typeof v === "string" && v.trim().length <= LIMITS.city && NAME_CHARS.test(v.trim()), MESSAGES.city),
-  zip: (v) => check(within(asText(v), LIMITS.zip) && /^[A-Za-z0-9 -]+$/.test(asText(v)), MESSAGES.zip),
+  zip: (v, context) => check(isValidZip(v, countryOf(context)), MESSAGES.zip),
   address: (v) => check(plainText(v, LIMITS.address), MESSAGES.address),
   languagesKnown: (v, { stored }) => {
     // Languages already on the record stay acceptable; only new ones must come from the list.
@@ -197,6 +237,14 @@ const RULES = {
   referralSourceOther: (v) => check(typeof v === "string" && v.trim().length <= LIMITS.referralSourceOther, MESSAGES.tooLong),
 };
 
+// A saved value that is sent back unchanged always passes: the rules judge new and edited values.
+const KEPT_AS_STORED = ["firstName", "surname", "city", "zip", "address", "state", "experience"];
+// These are only unchanged while the country is.
+const COUNTRY_BOUND = ["zip", "state"];
+const isUnchanged = (field, value, { data, stored }) =>
+  KEPT_AS_STORED.includes(field) && !isBlank(stored[field]) && asText(value) === asText(stored[field])
+  && (!COUNTRY_BOUND.includes(field) || isBlank(data.country) || data.country === stored.country);
+
 // Format errors for the fields present in `data`. Empty values are always allowed here:
 // required-ness is decided elsewhere. `stored` is the saved record, for values a rule reads
 // that are not being sent. With partial: false, the fields in `required` must also be filled.
@@ -204,7 +252,7 @@ const validateEnrollmentFields = (data, { partial = true, stored = {}, now = new
   const errors = {};
   const context = { data: data || {}, stored: stored || {}, now };
   for (const [field, value] of Object.entries(context.data)) {
-    if (!Object.prototype.hasOwnProperty.call(RULES, field) || isBlank(value)) continue;
+    if (!Object.prototype.hasOwnProperty.call(RULES, field) || isBlank(value) || isUnchanged(field, value, context)) continue;
     const message = RULES[field](value, context);
     if (message) errors[field] = message;
   }
@@ -223,5 +271,5 @@ const validateEnrollmentFields = (data, { partial = true, stored = {}, now = new
 
 module.exports = {
   MESSAGES, LIMITS, GENDERS, LEGACY_GENDERS, LANGUAGES, SPECIALTIES, DURATIONS, FEE_CURRENCIES, FEE_CAPS, RULES,
-  isValidName, isValidPhone, isAdultDob, ageOn, isFutureDate, isValidTimezone, isValidFee, validateEnrollmentFields,
+  isValidName, isValidZip, hasStates, stateCode, stateName, isValidPhone, isAdultDob, ageOn, isFutureDate, isValidTimezone, isValidFee, validateEnrollmentFields,
 };

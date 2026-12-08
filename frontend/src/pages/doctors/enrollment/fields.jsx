@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import api from "../../../api";
 import { uploadFileDirectToS3 } from "../../../utils/directUpload";
+import { CheckIcon, InfoIcon, PersonIcon } from "./icons";
 
 export function Req() {
   return <span className="de-req">*</span>;
 }
 
 export function Info({ title }) {
-  return <button type="button" className="de-info" title={title} aria-label={title}>ⓘ</button>;
+  return <button type="button" className="de-info" title={title} aria-label={title}><InfoIcon /></button>;
 }
 
 // One labelled control. `group` is for controls that cannot sit inside a <label>.
@@ -53,7 +54,7 @@ export function MultiSelect({ options, value, onChange, placeholder }) {
         {value.length ? value.join(", ") : placeholder}
       </button>
       {open && (
-        <div className="de-multi-list">
+        <div className="de-multi-list" data-lenis-prevent>
           {all.map((item) => (
             <label key={item} className="de-multi-option">
               <input type="checkbox" checked={value.includes(item)} onChange={() => toggle(item)} />
@@ -136,7 +137,7 @@ export function PhotoUpload({ doctorId, value, onChange, onBusy, error }) {
   return (
     <>
       <div className={`de-photo${error ? " de-has-error" : ""}`}>
-        <div className="de-avatar">{src ? <img src={src} alt="Profile preview" /> : "♙"}</div>
+        <div className="de-avatar">{src ? <img src={src} alt="Profile preview" /> : <PersonIcon />}</div>
         <div>
           <b>{title}</b>
           <p>A professional headshot helps patients identify you.<br />Accepted: JPG, PNG, WebP · Max 5 MB</p>
@@ -169,7 +170,7 @@ export function DocumentUpload({ label, value, onChange, onBusy, error }) {
       {upload.busy && <div className="de-hint">Uploading {upload.name}…</div>}
       {value && !upload.busy && (
         <div className="de-file-done">
-          ✓ Uploaded: {upload.name || fileName(value)}
+          <CheckIcon /> Uploaded: {upload.name || fileName(value)}
           <button type="button" className="de-link" onClick={() => { upload.reset(); onChange(""); }}>Remove</button>
         </div>
       )}

@@ -28,7 +28,7 @@ let mongod, server, base;
 // The mandatory fields every not-yet-approved doctor needs before a final submit.
 const MANDATORY = {
   profilePhoto: "doctors/jane/photo.png", firstName: "Jane", phoneNumber: "9876543210", countryCode: "+91", gender: "Female",
-  dob: "1985-04-02", country: "US", zip: "10001", languagesKnown: ["English"], referralSource: "google",
+  dob: "1985-04-02", country: "US", state: "NY", zip: "10001", languagesKnown: ["English"], referralSource: "google",
   registrationCountry: "US", medicalCouncilName: "State Medical Board", medicalRegistrationNumber: "MB-123",
   medicalLicenseFile: "doctors/jane/reg.pdf",
 };

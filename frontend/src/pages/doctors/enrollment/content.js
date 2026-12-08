@@ -5,7 +5,7 @@ export const NAV_STEPS = ["Identity", "Medical Licence", "Professional", "Availa
 export const LEFT_STEPS = [
   { title: "Account & Contact Details", text: "Your basic information and contact details.", mandatory: true },
   { title: "Medical Licence Verification", text: "Submit your licence details for professional verification. This step is required for activation.", mandatory: true },
-  { title: "Professional Profile", text: "Add specialties, qualifications, languages and experience. Your profile helps us understand your practice.", mandatory: false },
+  { title: "Professional Profile", text: "Add specialties, qualifications and experience. Your profile helps us understand your practice.", mandatory: false },
   { title: "Availability & Consultation Fees", text: "Tell us your preferred schedule and consultation fee.", mandatory: false },
   { title: "Payout Details", text: "Add payment details when you are ready to set up payouts.", mandatory: false },
 ];

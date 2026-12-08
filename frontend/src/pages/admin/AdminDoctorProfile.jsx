@@ -4,6 +4,7 @@ import api, { normalizeFileUrl } from "../../api";
 import { uploadFileDirectToS3 } from "../../utils/directUpload";
 
 import { Country, State } from "country-state-city";
+import { stateCode, stateName } from "../doctors/enrollment/fieldRules";
 import { useConfirm } from "../../components/ui/ConfirmDialog";
 import PhoneInputField, {
   COUNTRIES as PHONE_COUNTRIES,
@@ -16,11 +17,8 @@ const getCountryName = (isoCode) => {
   return country?.name || isoCode;
 };
 
-const getStateName = (stateIsoCode, countryIsoCode) => {
-  if (!stateIsoCode || !countryIsoCode) return "";
-  const state = State.getStateByCodeAndCountry(stateIsoCode, countryIsoCode);
-  return state?.name || stateIsoCode;
-};
+// The record holds a state code, or a name from older forms.
+const getStateName = (state, country) => stateName(country, state);
 
 const splitPhoneValue = (fullValue, countryMeta) => {
   const digits = String(fullValue || "").replace(/\D/g, "");
@@ -523,7 +521,12 @@ function formatChangeValue(value) {
   return String(value);
 }
 
-function ProfileChangeSummary({ changes = [], requestedAt }) {
+function ProfileChangeSummary({ changes = [], requestedAt, country }) {
+  // A state change is shown by name, under the new country when that changed too.
+  const countries = changes.find((c) => c.field === "country");
+  const shown = (change, key) => formatChangeValue(change.field === "state"
+    ? getStateName(change[key], countries?.[key] || country)
+    : change[key]);
   if (!Array.isArray(changes) || changes.length === 0) return null;
   const AVAIL_FIELDS = new Set(["availability", "timezone"]);
   const docChanges = changes.filter((c) => DOCUMENT_FIELDS.has(c.field));
@@ -603,7 +606,7 @@ function ProfileChangeSummary({ changes = [], requestedAt }) {
                     wordBreak: "break-word",
                   }}
                 >
-                  {formatChangeValue(change.previousValue)}
+                  {shown(change, "previousValue")}
                 </div>
               </div>
               <div style={{ padding: "12px 14px", background: "#f0fdf4" }}>
@@ -627,7 +630,7 @@ function ProfileChangeSummary({ changes = [], requestedAt }) {
                     wordBreak: "break-word",
                   }}
                 >
-                  {formatChangeValue(change.newValue)}
+                  {shown(change, "newValue")}
                 </div>
               </div>
             </div>
@@ -2075,7 +2078,7 @@ function AdminEditForm({ enrollment, onSaved, onCancel, showToast }) {
                 ? State.getStatesOfCountry(d.country)
                 : [];
               return states.length > 0 ? (
-                <select style={SEL} value={d.state} onChange={f("state")}>
+                <select style={SEL} value={stateCode(d.country, d.state)} onChange={f("state")}>
                   <option value="">
                     {d.country ? "Select state…" : "Select country first"}
                   </option>
@@ -3504,6 +3507,7 @@ export default function AdminDoctorProfile() {
           {requestType === "profile_update" && (
             <ProfileChangeSummary
               changes={e.pendingProfileChanges}
+              country={e.country}
               requestedAt={e.profileUpdateRequestedAt}
             />
           )}
@@ -3694,9 +3698,9 @@ export default function AdminDoctorProfile() {
                       : e.state
                         ? [e.state]
                         : []
-                    ).map((stateName) => (
+                    ).map((licensed) => (
                       <span
-                        key={stateName}
+                        key={licensed}
                         style={{
                           display: "inline-flex",
                           alignItems: "center",
@@ -3710,7 +3714,7 @@ export default function AdminDoctorProfile() {
                           fontWeight: 500,
                         }}
                       >
-                        {stateName}
+                        {getStateName(licensed, e.country)}
                       </span>
                     ))}
                   </div>

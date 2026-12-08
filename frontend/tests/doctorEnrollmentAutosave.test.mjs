@@ -2,7 +2,7 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createAutosave, tokenNeedsRefresh } from "../src/pages/doctors/enrollment/autosave.js";
-import { patchData, readDraft, rejectedKeys, toForm, writeDraft } from "../src/pages/doctors/enrollment/formModel.js";
+import { STEP_FORM_KEYS, patchData, readDraft, rejectedKeys, requiredErrors, toForm, writeDraft } from "../src/pages/doctors/enrollment/formModel.js";
 
 const store = new Map();
 globalThis.localStorage = {
@@ -220,6 +220,14 @@ test("the draft keeps unsaved fields only, and never payout details", () => {
   assert.deepEqual(readDraft("d1", { zip: "1", city: "Changed elsewhere" }), { zip: "2" });
   writeDraft("d1", form({}), record, []);
   assert.equal(store.size, 0);
+});
+
+test("State is asked only where the country has states, and a saved name loads as its code", () => {
+  assert.ok(requiredErrors("identity", form({ country: "IN" })).state);
+  assert.equal(requiredErrors("identity", form({ country: "GI" })).state, undefined);
+  assert.equal(toForm({ country: "IN", state: "Tamil Nadu" }).state, "TN");
+  assert.equal(toForm({ country: "IN", state: "TN" }).state, "TN");
+  assert.equal(STEP_FORM_KEYS.professional.includes("languagesKnown"), false);
 });
 
 test("a draft written before autosave is still read", () => {

@@ -43,7 +43,7 @@ async function call(method, path, { body, token } = {}) {
 
 const IDENTITY = {
   profilePhoto: "doctors/jane/photo.png", firstName: "Jane", surname: "Roe", countryCode: "+91",
-  phoneNumber: "9876543210", gender: "Prefer not to say", dob: "1985-04-02", country: "IN",
+  phoneNumber: "9876543210", gender: "Prefer not to say", dob: "1985-04-02", country: "IN", state: "TN",
   zip: "600001", languagesKnown: ["English"], referralSource: "online_search",
 };
 const LICENCE = {
@@ -142,8 +142,8 @@ describe("doctor onboarding v2 (real routes, in-memory MongoDB)", () => {
     await call("PATCH", "/api/doctor/enrollment/progress", { token: d.token, body: { doctorId: d.doctorId, completedSteps: 4, currentStep: 4 } });
     assert.equal((await stored(d)).completedSteps, 2);
 
-    await save(d, "professional", { languagesKnown: [] });
-    assert.equal((await stored(d)).stepsDone.identity, false, "shared languages emptied");
+    await save(d, "identity", { languagesKnown: [] });
+    assert.equal((await stored(d)).stepsDone.identity, false, "required languages emptied");
   });
 
   test("autosave: a partial payload changes only its own fields, and a blank is stored", async () => {
@@ -193,6 +193,39 @@ describe("doctor onboarding v2 (real routes, in-memory MongoDB)", () => {
       assert.equal(doc.zip, IDENTITY.zip);
       assert.equal(doc.firstName, "Jane");
     }
+  });
+
+  test("State is required where the country has states, and must belong to it", async () => {
+    const d = await newDoctor();
+    const { state, ...noState } = IDENTITY;
+    await save(d, "identity", noState);
+    assert.equal((await stored(d)).stepsDone.identity, false);
+    await save(d, "licence", LICENCE);
+    const refused = await submit(d, { ...noState, ...LICENCE });
+    assert.equal(refused.status, 400);
+    assert.deepEqual(refused.body.missing, ["state"]);
+    assert.ok((await save(d, "identity", { state: "Texas" })).body.errors.state);
+    assert.equal((await save(d, "identity", { state })).status, 200);
+    assert.equal((await stored(d)).stepsDone.identity, true);
+    await save(d, "identity", { country: "GI", state: "", zip: "GX11 1AA" });
+    assert.equal((await stored(d)).stepsDone.identity, true);
+  });
+
+  test("old saved values that break the new rules still save and submit", async () => {
+    const d = await newDoctor();
+    await save(d, "identity", IDENTITY);
+    const old = { firstName: "Mary-Jane", surname: "O'Brien", city: "Sector 5", address: "x".repeat(400) };
+    await Enrollment.updateOne({ doctorId: d.doctorId }, { $set: old });
+    assert.equal((await save(d, "identity", { ...IDENTITY, ...old })).status, 200);
+    assert.equal((await submit(d, { ...IDENTITY, ...old, ...LICENCE })).status, 201);
+    assert.ok((await save(d, "identity", { surname: "O'Neil" })).body.errors.surname);
+  });
+
+  test("saving the professional step leaves languages alone", async () => {
+    const d = await newDoctor();
+    await save(d, "identity", IDENTITY);
+    await save(d, "professional", { qualification: "MBBS", languagesKnown: [] });
+    assert.deepEqual((await stored(d)).languagesKnown, ["English"]);
   });
 
   test("final submit: 400 when a licence field is missing, 201 with only steps 1 and 2", async () => {
