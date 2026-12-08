@@ -14,6 +14,7 @@ const CATEGORY_LABELS = {
   profile:     "Profile",
   account:     "Account",
   other:       "Other",
+  onboarding:  "Onboarding",
 };
 
 const MAX_REPLY = 2000;

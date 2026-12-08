@@ -14,6 +14,7 @@ export const NAV_ITEMS = [
     children: [
       { path: "/admin-dashboard/our-doctors", label: "Our Doctors", icon: "ourDoctors" },
       { path: "/admin-dashboard/manage-doctors", label: "Manage Doctors", icon: "users" },
+      { path: "/admin-dashboard/clinic-listings", label: "Clinic Listings", roles: ["admin", "superadmin"], icon: "document" },
     ],
   },
   {

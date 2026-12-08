@@ -21,6 +21,7 @@ const { toAdminUser } = require("../utils/signupMethod");
 const { usersNeedingCountryReview } = require("../utils/countryChangeLog");
 const { createS3PresignedGetUrl, DEFAULT_EXPIRY_SECONDS } = require("../utils/s3PresignedUrl");
 
+const { countStepsDone } = require("../utils/enrollmentSteps");
 const STEP_LABELS = ["Identity", "Professional", "Availability", "Payout", "Submitted"];
 const DOCTOR_DOCUMENT_FIELDS = new Set([
   "profilePhoto",
@@ -105,7 +106,11 @@ const normalizeEnrollmentWorkflow = (enrollment) => {
   // (e.g. after re-opening the wizard to review/edit) even though every
   // field of data is complete. Mirrors the values the submit/approve
   // endpoints already write.
-  const completedSteps = enrollment.formCompleted
+  // Onboarding v2 submissions keep the real number of finished steps (optional ones may be open).
+  const isV2 = enrollment.onboardingVersion === 2 && enrollment.approvalStatus !== "approved";
+  const completedSteps = isV2
+    ? countStepsDone(enrollment.stepsDone)
+    : enrollment.formCompleted
     ? 5
     : Number.isFinite(Number(enrollment.completedSteps))
       ? Number(enrollment.completedSteps)

@@ -501,6 +501,10 @@ const REFERRAL_LABELS = {
   ai: "AI (ChatGPT, Claude, etc.)",
   google: "Google",
   others: "Others",
+  referral: "Referral",
+  online_search: "Online search",
+  social_media: "Social media",
+  colleague: "Colleague",
 };
 
 const IMAGE_EXTS = new Set(["jpg", "jpeg", "png", "gif", "webp", "svg", "bmp"]);
@@ -3014,7 +3018,9 @@ export default function AdminDoctorProfile() {
   //     (progress.completedSteps >= 4 || e.approvalStatus === "rejected"));
   const canApprove =
     hasPendingProfileUpdate ||
-    (e.approvalStatus !== "approved" && progress.completedSteps >= 5);
+    (e.approvalStatus !== "approved" &&
+      // v2 can be submitted with only the two mandatory steps done.
+      (progress.completedSteps >= 5 || (e.onboardingVersion === 2 && e.formCompleted)));
 
   return (
     <div className="adp-dp" style={{ maxWidth: 980, margin: "0 auto", paddingBottom: 40 }}>
@@ -3945,6 +3951,23 @@ export default function AdminDoctorProfile() {
               {/* <Field label="Stripe Account" value={e.stripeAccountId} /> */}
             </div>
           </Section>
+
+          {/* ── Onboarding v2 fields (read only) ── */}
+          {e.onboardingVersion === 2 && (
+            <Section collapsible icon="🆕" title="Onboarding (new)">
+              <div className="adp-dp-fields">
+                <Field label="Country of Registration" value={getCountryName(e.registrationCountry)} />
+                <Field label="Licence Expiry Date" value={e.licenseExpiryDate ? String(e.licenseExpiryDate).slice(0, 10) : ""} />
+                <Field label="Consultation Duration" value={e.consultationDuration ? `${e.consultationDuration} minutes` : ""} />
+                <Field label="Available Days" value={e.availableDaysText} />
+                <Field label="Available Hours" value={e.availableHoursText} />
+                <Field label="Fee Entered As" value={e.feeInputMode === "doctor" ? "Doctor's share" : e.feeInputMode === "patient" ? "Patient price" : ""} />
+                <Field label="Patient-facing Price" value={e.consultantFees != null ? `${e.feeCurrency || "USD"} ${e.consultantFees}` : ""} />
+                <Field label="Payout Country" value={getCountryName(e.payoutCountry)} />
+                <Field label="Account Holder" value={e.accountHolderName} />
+              </div>
+            </Section>
+          )}
 
           {/* ── Profile Delete Request ── */}
           {requestType === "profile_delete" && (

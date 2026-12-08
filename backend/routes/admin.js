@@ -10,6 +10,7 @@ const {
   getApprovedDoctors, getDoctorWorkflowStats, getDoctorPayments, markDoctorPayout, editDoctorPayout,
   processDoctorPayout,
 } = require("../controllers/adminController");
+const ClinicListing = require("../models/ClinicListing");
 const { getDeletionRequests } = require("../controllers/deletionRequestController");
 const {
   listIncompleteProfiles, getIncompleteProfile, deleteIncompleteProfile, bulkDeleteIncompleteProfiles,
@@ -25,6 +26,20 @@ router.use("/doctors", require("./adminDoctorExport"));
 router.get("/doctors/:id/documents/:field/access-url", verifyAdminToken, adminOnly, getDoctorDocumentAccessUrl);
 router.get("/doctors/:id",            verifyAdminToken, adminOnly, getDoctorById);
 router.put("/doctors/:id",            verifyAdminToken, adminOnly, updateDoctorByAdmin);
+// "List your clinic" submissions from doctor onboarding (read only).
+router.get("/clinic-listings", verifyAdminToken, adminOnly, async (req, res) => {
+  try {
+    const listings = await ClinicListing.find()
+      .populate("submittedByDoctorId", "name email doctorId")
+      .sort({ createdAt: -1 })
+      .limit(500)
+      .lean();
+    res.json(listings);
+  } catch (error) {
+    console.error("getClinicListings error:", error);
+    res.status(500).json({ msg: "Failed to fetch clinic listings" });
+  }
+});
 router.get("/doctor-workflow-stats",  verifyAdminToken, adminOnly, getDoctorWorkflowStats);
 router.put("/doctors/:id/approve",    verifyAdminToken, adminOnly, approveDoctor);
 router.put("/doctors/:id/reject",     verifyAdminToken, adminOnly, rejectDoctor);
