@@ -2,15 +2,15 @@
 // a step save and the final submit both use stepData().
 import { amountFromPrice, feeBreakdown } from "../../../utils/doctorFee.js";
 import { SPECIALTIES } from "./content.js";
-import { MESSAGES, validateEnrollmentFields } from "./fieldRules.js";
+import { MESSAGES, hasStates, stateCode, validateEnrollmentFields } from "./fieldRules.js";
 
 export const STEP_NAMES = ["identity", "licence", "professional", "availability", "payout"];
 const DRAFT_STEPS = ["identity", "licence", "professional", "availability"];
 
 export const STEP_FORM_KEYS = {
-  identity: ["profilePhoto", "firstName", "surname", "countryCode", "phoneNumber", "gender", "dob", "country", "city", "zip", "address", "languagesKnown", "referralSource", "referralSourceOther"],
+  identity: ["profilePhoto", "firstName", "surname", "countryCode", "phoneNumber", "gender", "dob", "country", "state", "city", "zip", "address", "languagesKnown", "referralSource", "referralSourceOther"],
   licence: ["registrationCountry", "medicalCouncilName", "medicalRegistrationNumber", "licenseExpiryDate", "medicalLicenseFile", "degreeFile"],
-  professional: ["specialization", "specializationOther", "qualification", "experience", "languagesKnown", "aboutDoctor"],
+  professional: ["specialization", "specializationOther", "qualification", "experience", "aboutDoctor"],
   availability: ["timezone", "consultationDuration", "availableDaysText", "availableHoursText", "feeInputMode", "feeAmount", "feeCurrency"],
   payout: ["payoutCountry", "accountHolderName", "bankName", "accountNumber"],
 };
@@ -42,6 +42,7 @@ export function toForm(record) {
     gender: r.gender === "Others" ? "Other" : text(r.gender),
     dob: text(r.dob).slice(0, 10),
     country: text(r.country),
+    state: stateCode(r.country, r.state),
     city: text(r.city),
     zip: text(r.zip),
     address: text(r.address),
@@ -103,7 +104,7 @@ const REQUIRED = {
   identity: {
     profilePhoto: "Profile photo is required", firstName: "First name is required", phoneNumber: "Mobile number is required",
     gender: "Please select your gender", dob: "Date of birth is required", country: "Please select your country",
-    zip: "ZIP / Postal code is required", languagesKnown: "Select at least one language", referralSource: "Please select how you heard about us",
+    state: "Please select your state / province", zip: "ZIP / Postal code is required", languagesKnown: "Select at least one language", referralSource: "Please select how you heard about us",
   },
   licence: {
     registrationCountry: "Please select the country of registration", medicalCouncilName: "Medical council / authority is required",
@@ -115,6 +116,7 @@ const REQUIRED = {
 export function requiredErrors(step, values) {
   const errors = {};
   for (const [field, message] of Object.entries(REQUIRED[step] || {})) {
+    if (field === "state" && !hasStates(values?.country)) continue;
     const value = values?.[field];
     const empty = Array.isArray(value) ? value.length === 0 : !String(value ?? "").trim();
     if (empty) errors[field] = message;
@@ -145,6 +147,7 @@ export function stepErrors(step, values, record) {
 
 // Fields that are only meaningful together: sent together, and held back together.
 const LINKS = [
+  ["country", "state"],
   ["countryCode", "phoneNumber"],
   ["feeAmount", "feeInputMode", "feeCurrency"],
   ["specialization", "specializationOther"],

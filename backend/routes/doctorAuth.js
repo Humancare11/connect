@@ -129,7 +129,7 @@ const PROFILE_CHANGE_LABELS = {
     gender: "Gender",
     dob: "Date of Birth",
     country: "Country",
-    state: "State / Region",
+    state: "State / Province",
     city: "City",
     zip: "ZIP / Postal Code",
     address: "Address",
@@ -1009,7 +1009,7 @@ router.patch("/enrollment/step", verifyDoctorToken, async (req, res) => {
         if (stepName) {
             enrollment.onboardingVersion = 2;
             enrollment.stepsDone[stepName] = isStepDone(stepName, enrollment);
-            // Languages are shared between two steps, so a mandatory step can become incomplete again.
+            // A change (such as a new country) can leave a mandatory step incomplete again.
             for (const name of ["identity", "licence"]) {
                 if (enrollment.stepsDone[name] && missingFields(name, enrollment).length) enrollment.stepsDone[name] = false;
             }

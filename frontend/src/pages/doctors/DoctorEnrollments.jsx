@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Country } from "country-state-city";
+import { Country, State } from "country-state-city";
 import api, { getUserAuthToken } from "../../api";
 import PhoneInputField, { COUNTRIES as PHONE_COUNTRIES } from "../../components/PhoneInputField";
 import { useDoctorAuth } from "../../context/DoctorAuthContext";
@@ -17,7 +17,11 @@ import {
   requiredErrors, stepData, stepErrors, submitData, toForm, writeDraft,
 } from "./enrollment/formModel";
 import { createAutosave, tokenNeedsRefresh } from "./enrollment/autosave";
-import { LIMITS } from "./enrollment/fieldRules";
+import {
+  ArrowLeftIcon, ArrowRightIcon, CheckIcon, ClockIcon, ClubIcon, InfoIcon, LockIcon, SearchIcon,
+} from "./enrollment/icons";
+import { fetchVisitorCountry } from "../../utils/visitorCountry";
+import { LIMITS, MESSAGES, hasStates, isValidZip } from "./enrollment/fieldRules";
 import { withUploadTokens } from "../../utils/uploadTokens";
 import "./DoctorEnrollments.css";
 
@@ -26,7 +30,7 @@ const STEP_URL = "/api/doctor/enrollment/step";
 // How long after a change a field is saved. Payout fields wait until the doctor leaves them.
 const AT_ONCE = new Set([
   "profilePhoto", "medicalLicenseFile", "degreeFile", "gender", "country", "referralSource", "registrationCountry",
-  "specialization", "consultationDuration", "feeInputMode", "feeCurrency",
+  "specialization", "consultationDuration", "feeInputMode", "feeCurrency", "state",
 ]);
 const saveDelay = (key) => {
   if (STEP_FORM_KEYS.payout.includes(key)) return null;
@@ -92,7 +96,9 @@ const yearsAgo = (years) => {
 
 const dialToIso = (dialCode) => {
   const digits = String(dialCode || "").replace(/\D/g, "");
-  return (digits && PHONE_COUNTRIES.find((c) => c.dial === digits)?.code) || "auto";
+  // Several countries share +1: show the United States.
+  if (!digits || digits === "1") return "US";
+  return PHONE_COUNTRIES.find((c) => c.dial === digits)?.code || "US";
 };
 
 // Keeps a stored value selectable even when it is not one of the offered options.
@@ -154,6 +160,9 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
   const [search, setSearch] = useState("");
   const [supportOpen, setSupportOpen] = useState(false);
   const [phoneCountry, setPhoneCountry] = useState(() => dialToIso(initialRecord?.countryCode));
+  // The country is only looked up for a doctor who has saved neither a number nor a code.
+  const [lookupPhoneCountry] = useState(() =>
+    (initialRecord?.countryCode || initialRecord?.phoneNumber ? undefined : () => fetchVisitorCountry()));
 
   const approved = record?.approvalStatus === "approved";
   const rejected = record?.approvalStatus === "rejected";
@@ -247,7 +256,6 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
 
   const set = (key, value) => {
     apply({ [key]: value });
-    // Languages appear on two steps; every other field belongs to one.
     const current = STEP_NAMES[step - 1];
     const owner = STEP_FORM_KEYS[current]?.includes(key) ? current : STEP_NAMES.find((name) => STEP_FORM_KEYS[name].includes(key));
     if (!isSubmitted(recordRef.current)) keepTokenFresh();
@@ -267,6 +275,19 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
     onBlur: () => { checkField(key); autosave.blur(key); },
   });
   const onBusy = (isBusy) => setUploads((n) => n + (isBusy ? 1 : -1));
+
+  // A new country empties the state, and a ZIP that does not fit it.
+  const setCountry = (country) => {
+    if (country === formRef.current.country) return;
+    const zip = formRef.current.zip.trim();
+    const misfit = Boolean(zip) && Boolean(country) && !isValidZip(zip, country);
+    set("country", country);
+    set("state", "");
+    if (misfit) {
+      set("zip", "");
+      setErrors((current) => ({ ...current, zip: MESSAGES.zip }));
+    }
+  };
 
   const goStep = (next) => {
     autosave.flush({ all: true });
@@ -310,7 +331,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
         return isDecided(saved) ? [] : STEP_FORM_KEYS[name];
       });
       setErrors({});
-      setNotice({ ok: true, text: "✓ Saved" });
+      setNotice({ ok: true, saved: true, text: "Saved" });
       return true;
     } catch (err) {
       setErrors(formErrors(err.response?.data?.errors));
@@ -380,7 +401,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
   };
 
   const noticeBox = notice && (
-    <div className={notice.ok ? "de-notice" : "de-notice de-notice-error"} role="status">{notice.text}</div>
+    <div className={notice.ok ? "de-notice" : "de-notice de-notice-error"} role="status">{notice.saved && <><CheckIcon /> </>}{notice.text}</div>
   );
 
   // What happens to the doctor's changes, shown above the footer buttons.
@@ -391,7 +412,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
     return STEP_STATUS[saveState] || "";
   };
 
-  const footer = (number, { saveLabel = "Save draft", continueLabel = "Continue →" } = {}) => (
+  const footer = (number, { saveLabel = "Save draft", continueLabel = <>Continue <ArrowRightIcon /></> } = {}) => (
     <>
       {noticeBox}
       <div className="de-hint" aria-live="polite" data-testid="autosave-status">
@@ -402,12 +423,14 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
       </div>
       {/* Keeping focus in the field stops its blur error from moving the button away mid-click. */}
       <div className="de-footbuttons" onMouseDown={(e) => e.preventDefault()}>
-        {number > 1 && <button type="button" className="de-button" onClick={() => goStep(number - 1)}>← Back</button>}
+        {number > 1 && <button type="button" className="de-button" onClick={() => goStep(number - 1)}><ArrowLeftIcon /> Back</button>}
         <button type="button" className="de-button" disabled={busy} onClick={() => saveStep(STEP_NAMES[number - 1])}>{saveLabel}</button>
         <button type="button" className="de-button de-blue" disabled={busy} onClick={() => continueFrom(number)}>{continueLabel}</button>
       </div>
     </>
   );
+
+  const states = State.getStatesOfCountry(form.country);
 
   const identity = () => (
     <div className="de-formcard">
@@ -418,10 +441,10 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
       <div className="de-sectionlabel">Name</div>
       <div className="de-fields">
         <Field label="First Name" required info="Use the name on your official documents" error={errors.firstName} group>
-          <input {...bind("firstName")} aria-label="First Name" placeholder="First name" autoComplete="given-name" />
+          <input {...bind("firstName")} maxLength={LIMITS.firstName[1]} aria-label="First Name" placeholder="First name" autoComplete="given-name" />
         </Field>
         <Field label="Last Name" error={errors.surname}>
-          <input {...bind("surname")} placeholder="Last name" autoComplete="family-name" />
+          <input {...bind("surname")} maxLength={LIMITS.surname[1]} placeholder="Last name" autoComplete="family-name" />
         </Field>
 
         <div className="de-wide de-sectionlabel">Contact</div>
@@ -430,12 +453,14 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
             <PhoneInputField
               value={form.countryCode + form.phoneNumber}
               defaultCountry={phoneCountry}
+              detectCountry={lookupPhoneCountry}
+              dropdownClassName="de-pif-drop"
               placeholder="Mobile number"
               showCountryNameInDropdown
               maxLength={LIMITS.phoneNumber[1]}
               limitIndianNumber
               onCountryChange={(meta) => {
-                setPhoneCountry(meta.code || "auto");
+                setPhoneCountry(meta.code || "US");
                 apply({ countryCode: meta.dialCode || formRef.current.countryCode });
               }}
               onChange={(full, meta) => {
@@ -447,7 +472,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
             />
           </div>
         </Field>
-        <Field label="Email Address" required hint="🔒 Verified via OTP — this is your login email.">
+        <Field label="Email Address" required hint={<><LockIcon /> Verified via OTP — this is your login email.</>}>
           <input className="de-control" type="email" value={email} disabled readOnly />
         </Field>
         <Field label="Gender" required error={errors.gender}>
@@ -462,16 +487,25 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
 
         <div className="de-wide de-sectionlabel">Location</div>
         <Field label="Country" required info="Country where you currently reside" error={errors.country} wide group>
-          <CountrySelect value={form.country} onChange={(v) => set("country", v)} placeholder="Select country…" />
+          <CountrySelect value={form.country} onChange={setCountry} placeholder="Select country…" />
         </Field>
+        {hasStates(form.country) && (
+          <Field label="State / Province" required error={errors.state}>
+            <select {...bind("state")}>
+              <option value="">Select state / province…</option>
+              {states.map((s) => <option key={s.isoCode} value={s.isoCode}>{s.name}</option>)}
+              {form.state && !states.some((s) => s.isoCode === form.state) && <option value={form.state}>{form.state}</option>}
+            </select>
+          </Field>
+        )}
         <Field label="City" error={errors.city}>
-          <input {...bind("city")} placeholder="City" />
+          <input {...bind("city")} maxLength={LIMITS.city} placeholder="City" />
         </Field>
         <Field label="ZIP / Postal Code" required error={errors.zip}>
-          <input {...bind("zip")} placeholder="ZIP or postal code" />
+          <input {...bind("zip")} maxLength={LIMITS.zip[1]} placeholder="ZIP or postal code" />
         </Field>
         <Field label="Street Address" info="Your residential or contact address" error={errors.address} wide group>
-          <input {...bind("address")} aria-label="Street Address" placeholder="Full street address" />
+          <input {...bind("address")} maxLength={LIMITS.address} aria-label="Street Address" placeholder="Full street address" />
         </Field>
 
         <div className="de-wide de-sectionlabel">Languages</div>
@@ -493,7 +527,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
           </Field>
         )}
       </div>
-      {footer(1, { saveLabel: "Save", continueLabel: "Continue to Professional Info →" })}
+      {footer(1, { saveLabel: "Save", continueLabel: <>Continue to Professional Info <ArrowRightIcon /></> })}
     </div>
   );
 
@@ -549,10 +583,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
           <input {...bind("qualification")} placeholder="e.g. MBBS, MD" />
         </Field>
         <Field label="Years of experience" error={errors.experience}>
-          <input {...bind("experience")} type="number" min="0" max="60" step="1" placeholder="Years" />
-        </Field>
-        <Field label="Languages" error={errors.languagesKnown} group>
-          <MultiSelect options={LANGUAGES} value={form.languagesKnown} onChange={(v) => set("languagesKnown", v)} placeholder="Languages you consult in" />
+          <input {...bind("experience")} type="number" min="0" max={LIMITS.experience[1]} step="1" placeholder="Years" />
         </Field>
         <Field label="Professional bio" error={errors.aboutDoctor} wide>
           <input {...bind("aboutDoctor")} placeholder="Short professional introduction" />
@@ -565,7 +596,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
       <div className="de-callout de-green">
         <b>Not looking to register as an individual doctor?</b><br />
         You can simply list your clinic with Humancare Connect for potential patient referrals, without completing individual doctor registration.
-        <p><button type="button" className="de-button de-blue" onClick={() => goStep(CLINIC_STEP)}>List my clinic instead →</button></p>
+        <p><button type="button" className="de-button de-blue" onClick={() => goStep(CLINIC_STEP)}>List my clinic instead <ArrowRightIcon /></button></p>
       </div>
       {footer(3)}
     </div>
@@ -654,12 +685,12 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
         <b>Payment terms</b><br />
         Payment frequency, fees, deductions and processing conditions should be explained in the provider agreement. Your payout details are stored securely and are only visible to you and our finance team.
       </div>
-      {footer(5, { continueLabel: "Review status →" })}
+      {footer(5, { continueLabel: <>Review status <ArrowRightIcon /></> })}
     </div>
   );
 
   const statusPage = () => {
-    const mark = (ok) => (ok ? "✓" : "○");
+    const mark = (ok) => (ok ? <CheckIcon /> : <span className="de-ring" />);
     const needsMandatory = !mandatoryComplete && (!submitted || (rejected && resubmitting));
     return (
       <div className="de-formcard">
@@ -678,7 +709,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
           </div>
         )}
         <h3>Checklist</h3>
-        <p>✓ Account created</p>
+        <p><CheckIcon /> Account created</p>
         <p>{mark(submitted && done[1])} Medical registration submitted — mandatory</p>
         <p>{mark(done[2])} Professional profile</p>
         <p>{mark(done[3])} Availability &amp; fees</p>
@@ -686,9 +717,9 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
         <p>{mark(approved)} Verification and activation</p>
         {noticeBox}
         <div className="de-footbuttons">
-          <button type="button" className="de-button" onClick={() => goStep(5)}>← Back</button>
+          <button type="button" className="de-button" onClick={() => goStep(5)}><ArrowLeftIcon /> Back</button>
           {approved && (
-            <button type="button" className="de-button de-blue" onClick={() => navigate("/doctor-dashboard")}>Go to Dashboard →</button>
+            <button type="button" className="de-button de-blue" onClick={() => navigate("/doctor-dashboard")}>Go to Dashboard <ArrowRightIcon /></button>
           )}
           {rejected && !resubmitting && (
             <button type="button" className="de-button de-blue" onClick={() => { setResubmitting(true); goStep(1); }}>Edit &amp; Resubmit</button>
@@ -702,7 +733,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
             </button>
           )}
           {needsMandatory && (
-            <button type="button" className="de-button de-blue" onClick={() => goStep(2)}>Review mandatory verification →</button>
+            <button type="button" className="de-button de-blue" onClick={() => goStep(2)}>Review mandatory verification <ArrowRightIcon /></button>
           )}
         </div>
       </div>
@@ -718,9 +749,9 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
       <header className="de-top">
         <div className="de-brand">HumancareConnect</div>
         <div className="de-topright">
-          <span aria-hidden="true">♧</span>
+          <span aria-hidden="true"><ClubIcon /></span>
           <span className="de-doctor">{initials}&nbsp; {doctorName}</span>
-          <span className="de-statuspill">● {status === "Not submitted" ? "In Progress" : status}</span>
+          <span className="de-statuspill"><span className="de-dot" />{status === "Not submitted" ? "In Progress" : status}</span>
         </div>
       </header>
       <div className="de-wrap">
@@ -742,7 +773,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
                 aria-current={step === i + 1 ? "step" : undefined}
                 onClick={() => goStep(i + 1)}
               >
-                <span className="de-circle">{done[i] ? "✓" : i + 1}</span>
+                <span className="de-circle">{done[i] ? <CheckIcon /> : i + 1}</span>
                 <span className="de-steptext"><b>{item.title}</b><small>{item.text}</small></span>
                 <span className={`de-badge ${done[i] ? "de-completed" : item.mandatory ? "de-mandatory" : "de-optional"}`}>
                   {done[i] ? "Completed" : item.mandatory ? "Mandatory" : "Optional"}
@@ -752,11 +783,11 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
             <div className="de-callout de-mint">
               <b>Clinic-only listing</b><br />
               <small>If you prefer not to register as an individual doctor, you can add your clinic details for potential referrals.</small>
-              <p><button type="button" className="de-button de-blue" onClick={() => goStep(CLINIC_STEP)}>List my clinic →</button></p>
+              <p><button type="button" className="de-button de-blue" onClick={() => goStep(CLINIC_STEP)}>List my clinic <ArrowRightIcon /></button></p>
             </div>
             <div className="de-divider" />
             <div className="de-callout">
-              <b>ⓘ Can I complete everything later?</b><br />
+              <b><InfoIcon /> Can I complete everything later?</b><br />
               <small>You can explore and complete optional sections when convenient. Medical registration verification is the required step for activation. Availability and payout details can be added when needed for bookings and payments.</small>
             </div>
           </aside>
@@ -777,12 +808,15 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
 
           <aside className="de-panel de-right">
             <div className="de-tabs">
-              <button type="button" className={`de-tab${tab === "faq" ? " de-active" : ""}`} onClick={() => setTab("faq")}>♧ FAQs</button>
-              <button type="button" className={`de-tab${tab === "support" ? " de-active" : ""}`} onClick={() => setTab("support")}>♧ Guidance &amp; Support</button>
+              <button type="button" className={`de-tab${tab === "faq" ? " de-active" : ""}`} onClick={() => setTab("faq")}><ClubIcon /> FAQs</button>
+              <button type="button" className={`de-tab${tab === "support" ? " de-active" : ""}`} onClick={() => setTab("support")}><ClubIcon /> Guidance &amp; Support</button>
             </div>
             {tab === "faq" ? (
               <div>
-                <input className="de-search" placeholder="⌕  Search questions…" aria-label="Search questions" value={search} onChange={(e) => setSearch(e.target.value)} />
+                <div className="de-searchbox">
+                  <SearchIcon />
+                  <input className="de-search" placeholder="Search questions…" aria-label="Search questions" value={search} onChange={(e) => setSearch(e.target.value)} />
+                </div>
                 {faqs.map(([q, a]) => (
                   <details key={q} className="de-faq">
                     <summary>{q}</summary>
@@ -798,14 +832,14 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
               </div>
             )}
             <div className="de-tip">
-              <h3>◷ Verification turnaround time</h3>
+              <h3><ClockIcon /> Verification turnaround time</h3>
               <p>Our team will review your submission and email you if anything else is needed.</p>
             </div>
             <div className="de-tip">
-              <h3>♧ Your information is secure</h3>
+              <h3><ClubIcon /> Your information is secure</h3>
               <p>We follow industry-standard security practices to keep your personal and professional information safe.</p>
             </div>
-            <button type="button" className="de-support" onClick={() => setSupportOpen(true)}>♧ &nbsp; Need Help? Contact Support</button>
+            <button type="button" className="de-support" onClick={() => setSupportOpen(true)}><ClubIcon /> &nbsp; Need Help? Contact Support</button>
             <p className="de-supporttext">Our team is here to assist you at any stage.</p>
           </aside>
         </div>

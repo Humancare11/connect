@@ -7,6 +7,7 @@ import { uploadFileDirectToS3 } from "../../utils/directUpload";
 import { withUploadTokens } from "../../utils/uploadTokens";
 import { FEE_CURRENCIES, GENDERS as ALLOWED_GENDERS } from "./enrollment/fieldRules";
 import { Country, State } from "country-state-city";
+import { stateCode, stateName } from "./enrollment/fieldRules";
 import "./DoctorProfile.css";
 import ChangeEmailPanel from "../../components/ChangeEmailPanel";
 import SignaturePanel from "../../components/SignaturePanel";
@@ -22,11 +23,8 @@ const getCountryName = (isoCode) => {
   return country?.name || isoCode;
 };
 
-const getStateName = (stateIsoCode, countryIsoCode) => {
-  if (!stateIsoCode || !countryIsoCode) return "";
-  const state = State.getStateByCodeAndCountry(stateIsoCode, countryIsoCode);
-  return state?.name || stateIsoCode;
-};
+// The record holds a state code, or a name from older forms.
+const getStateName = (state, country) => stateName(country, state);
 
 const splitPhoneValue = (fullValue, countryMeta) => {
   const digits = String(fullValue || "").replace(/\D/g, "");
@@ -1372,6 +1370,11 @@ function ProfileUpdateStatus({ enrollment }) {
           const textChanges = changes.filter(
             (c) => !DOCUMENT_FIELDS.has(c.field) && !AVAIL_FIELDS.has(c.field),
           );
+          // A state change is shown by name, under the new country when that changed too.
+          const countries = changes.find((c) => c.field === "country");
+          const shown = (change, key) => displayValue(change.field === "state"
+            ? getStateName(change[key], countries?.[key] || enrollment.country)
+            : change[key]);
           return (
             <>
               {textChanges.map((change) => (
@@ -1385,7 +1388,7 @@ function ProfileUpdateStatus({ enrollment }) {
                         Current approved
                       </div>
                       <div className="drprofile__doc-name">
-                        {displayValue(change.previousValue) || "-"}
+                        {shown(change, "previousValue") || "-"}
                       </div>
                     </div>
                     <div className="drprofile__change-col">
@@ -1393,7 +1396,7 @@ function ProfileUpdateStatus({ enrollment }) {
                         Submitted update
                       </div>
                       <div className="drprofile__doc-name">
-                        {displayValue(change.newValue) || "-"}
+                        {shown(change, "newValue") || "-"}
                       </div>
                     </div>
                   </div>
@@ -1694,12 +1697,12 @@ export default function DoctorProfile() {
     }
     return (
       <select
-        value={form.state || ""}
+        value={stateCode(form.country, form.state)}
         onChange={(e) => update("state", e.target.value)}
       >
         <option value="">Select state...</option>
         {states.map((s) => (
-          <option key={s.isoCode} value={s.name}>
+          <option key={s.isoCode} value={s.isoCode}>
             {s.name}
           </option>
         ))}
@@ -2558,9 +2561,9 @@ export default function DoctorProfile() {
                         : e.state
                           ? [e.state]
                           : []
-                      ).map((stateName) => (
+                      ).map((licensed) => (
                         <span
-                          key={stateName}
+                          key={licensed}
                           style={{
                             display: "inline-flex",
                             alignItems: "center",
@@ -2573,7 +2576,7 @@ export default function DoctorProfile() {
                             fontWeight: 600,
                           }}
                         >
-                          {stateName}
+                          {getStateName(licensed, e.country)}
                         </span>
                       ))}
                     </div>

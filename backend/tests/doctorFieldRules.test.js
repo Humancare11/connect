@@ -17,10 +17,12 @@ const assertInvalid = (field, values, extra = {}) => {
 const long = (n, c = "a") => c.repeat(n);
 
 test("names", () => {
-  assertValid("firstName", ["José", "O'Brien", "O’Brien", "Mary-Jane", "Dr. A", "प्रिया", long(50)]);
-  assertInvalid("firstName", ["@#$", "....", "12345", "<script>", "J", long(51), { a: 1 }]);
-  assertValid("surname", ["K", "van der Berg"]);
-  assertInvalid("surname", ["!!!", long(51)]);
+  assertValid("firstName", ["José", "प्रिया", "அருண்", "Mary Jane", long(25)]);
+  assertInvalid("firstName", ["O'Brien", "O’Brien", "Mary-Jane", "Dr. A", "J0hn", "@#$", "....", "12345", "<script>", "J", long(26), { a: 1 }]);
+  assertValid("surname", ["K", "van der Berg", long(25)]);
+  assertInvalid("surname", ["O'Brien", "!!!", long(26)]);
+  // Signup keeps the full-name rule.
+  assert.ok(rules.isValidName("Mary-Jane O'Brien") && rules.isValidName(long(50)));
   assertValid("accountHolderName", [long(100)]);
   assertInvalid("accountHolderName", ["123", long(101)]);
 });
@@ -66,12 +68,12 @@ test("choices", () => {
 });
 
 test("free text", () => {
-  assertValid("city", ["St. John's", "Zürich"]);
-  assertInvalid("city", ["@@@", long(101)]);
+  assertValid("city", ["St. Louis", "Winston-Salem", "N'Djamena", "Zürich", "சென்னை", long(25)]);
+  assertInvalid("city", ["@@@", "Area 51", long(26)]);
   assertValid("zip", ["600001", "SW1A 1AA", "12345-678"]);
   assertInvalid("zip", ["!!!!", "12", long(11, "1")]);
-  assertValid("address", [long(500)]);
-  assertInvalid("address", [long(501), "<x>"]);
+  assertValid("address", [long(200)]);
+  assertInvalid("address", [long(201), "<x>"]);
   assertValid("medicalCouncilName", ["TN Medical Council"]);
   assertInvalid("medicalCouncilName", ["123", "a", long(101), "<a>"]);
   assertValid("medicalRegistrationNumber", ["TN-123/4.A"]);
@@ -89,10 +91,50 @@ test("free text", () => {
 test("licence expiry and experience", () => {
   assertValid("licenseExpiryDate", ["2026-12-09", "2030-01-01T00:00:00.000Z", ""]);
   assertInvalid("licenseExpiryDate", ["2026-12-08", "2000-01-01", "abc"]);
-  assertValid("experience", [0, 60, "7"]);
-  assertInvalid("experience", [-5, 61, 500, 2.5, "abc"]);
+  assertValid("experience", [0, 99, "7"]);
+  assertInvalid("experience", [-5, 100, 500, 2.5, "abc"]);
+  assert.match(errorsFor({ experience: 13, dob: "1996-01-01" }).experience, /age minus 18/);
   assertValid("experience", [12], { dob: "1996-01-01" });
   assertInvalid("experience", [13], { dob: "1996-01-01" });
+});
+
+test("ZIP follows the country", () => {
+  const cases = {
+    IN: [["600001"], ["60001", "6000011", "SW1A 1AA"]],
+    US: [["12345", "12345-6789"], ["1234", "123456", "12345-67", "K1A 0B1"]],
+    GB: [["SW1A 1AA"], ["!!!!"]],
+    CA: [["K1A 0B1"], ["12"]],
+    NL: [["1012 AB"], ["1012 AB 1234"]],
+  };
+  for (const [country, [good, bad]] of Object.entries(cases)) {
+    assertValid("zip", good, { country });
+    assertInvalid("zip", bad, { country });
+  }
+  assert.ok(errorsFor({ zip: "SW1A 1AA" }, { country: "IN" }).zip);
+});
+
+test("state belongs to the country", () => {
+  assertValid("state", ["TN", "Tamil Nadu"], { country: "IN" });
+  assertInvalid("state", ["Texas", "ZZ"], { country: "IN" });
+  assert.equal(rules.hasStates("IN"), true);
+  assert.equal(rules.hasStates("India"), true);
+  assert.equal(rules.hasStates("GI"), false);
+  assert.equal(rules.stateCode("IN", "Tamil Nadu"), "TN");
+  assert.equal(rules.stateName("IN", "TN"), "Tamil Nadu");
+  assert.equal(rules.stateName("IN", "Old text"), "Old text");
+});
+
+test("an unchanged saved value always passes", () => {
+  const stored = {
+    firstName: "Mary-Jane", surname: long(40), city: "Sector 5", zip: "ABC", address: long(400),
+    state: "Old text", experience: 80, country: "IN", dob: "1996-01-01",
+  };
+  const same = { ...stored };
+  assert.deepEqual(errorsFor(same, stored), {});
+  assert.ok(errorsFor({ firstName: "Mary-Ann" }, stored).firstName);
+  // A new country re-checks the ZIP and state.
+  const moved = errorsFor({ ...same, country: "US" }, stored);
+  assert.ok(moved.zip && moved.state);
 });
 
 test("fees", () => {

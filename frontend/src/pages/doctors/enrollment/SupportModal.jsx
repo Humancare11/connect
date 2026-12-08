@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import api from "../../../api";
 import useModalA11y from "../../../hooks/useModalA11y";
 import { SUPPORT_STEPS } from "./content";
+import { CloseIcon } from "./icons";
 
 export default function SupportModal({ email, initialStep, onClose }) {
   const panel = useRef(null);
@@ -39,9 +40,9 @@ export default function SupportModal({ email, initialStep, onClose }) {
   };
 
   return (
-    <div className="de-drawer" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="de-drawer" role="presentation" data-lenis-prevent onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="de-modal" ref={panel} role="dialog" aria-modal="true" aria-labelledby="de-support-title">
-        <button type="button" className="de-close" onClick={onClose} aria-label="Close">✕</button>
+        <button type="button" className="de-close" onClick={onClose} aria-label="Close"><CloseIcon /></button>
         <h2 id="de-support-title">Contact Onboarding Support</h2>
         <p className="de-sub">Share your question and the step you&apos;re on.</p>
         <label htmlFor="de-support-email">Email address</label>

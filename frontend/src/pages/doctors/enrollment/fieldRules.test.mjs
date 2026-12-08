@@ -11,7 +11,7 @@ const cases = (field, valid, invalid, extra = {}) => {
 };
 
 test("names", () => {
-  cases("firstName", ["José", "O'Brien", "Mary-Jane"], ["@#$", "....", "12345", "<script>"]);
+  cases("firstName", ["José", "प्रिया", "Mary Jane"], ["O'Brien", "Mary-Jane", "@#$", "....", "12345", "<script>"]);
 });
 
 test("mobile numbers", () => {

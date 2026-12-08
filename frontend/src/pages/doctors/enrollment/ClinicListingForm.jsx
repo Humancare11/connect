@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import api from "../../../api";
 import { CLINIC_FAQS, CLINIC_TYPES } from "./content";
 import { Field } from "./fields";
+import { ArrowLeftIcon, ArrowRightIcon } from "./icons";
 
 const EMPTY = {
   clinicName: "", contactPerson: "", email: "", phone: "", country: "", city: "",
@@ -135,10 +136,10 @@ export default function ClinicListingForm({ doctorId, onBack }) {
       {message && <div className={message.ok ? "de-notice" : "de-notice de-notice-error"} role="status">{message.text}</div>}
       <div className="de-hint" aria-live="polite">{kept ? "Draft saved on this device." : ""}</div>
       <div className="de-footbuttons">
-        <button type="button" className="de-button" onClick={onBack}>← Back to doctor registration</button>
+        <button type="button" className="de-button" onClick={onBack}><ArrowLeftIcon /> Back to doctor registration</button>
         <button type="button" className="de-button" onClick={saveDraft}>Save draft</button>
         <button type="button" className="de-button de-blue" onClick={submit} disabled={busy}>
-          {busy ? "Submitting…" : "Submit clinic listing →"}
+          {busy ? "Submitting…" : <>Submit clinic listing <ArrowRightIcon /></>}
         </button>
       </div>
     </div>
