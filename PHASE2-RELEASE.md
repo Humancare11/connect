@@ -5,7 +5,7 @@ Not yet tested end to end. Every flag below is OFF when unset.
 ## Flags
 Web (build time, UAT in `frontend/.env.uat`):
 `VITE_RTC_PRECALL_BLOCK`, `VITE_RTC_GLARE_FIX`, `VITE_RTC_STATS_GATE`, `VITE_RTC_RETRY_REJOIN`,
-`VITE_RTC_MEDIA_HEALTH`, `VITE_RTC_RESTART_NOTICE`
+`VITE_RTC_MEDIA_HEALTH`, `VITE_RTC_RESTART_NOTICE`, `VITE_RTC_ADAPTIVE_VIDEO`, `VITE_RTC_VIDEO_PAUSE`
 
 Server (backend env file, restart needed):
 `RTC_FIRST_JOIN_FIX`, `CALL_REPORT_PROBLEMS_V2`, `RTC_RESTART_NOTICE`

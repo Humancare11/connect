@@ -38,7 +38,8 @@ import {
   isPeerDrivenRebuild,
 } from "../utils/negotiationRules";
 import AudioOnlyOffer from "../components/AudioOnlyOffer";
-import { isAdaptiveVideoEnabled } from "../utils/adaptiveVideo";
+import { isAdaptiveVideoEnabled, isVideoPauseEnabled, videoStateMessage } from "../utils/adaptiveVideo";
+import WeakNetworkNotice from "../components/WeakNetworkNotice";
 import { useAdaptiveVideo } from "../utils/useAdaptiveVideo";
 import PreCallCheck from "../components/PreCallCheck";
 import { deviceErrorsOf, mediaProblems, recordDeviceErrors } from "../utils/mediaErrors";
@@ -530,6 +531,7 @@ const BITRATE_PROFILE = {
 };
 
 const ADAPTIVE_VIDEO_ENABLED = isAdaptiveVideoEnabled(import.meta.env.VITE_RTC_ADAPTIVE_VIDEO);
+const VIDEO_PAUSE_ENABLED = ADAPTIVE_VIDEO_ENABLED && isVideoPauseEnabled(import.meta.env.VITE_RTC_VIDEO_PAUSE);
 // The camera's normal tuning, restored after a weak spell.
 const FULL_CAMERA_TUNING = {
   maxBitrate: BITRATE_PROFILE.cameraVideo,
@@ -1387,6 +1389,9 @@ export default function VideoCall() {
   const [peerCameraStopped, setPeerCameraStopped] = useState(false);
   const restarting = useRestartNotice(socket, RESTART_NOTICE_ENABLED);
   const announceCameraRef = useRef(() => {});
+  const cameraStoppedRef = useRef(false);
+  const outgoingPausedRef = useRef(false);
+  const [peerVideoPaused, setPeerVideoPaused] = useState(false);
   const localMediaRecoveryRef = useRef(null);
   const retryMediaPermissionsRef = useRef(null);
   // Latest relay credentials (refreshed before the TTL runs out) for any
@@ -2087,6 +2092,20 @@ export default function VideoCall() {
         isCurrent: () => !completedRef.current && (event === "camera-state" || peerPresentRef.current),
       }),
     [appointmentId, signalGate],
+  );
+
+  // Our camera as the other side should see it (stopped or paused included).
+  const sendCameraState = useCallback(
+    () =>
+      sendRequest(
+        "camera-state",
+        videoStateMessage({
+          userOff: isCamOffRef.current,
+          stopped: cameraStoppedRef.current,
+          paused: outgoingPausedRef.current,
+        }),
+      ),
+    [sendRequest],
   );
 
   const emitOnlineAndJoinRoom = useCallback(() => {
@@ -4489,8 +4508,9 @@ export default function VideoCall() {
     // today — native mobile stops sending video entirely when a track is
     // disabled, unlike browsers). Feeds the media watchdog so a deliberately
     // off remote camera is never read as a stall.
-    const handleCameraState = ({ isCamOff, stopped } = {}) => {
+    const handleCameraState = ({ isCamOff, stopped, videoPaused: theirVideoPaused } = {}) => {
       if (!mounted) return;
+      if (VIDEO_PAUSE_ENABLED) setPeerVideoPaused(Boolean(theirVideoPaused));
       if (MEDIA_HEALTH_ENABLED) setPeerCameraStopped(Boolean(stopped));
       remoteCamOffRef.current = Boolean(isCamOff);
       retryDebugLog(isDoctor ? "doctor" : "patient", appointmentId, "camera-state:received", {
@@ -5600,6 +5620,11 @@ export default function VideoCall() {
   // Weak network: a smaller outgoing picture, never while sharing the screen.
   const adaptiveVideo = useAdaptiveVideo({
     enabled: ADAPTIVE_VIDEO_ENABLED,
+    videoPause: VIDEO_PAUSE_ENABLED,
+    onPausedChange: (value) => {
+      outgoingPausedRef.current = value;
+      sendCameraState();
+    },
     pcRef,
     full: FULL_CAMERA_TUNING,
     isSuspended: () =>
@@ -6286,14 +6311,21 @@ export default function VideoCall() {
     cameraError: (stream) => Boolean(deviceErrorsOf(stream)?.video),
     suspended: () => completedRef.current,
     report: (media) => reportCallEvent("media_health", "", { media }),
-    onCameraStopped: (stopped) =>
-      sendRequest("camera-state", { isCamOff: stopped || isCamOffRef.current, ...(stopped ? { stopped: true } : {}) }),
+    onCameraStopped: (stopped) => {
+      cameraStoppedRef.current = stopped;
+      sendCameraState();
+    },
   });
-  announceCameraRef.current = mediaHealth.announce;
+  announceCameraRef.current = () => {
+    if (cameraStoppedRef.current || outgoingPausedRef.current) sendCameraState();
+  };
   useEffect(() => {
     // The other person (re)joined and has not heard it yet.
     if (peerJoined) announceCameraRef.current();
-    else setPeerCameraStopped(false);
+    else {
+      setPeerCameraStopped(false);
+      setPeerVideoPaused(false);
+    }
   }, [peerJoined]);
 
   // Local camera/mic that ENDS mid-call (device unplugged, Bluetooth headset
@@ -6920,6 +6952,17 @@ export default function VideoCall() {
                   />
                 )}
               </div>
+            )}
+
+            {(adaptiveVideo.weak || adaptiveVideo.paused || peerVideoPaused) && (
+              <WeakNetworkNotice
+                weak={adaptiveVideo.weak && !isCamOff && !isScreenSharing}
+                paused={adaptiveVideo.paused && !isCamOff && !isScreenSharing}
+                peerPaused={peerVideoPaused}
+                onAudioOnly={adaptiveVideo.audioOnly}
+                onVideoOn={adaptiveVideo.videoOn}
+                onDismiss={adaptiveVideo.dismiss}
+              />
             )}
 
             {adaptiveVideo.offerAudioOnly && !isCamOff && !isScreenSharing && (

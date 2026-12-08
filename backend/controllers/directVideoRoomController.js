@@ -531,7 +531,7 @@ function describeEvent(event) {
     case "presence_ping_timed_out":
       return `${who}'s device/browser stopped responding to a check`;
     case "media_state_changed":
-      return `${who} turned the ${event.detail?.isMicOff ? "mic off" : "mic on"}, camera ${event.detail?.cameraStopped ? "stopped" : event.detail?.isCamOff ? "off" : "on"}`;
+      return `${who} turned the ${event.detail?.isMicOff ? "mic off" : "mic on"}, camera ${event.detail?.videoPaused ? "paused (weak network)" : event.detail?.cameraStopped ? "stopped" : event.detail?.isCamOff ? "off" : "on"}`;
     case "network_quality":
       return `${who}'s connection quality: ${event.detail?.quality || "unknown"}${describeRoute(event.detail)}`;
     case "media_health":

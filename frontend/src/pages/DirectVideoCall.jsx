@@ -22,7 +22,8 @@ import { buildCallStatsSample } from "../utils/callStatsSample";
 import { flagEnabled } from "../utils/featureFlags";
 import { glareFixEnabled, makeLocalOffer } from "../utils/offerGlare";
 import AudioOnlyOffer from "../components/AudioOnlyOffer";
-import { isAdaptiveVideoEnabled } from "../utils/adaptiveVideo";
+import { isAdaptiveVideoEnabled, isVideoPauseEnabled, videoStateMessage } from "../utils/adaptiveVideo";
+import WeakNetworkNotice from "../components/WeakNetworkNotice";
 import { directWaitingView } from "../utils/directCallStatus";
 import { useAdaptiveVideo } from "../utils/useAdaptiveVideo";
 import PreCallCheck from "../components/PreCallCheck";
@@ -386,6 +387,7 @@ const RETRY_REJOIN_ENABLED = retryRejoinEnabled(import.meta.env.VITE_RTC_RETRY_R
 const MEDIA_HEALTH_ENABLED = mediaHealthEnabled(import.meta.env.VITE_RTC_MEDIA_HEALTH);
 const RESTART_NOTICE_ENABLED = restartNoticeEnabled(import.meta.env.VITE_RTC_RESTART_NOTICE);
 const ADAPTIVE_VIDEO_ENABLED = isAdaptiveVideoEnabled(import.meta.env.VITE_RTC_ADAPTIVE_VIDEO);
+const VIDEO_PAUSE_ENABLED = ADAPTIVE_VIDEO_ENABLED && isVideoPauseEnabled(import.meta.env.VITE_RTC_VIDEO_PAUSE);
 // This page sets no sender limits of its own: the browser's defaults come back.
 const FULL_CAMERA_TUNING = {};
 const isPcConnected = (peer) =>
@@ -684,6 +686,8 @@ export default function DirectVideoCall() {
   const [peerCameraStopped, setPeerCameraStopped] = useState(false);
   const restarting = useRestartNotice(socket, RESTART_NOTICE_ENABLED);
   const cameraStoppedRef = useRef(false);
+  const outgoingPausedRef = useRef(false);
+  const [peerVideoPaused, setPeerVideoPaused] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [messages, setMessages] = useState([]);
   const [chatText, setChatText] = useState("");
@@ -2772,6 +2776,7 @@ export default function DirectVideoCall() {
       setPeerMicOff(false);
       setPeerCamOff(false);
       setPeerCameraStopped(false);
+      setPeerVideoPaused(false);
       // They just (re)joined and may have missed our last toggle (e.g. they
       // reconnected) — make sure they get our current state again.
       announceMediaState();
@@ -3063,8 +3068,9 @@ export default function DirectVideoCall() {
       if (typeof ack === "function") ack();
     };
 
-    const handleMediaState = ({ isMicOff, isCamOff, stopped } = {}) => {
+    const handleMediaState = ({ isMicOff, isCamOff, stopped, videoPaused: theirVideoPaused } = {}) => {
       if (!mountedRef.current) return;
+      if (VIDEO_PAUSE_ENABLED) setPeerVideoPaused(Boolean(theirVideoPaused));
       if (MEDIA_HEALTH_ENABLED) setPeerCameraStopped(Boolean(stopped));
       setPeerMicOff(Boolean(isMicOff));
       setPeerCamOff(Boolean(isCamOff));
@@ -4313,8 +4319,11 @@ export default function DirectVideoCall() {
     directGate.send("direct-media-state", {
       roomId,
       isMicOff: !micOnRef.current,
-      isCamOff: !camOnRef.current || cameraStoppedRef.current,
-      ...(cameraStoppedRef.current ? { stopped: true } : {}),
+      ...videoStateMessage({
+        userOff: !camOnRef.current,
+        stopped: cameraStoppedRef.current,
+        paused: outgoingPausedRef.current,
+      }),
     });
   }, [roomId, directGate]);
 
@@ -4479,8 +4488,13 @@ export default function DirectVideoCall() {
 
   const adaptiveVideo = useAdaptiveVideo({
     enabled: ADAPTIVE_VIDEO_ENABLED,
+    videoPause: VIDEO_PAUSE_ENABLED,
     pcRef,
     full: FULL_CAMERA_TUNING,
+    onPausedChange: (value) => {
+      outgoingPausedRef.current = value;
+      announceMediaState();
+    },
   });
 
   const toggleSwap = useCallback(() => {
@@ -5181,6 +5195,17 @@ export default function DirectVideoCall() {
                 (manualReconnecting): the tap itself clears reconnectStalled,
                 which used to make the banner — and its "Reconnecting…"
                 button — vanish the instant it was pressed. */}
+            {(adaptiveVideo.weak || adaptiveVideo.paused || peerVideoPaused) && (
+              <WeakNetworkNotice
+                weak={adaptiveVideo.weak && camOn}
+                paused={adaptiveVideo.paused && camOn}
+                peerPaused={peerVideoPaused}
+                onAudioOnly={adaptiveVideo.audioOnly}
+                onVideoOn={adaptiveVideo.videoOn}
+                onDismiss={adaptiveVideo.dismiss}
+              />
+            )}
+
             {adaptiveVideo.offerAudioOnly && camOn && (
               <AudioOnlyOffer
                 onAccept={() => {

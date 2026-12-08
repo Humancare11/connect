@@ -2713,14 +2713,16 @@ io.on("connection", (socket) => {
   });
 
   // "stopped" (camera health): off because it broke, not by choice.
-  socket.on("camera-state", ({ appointmentId, isCamOff, stopped }) => {
+  socket.on("camera-state", ({ appointmentId, isCamOff, stopped, videoPaused }) => {
     if (!appointmentId) return rejectSignal(socket, "camera-state", "invalid_payload");
     if (!isSocketInAppointmentRoom(socket, appointmentId)) return rejectSignal(socket, "camera-state", "not_in_room");
     if (!cameraStateLimiter.allow(socket.id)) return rejectSignal(socket, "camera-state", "rate_limited");
 
     const room = socket.to(appointmentRoomName(appointmentId));
-    if (stopped) room.emit("camera-state", { appointmentId: String(appointmentId), isCamOff: true, stopped: true });
-    else room.emit("camera-state", { appointmentId: String(appointmentId), isCamOff: Boolean(isCamOff) });
+    if (stopped || videoPaused) {
+      const why = { ...(stopped ? { stopped: true } : {}), ...(videoPaused ? { videoPaused: true } : {}) };
+      room.emit("camera-state", { appointmentId: String(appointmentId), isCamOff: true, ...why });
+    } else room.emit("camera-state", { appointmentId: String(appointmentId), isCamOff: Boolean(isCamOff) });
   });
 
   // Asks the other participant to tear down and rebuild its own
@@ -3424,7 +3426,7 @@ io.on("connection", (socket) => {
   // invisible to the peer (no badge shown, same as today); old clients that
   // don't listen for it ignore the relayed event by default (Socket.IO
   // doesn't error on an unhandled event) — safe in both directions.
-  socket.on("direct-media-state", ({ roomId, isMicOff, isCamOff, stopped } = {}) => {
+  socket.on("direct-media-state", ({ roomId, isMicOff, isCamOff, stopped, videoPaused } = {}) => {
     if (!roomId) return rejectSignal(socket, "direct-media-state", "invalid_payload");
     if (!isSocketInDirectRoom(socket, roomId)) return rejectSignal(socket, "direct-media-state", "not_in_room");
     if (!directMediaStateLimiter.allow(socket.id)) return rejectSignal(socket, "direct-media-state", "rate_limited");
@@ -3437,11 +3439,13 @@ io.on("connection", (socket) => {
       isMicOff: Boolean(isMicOff),
       isCamOff: Boolean(isCamOff),
       ...(stopped ? { cameraStopped: true } : {}),
+      ...(videoPaused ? { videoPaused: true } : {}),
     });
     socket.to(directRoomName(roomId)).emit("direct-media-state", {
       isMicOff: Boolean(isMicOff),
       isCamOff: Boolean(isCamOff),
       ...(stopped ? { stopped: true } : {}),
+      ...(videoPaused ? { videoPaused: true } : {}),
     });
   });
 

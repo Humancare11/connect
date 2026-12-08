@@ -3,7 +3,22 @@
 // share. Pure logic; useAdaptiveVideo.js drives it.
 
 // Off unless the build explicitly turns it on.
-export const isAdaptiveVideoEnabled = (value) => value === "true";
+export const isAdaptiveVideoEnabled = (value) => value === "true" || value === "1";
+// VITE_RTC_VIDEO_PAUSE, off unless set; it works only with adaptive video on.
+export const isVideoPauseEnabled = (value) => value === "true" || value === "1";
+
+// Still bad this long at the lowest picture: stop sending video, keep the sound.
+export const PAUSE_AFTER_MS = 15_000;
+// After "turn video back on", leave it on at least this long.
+export const NO_PAUSE_AFTER_MANUAL_MS = 60_000;
+
+// What the other side is told about our camera. A paused or stopped camera also
+// says "off", so clients that know nothing more never read it as a stall.
+export const videoStateMessage = ({ userOff = false, stopped = false, paused = false }) => ({
+  isCamOff: Boolean(userOff || stopped || paused),
+  ...(stopped ? { stopped: true } : {}),
+  ...(paused ? { videoPaused: true } : {}),
+});
 
 // Level 0 is the page's normal quality.
 export const VIDEO_LEVELS = [
@@ -24,19 +39,27 @@ export const SAMPLE_GAP_MS = 8_000;
 const finite = (v) => typeof v === "number" && Number.isFinite(v);
 
 // How OUR media is arriving, as the other side reports it back (RTCP).
-export function sendingStats(report) {
+// `kind` limits it to one medium: while video is paused its old report lingers.
+export function sendingStats(report, kind) {
   let loss = null;
   let rttMs = null;
   report.forEach((r) => {
     if (r.type !== "remote-inbound-rtp") return;
+    if (kind && (r.kind ?? r.mediaType) !== kind) return;
     if (finite(r.fractionLost)) loss = Math.max(loss ?? 0, r.fractionLost);
     if (finite(r.roundTripTime)) rttMs = Math.max(rttMs ?? 0, r.roundTripTime * 1000);
   });
   return { loss, rttMs };
 }
 
-// update(now, { loss, rttMs }) -> { level, offerAudioOnly }
-export function createAdaptiveVideo() {
+// update(now, { loss, rttMs }) -> { level, offerAudioOnly }, and with
+// videoPause also { paused }.
+export function createAdaptiveVideo({ videoPause = false } = {}) {
+  let paused = false;
+  let manual = false; // the person chose audio only: never resume by ourselves
+  let bottomSince = null;
+  let noPauseUntil = 0;
+  let resumedAt = null;
   let level = 0;
   let offerAudioOnly = false;
   let badSince = null;
@@ -50,10 +73,26 @@ export function createAdaptiveVideo() {
     badSince = null;
     goodSince = null;
     lastAt = null;
+    bottomSince = null;
   };
+  const state = () => (videoPause ? { level, offerAudioOnly, paused } : { level, offerAudioOnly });
 
   return {
     pause,
+    audioOnly() {
+      if (!videoPause) return;
+      paused = true;
+      manual = true;
+    },
+    videoOn(now) {
+      if (!videoPause) return;
+      paused = false;
+      manual = false;
+      bottomSince = null;
+      goodSince = null;
+      offerAudioOnly = false;
+      noPauseUntil = now + NO_PAUSE_AFTER_MANUAL_MS;
+    },
     update(now, { loss, rttMs }) {
       if (lastAt !== null && now - lastAt > SAMPLE_GAP_MS) pause();
       lastAt = now;
@@ -64,6 +103,22 @@ export function createAdaptiveVideo() {
         (loss !== null || rttMs !== null) &&
         (loss === null || loss < 0.02) &&
         (rttMs === null || rttMs < 250);
+
+      if (paused) {
+        if (manual || !good) goodSince = null;
+        else {
+          goodSince ??= now;
+          if (now - goodSince >= upWait) {
+            // Back at the lowest picture; the usual steps go up from there.
+            paused = false;
+            offerAudioOnly = false;
+            resumedAt = now;
+            goodSince = now;
+            badSince = null;
+          }
+        }
+        return state();
+      }
 
       if (bad) {
         goodSince = null;
@@ -94,7 +149,21 @@ export function createAdaptiveVideo() {
         badSince = null;
         goodSince = null;
       }
-      return { level, offerAudioOnly };
+      if (videoPause) {
+        if (bad && level === VIDEO_LEVELS.length - 1) {
+          bottomSince ??= now;
+          if (now - bottomSince >= PAUSE_AFTER_MS && now >= noPauseUntil) {
+            paused = true;
+            bottomSince = null;
+            goodSince = null;
+            // Paused again soon after resuming: wait longer next time.
+            if (resumedAt !== null && now - resumedAt < FLAP_MS) upWait = Math.min(upWait * 2, UP_AFTER_MAX_MS);
+          }
+        } else {
+          bottomSince = null;
+        }
+      }
+      return state();
     },
   };
 }
@@ -106,6 +175,27 @@ const assign = (target, key, value) => {
   if (value === undefined) delete target[key];
   else target[key] = value;
 };
+
+// Senders we have stopped.
+const held = new WeakSet();
+
+// Stops or restarts sending on a VIDEO sender only; the track, the local preview
+// and the negotiation are left as they are. An audio sender is never touched.
+export async function applyVideoPause(sender, pause) {
+  if (sender?.track?.kind !== "video" || !sender.getParameters || !sender.setParameters) return false;
+  if (!pause && !held.has(sender)) return false;
+  const params = sender.getParameters();
+  const encoding = params?.encodings?.[0];
+  if (!encoding) return false;
+  const changed = (encoding.active !== false) === Boolean(pause);
+  if (changed) {
+    encoding.active = !pause;
+    await sender.setParameters(params);
+  }
+  if (pause) held.add(sender);
+  else held.delete(sender);
+  return changed;
+}
 
 // Applies a level to the camera sender; true if something was changed. `full`
 // is the page's normal tuning. Safe to call repeatedly: it re-applies after

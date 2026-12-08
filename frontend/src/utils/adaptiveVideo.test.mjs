@@ -27,7 +27,8 @@ function feed(controller, clock, sample, ms) {
 
 test("off unless the flag is exactly true", () => {
   assert.equal(isAdaptiveVideoEnabled("true"), true);
-  for (const value of [undefined, "", "false", "1", "TRUE"]) assert.equal(isAdaptiveVideoEnabled(value), false);
+  assert.equal(isAdaptiveVideoEnabled("1"), true);
+  for (const value of [undefined, "", "false", "0", "TRUE"]) assert.equal(isAdaptiveVideoEnabled(value), false);
 });
 
 test("sending stats come from what the other side reports", () => {
