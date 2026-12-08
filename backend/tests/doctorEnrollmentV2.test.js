@@ -146,6 +146,55 @@ describe("doctor onboarding v2 (real routes, in-memory MongoDB)", () => {
     assert.equal((await stored(d)).stepsDone.identity, false, "shared languages emptied");
   });
 
+  test("autosave: a partial payload changes only its own fields, and a blank is stored", async () => {
+    const d = await newDoctor();
+    await save(d, "identity", IDENTITY);
+    assert.equal((await save(d, "identity", { zip: "600002" })).status, 200);
+    let doc = await stored(d);
+    assert.equal(doc.zip, "600002");
+    assert.equal(doc.firstName, "Jane");
+    assert.equal(doc.profilePhoto, IDENTITY.profilePhoto);
+    assert.equal(doc.stepsDone.identity, true);
+
+    assert.equal((await save(d, "identity", { zip: "" })).status, 200);
+    doc = await stored(d);
+    assert.equal(doc.zip, "");
+    assert.equal(doc.surname, "Roe");
+    assert.equal(doc.stepsDone.identity, false);
+    assert.equal(doc.formCompleted, false);
+  });
+
+  test("autosave: an optional step is done only when one of its main fields is filled", async () => {
+    const d = await newDoctor();
+    const cases = [
+      ["professional", { subSpecialization: "Sports" }, { qualification: "MBBS" }, { qualification: "" }],
+      ["availability", { consultationDuration: "30" }, { availableDaysText: "Mon" }, { availableDaysText: "" }],
+      ["payout", { payoutCountry: "IN" }, { bankName: "Bank" }, { bankName: "" }],
+    ];
+    for (const [step, minor, main, cleared] of cases) {
+      assert.equal((await save(d, step, minor)).status, 200, step);
+      assert.equal((await stored(d)).stepsDone[step], false, step);
+      await save(d, step, main);
+      assert.equal((await stored(d)).stepsDone[step], true, step);
+      await save(d, step, cleared);
+      assert.equal((await stored(d)).stepsDone[step], false, step);
+    }
+  });
+
+  test("autosave: nothing is stored for an approved or rejected doctor", async () => {
+    for (const approvalStatus of ["approved", "rejected"]) {
+      const d = await newDoctor();
+      await save(d, "identity", IDENTITY);
+      await Enrollment.updateOne({ doctorId: d.doctorId }, { $set: { approvalStatus } });
+      const res = await save(d, "identity", { zip: "999999", firstName: "" });
+      assert.equal(res.status, 200, approvalStatus);
+      assert.equal(res.body.enrollment.approvalStatus, approvalStatus);
+      const doc = await stored(d);
+      assert.equal(doc.zip, IDENTITY.zip);
+      assert.equal(doc.firstName, "Jane");
+    }
+  });
+
   test("final submit: 400 when a licence field is missing, 201 with only steps 1 and 2", async () => {
     const d = await newDoctor();
     const { medicalCouncilName, ...partial } = LICENCE;

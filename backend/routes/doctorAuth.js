@@ -14,6 +14,7 @@ const {
     REQUIRED_FIELDS,
     isPresent,
     missingFields,
+    isStepDone,
     countStepsDone,
 } = require("../utils/enrollmentSteps");
 const {
@@ -1007,7 +1008,7 @@ router.patch("/enrollment/step", verifyDoctorToken, async (req, res) => {
         }
         if (stepName) {
             enrollment.onboardingVersion = 2;
-            enrollment.stepsDone[stepName] = missingFields(stepName, enrollment).length === 0;
+            enrollment.stepsDone[stepName] = isStepDone(stepName, enrollment);
             // Languages are shared between two steps, so a mandatory step can become incomplete again.
             for (const name of ["identity", "licence"]) {
                 if (enrollment.stepsDone[name] && missingFields(name, enrollment).length) enrollment.stepsDone[name] = false;

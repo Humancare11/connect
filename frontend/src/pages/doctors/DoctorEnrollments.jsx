@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Country } from "country-state-city";
-import api from "../../api";
+import api, { getUserAuthToken } from "../../api";
 import PhoneInputField, { COUNTRIES as PHONE_COUNTRIES } from "../../components/PhoneInputField";
 import { useDoctorAuth } from "../../context/DoctorAuthContext";
 import { feeBreakdown } from "../../utils/doctorFee";
@@ -13,12 +13,62 @@ import {
 } from "./enrollment/content";
 import { DocumentUpload, Field, Info, MultiSelect, PhotoUpload, Req } from "./enrollment/fields";
 import {
-  STEP_NAMES, clearDraft, formErrors, formatErrors, isStepComplete, readDraft, requiredErrors, stepData, stepErrors,
-  submitData, toForm, writeDraft,
+  STEP_FORM_KEYS, STEP_NAMES, clearDraft, formErrors, formatErrors, isStepComplete, patchData, readDraft, rejectedKeys,
+  requiredErrors, stepData, stepErrors, submitData, toForm, writeDraft,
 } from "./enrollment/formModel";
+import { createAutosave, tokenNeedsRefresh } from "./enrollment/autosave";
 import { LIMITS } from "./enrollment/fieldRules";
 import { withUploadTokens } from "../../utils/uploadTokens";
 import "./DoctorEnrollments.css";
+
+const API_BASE = import.meta.env.VITE_API_URL || "";
+const STEP_URL = "/api/doctor/enrollment/step";
+// How long after a change a field is saved. Payout fields wait until the doctor leaves them.
+const AT_ONCE = new Set([
+  "profilePhoto", "medicalLicenseFile", "degreeFile", "gender", "country", "referralSource", "registrationCountry",
+  "specialization", "consultationDuration", "feeInputMode", "feeCurrency",
+]);
+const saveDelay = (key) => {
+  if (STEP_FORM_KEYS.payout.includes(key)) return null;
+  if (key === "languagesKnown") return 800;
+  return AT_ONCE.has(key) ? 0 : 1500;
+};
+const isDecided = (record) => ["approved", "rejected"].includes(record?.approvalStatus);
+
+// A closing page cannot refresh and retry, so the access token is renewed before it runs out,
+// while the doctor is still editing.
+let refreshing = null;
+let lastRefreshTry = 0;
+const keepTokenFresh = () => {
+  // At most one try in ten seconds, so a failing refresh is not repeated on every keystroke.
+  if (!refreshing && Date.now() - lastRefreshTry > 10_000 && tokenNeedsRefresh(getUserAuthToken("doctor"))) {
+    lastRefreshTry = Date.now();
+    refreshing = api
+      .post("/api/auth/refresh", null, { authRole: "doctor", skipAuthRefresh: true })
+      .catch(() => {})
+      .finally(() => { refreshing = null; });
+  }
+  return refreshing || Promise.resolve();
+};
+
+// A save that outlives the page.
+const sendOnClose = (body, mayRetry = true) => {
+  const token = getUserAuthToken("doctor");
+  fetch(`${API_BASE}${STEP_URL}`, {
+    method: "PATCH",
+    keepalive: true,
+    credentials: "include",
+    headers: { "Content-Type": "application/json", "X-Auth-Role": "doctor", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: JSON.stringify(body),
+  })
+    .then((res) => {
+      // Only reached if the page is still alive.
+      if (res.status === 401 && mayRetry) keepTokenFresh().then(() => sendOnClose(body, false));
+    })
+    .catch(() => {}); // the local draft brings the change back next time
+};
+
+const STEP_STATUS = { saving: "Saving…", saved: "All changes saved", unsaved: "Changes not saved yet", held: "Some fields need correcting", error: "Not saved –" };
 
 const STATUS_STEP = 6;
 const CLINIC_STEP = 7;
@@ -48,9 +98,9 @@ const dialToIso = (dialCode) => {
 // Keeps a stored value selectable even when it is not one of the offered options.
 const withCurrent = (options, current) => (current && !options.includes(current) ? [...options, current] : options);
 
-function CountrySelect({ value, onChange, placeholder }) {
+function CountrySelect({ value, onChange, onBlur, placeholder }) {
   return (
-    <select className="de-control" value={value} onChange={(e) => onChange(e.target.value)}>
+    <select className="de-control" value={value} onChange={(e) => onChange(e.target.value)} onBlur={onBlur}>
       <option value="">{placeholder}</option>
       {value && !ALL_COUNTRIES.some((c) => c.isoCode === value) && <option value={value}>{value}</option>}
       {ALL_COUNTRIES.map((c) => <option key={c.isoCode} value={c.isoCode}>{c.name}</option>)}
@@ -91,9 +141,10 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
   const navigate = useNavigate();
   const { doctor } = useDoctorAuth();
   const [record, setRecord] = useState(initialRecord);
-  const [form, setForm] = useState(() => ({ ...toForm(initialRecord), ...readDraft(doctorId, initialRecord?.updatedAt) }));
+  const [restored] = useState(() => readDraft(doctorId, initialRecord));
+  const [form, setForm] = useState(() => ({ ...toForm(initialRecord), ...restored }));
   const [step, setStep] = useState(() => (isSubmitted(initialRecord) ? STATUS_STEP : 1));
-  const [dirty, setDirty] = useState(false);
+  const [saveState, setSaveState] = useState("idle");
   const [resubmitting, setResubmitting] = useState(false);
   const [errors, setErrors] = useState({});
   const [notice, setNotice] = useState(null);
@@ -114,9 +165,80 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
   const done = STEP_NAMES.map((name) => isStepComplete(name, record));
   const doneCount = done.filter(Boolean).length;
 
+  // The latest values, readable by saves that run after the render that started them.
+  const formRef = useRef(form);
+  const recordRef = useRef(record);
+  const apply = (changes) => {
+    formRef.current = { ...formRef.current, ...changes };
+    setForm(formRef.current);
+  };
+  const updateRecord = (saved) => {
+    recordRef.current = saved;
+    setRecord(saved);
+  };
+
+  const [autosave] = useState(() => {
+    const queue = createAutosave({
+      canSave: () => !isSubmitted(recordRef.current),
+      buildPatch: (name, keys) => patchData(name, keys, formRef.current, recordRef.current),
+      send: async (name, data) => {
+        const res = await api.patch(STEP_URL, { doctorId, step: name, data: withUploadTokens(data) });
+        const saved = res.data?.enrollment;
+        if (saved) updateRecord(saved);
+        // An admin may have decided meanwhile: the server then stores nothing.
+        return !isDecided(saved);
+      },
+      rejectedKeys,
+      onRejected: (found) => setErrors((current) => ({ ...current, ...formErrors(found) })),
+      onChange: () => {
+        setSaveState(queue.status());
+        writeDraft(doctorId, formRef.current, recordRef.current, queue.pendingKeys());
+      },
+    });
+    return queue;
+  });
+
+  // Values restored from the local draft are still unsaved.
   useEffect(() => {
-    if (dirty) writeDraft(doctorId, form, record?.updatedAt);
-  }, [dirty, doctorId, form, record?.updatedAt]);
+    for (const key of Object.keys(restored)) {
+      autosave.touch(key, STEP_NAMES.find((name) => STEP_FORM_KEYS[name].includes(key)), 0);
+    }
+  }, [autosave, restored]);
+
+  useEffect(() => {
+    const onHidden = () => { if (document.visibilityState === "hidden") autosave.flush(); };
+    // Renewed as soon as the doctor goes to a field or comes back, before there is anything to lose.
+    const onActivity = () => { if (!isSubmitted(recordRef.current)) keepTokenFresh(); };
+    const onOnline = () => autosave.retry();
+    const onPageHide = () => {
+      if (isSubmitted(recordRef.current)) return;
+      for (const [name, keys] of autosave.unsent()) {
+        const patch = patchData(name, keys, formRef.current, recordRef.current);
+        if (patch.keys.length) sendOnClose({ doctorId, step: name, data: withUploadTokens(patch.data) });
+      }
+    };
+    // Payout values are not kept in the local draft, so leaving would lose them.
+    const onBeforeUnload = (event) => {
+      if (!autosave.pendingKeys().some((key) => STEP_FORM_KEYS.payout.includes(key))) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    document.addEventListener("visibilitychange", onHidden);
+    window.addEventListener("focus", onActivity);
+    document.addEventListener("focusin", onActivity);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => {
+      document.removeEventListener("visibilitychange", onHidden);
+      window.removeEventListener("focus", onActivity);
+      document.removeEventListener("focusin", onActivity);
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      autosave.flush({ all: true }); // leaving the wizard inside the app
+    };
+  }, [autosave, doctorId]);
 
   // After the new step has rendered: a scroll started earlier is cut short by the height change.
   useEffect(() => {
@@ -124,8 +246,12 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
   }, [step]);
 
   const set = (key, value) => {
-    setForm((current) => ({ ...current, [key]: value }));
-    setDirty(true);
+    apply({ [key]: value });
+    // Languages appear on two steps; every other field belongs to one.
+    const current = STEP_NAMES[step - 1];
+    const owner = STEP_FORM_KEYS[current]?.includes(key) ? current : STEP_NAMES.find((name) => STEP_FORM_KEYS[name].includes(key));
+    if (!isSubmitted(recordRef.current)) keepTokenFresh();
+    autosave.touch(key, owner, saveDelay(key));
     setNotice(null);
     setErrors((current) => (current[key] ? { ...current, [key]: undefined } : current));
   };
@@ -133,15 +259,17 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
   const checkField = (key) => {
     const name = STEP_NAMES[step - 1];
     if (!name) return;
-    const message = formatErrors(name, form, record)[key];
+    const message = formatErrors(name, formRef.current, recordRef.current)[key];
     if (message) setErrors((current) => ({ ...current, [key]: message }));
   };
   const bind = (key) => ({
-    className: "de-control", value: form[key], onChange: (e) => set(key, e.target.value), onBlur: () => checkField(key),
+    className: "de-control", value: form[key], onChange: (e) => set(key, e.target.value),
+    onBlur: () => { checkField(key); autosave.blur(key); },
   });
   const onBusy = (isBusy) => setUploads((n) => n + (isBusy ? 1 : -1));
 
   const goStep = (next) => {
+    autosave.flush({ all: true });
     setStep(next);
     setErrors({});
     setNotice(null);
@@ -174,13 +302,13 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
     }
     setBusy(true);
     try {
-      const data = withUploadTokens(stepData(name, form));
-      const res = await api.patch("/api/doctor/enrollment/step", { doctorId, step: name, data });
-      const saved = res.data?.enrollment;
-      if (saved) {
-        setRecord(saved);
-        writeDraft(doctorId, form, saved.updatedAt);
-      }
+      await autosave.run(async () => {
+        const data = withUploadTokens(stepData(name, formRef.current));
+        const res = await api.patch(STEP_URL, { doctorId, step: name, data });
+        const saved = res.data?.enrollment;
+        if (saved) updateRecord(saved);
+        return isDecided(saved) ? [] : STEP_FORM_KEYS[name];
+      });
       setErrors({});
       setNotice({ ok: true, text: "✓ Saved" });
       return true;
@@ -226,16 +354,18 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
     setBusy(true);
     setNotice(null);
     try {
-      const payload = withUploadTokens(submitData(form));
-      const res = await api.post("/api/doctor/enrollment", { doctorId, onboardingVersion: 2, ...payload });
-      const saved = res.data?.enrollment;
+      // Waits for a save in progress, so that none can land after the submission.
+      let saved;
+      await autosave.run(async () => {
+        const payload = withUploadTokens(submitData(formRef.current));
+        const res = await api.post("/api/doctor/enrollment", { doctorId, onboardingVersion: 2, ...payload });
+        saved = res.data?.enrollment;
+        if (saved) updateRecord(saved);
+        return "all";
+      });
       clearDraft(doctorId);
-      setDirty(false);
       setResubmitting(false);
-      if (saved) {
-        setRecord(saved);
-        onComplete?.(saved);
-      }
+      if (saved) onComplete?.(saved);
     } catch (err) {
       const fields = formErrors(err.response?.data?.errors);
       const first = STEP_NAMES.findIndex((name) => Object.keys(stepData(name, form)).some((key) => fields[key]));
@@ -253,9 +383,23 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
     <div className={notice.ok ? "de-notice" : "de-notice de-notice-error"} role="status">{notice.text}</div>
   );
 
+  // What happens to the doctor's changes, shown above the footer buttons.
+  const saveLine = () => {
+    if (approved) return "Your profile is approved: changes here are not saved. Use your doctor profile page.";
+    if (rejected) return "Changes are not saved automatically: they are sent when you resubmit for verification.";
+    if (submitted) return "Your application is under review. Changes are not saved automatically: press Save to update it.";
+    return STEP_STATUS[saveState] || "";
+  };
+
   const footer = (number, { saveLabel = "Save draft", continueLabel = "Continue →" } = {}) => (
     <>
       {noticeBox}
+      <div className="de-hint" aria-live="polite" data-testid="autosave-status">
+        {saveLine()}
+        {!submitted && saveState === "error" && (
+          <>{" "}<button type="button" className="de-link" onClick={() => autosave.retry()}>Retry</button></>
+        )}
+      </div>
       {/* Keeping focus in the field stops its blur error from moving the button away mid-click. */}
       <div className="de-footbuttons" onMouseDown={(e) => e.preventDefault()}>
         {number > 1 && <button type="button" className="de-button" onClick={() => goStep(number - 1)}>← Back</button>}
@@ -282,24 +426,26 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
 
         <div className="de-wide de-sectionlabel">Contact</div>
         <Field label="Mobile Number" required info="Used for contact and account verification" error={errors.phoneNumber} group>
-          <PhoneInputField
-            value={form.countryCode + form.phoneNumber}
-            defaultCountry={phoneCountry}
-            placeholder="Mobile number"
-            showCountryNameInDropdown
-            maxLength={LIMITS.phoneNumber[1]}
-            limitIndianNumber
-            onCountryChange={(meta) => {
-              setPhoneCountry(meta.code || "auto");
-              setForm((current) => ({ ...current, countryCode: meta.dialCode || current.countryCode }));
-            }}
-            onChange={(full, meta) => {
-              const digits = String(full || "").replace(/\D/g, "");
-              const dial = String(meta?.dial || "");
-              set("countryCode", dial ? `+${dial}` : "");
-              set("phoneNumber", dial && digits.startsWith(dial) ? digits.slice(dial.length) : digits);
-            }}
-          />
+          <div onBlur={() => { autosave.blur("countryCode"); autosave.blur("phoneNumber"); }}>
+            <PhoneInputField
+              value={form.countryCode + form.phoneNumber}
+              defaultCountry={phoneCountry}
+              placeholder="Mobile number"
+              showCountryNameInDropdown
+              maxLength={LIMITS.phoneNumber[1]}
+              limitIndianNumber
+              onCountryChange={(meta) => {
+                setPhoneCountry(meta.code || "auto");
+                apply({ countryCode: meta.dialCode || formRef.current.countryCode });
+              }}
+              onChange={(full, meta) => {
+                const digits = String(full || "").replace(/\D/g, "");
+                const dial = String(meta?.dial || "");
+                set("countryCode", dial ? `+${dial}` : "");
+                set("phoneNumber", dial && digits.startsWith(dial) ? digits.slice(dial.length) : digits);
+              }}
+            />
+          </div>
         </Field>
         <Field label="Email Address" required hint="🔒 Verified via OTP — this is your login email.">
           <input className="de-control" type="email" value={email} disabled readOnly />
@@ -492,7 +638,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
       <div className="de-sub">Enter payment details when you are ready. Payment terms should be reviewed before you accept services.</div>
       <div className="de-fields">
         <Field label="Country" error={errors.payoutCountry}>
-          <CountrySelect value={form.payoutCountry} onChange={(v) => set("payoutCountry", v)} placeholder="Select country" />
+          <CountrySelect value={form.payoutCountry} onChange={(v) => set("payoutCountry", v)} onBlur={() => autosave.blur("payoutCountry")} placeholder="Select country" />
         </Field>
         <Field label="Account holder name" error={errors.accountHolderName}>
           <input {...bind("accountHolderName")} placeholder="Account holder" />

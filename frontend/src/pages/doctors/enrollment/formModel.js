@@ -1,13 +1,13 @@
 // The v2 wizard's form state and the one place its server payloads are built:
 // a step save and the final submit both use stepData().
-import { amountFromPrice, feeBreakdown } from "../../../utils/doctorFee";
-import { SPECIALTIES } from "./content";
-import { MESSAGES, validateEnrollmentFields } from "./fieldRules";
+import { amountFromPrice, feeBreakdown } from "../../../utils/doctorFee.js";
+import { SPECIALTIES } from "./content.js";
+import { MESSAGES, validateEnrollmentFields } from "./fieldRules.js";
 
 export const STEP_NAMES = ["identity", "licence", "professional", "availability", "payout"];
 const DRAFT_STEPS = ["identity", "licence", "professional", "availability"];
 
-const STEP_FORM_KEYS = {
+export const STEP_FORM_KEYS = {
   identity: ["profilePhoto", "firstName", "surname", "countryCode", "phoneNumber", "gender", "dob", "country", "city", "zip", "address", "languagesKnown", "referralSource", "referralSourceOther"],
   licence: ["registrationCountry", "medicalCouncilName", "medicalRegistrationNumber", "licenseExpiryDate", "medicalLicenseFile", "degreeFile"],
   professional: ["specialization", "specializationOther", "qualification", "experience", "languagesKnown", "aboutDoctor"],
@@ -143,6 +143,43 @@ export function stepErrors(step, values, record) {
   return { ...formatErrors(step, values, record), ...requiredErrors(step, values) };
 }
 
+// Fields that are only meaningful together: sent together, and held back together.
+const LINKS = [
+  ["countryCode", "phoneNumber"],
+  ["feeAmount", "feeInputMode", "feeCurrency"],
+  ["specialization", "specializationOther"],
+  ["referralSource", "referralSourceOther"],
+];
+const linked = (key) => LINKS.find((group) => group.includes(key)) || [key];
+// The names stepData() uses for a form field, where they differ.
+const SERVER_KEYS = {
+  feeAmount: ["consultantFees"], specializationOther: ["specialization"],
+  medicalRegistrationNumber: ["medicalRegistrationNumber", "medicalLicense"],
+};
+
+// The form keys that the server's field errors are about.
+export function rejectedKeys(serverErrors, sentKeys) {
+  const bad = Object.keys(formErrors(serverErrors)).flatMap(linked);
+  return sentKeys.filter((key) => bad.includes(key));
+}
+
+// An autosave payload for the changed `keys` of one step: the valid ones with their linked
+// fields. `invalid` lists the changed keys left out because of a format error.
+export function patchData(step, keys, form, record) {
+  const wanted = [...new Set(keys.flatMap(linked))].filter((key) => STEP_FORM_KEYS[step].includes(key));
+  const errors = formatErrors(step, form, record);
+  const isBad = (key) => linked(key).some((k) => errors[k]);
+  const sent = wanted.filter((key) => !isBad(key));
+  const all = stepData(step, form);
+  const data = {};
+  for (const name of sent.flatMap((key) => SERVER_KEYS[key] || [key])) {
+    if (name in all) data[name] = all[name];
+  }
+  // stepData() leaves an unchosen currency out; send the blank only when the doctor cleared it.
+  if (keys.includes("feeCurrency") && sent.includes("feeCurrency") && !form.feeCurrency) data.feeCurrency = "";
+  return { data, keys: sent, invalid: keys.filter(isBad) };
+}
+
 // "Completed" as shown in the progress panel and checklist: judged from the saved record.
 export function isStepComplete(step, record) {
   if (!record) return false;
@@ -159,10 +196,15 @@ export function isStepComplete(step, record) {
 const draftKey = (doctorId) => `hc_enroll_draft_v2_${doctorId}`;
 const draftFields = [...new Set(DRAFT_STEPS.flatMap((step) => STEP_FORM_KEYS[step]))];
 
-export function writeDraft(doctorId, form, serverUpdatedAt) {
+// Only fields the server has not confirmed are kept, each with the saved value it was typed over.
+export function writeDraft(doctorId, form, record, keys) {
   try {
-    const kept = Object.fromEntries(draftFields.map((k) => [k, form[k]]));
-    localStorage.setItem(draftKey(doctorId), JSON.stringify({ base: serverUpdatedAt || null, form: kept }));
+    const saved = toForm(record);
+    const fields = Object.fromEntries(
+      keys.filter((k) => draftFields.includes(k)).map((k) => [k, { v: form[k], was: saved[k] }]),
+    );
+    if (Object.keys(fields).length) localStorage.setItem(draftKey(doctorId), JSON.stringify({ fields }));
+    else localStorage.removeItem(draftKey(doctorId));
   } catch { /* storage unavailable */ }
 }
 
@@ -172,15 +214,24 @@ export function clearDraft(doctorId) {
   } catch { /* storage unavailable */ }
 }
 
-// The server copy wins when it changed after the draft was based on it.
-export function readDraft(doctorId, serverUpdatedAt) {
+// The unsaved values to put back over the saved record. A field the server has changed since
+// is left alone.
+export function readDraft(doctorId, record) {
   try {
     localStorage.removeItem(`hc_enroll_draft_${doctorId}`); // old wizard draft (held bank details)
     const draft = JSON.parse(localStorage.getItem(draftKey(doctorId)) || "null");
-    if (!draft?.form) return null;
-    if (serverUpdatedAt && !(draft.base && new Date(serverUpdatedAt) <= new Date(draft.base))) return null;
-    return Object.fromEntries(draftFields.filter((k) => k in draft.form).map((k) => [k, draft.form[k]]));
+    const saved = toForm(record);
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    let kept = [];
+    if (draft?.fields) {
+      kept = Object.entries(draft.fields).filter(([k, f]) => same(f.was, saved[k])).map(([k, f]) => [k, f.v]);
+    } else if (draft?.form) {
+      // A draft written before autosave: the whole form, usable only if the record is not newer.
+      const stale = record?.updatedAt && !(draft.base && new Date(record.updatedAt) <= new Date(draft.base));
+      if (!stale) kept = Object.entries(draft.form);
+    }
+    return Object.fromEntries(kept.filter(([k, v]) => draftFields.includes(k) && !same(v, saved[k])));
   } catch {
-    return null;
+    return {};
   }
 }

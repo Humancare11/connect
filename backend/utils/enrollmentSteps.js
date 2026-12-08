@@ -34,6 +34,13 @@ const REQUIRED_FIELDS = {
     },
 };
 
+// An optional step counts as done once one of its main fields is filled.
+const OPTIONAL_STEP_FIELDS = {
+    professional: ["specialization", "qualification", "experience", "aboutDoctor"],
+    availability: ["consultantFees", "availableDaysText", "availableHoursText"],
+    payout: ["accountHolderName", "bankName", "accountNumber"],
+};
+
 const isPresent = (value) => {
     if (Array.isArray(value)) return value.some((item) => String(item ?? "").trim() !== "");
     return value !== undefined && value !== null && String(value).trim() !== "";
@@ -42,6 +49,11 @@ const isPresent = (value) => {
 // Field keys of `step` that are required and missing from `record`.
 const missingFields = (step, record) =>
     Object.keys(REQUIRED_FIELDS[step] || {}).filter((field) => !isPresent(record?.[field]));
+
+const isStepDone = (step, record) =>
+    OPTIONAL_STEP_FIELDS[step]
+        ? OPTIONAL_STEP_FIELDS[step].some((field) => isPresent(record?.[field]))
+        : missingFields(step, record).length === 0;
 
 const countStepsDone = (stepsDone) => STEP_NAMES.filter((name) => stepsDone?.[name] === true).length;
 
@@ -52,5 +64,7 @@ module.exports = {
     REQUIRED_FIELDS,
     isPresent,
     missingFields,
+    OPTIONAL_STEP_FIELDS,
+    isStepDone,
     countStepsDone,
 };
