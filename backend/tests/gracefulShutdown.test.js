@@ -94,3 +94,90 @@ test("signal handlers are registered only once per process", () => {
   assert.equal(proc.listenerCount("SIGTERM"), 1);
   assert.equal(proc.listenerCount("SIGINT"), 1);
 });
+
+test("an open keep-alive connection and a stuck request do not run the shutdown into its timeout", async () => {
+  const server = http.createServer((req, res) => {
+    if (req.url === "/stuck") return; // never answered
+    res.end("ok");
+  });
+  const io = new Server(server);
+  await new Promise((resolve) => server.listen(0, resolve));
+  const port = server.address().port;
+
+  // A keep-alive connection that stays open after its response, and a request that never ends.
+  const agent = new http.Agent({ keepAlive: true });
+  await new Promise((resolve) => http.get({ port, path: "/", agent }, (res) => res.resume().on("end", resolve)));
+  const stuck = http.get({ port, path: "/stuck", agent: false });
+  stuck.on("error", () => {});
+  await new Promise((resolve) => setTimeout(resolve, 100));
+
+  const exits = [];
+  const logger = quietLogger();
+  const started = Date.now();
+  const shutdown = createGracefulShutdown({
+    io,
+    server,
+    closeDatabase: async () => {},
+    exit: (code) => exits.push(code),
+    logger,
+    timeoutMs: 6000,
+    connectionDrainMs: 300,
+  });
+  await shutdown("SIGTERM");
+  agent.destroy();
+  assert.deepEqual(exits, [0], logger.lines.error.join(" | "));
+  assert.ok(Date.now() - started < 3000, "closed well inside the timeout");
+  assert.deepEqual(logger.lines.error, []);
+});
+
+test("a shutdown that does time out says what it was waiting for", async () => {
+  const exits = [];
+  const logger = quietLogger();
+  const shutdown = createGracefulShutdown({
+    io: { close: () => {} }, // never calls back
+    server: { listening: false },
+    closeDatabase: async () => {},
+    exit: (code) => exits.push(code),
+    logger,
+    timeoutMs: 50,
+    connectionDrainMs: 10_000,
+  });
+  shutdown("SIGTERM");
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.deepEqual(exits, [1]);
+  assert.match(logger.lines.error[0], /timed out while closing Socket\.IO and the HTTP server/);
+});
+
+test("the restart is announced before anything closes, and only when an announcement is given", async () => {
+  const run = async (announce) => {
+    const order = [];
+    const shutdown = createGracefulShutdown({
+      io: { close: (done) => { order.push("close"); done(); } },
+      server: { listening: false },
+      closeDatabase: async () => {},
+      exit: () => {},
+      logger: quietLogger(),
+      announce: announce && (() => order.push("announce")),
+      announceDelayMs: 5,
+    });
+    await shutdown("SIGTERM");
+    return order;
+  };
+  assert.deepEqual(await run(true), ["announce", "close"]);
+  assert.deepEqual(await run(false), ["close"]);
+});
+
+test("a failing announcement does not stop the shutdown", async () => {
+  const exits = [];
+  const shutdown = createGracefulShutdown({
+    io: { close: (done) => done() },
+    server: { listening: false },
+    closeDatabase: async () => {},
+    exit: (code) => exits.push(code),
+    logger: { log: () => {}, error: () => {}, warn: () => {} },
+    announce: () => { throw new Error("boom"); },
+    announceDelayMs: 1,
+  });
+  await shutdown("SIGTERM");
+  assert.deepEqual(exits, [0]);
+});

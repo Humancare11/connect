@@ -3780,6 +3780,11 @@ startServer()
 const gracefulShutdown = createGracefulShutdown({
   io,
   server,
+  // RTC_RESTART_NOTICE, off unless set: call pages show "server restarting" and
+  // reconnect quickly. Clients that do not know the event ignore it.
+  announce: /^(1|true|on|yes)$/i.test(String(process.env.RTC_RESTART_NOTICE || "").trim())
+    ? () => io.emit("server-restarting")
+    : undefined,
   closeDatabase: async () => {
     // Pending call-quality aggregates would otherwise be lost on a redeploy.
     try {

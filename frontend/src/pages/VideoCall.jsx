@@ -24,6 +24,8 @@ import { flagEnabled } from "../utils/featureFlags";
 import { createRetryRejoin, retryRejoinEnabled } from "../utils/retryRejoin";
 import { mediaHealthEnabled, cameraNotice, watchMediaRequest } from "../utils/mediaHealth";
 import { useMediaHealth } from "../utils/useMediaHealth";
+import { restartNoticeEnabled } from "../utils/restartNotice";
+import { useRestartNotice } from "../utils/useRestartNotice";
 import {
   REJOIN_RESTART_HOLD_MS,
   canRequestPeerRestart,
@@ -638,6 +640,7 @@ const DOCTOR_ICE_RESTART_ENABLED = flagEnabled(import.meta.env.VITE_RTC_DOCTOR_I
 const KEEP_LIVE_CALL_ENABLED = flagEnabled(import.meta.env.VITE_RTC_KEEP_LIVE_CALL);
 const RETRY_REJOIN_ENABLED = retryRejoinEnabled(import.meta.env.VITE_RTC_RETRY_REJOIN);
 const MEDIA_HEALTH_ENABLED = mediaHealthEnabled(import.meta.env.VITE_RTC_MEDIA_HEALTH);
+const RESTART_NOTICE_ENABLED = restartNoticeEnabled(import.meta.env.VITE_RTC_RESTART_NOTICE);
 const PRECALL_CHECK_ENABLED = flagEnabled(import.meta.env.VITE_RTC_PRECALL_CHECK);
 // Joining is held while a failed camera or microphone is shown, until the user
 // picks how to go on. OFF unless VITE_RTC_PRECALL_BLOCK=1.
@@ -1382,6 +1385,7 @@ export default function VideoCall() {
   // null | { phase: "recovering" | "failed" } - local camera/mic died mid-call.
   const [mediaRecovery, setMediaRecovery] = useState(null);
   const [peerCameraStopped, setPeerCameraStopped] = useState(false);
+  const restarting = useRestartNotice(socket, RESTART_NOTICE_ENABLED);
   const announceCameraRef = useRef(() => {});
   const localMediaRecoveryRef = useRef(null);
   const retryMediaPermissionsRef = useRef(null);
@@ -6937,7 +6941,7 @@ export default function VideoCall() {
               </div>
             )}
 
-            {signalingLost && peerJoined && (
+            {signalingLost && peerJoined && !restarting && (
               <div className="hc-vc__reconnect-stalled-notice">
                 <span>
                   <FiAlertTriangle />
@@ -6960,6 +6964,15 @@ export default function VideoCall() {
                 >
                   {retryingMedia ? "Retrying…" : "Retry"}
                 </button>
+              </div>
+            )}
+
+            {restarting && (
+              <div className="hc-vc__reconnect-stalled-notice" role="status">
+                <span>
+                  <FiAlertTriangle />
+                </span>
+                <span>Server restarting, your call continues.</span>
               </div>
             )}
 

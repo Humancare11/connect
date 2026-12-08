@@ -46,6 +46,8 @@ import MediaGate from "../components/MediaGate";
 import { createRetryRejoin, retryRejoinEnabled } from "../utils/retryRejoin";
 import { mediaHealthEnabled, cameraNotice, watchMediaRequest } from "../utils/mediaHealth";
 import { useMediaHealth } from "../utils/useMediaHealth";
+import { restartNoticeEnabled } from "../utils/restartNotice";
+import { useRestartNotice } from "../utils/useRestartNotice";
 import { gateChecks, gateChoice, gateReasons, precallBlockEnabled } from "../utils/mediaGate";
 import { useGateReport } from "../utils/useGateReport";
 import {
@@ -382,6 +384,7 @@ const PRECALL_CHECK_ENABLED = flagEnabled(import.meta.env.VITE_RTC_PRECALL_CHECK
 const PRECALL_BLOCK_ENABLED = precallBlockEnabled(import.meta.env.VITE_RTC_PRECALL_BLOCK);
 const RETRY_REJOIN_ENABLED = retryRejoinEnabled(import.meta.env.VITE_RTC_RETRY_REJOIN);
 const MEDIA_HEALTH_ENABLED = mediaHealthEnabled(import.meta.env.VITE_RTC_MEDIA_HEALTH);
+const RESTART_NOTICE_ENABLED = restartNoticeEnabled(import.meta.env.VITE_RTC_RESTART_NOTICE);
 const ADAPTIVE_VIDEO_ENABLED = isAdaptiveVideoEnabled(import.meta.env.VITE_RTC_ADAPTIVE_VIDEO);
 // This page sets no sender limits of its own: the browser's defaults come back.
 const FULL_CAMERA_TUNING = {};
@@ -679,6 +682,7 @@ export default function DirectVideoCall() {
   const [peerMicOff, setPeerMicOff] = useState(false);
   const [peerCamOff, setPeerCamOff] = useState(false);
   const [peerCameraStopped, setPeerCameraStopped] = useState(false);
+  const restarting = useRestartNotice(socket, RESTART_NOTICE_ENABLED);
   const cameraStoppedRef = useRef(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [messages, setMessages] = useState([]);
@@ -5071,6 +5075,15 @@ export default function DirectVideoCall() {
                 >
                   {retryingInCallMedia ? "Retrying…" : "Retry"}
                 </button>
+              </div>
+            )}
+
+            {restarting && (
+              <div className="hc-vc__reconnect-stalled-notice" role="status">
+                <span>
+                  <FiAlertTriangle />
+                </span>
+                <span>Server restarting, your call continues.</span>
               </div>
             )}
 

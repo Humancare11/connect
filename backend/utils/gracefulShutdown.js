@@ -19,8 +19,17 @@ function createGracefulShutdown({
   exit = (code) => process.exit(code),
   logger = console,
   timeoutMs = 10000,
+  // After this long, HTTP connections that are still open (keep-alive sockets,
+  // a stuck request) are cut. server.close() waits for every one of them, which
+  // is what ran the shutdown into its timeout ("forcing exit") on a restart.
+  connectionDrainMs = 4000,
+  // Optional: tell connected clients before they are dropped, then give the
+  // message a moment to leave.
+  announce,
+  announceDelayMs = 300,
 }) {
   let shuttingDown = false;
+  let step = "starting";
 
   return async function gracefulShutdown(signal) {
     if (shuttingDown) return;
@@ -30,18 +39,43 @@ function createGracefulShutdown({
     // Orchestrators SIGKILL shortly after SIGTERM anyway; this makes that
     // deterministic and logged instead of hanging silently on a stuck close.
     const forceExitTimer = setTimeout(() => {
-      logger.error("[shutdown] Graceful shutdown timed out — forcing exit.");
+      logger.error(`[shutdown] Graceful shutdown timed out while ${step} — forcing exit.`);
       exit(1);
     }, timeoutMs);
     if (typeof forceExitTimer.unref === "function") forceExitTimer.unref();
 
     try {
+      if (announce) {
+        step = "announcing the restart";
+        try {
+          announce();
+          await new Promise((resolve) => setTimeout(resolve, announceDelayMs));
+        } catch (err) {
+          logger.error("[shutdown] Could not announce the restart:", err);
+        }
+      }
+
       // Disconnects all Socket.IO clients first (long-lived websockets would
       // otherwise keep the HTTP close waiting) and closes the attached HTTP
       // server exactly once.
-      await new Promise((resolve, reject) => {
+      step = "closing Socket.IO and the HTTP server";
+      const closed = new Promise((resolve, reject) => {
         io.close((err) => (err && !isNotRunning(err) ? reject(err) : resolve()));
       });
+      // Idle keep-alive connections can go at once; the rest get a moment to finish.
+      server?.closeIdleConnections?.();
+      const drainTimer = setTimeout(() => {
+        if (typeof server?.closeAllConnections === "function") {
+          logger.log("[shutdown] Closing HTTP connections that are still open.");
+          server.closeAllConnections();
+        }
+      }, connectionDrainMs);
+      if (typeof drainTimer.unref === "function") drainTimer.unref();
+      try {
+        await closed;
+      } finally {
+        clearTimeout(drainTimer);
+      }
       logger.log("[shutdown] Socket.IO and HTTP server closed.");
 
       // Defensive: only if the HTTP server is still accepting connections.
@@ -52,6 +86,7 @@ function createGracefulShutdown({
         logger.log("[shutdown] HTTP server closed.");
       }
 
+      step = "closing the database";
       await closeDatabase();
       logger.log("[shutdown] MongoDB connection closed.");
 
