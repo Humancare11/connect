@@ -24,6 +24,8 @@ const DENIED_EVENT_MIN_GAP_MS = 30_000;
 const CLIENT_EVENT_TYPES = ["manual_retry", "ice_restart", "pc_rebuild", "ice_failed", "precall_check"];
 const CLIENT_EVENT_MIN_GAP_MS = 5_000;
 const CLIENT_EVENT_MAX_PER_ROLE = 40;
+// Camera/mic health has its own cap, so it never uses up the recovery events'.
+const MEDIA_EVENT_MAX_PER_ROLE = 20;
 
 // Stats: samples closer together than this are used for the live view only;
 // aggregates fold roughly one sample per 30s however often a client sends.
@@ -34,6 +36,7 @@ const STATS_FLUSH_MS = 60_000;
 
 const { sanitizeStatsSample, createPendingStats } = require("./callStatsAggregator");
 const { sanitizePrecheck } = require("./precallChecks");
+const { sanitizeMediaHealth } = require("./mediaHealth");
 
 const ROLES = ["doctor", "patient"];
 const other = (role) => (role === "doctor" ? "patient" : "doctor");
@@ -294,10 +297,29 @@ function createCallReportRecorder({ CallReport, logger = console, now = () => Da
   }
 
   // A recovery step reported by a participant's client (informational only).
-  function onClientEvent({ appointmentId, role, type, reason, checks }) {
+  // Spaced per kind of entry, so a stopped camera and its error both get in.
+  function onMediaHealth(id, st, role, media) {
+    const clean = sanitizeMediaHealth(media);
+    if (!clean) return undefined;
+    const rr = st.roles[role];
+    const t = now();
+    rr.mediaEvents = rr.mediaEvents || { count: 0, lastAt: {} };
+    const key = `${clean.event}:${clean.kind || ""}`;
+    if (rr.mediaEvents.count >= MEDIA_EVENT_MAX_PER_ROLE) return undefined;
+    if (t - (rr.mediaEvents.lastAt[key] || 0) < CLIENT_EVENT_MIN_GAP_MS) return undefined;
+    rr.mediaEvents.count += 1;
+    rr.mediaEvents.lastAt[key] = t;
+    const update = newUpdate(t, st.kind);
+    addEvent(update, t, "media_health", role, { media: clean });
+    return write(id, update, { upsert: false });
+  }
+
+  function onClientEvent({ appointmentId, role, type, reason, checks, media }) {
     const id = String(appointmentId || "");
     const st = states.get(id);
-    if (!st || !ROLES.includes(role) || !CLIENT_EVENT_TYPES.includes(type)) return undefined;
+    if (!st || !ROLES.includes(role)) return undefined;
+    if (type === "media_health") return onMediaHealth(id, st, role, media);
+    if (!CLIENT_EVENT_TYPES.includes(type)) return undefined;
     const precheck = type === "precall_check" ? sanitizePrecheck(checks) : null;
     if (type === "precall_check" && !precheck) return undefined;
     const rr = st.roles[role];

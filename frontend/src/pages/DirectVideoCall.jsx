@@ -41,9 +41,11 @@ import {
 } from "../utils/keepLiveCall";
 import { probeSocketAlive } from "../utils/socketLiveness";
 import { createNetworkRecovery, fastReconnectEnabled } from "../utils/networkRecovery";
-import { mediaProblems, recordDeviceErrors } from "../utils/mediaErrors";
+import { deviceErrorsOf, mediaProblems, recordDeviceErrors } from "../utils/mediaErrors";
 import MediaGate from "../components/MediaGate";
 import { createRetryRejoin, retryRejoinEnabled } from "../utils/retryRejoin";
+import { mediaHealthEnabled, cameraNotice, watchMediaRequest } from "../utils/mediaHealth";
+import { useMediaHealth } from "../utils/useMediaHealth";
 import { gateChecks, gateChoice, gateReasons, precallBlockEnabled } from "../utils/mediaGate";
 import { useGateReport } from "../utils/useGateReport";
 import {
@@ -126,7 +128,13 @@ const mediaErrorMessage = (err) => {
   }
 };
 
-async function getCallMediaStream() {
+// Every camera/mic request is also noted for the call report (media health).
+function getCallMediaStream() {
+  const request = requestCallMediaStream();
+  return MEDIA_HEALTH_ENABLED ? watchMediaRequest(request, deviceErrorsOf) : request;
+}
+
+async function requestCallMediaStream() {
   try {
     return await navigator.mediaDevices.getUserMedia(MEDIA_CONSTRAINTS);
   } catch {
@@ -373,6 +381,7 @@ const PRECALL_CHECK_ENABLED = flagEnabled(import.meta.env.VITE_RTC_PRECALL_CHECK
 // picks how to go on. OFF unless VITE_RTC_PRECALL_BLOCK=1.
 const PRECALL_BLOCK_ENABLED = precallBlockEnabled(import.meta.env.VITE_RTC_PRECALL_BLOCK);
 const RETRY_REJOIN_ENABLED = retryRejoinEnabled(import.meta.env.VITE_RTC_RETRY_REJOIN);
+const MEDIA_HEALTH_ENABLED = mediaHealthEnabled(import.meta.env.VITE_RTC_MEDIA_HEALTH);
 const ADAPTIVE_VIDEO_ENABLED = isAdaptiveVideoEnabled(import.meta.env.VITE_RTC_ADAPTIVE_VIDEO);
 // This page sets no sender limits of its own: the browser's defaults come back.
 const FULL_CAMERA_TUNING = {};
@@ -669,6 +678,8 @@ export default function DirectVideoCall() {
   // handleMediaState). Never touched by any local media check.
   const [peerMicOff, setPeerMicOff] = useState(false);
   const [peerCamOff, setPeerCamOff] = useState(false);
+  const [peerCameraStopped, setPeerCameraStopped] = useState(false);
+  const cameraStoppedRef = useRef(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [messages, setMessages] = useState([]);
   const [chatText, setChatText] = useState("");
@@ -2756,6 +2767,7 @@ export default function DirectVideoCall() {
       // or two until their announcement arrives).
       setPeerMicOff(false);
       setPeerCamOff(false);
+      setPeerCameraStopped(false);
       // They just (re)joined and may have missed our last toggle (e.g. they
       // reconnected) — make sure they get our current state again.
       announceMediaState();
@@ -3047,8 +3059,9 @@ export default function DirectVideoCall() {
       if (typeof ack === "function") ack();
     };
 
-    const handleMediaState = ({ isMicOff, isCamOff } = {}) => {
+    const handleMediaState = ({ isMicOff, isCamOff, stopped } = {}) => {
       if (!mountedRef.current) return;
+      if (MEDIA_HEALTH_ENABLED) setPeerCameraStopped(Boolean(stopped));
       setPeerMicOff(Boolean(isMicOff));
       setPeerCamOff(Boolean(isCamOff));
     };
@@ -4296,7 +4309,8 @@ export default function DirectVideoCall() {
     directGate.send("direct-media-state", {
       roomId,
       isMicOff: !micOnRef.current,
-      isCamOff: !camOnRef.current,
+      isCamOff: !camOnRef.current || cameraStoppedRef.current,
+      ...(cameraStoppedRef.current ? { stopped: true } : {}),
     });
   }, [roomId, directGate]);
 
@@ -4446,6 +4460,19 @@ export default function DirectVideoCall() {
   }, [stage]);
 
   // Weak network: a smaller outgoing picture.
+  const mediaHealth = useMediaHealth({
+    enabled: MEDIA_HEALTH_ENABLED,
+    active: stage === "call",
+    getStream: () => localStreamRef.current,
+    camWanted: () => camOnRef.current,
+    cameraError: (stream) => Boolean(deviceErrorsOf(stream)?.video),
+    report: (media) => directGate.send("direct-media-health", { roomId, media }, { many: true }),
+    onCameraStopped: (stopped) => {
+      cameraStoppedRef.current = stopped;
+      announceMediaState();
+    },
+  });
+
   const adaptiveVideo = useAdaptiveVideo({
     enabled: ADAPTIVE_VIDEO_ENABLED,
     pcRef,
@@ -5030,7 +5057,33 @@ export default function DirectVideoCall() {
               className={`hc-vc__main-video${isSwapped ? " hc-vc__video--local" : ""}${isMainVideoPortrait ? " hc-vc__main-video--portrait" : ""}`}
             />
 
-            {mediaRecovery && (
+            {mediaHealth.problem && (
+              <div className="hc-vc__reconnect-stalled-notice" role="status">
+                <span>
+                  <FiAlertTriangle />
+                </span>
+                <span>{cameraNotice(mediaHealth.problem)}</span>
+                <button
+                  type="button"
+                  className="hc-vc__rx-btn-primary"
+                  disabled={retryingInCallMedia}
+                  onClick={retryInCallMedia}
+                >
+                  {retryingInCallMedia ? "Retrying…" : "Retry"}
+                </button>
+              </div>
+            )}
+
+            {peerCameraStopped && (
+              <div className="hc-vc__reconnect-stalled-notice" role="status">
+                <span>
+                  <FiAlertTriangle />
+                </span>
+                <span>Their camera stopped.</span>
+              </div>
+            )}
+
+            {mediaRecovery && !mediaHealth.problem && (
               <div className="hc-vc__reconnect-stalled-notice">
                 <span>
                   <FiAlertTriangle />

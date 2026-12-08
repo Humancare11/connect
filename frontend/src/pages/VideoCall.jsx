@@ -22,6 +22,8 @@ import { iceRecoveryBudgetRefilled } from "../utils/iceRecoveryBudget";
 import { createRestartRequestBackoff } from "../utils/retryBackoff";
 import { flagEnabled } from "../utils/featureFlags";
 import { createRetryRejoin, retryRejoinEnabled } from "../utils/retryRejoin";
+import { mediaHealthEnabled, cameraNotice, watchMediaRequest } from "../utils/mediaHealth";
+import { useMediaHealth } from "../utils/useMediaHealth";
 import {
   REJOIN_RESTART_HOLD_MS,
   canRequestPeerRestart,
@@ -37,7 +39,7 @@ import AudioOnlyOffer from "../components/AudioOnlyOffer";
 import { isAdaptiveVideoEnabled } from "../utils/adaptiveVideo";
 import { useAdaptiveVideo } from "../utils/useAdaptiveVideo";
 import PreCallCheck from "../components/PreCallCheck";
-import { mediaProblems, recordDeviceErrors } from "../utils/mediaErrors";
+import { deviceErrorsOf, mediaProblems, recordDeviceErrors } from "../utils/mediaErrors";
 import MediaGate from "../components/MediaGate";
 import { callPath, signInFor } from "../utils/callReturn";
 import { gateChecks, gateChoice, gateReasons, precallBlockEnabled } from "../utils/mediaGate";
@@ -635,6 +637,7 @@ const WEB_CLIENT_CAPABILITIES = { peerRebuild: true, iceRestart: true };
 const DOCTOR_ICE_RESTART_ENABLED = flagEnabled(import.meta.env.VITE_RTC_DOCTOR_ICE_RESTART);
 const KEEP_LIVE_CALL_ENABLED = flagEnabled(import.meta.env.VITE_RTC_KEEP_LIVE_CALL);
 const RETRY_REJOIN_ENABLED = retryRejoinEnabled(import.meta.env.VITE_RTC_RETRY_REJOIN);
+const MEDIA_HEALTH_ENABLED = mediaHealthEnabled(import.meta.env.VITE_RTC_MEDIA_HEALTH);
 const PRECALL_CHECK_ENABLED = flagEnabled(import.meta.env.VITE_RTC_PRECALL_CHECK);
 // Joining is held while a failed camera or microphone is shown, until the user
 // picks how to go on. OFF unless VITE_RTC_PRECALL_BLOCK=1.
@@ -711,7 +714,13 @@ const screenShareErrorMessage = (err) => {
   }
 };
 
-const getConsultationMediaStream = async () => {
+// Every camera/mic request is also noted for the call report (media health).
+const getConsultationMediaStream = () => {
+  const request = requestConsultationMediaStream();
+  return MEDIA_HEALTH_ENABLED ? watchMediaRequest(request, deviceErrorsOf) : request;
+};
+
+const requestConsultationMediaStream = async () => {
   try {
     return await navigator.mediaDevices.getUserMedia(MEDIA_CONSTRAINTS);
   } catch (firstErr) {
@@ -1372,6 +1381,8 @@ export default function VideoCall() {
   const [signalingLost, setSignalingLost] = useState(false);
   // null | { phase: "recovering" | "failed" } - local camera/mic died mid-call.
   const [mediaRecovery, setMediaRecovery] = useState(null);
+  const [peerCameraStopped, setPeerCameraStopped] = useState(false);
+  const announceCameraRef = useRef(() => {});
   const localMediaRecoveryRef = useRef(null);
   const retryMediaPermissionsRef = useRef(null);
   // Latest relay credentials (refreshed before the TTL runs out) for any
@@ -4474,8 +4485,9 @@ export default function VideoCall() {
     // today — native mobile stops sending video entirely when a track is
     // disabled, unlike browsers). Feeds the media watchdog so a deliberately
     // off remote camera is never read as a stall.
-    const handleCameraState = ({ isCamOff } = {}) => {
+    const handleCameraState = ({ isCamOff, stopped } = {}) => {
       if (!mounted) return;
+      if (MEDIA_HEALTH_ENABLED) setPeerCameraStopped(Boolean(stopped));
       remoteCamOffRef.current = Boolean(isCamOff);
       retryDebugLog(isDoctor ? "doctor" : "patient", appointmentId, "camera-state:received", {
         isCamOff: Boolean(isCamOff),
@@ -6175,6 +6187,8 @@ export default function VideoCall() {
       // "connected but silent" and self-heal, instead of staying suppressed
       // forever by a now-stale "camera off" signal.
       sendRequest("camera-state", { isCamOff: false });
+      // Still no camera (sound only came back): say so again.
+      announceCameraRef.current();
 
       emitOnlineAndJoinRoom();
 
@@ -6259,6 +6273,24 @@ export default function VideoCall() {
   ]);
 
   retryMediaPermissionsRef.current = retryMediaPermissions;
+
+  const mediaHealth = useMediaHealth({
+    enabled: MEDIA_HEALTH_ENABLED,
+    active: Boolean(canJoinConsultation),
+    getStream: () => localStreamRef.current,
+    camWanted: () => !isCamOffRef.current,
+    cameraError: (stream) => Boolean(deviceErrorsOf(stream)?.video),
+    suspended: () => completedRef.current,
+    report: (media) => reportCallEvent("media_health", "", { media }),
+    onCameraStopped: (stopped) =>
+      sendRequest("camera-state", { isCamOff: stopped || isCamOffRef.current, ...(stopped ? { stopped: true } : {}) }),
+  });
+  announceCameraRef.current = mediaHealth.announce;
+  useEffect(() => {
+    // The other person (re)joined and has not heard it yet.
+    if (peerJoined) announceCameraRef.current();
+    else setPeerCameraStopped(false);
+  }, [peerJoined]);
 
   // Local camera/mic that ENDS mid-call (device unplugged, Bluetooth headset
   // dropped, tab backgrounded and the OS reclaimed the camera, permission
@@ -6914,7 +6946,33 @@ export default function VideoCall() {
               </div>
             )}
 
-            {mediaRecovery && !(mediaRecovery.phase === "failed" && camError) && (
+            {mediaHealth.problem && !camError && (
+              <div className="hc-vc__reconnect-stalled-notice" role="status">
+                <span>
+                  <FiAlertTriangle />
+                </span>
+                <span>{cameraNotice(mediaHealth.problem)}</span>
+                <button
+                  type="button"
+                  className="hc-vc__rx-btn-primary"
+                  disabled={retryingMedia}
+                  onClick={retryMediaPermissions}
+                >
+                  {retryingMedia ? "Retrying…" : "Retry"}
+                </button>
+              </div>
+            )}
+
+            {peerCameraStopped && (
+              <div className="hc-vc__reconnect-stalled-notice" role="status">
+                <span>
+                  <FiAlertTriangle />
+                </span>
+                <span>Their camera stopped.</span>
+              </div>
+            )}
+
+            {mediaRecovery && !mediaHealth.problem && !(mediaRecovery.phase === "failed" && camError) && (
               <div className="hc-vc__reconnect-stalled-notice">
                 <span>
                   <FiAlertTriangle />

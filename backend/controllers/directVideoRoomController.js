@@ -6,6 +6,7 @@ const User = require("../models/User");
 const Doctor = require("../models/Doctor");
 const { buildIceResponse } = require("../utils/iceServers");
 const { describePrecheck } = require("../utils/precallChecks");
+const { describeMediaHealth } = require("../utils/mediaHealth");
 const { problemsV2Enabled, precheckProblem } = require("../utils/callReportProblems");
 const { encryptPin, decryptPin, generatePin } = require("../utils/directPinCrypto");
 
@@ -530,9 +531,11 @@ function describeEvent(event) {
     case "presence_ping_timed_out":
       return `${who}'s device/browser stopped responding to a check`;
     case "media_state_changed":
-      return `${who} turned the ${event.detail?.isMicOff ? "mic off" : "mic on"}, camera ${event.detail?.isCamOff ? "off" : "on"}`;
+      return `${who} turned the ${event.detail?.isMicOff ? "mic off" : "mic on"}, camera ${event.detail?.cameraStopped ? "stopped" : event.detail?.isCamOff ? "off" : "on"}`;
     case "network_quality":
       return `${who}'s connection quality: ${event.detail?.quality || "unknown"}${describeRoute(event.detail)}`;
+    case "media_health":
+      return `${who}: ${describeMediaHealth(event.detail?.media)}`;
     case "gate_abandoned":
       return `${who} left at the camera/mic check without joining: ${describePrecheck(event.detail?.checks)}`;
     case "precall_check":

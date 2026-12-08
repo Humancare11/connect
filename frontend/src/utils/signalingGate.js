@@ -35,6 +35,7 @@ export const DIRECT_GATED_EVENTS = [
   "direct-ice-restart-request",
   "direct-media-state",
   "direct-precall-check",
+  "direct-media-health",
   "direct-room-message",
   "direct-call-connected",
 ];

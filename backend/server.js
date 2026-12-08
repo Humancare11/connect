@@ -60,6 +60,7 @@ const { sanitizeCapabilities } = require("./utils/clientCapabilities");
 const { sanitizeTurnHost } = require("./utils/turnHost");
 const { turnProviderWarning } = require("./utils/cloudflareTurn");
 const { sanitizePrecheck } = require("./utils/precallChecks");
+const { sanitizeMediaHealth } = require("./utils/mediaHealth");
 const { createGateWatch } = require("./utils/gateWatch");
 const { createPeerResumeTracker, firstJoinFixEnabled } = require("./utils/directPeerResume");
 const { resolveBindHost } = require("./utils/bindHost");
@@ -781,6 +782,7 @@ const directIceRestartLimiter = makeSocketLimiter({ windowMs: 5000, max: 3 });
 const directManualRetryLimiter = makeSocketLimiter({ windowMs: 5000, max: 3 });
 // Matches cameraStateLimiter above — same event shape, same room-scoped relay.
 const directMediaStateLimiter = makeSocketLimiter({ windowMs: 1000, max: 5 });
+const directMediaHealthLimiter = makeSocketLimiter({ windowMs: 10_000, max: 8 });
 // Fired at most once or twice per side per call (connect, maybe a
 // reconnect) — this cap only exists to stop a misbehaving/malicious client
 // from spamming it, not to bound expected traffic.
@@ -835,6 +837,7 @@ const SOCKET_LIMITERS = [
   directManualRetryLimiter,
   callEventLimiter,
   directMediaStateLimiter,
+  directMediaHealthLimiter,
   directCallConnectedLimiter,
   directCallStatsLimiter,
   directPinVerifyLimiter,
@@ -2657,7 +2660,7 @@ io.on("connection", (socket) => {
   });
 
   // A recovery step (retry tapped, ICE restart, rebuild, failure) for the report.
-  socket.on("call-event", ({ appointmentId, type, reason, checks } = {}) => {
+  socket.on("call-event", ({ appointmentId, type, reason, checks, media } = {}) => {
     if (!appointmentId) return rejectSignal(socket, "call-event", "invalid_payload");
     if (!isSocketInAppointmentRoom(socket, appointmentId)) return rejectSignal(socket, "call-event", "not_in_room");
     if (!callEventLimiter.allow(socket.id)) return undefined;
@@ -2667,6 +2670,7 @@ io.on("connection", (socket) => {
       type,
       reason,
       checks,
+      media,
     });
     return undefined;
   });
@@ -2708,14 +2712,15 @@ io.on("connection", (socket) => {
     for (const id of [...appointmentCallWatchers.keys()]) stopWatchingCall(id);
   });
 
-  socket.on("camera-state", ({ appointmentId, isCamOff }) => {
+  // "stopped" (camera health): off because it broke, not by choice.
+  socket.on("camera-state", ({ appointmentId, isCamOff, stopped }) => {
     if (!appointmentId) return rejectSignal(socket, "camera-state", "invalid_payload");
     if (!isSocketInAppointmentRoom(socket, appointmentId)) return rejectSignal(socket, "camera-state", "not_in_room");
     if (!cameraStateLimiter.allow(socket.id)) return rejectSignal(socket, "camera-state", "rate_limited");
 
-    socket
-      .to(appointmentRoomName(appointmentId))
-      .emit("camera-state", { appointmentId: String(appointmentId), isCamOff: Boolean(isCamOff) });
+    const room = socket.to(appointmentRoomName(appointmentId));
+    if (stopped) room.emit("camera-state", { appointmentId: String(appointmentId), isCamOff: true, stopped: true });
+    else room.emit("camera-state", { appointmentId: String(appointmentId), isCamOff: Boolean(isCamOff) });
   });
 
   // Asks the other participant to tear down and rebuild its own
@@ -3419,7 +3424,7 @@ io.on("connection", (socket) => {
   // invisible to the peer (no badge shown, same as today); old clients that
   // don't listen for it ignore the relayed event by default (Socket.IO
   // doesn't error on an unhandled event) — safe in both directions.
-  socket.on("direct-media-state", ({ roomId, isMicOff, isCamOff } = {}) => {
+  socket.on("direct-media-state", ({ roomId, isMicOff, isCamOff, stopped } = {}) => {
     if (!roomId) return rejectSignal(socket, "direct-media-state", "invalid_payload");
     if (!isSocketInDirectRoom(socket, roomId)) return rejectSignal(socket, "direct-media-state", "not_in_room");
     if (!directMediaStateLimiter.allow(socket.id)) return rejectSignal(socket, "direct-media-state", "rate_limited");
@@ -3431,11 +3436,25 @@ io.on("connection", (socket) => {
       socketId: socket.id,
       isMicOff: Boolean(isMicOff),
       isCamOff: Boolean(isCamOff),
+      ...(stopped ? { cameraStopped: true } : {}),
     });
     socket.to(directRoomName(roomId)).emit("direct-media-state", {
       isMicOff: Boolean(isMicOff),
       isCamOff: Boolean(isCamOff),
+      ...(stopped ? { stopped: true } : {}),
     });
+  });
+
+  // Camera / microphone health, for the admin report: counts and error names only.
+  socket.on("direct-media-health", ({ roomId, media } = {}) => {
+    if (!roomId) return rejectSignal(socket, "direct-media-health", "invalid_payload");
+    if (!isSocketInDirectRoom(socket, roomId)) return rejectSignal(socket, "direct-media-health", "not_in_room");
+    if (!directMediaHealthLimiter.allow(socket.id)) return rejectSignal(socket, "direct-media-health", "rate_limited");
+    const clean = sanitizeMediaHealth(media);
+    if (!clean) return rejectSignal(socket, "direct-media-health", "invalid_payload");
+    const meta = directRoomSockets.get(socket.id);
+    logDirectRoom("media_health", { roomId, guestId: meta?.guestId, socketId: socket.id, media: clean });
+    return undefined;
   });
 
   // The guest's pre-call check, for the admin report: pass / fail only.
