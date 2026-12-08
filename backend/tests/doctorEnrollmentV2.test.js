@@ -20,6 +20,11 @@ const Enrollment = require("../models/Enrollment");
 const ClinicListing = require("../models/ClinicListing");
 const Ticket = require("../models/Ticket");
 const { validateClinicListing } = require("../utils/clinicListing");
+const { uploadToken, DOCUMENT_FIELDS, isSignableDoctorDocumentKey } = require("../utils/doctorDocuments");
+
+// What the browser sends after an upload: the key with the server's proof for this doctor.
+const uploaded = (doctorId, data) => Object.fromEntries(Object.entries(data).map(([field, value]) =>
+  [field, DOCUMENT_FIELDS.includes(field) && value ? { key: value, uploadToken: uploadToken(doctorId, value) } : value]));
 
 const PASSWORD = "Passw0rd!x";
 let seq = 0;
@@ -81,9 +86,9 @@ describe("doctor onboarding v2 (real routes, in-memory MongoDB)", () => {
     return { token: res.body.accessToken, doctorId: String(res.body.doctor.id), email };
   }
   const save = (d, step, data) =>
-    call("PATCH", "/api/doctor/enrollment/step", { token: d.token, body: { doctorId: d.doctorId, step, data } });
+    call("PATCH", "/api/doctor/enrollment/step", { token: d.token, body: { doctorId: d.doctorId, step, data: uploaded(d.doctorId, data) } });
   const submit = (d, data) =>
-    call("POST", "/api/doctor/enrollment", { token: d.token, body: { doctorId: d.doctorId, onboardingVersion: 2, ...data } });
+    call("POST", "/api/doctor/enrollment", { token: d.token, body: { doctorId: d.doctorId, onboardingVersion: 2, ...uploaded(d.doctorId, data) } });
   const stored = (d) => Enrollment.findOne({ doctorId: d.doctorId }).lean();
 
   test("named step saves write only that step's fields and never protected ones", async () => {
@@ -201,10 +206,128 @@ describe("doctor onboarding v2 (real routes, in-memory MongoDB)", () => {
     assert.deepEqual(doc.pendingProfileChanges.map((c) => c.field).sort(), ["city", "licenseExpiryDate"]);
   });
 
+  const post = (d, body) => call("POST", "/api/doctor/enrollment", { token: d.token, body: { doctorId: d.doctorId, ...body } });
+
+  test("step save: bad values answer 400 with field errors and save nothing", async () => {
+    const d = await newDoctor();
+    const res = await save(d, "identity", { firstName: "@#$", city: "Chennai", dob: "2999-01-01", phoneNumber: "1", countryCode: "+91" });
+    assert.equal(res.status, 400);
+    assert.equal(res.body.message, "Please correct the highlighted fields.");
+    assert.deepEqual(Object.keys(res.body.errors).sort(), ["dob", "firstName", "phoneNumber"]);
+    const doc = await stored(d);
+    assert.equal(doc.firstName, "Jane");
+    assert.equal(doc.city, undefined);
+
+    assert.equal((await save(d, "availability", { consultantFees: -50, feeCurrency: "XXX" })).status, 400);
+    assert.equal((await save(d, 1, { zip: "!!!!" })).status, 400, "old numeric steps are checked too");
+    assert.equal((await save(d, "identity", { firstName: { $ne: "" } })).status, 400);
+  });
+
+  test("submit without onboardingVersion still needs the mandatory fields, and valid formats", async () => {
+    const d = await newDoctor();
+    const bypass = await post(d, { zip: "600001" });
+    assert.equal(bypass.status, 400);
+    assert.ok(bypass.body.missing.includes("medicalLicenseFile"));
+    assert.equal((await stored(d)).formCompleted, false);
+
+    await save(d, "identity", IDENTITY);
+    await save(d, "licence", LICENCE);
+    await Enrollment.updateOne({ doctorId: d.doctorId }, { approvalStatus: "rejected", onboardingVersion: 1 });
+    const bad = await post(d, { zip: "600001", licenseExpiryDate: "2000-01-01" });
+    assert.equal(bad.status, 400);
+    assert.ok(bad.body.errors.licenseExpiryDate);
+    assert.equal((await post(d, { zip: "600001" })).status, 201);
+  });
+
+  test("an approved doctor can change one field while another holds old bad data", async () => {
+    const d = await newDoctor();
+    const legacy = { dob: "April 2nd 1985", country: "India", gender: "Others", firstName: "J4ne", feeCurrency: "AED",
+      profilePhoto: "uploads/old photo.png", languagesKnown: ["Malayalam"] };
+    await Enrollment.updateOne({ doctorId: d.doctorId }, { ...legacy, approvalStatus: "approved", formCompleted: true });
+    // The profile page sends the whole form back, document values as /api/uploads URLs.
+    const form = { ...legacy, profilePhoto: "/api/uploads/uploads/old%20photo.png", zip: "600001" };
+    const ok = await post(d, { ...form, city: "Chennai", languagesKnown: ["Malayalam", "English"], timezone: "Asia/Kolkata (IST)" });
+    assert.equal(ok.status, 201);
+    assert.deepEqual((await stored(d)).pendingProfileChanges.map((c) => c.field).sort(), ["city", "languagesKnown", "timezone", "zip"]);
+
+    const bad = await post(d, { ...form, dob: "2999-01-01" });
+    assert.equal(bad.status, 400);
+    assert.deepEqual(Object.keys(bad.body.errors), ["dob"]);
+  });
+
+  test("document fields take only this doctor's upload, or the value already stored", async () => {
+    const d = await newDoctor();
+    const other = await newDoctor();
+    const key = "doctors/Jane-Roe/reg-1.pdf";
+    const refused = [
+      "patients/Someone/report.pdf",
+      key,
+      { key, uploadToken: "0".repeat(64) },
+      { key, uploadToken: uploadToken(other.doctorId, key) },
+      { key: "doctors/Jane-Roe/page.png", uploadToken: uploadToken(d.doctorId, "doctors/Jane-Roe/page.png") },
+    ];
+    for (const value of refused) {
+      const res = await call("PATCH", "/api/doctor/enrollment/step", { token: d.token, body: { doctorId: d.doctorId, step: "licence", data: { medicalLicenseFile: value } } });
+      assert.equal(res.status, 400, JSON.stringify(value));
+      assert.equal(res.body.message, "Please upload the file again.");
+    }
+    assert.equal((await post(d, { zip: "1234", idProof: "employee-tasks/a/b.pdf" })).status, 400);
+    assert.equal((await stored(d)).medicalLicenseFile, undefined);
+
+    assert.equal((await save(d, "licence", { medicalLicenseFile: key })).status, 200);
+    const again = await call("PATCH", "/api/doctor/enrollment/step", { token: d.token, body: { doctorId: d.doctorId, step: "licence", data: { medicalLicenseFile: `/api/uploads/${key}` } } });
+    assert.equal(again.status, 200);
+    assert.equal((await stored(d)).medicalLicenseFile, key);
+  });
+
+  test("access-url refuses keys outside the doctor upload folders", async () => {
+    const d = await newDoctor();
+    for (const key of ["patients/a/report.pdf", "invoices/x.pdf", "manual-invoices/x.pdf", "employee-tasks/a.pdf", "doctors/../patients/a.pdf"]) {
+      await Enrollment.updateOne({ doctorId: d.doctorId }, { degreeFile: key });
+      const res = await call("GET", `/api/doctor/enrollment/${d.doctorId}/documents/degreeFile/access-url`, { token: d.token });
+      assert.equal(res.status, 403, key);
+      assert.ok(!JSON.stringify(res.body).includes(key));
+    }
+    assert.ok(isSignableDoctorDocumentKey("doctors/Jane-Roe/a.pdf"));
+    assert.ok(isSignableDoctorDocumentKey("uploads/a.pdf"));
+  });
+
+  test("consultation fee keeps refusing negatives and applies the cap", async () => {
+    const d = await newDoctor();
+    const set = (consultantFees) => call("PATCH", `/api/doctor/enrollment/${d.doctorId}/consultation-fee`, { token: d.token, body: { consultantFees } });
+    assert.equal((await set(-1)).status, 400);
+    assert.equal((await set(10001)).status, 400);
+    assert.equal((await set(100)).status, 200);
+  });
+
+  test("signup refuses malformed emails and names, and accepts accented names", async () => {
+    const otp = (email, name) => call("POST", "/api/doctor/send-register-otp", { body: { email, name } });
+    for (const email of ["a b@c.de", "a@@b..cd", "a@b.c", "abc", `${"x".repeat(250)}@b.com`]) {
+      assert.equal((await otp(email, "Jane Roe")).status, 400, email);
+    }
+    for (const name of ["....", "@#$", "12345", "<script>", "J"]) {
+      assert.equal((await otp("name.check@example.com", name)).status, 400, name);
+      const res = await call("POST", "/api/doctor/register", { body: { name, email: "name.check@example.com", password: PASSWORD, confirmPassword: PASSWORD, otp: "000000" } });
+      assert.equal(res.status, 400, name);
+    }
+    assert.equal((await otp("jose.obrien@example.com", "José O'Brien")).status, 200);
+  });
+
+  test("clinic listing checks phone, contact person and angle brackets", async () => {
+    const d = await newDoctor();
+    const res = await call("POST", "/api/doctor/clinic-listing", { token: d.token, body: {
+      clinicName: "<script>", contactPerson: "@@@###", email: "a@clinic.example", phone: "hello!!", country: "India",
+      city: "Chennai", address: "1 <b> Road", services: "GP",
+    } });
+    assert.equal(res.status, 400);
+    assert.deepEqual(Object.keys(res.body.errors).sort(), ["address", "clinicName", "contactPerson", "phone"]);
+    assert.equal(await ClinicListing.countDocuments(), 0);
+  });
+
   test("clinic listing: validation, submit, and only the own latest one is returned", async () => {
     const d = await newDoctor();
     const clinic = {
-      clinicName: "City Clinic", contactPerson: "Sam", email: "front@clinic.example", phone: "+91 1", country: "India",
+      clinicName: "City Clinic", contactPerson: "Sam", email: "front@clinic.example", phone: "+91 44 2345 6789", country: "India",
       city: "Chennai", address: "1 Main Road", services: "GP, ENT",
     };
     const post = (body) => call("POST", "/api/doctor/clinic-listing", { token: d.token, body });

@@ -32,6 +32,14 @@ let mongod;
 let server;
 let base;
 
+// The mandatory fields every not-yet-approved doctor needs before a final submit.
+const MANDATORY = {
+  profilePhoto: "doctors/jane/photo.png", firstName: "Jane", phoneNumber: "9876543210", countryCode: "+91", gender: "Female",
+  dob: "1985-04-02", country: "US", zip: "10001", languagesKnown: ["English"], referralSource: "google",
+  registrationCountry: "US", medicalCouncilName: "State Medical Board", medicalRegistrationNumber: "MB-123",
+  medicalLicenseFile: "doctors/jane/reg.pdf",
+};
+
 async function call(method, path, { body, token } = {}) {
   const res = await fetch(`${base}${path}`, {
     method,
@@ -174,6 +182,7 @@ describe("admin notifications for doctor registration and enrollment (real route
       const res = await register();
       await settle();
       await AdminNotification.deleteMany({});
+      await Enrollment.updateOne({ doctorId: res.body.doctor.id }, MANDATORY);
       return { token: res.body.accessToken, doctorId: res.body.doctor.id };
     };
 
