@@ -7,6 +7,7 @@
 const { describeClientLabel } = require("./clientDescriptor");
 const { summarizeStats, connectionTypeLabel } = require("./callStatsAggregator");
 const { describePrecheck } = require("./precallChecks");
+const { problemsV2Enabled, precheckProblem } = require("./callReportProblems");
 
 const ROLE_LABEL = { doctor: "Doctor", patient: "Patient" };
 const who = (role) => ROLE_LABEL[role] || "Someone";
@@ -76,12 +77,19 @@ function describeEvent(event) {
   }
 }
 
-function buildProblems(report) {
+function buildProblems(report, { v2 = problemsV2Enabled() } = {}) {
   const problems = [];
   const events = report.events || [];
+  // Who has left and not come back, as of the event being read (v2 only).
+  const gone = {};
   for (const e of events) {
     const name = who(e.role);
     const d = e.detail || {};
+    const before = problems.length;
+    if (v2) {
+      const precheck = precheckProblem({ type: e.type, at: e.at, who: name, checks: d.checks });
+      if (precheck) problems.push(precheck);
+    }
     if (e.type === "disconnected" && NETWORK_REASONS.has(d.reason)) {
       problems.push({
         at: e.at, who: name, label: `Connection dropped (${d.reason})`, detectable: "server",
@@ -99,6 +107,13 @@ function buildProblems(report) {
           ? "This is usually temporary (the app retries automatically). If it repeats, check the server logs around this time."
           : "The appointment may have ended or been cancelled.",
       });
+    }
+    if (v2) {
+      const dropped = e.type === "disconnected" || e.type === "left";
+      const otherGone = e.role === "doctor" ? gone.patient : e.role === "patient" ? gone.doctor : false;
+      if (dropped && otherGone && problems.length > before) problems[problems.length - 1].severity = "low";
+      if (e.type === "left") gone[e.role] = true;
+      else if (["joined", "rejoined", "reconnected"].includes(e.type)) gone[e.role] = false;
     }
   }
   const p = report.participants || {};
@@ -205,10 +220,11 @@ function buildCallReportView(report, { openSegmentSec = 0 } = {}) {
 
 // Compact row for the admin appointment list: is there a report, how long, did it
 // connect, was anything wrong.
-function buildCallSummary(report, openSegmentSec = 0) {
+function buildCallSummary(report, openSegmentSec = 0, options) {
   if (!report) return null;
   const durationSec = (report.durationSec || 0) + openSegmentSec;
-  const problems = buildProblems(report);
+  // Low-severity entries stay in the report but do not flag the call.
+  const problems = buildProblems(report, options).filter((p) => p.severity !== "low");
   return {
     durationSec,
     durationLabel: dur(durationSec),

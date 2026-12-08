@@ -6,6 +6,7 @@ const User = require("../models/User");
 const Doctor = require("../models/Doctor");
 const { buildIceResponse } = require("../utils/iceServers");
 const { describePrecheck } = require("../utils/precallChecks");
+const { problemsV2Enabled, precheckProblem } = require("../utils/callReportProblems");
 const { encryptPin, decryptPin, generatePin } = require("../utils/directPinCrypto");
 
 const MIN_EXPIRY_HOURS = 1;
@@ -563,6 +564,44 @@ function describeEvent(event) {
 }
 
 // GET /api/direct-video-room/:roomId/events — admin call report (Phase 3.3).
+const PROBLEM_WHO = { doctor: "Doctor", patient: "Patient", initiator: "Host", guest: "Guest" };
+
+// "Problems" summary — only reasons that represent something going wrong (see
+// PROBLEM_DISCONNECT_REASONS); a deliberate leave or an intentional admin/PIN
+// action never shows up here, only in the plain timeline. v2 adds failed
+// pre-call checks and marks drops after the other person left as low severity.
+function buildDirectProblems(events, { v2 = problemsV2Enabled() } = {}) {
+  const problems = [];
+  const present = new Map(); // guestId -> still in the call (v2 only)
+  for (const event of events) {
+    const who = PROBLEM_WHO[event.role] || "Someone";
+    if (v2) {
+      const precheck = precheckProblem({ type: event.type, at: event.createdAt, who, checks: event.detail?.checks });
+      if (precheck) problems.push(precheck);
+      if (event.guestId && event.type === "joined") present.set(event.guestId, true);
+      if (event.guestId && (event.type === "seat_released" || event.type === "seat_reservation_expired")) {
+        present.set(event.guestId, false);
+      }
+    }
+    if (!PROBLEM_DISCONNECT_REASONS.has(event.detail?.disconnect_reason)) continue;
+    const info = DISCONNECT_REASON_INFO[event.detail.disconnect_reason];
+    const problem = {
+      at: event.createdAt,
+      who,
+      reason: event.detail.disconnect_reason,
+      label: info.label,
+      suggestion: info.suggestion,
+      detectable: info.detectable,
+    };
+    if (v2 && (event.type === "disconnected" || event.type === "seat_reservation_expired")) {
+      const others = [...present].filter(([guestId]) => guestId !== event.guestId);
+      if (others.length && others.every(([, here]) => !here)) problem.severity = "low";
+    }
+    problems.push(problem);
+  }
+  return problems;
+}
+
 const getDirectVideoRoomEvents = async (req, res) => {
   try {
     const room = await DirectVideoRoom.findOne({ roomId: req.params.roomId }).lean();
@@ -616,29 +655,7 @@ const getDirectVideoRoomEvents = async (req, res) => {
       byGuest.set(event.guestId, existing);
     }
 
-    // "Problems" summary — only reasons that represent something going
-    // wrong (see PROBLEM_DISCONNECT_REASONS); a deliberate leave or an
-    // intentional admin/PIN action never shows up here, only in the plain
-    // timeline below.
-    const problems = events
-      .filter((event) => PROBLEM_DISCONNECT_REASONS.has(event.detail?.disconnect_reason))
-      .map((event) => {
-        const info = DISCONNECT_REASON_INFO[event.detail.disconnect_reason];
-        const who =
-          event.role === "doctor" ? "Doctor"
-          : event.role === "patient" ? "Patient"
-          : event.role === "initiator" ? "Host"
-          : event.role === "guest" ? "Guest"
-          : "Someone";
-        return {
-          at: event.createdAt,
-          who,
-          reason: event.detail.disconnect_reason,
-          label: info.label,
-          suggestion: info.suggestion,
-          detectable: info.detectable,
-        };
-      });
+    const problems = buildDirectProblems(events);
 
     res.status(200).json({
       room: serializeRoom(req, room),
@@ -837,6 +854,7 @@ module.exports = {
   getDirectVideoRoomIceServers,
   getDirectVideoCalls,
   getDirectVideoRoomEvents,
+  buildDirectProblems,
   deleteDirectVideoRoomEvents,
   extendDirectVideoRoomLink,
   clearStuckSeats,

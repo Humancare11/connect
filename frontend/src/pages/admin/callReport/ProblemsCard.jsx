@@ -20,6 +20,7 @@ export default function ProblemsCard({ problems }) {
             <div className="dvc-problems__head">
               <span className="dvc-problems__label">
                 {p.who}: {p.label}
+                {p.severity === "low" && " (low severity: the other person had already left)"}
               </span>
               <span className={`dvc-problems__detectable dvc-problems__detectable--${p.detectable}`}>
                 {p.detectable === "server"
