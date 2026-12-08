@@ -21,6 +21,7 @@ import { isTerminalDenyReason, nextJoinRetryDelay } from "../utils/roomDenyRetry
 import { iceRecoveryBudgetRefilled } from "../utils/iceRecoveryBudget";
 import { createRestartRequestBackoff } from "../utils/retryBackoff";
 import { flagEnabled } from "../utils/featureFlags";
+import { createRetryRejoin, retryRejoinEnabled } from "../utils/retryRejoin";
 import {
   REJOIN_RESTART_HOLD_MS,
   canRequestPeerRestart,
@@ -633,6 +634,7 @@ const isPcConnected = (peer) =>
 const WEB_CLIENT_CAPABILITIES = { peerRebuild: true, iceRestart: true };
 const DOCTOR_ICE_RESTART_ENABLED = flagEnabled(import.meta.env.VITE_RTC_DOCTOR_ICE_RESTART);
 const KEEP_LIVE_CALL_ENABLED = flagEnabled(import.meta.env.VITE_RTC_KEEP_LIVE_CALL);
+const RETRY_REJOIN_ENABLED = retryRejoinEnabled(import.meta.env.VITE_RTC_RETRY_REJOIN);
 const PRECALL_CHECK_ENABLED = flagEnabled(import.meta.env.VITE_RTC_PRECALL_CHECK);
 // Joining is held while a failed camera or microphone is shown, until the user
 // picks how to go on. OFF unless VITE_RTC_PRECALL_BLOCK=1.
@@ -2048,13 +2050,18 @@ export default function VideoCall() {
     };
   }, [signalGate]);
 
+  const [retryRejoin] = useState(() => createRetryRejoin({ enabled: RETRY_REJOIN_ENABLED }));
+  const forceReconnectRef = useRef(() => {});
+
   const confirmJoin = useCallback(
     (socketId, epoch) => {
       if (!signalGate.confirm(socketId, epoch)) return;
       clearTimeout(joinConfirmTimerRef.current);
       flushCallEvents();
+      // A Retry that had to join first: rebuild now that the join is confirmed.
+      if (retryRejoin.confirmed()) window.setTimeout(() => forceReconnectRef.current(), 0);
     },
-    [signalGate, flushCallEvents],
+    [signalGate, flushCallEvents, retryRejoin],
   );
 
   // Call-level requests (restart, rebuild, camera state) stay valid across a
@@ -6039,6 +6046,12 @@ export default function VideoCall() {
     // Ignore taps while a previous Retry is still being held (see
     // MANUAL_RECONNECT_HOLD_MS / releaseManualReconnectGuard).
     if (manualReconnectCooldownRef.current) return;
+    const step = retryRejoin.tap({ connected: socket.connected, gateOpen: signalGate.isOpen() });
+    if (step === "ignore") return;
+    if (step === "rejoin") {
+      void retryJoin();
+      return;
+    }
     // TEMPORARY (RETRY_DEBUG)
     retryDebugLog(isDoctor ? "doctor" : "patient", appointmentId, "forceReconnect:TAPPED", {
       pcConnectionState: pcRef.current?.connectionState ?? null,
@@ -6059,7 +6072,8 @@ export default function VideoCall() {
     // the patient to rebuild (request-peer-rebuild) — see requestPcRebuild.
     reportCallEvent("manual_retry");
     void requestPcRebuild("manual_retry", { manual: true });
-  }, [appointmentId, isDoctor, requestPcRebuild, reportCallEvent]);
+  }, [appointmentId, isDoctor, requestPcRebuild, reportCallEvent, retryJoin, retryRejoin, signalGate]);
+  forceReconnectRef.current = forceReconnect;
 
   // "Still trying" notice (observational only - never touches recovery).
   // Held back only while a join retry / manual Retry / media recovery is in

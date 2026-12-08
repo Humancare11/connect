@@ -43,6 +43,7 @@ import { probeSocketAlive } from "../utils/socketLiveness";
 import { createNetworkRecovery, fastReconnectEnabled } from "../utils/networkRecovery";
 import { mediaProblems, recordDeviceErrors } from "../utils/mediaErrors";
 import MediaGate from "../components/MediaGate";
+import { createRetryRejoin, retryRejoinEnabled } from "../utils/retryRejoin";
 import { gateChecks, gateChoice, gateReasons, precallBlockEnabled } from "../utils/mediaGate";
 import { useGateReport } from "../utils/useGateReport";
 import {
@@ -371,6 +372,7 @@ const PRECALL_CHECK_ENABLED = flagEnabled(import.meta.env.VITE_RTC_PRECALL_CHECK
 // Joining is held while a failed camera or microphone is shown, until the user
 // picks how to go on. OFF unless VITE_RTC_PRECALL_BLOCK=1.
 const PRECALL_BLOCK_ENABLED = precallBlockEnabled(import.meta.env.VITE_RTC_PRECALL_BLOCK);
+const RETRY_REJOIN_ENABLED = retryRejoinEnabled(import.meta.env.VITE_RTC_RETRY_REJOIN);
 const ADAPTIVE_VIDEO_ENABLED = isAdaptiveVideoEnabled(import.meta.env.VITE_RTC_ADAPTIVE_VIDEO);
 // This page sets no sender limits of its own: the browser's defaults come back.
 const FULL_CAMERA_TUNING = {};
@@ -920,6 +922,8 @@ export default function DirectVideoCall() {
   const joinRetryTimerRef = useRef(null);
   const rejoinRoomRef = useRef(() => {});
   const lastRetryTapAtRef = useRef(0);
+  const [retryRejoin] = useState(() => createRetryRejoin({ enabled: RETRY_REJOIN_ENABLED }));
+  const forceReconnectRef = useRef(() => {});
   // Every offer, answer, ICE candidate and the like goes through this gate. It
   // holds them until the server has answered this socket's join with
   // "direct-room-joined" - the server drops signaling from a socket that is not
@@ -4133,6 +4137,8 @@ export default function DirectVideoCall() {
       setJoinRetryPhase(null);
       precallRoomJoinedRef.current = true;
       sendPrecheck();
+      // A Retry that had to join first: rebuild now that the join is confirmed.
+      if (retryRejoin.confirmed()) window.setTimeout(() => forceReconnectRef.current(), 0);
       handleRoomJoined(payload);
     };
 
@@ -4547,6 +4553,14 @@ export default function DirectVideoCall() {
   // connect. Mirrors VideoCall.jsx's forceReconnect.
   const forceReconnect = useCallback(() => {
     if (reconnectInProgressRef.current) return;
+    const step = retryRejoin.tap({ connected: socket.connected, gateOpen: directGate.isOpen() });
+    if (step === "ignore") return;
+    if (step === "rejoin") {
+      joinDenyAttemptRef.current = 0;
+      setJoinRetryPhase("retrying");
+      rejoinRoomRef.current();
+      return;
+    }
     // Not while the join is still being confirmed (a reconnect or rejoin is
     // pending), and not again within 10 s of the last tap.
     if (socket.connected && !directGate.isOpen()) return;
@@ -4596,7 +4610,8 @@ export default function DirectVideoCall() {
       socket.connect();
       releaseManualReconnectGuard();
     }
-  }, [roomId, directGate, releaseManualReconnectGuard]);
+  }, [roomId, directGate, releaseManualReconnectGuard, retryRejoin]);
+  forceReconnectRef.current = forceReconnect;
 
   const sendChatMessage = useCallback(
     (event) => {
