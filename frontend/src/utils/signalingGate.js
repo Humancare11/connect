@@ -7,8 +7,11 @@
 
 export const SIGNAL_TTL_MS = 60_000;
 export const MAX_QUEUED_CANDIDATES = 100;
-// How long to wait for a join to be confirmed before sending it again, and
-// then before sending anyway (a server without the acknowledgement).
+// Offers and restart requests go stale quickly: after this they are dropped, not sent.
+export const SHORT_SIGNAL_TTL_MS = 10_000;
+// How long to wait for a join to be confirmed before asking again on the same
+// socket; after a second wait the page takes one fresh socket, then stops and
+// offers Retry. Nothing is ever sent without a confirmation.
 export const JOIN_CONFIRM_TIMEOUT_MS = 8000;
 
 // Signaling the server refuses from a socket that is not in the room.
@@ -21,6 +24,24 @@ export const GATED_EVENTS = [
   "camera-state",
   "call-connected",
 ];
+
+// The direct (guest link) call's signaling the server refuses from a socket that
+// is not in the room. "direct-manual-retry" is not here on purpose: a retry
+// that waited for a rejoin would fire much later, so the caller drops it instead.
+export const DIRECT_GATED_EVENTS = [
+  "direct-video-offer",
+  "direct-video-answer",
+  "direct-ice-candidate",
+  "direct-ice-restart-request",
+  "direct-media-state",
+  "direct-precall-check",
+  "direct-room-message",
+  "direct-call-connected",
+];
+
+// Events whose refusal as "not_in_room" means the socket left the room. Includes
+// the ones that are not queued (see above) so that they still start a rejoin.
+export const DIRECT_NOT_IN_ROOM_EVENTS = [...DIRECT_GATED_EVENTS, "direct-manual-retry"];
 
 // After "not_in_room": rejoin after these gaps. The budget refills once a
 // minute has passed without needing it.
@@ -46,13 +67,18 @@ export function createRejoinBudget({ now = () => Date.now() } = {}) {
   };
 }
 
-export function createSignalingGate({ emit, currentSocketId, now = () => Date.now() }) {
+// `candidateEvent` is the name of the ICE candidate event: candidates queue (up
+// to a cap) and are all kept, every other event keeps only its newest.
+export function createSignalingGate({ emit, currentSocketId, now = () => Date.now(), candidateEvent = "ice-candidate" }) {
   let confirmedId = "";
   // Moves on every close, so a late confirmation of an earlier join is ignored.
   let epoch = 0;
   let queue = [];
   // Recently sent, oldest first: the server may turn out to have refused it.
   let sent = [];
+
+  // Candidates, and anything sent with `many`, are all kept; the rest keep only the newest.
+  const isMany = (item) => item.event === candidateEvent || item.many;
 
   const isOpen = () => Boolean(confirmedId) && confirmedId === currentSocketId();
 
@@ -61,7 +87,7 @@ export function createSignalingGate({ emit, currentSocketId, now = () => Date.no
     // was made for (rebuilt, rolled back, answered).
     if (item.isCurrent && !item.isCurrent()) return false;
     emit(item.event, item.payload);
-    if (item.event !== "ice-candidate") sent = sent.filter((s) => s.item.event !== item.event);
+    if (!isMany(item)) sent = sent.filter((s) => s.item.event !== item.event);
     sent.push({ item, sentAt: now() });
     if (sent.length > MAX_REMEMBERED) sent.shift();
     item.onSent?.();
@@ -69,13 +95,14 @@ export function createSignalingGate({ emit, currentSocketId, now = () => Date.no
   };
 
   // Returns "sent", "queued" or "stale".
-  function send(event, payload, { isCurrent, onSent, id } = {}) {
-    const item = { event, payload, isCurrent, onSent, id, at: now() };
+  // `ttlMs` is how long it may wait in the queue; `many` keeps every one (chat).
+  function send(event, payload, { isCurrent, onSent, id, ttlMs, many } = {}) {
+    const item = { event, payload, isCurrent, onSent, id, ttlMs, many, at: now() };
     if (isOpen()) return deliver(item) ? "sent" : "stale";
-    if (event === "ice-candidate") {
+    if (isMany(item)) {
       queue.push(item);
-      const candidates = queue.filter((q) => q.event === event);
-      if (candidates.length > MAX_QUEUED_CANDIDATES) queue.splice(queue.indexOf(candidates[0]), 1);
+      const same = queue.filter((q) => q.event === event);
+      if (same.length > MAX_QUEUED_CANDIDATES) queue.splice(queue.indexOf(same[0]), 1);
       return "queued";
     }
     // One of each other kind: the newest wins. The same offer sent again keeps
@@ -99,7 +126,7 @@ export function createSignalingGate({ emit, currentSocketId, now = () => Date.no
     const waiting = queue;
     queue = [];
     for (const item of waiting) {
-      if (now() - item.at <= SIGNAL_TTL_MS) deliver(item);
+      if (now() - item.at <= (item.ttlMs ?? SIGNAL_TTL_MS)) deliver(item);
     }
     return true;
   }
@@ -123,7 +150,7 @@ export function createSignalingGate({ emit, currentSocketId, now = () => Date.no
     const again = sent
       .filter((s) => s.sentAt >= since)
       .map((s) => ({ ...s.item, at: now() }))
-      .filter((item) => item.event === "ice-candidate" || !queue.some((q) => q.event === item.event));
+      .filter((item) => isMany(item) || !queue.some((q) => q.event === item.event));
     sent = sent.filter((s) => s.sentAt < since);
     queue = [...again, ...queue];
     return again.length;

@@ -467,7 +467,7 @@ test.describe("direct call — extra coverage", () => {
       await expect(
         guest1.page.locator(".hc-vc__gate p"),
         "the tab that lost its seat should show why",
-      ).toContainText("This call is now open in another browser or device.", { timeout: 10_000 });
+      ).toContainText("This call continued on another device.", { timeout: 10_000 });
     } finally {
       await writeLogs("e3-frozen-tab-takeover", host, guest1, ...(guest2 ? [guest2] : []));
       await host.context.close();
