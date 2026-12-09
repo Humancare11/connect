@@ -13,6 +13,7 @@ const { signAccessToken, ACCESS_TOKEN_MS, REFRESH_TOKEN_MS } = require("../../mi
 const { revokeSession } = require("../../utils/tokenRevocation");
 const { fail } = require("./errors");
 const { getConfig, assertPartnerOpen } = require("./partnerConfig");
+const { assertEligible } = require("./eligibilityService");
 
 const INTERNAL_EMAIL_DOMAIN = "wl.humancareconnect.invalid";
 const REFRESH_REUSE_GRACE_MS = 10 * 1000;
@@ -90,6 +91,9 @@ function newRefreshToken() {
   return crypto.randomBytes(32).toString("base64url");
 }
 
+// The `wl` claim marks this as a white label session (see middleware/blockWhiteLabelSessions.js). Set here and only here.
+const whiteLabelAccessToken = (user, sessionId) => signAccessToken(user, sessionId, { wl: true });
+
 const tokenPayload = ({ accessToken, refreshToken }) => ({
   accessToken,
   refreshToken,
@@ -110,13 +114,33 @@ async function startSession({ partner, claims, sentFields = [] }) {
     refreshHash: sha256(refreshToken),
     expiresAt,
   });
-  return { user, tokens: tokenPayload({ accessToken: signAccessToken(user, session._id), refreshToken }) };
+  return { user, tokens: tokenPayload({ accessToken: whiteLabelAccessToken(user, session._id), refreshToken }) };
+}
+
+// The policy can end while a session is open. Checked on every refresh, i.e. at least every 15 minutes:
+//   - the validity date the partner sent has passed: ended, the session is revoked;
+//   - verifyUrl partners: asked again once the 10 minute cached answer has expired; "inactive" ends the session, while
+//     "could not ask" (partner down) answers 503 and leaves the session and its refresh token untouched.
+async function assertPolicyStillActive({ user, partner, config }, { now, post }, record) {
+  const wl = user.whiteLabel || {};
+  try {
+    if (wl.policyValidTo && new Date(now).toISOString().slice(0, 10) > wl.policyValidTo) throw fail("policy_inactive", 403);
+    if (config.eligibility.mode === "verifyUrl") {
+      await assertEligible({ partner, config, claims: { externalId: user.externalId, policy: { number: wl.policyNumber || "" } } }, { now, post });
+    }
+  } catch (err) {
+    if (err.code === "policy_inactive") {
+      await revokeSession(record.session, "white_label_policy_inactive");
+      await WhiteLabelSession.deleteOne({ _id: record._id });
+    }
+    throw err;
+  }
 }
 
 // Rotates the refresh token and issues a new access token. The session keeps its original end time.
 // Throws refresh_invalid (unknown, expired, revoked, or the partner/user is no longer allowed), or refresh_in_progress
 // when the previous token is presented again within a few seconds (a retry or two tabs), without revoking anything.
-async function refreshSession(refreshToken) {
+async function refreshSession(refreshToken, { now = Date.now(), post } = {}) {
   if (typeof refreshToken !== "string" || refreshToken.length < 20 || refreshToken.length > 200) throw fail("refresh_invalid", 401);
   const hash = sha256(refreshToken);
 
@@ -142,11 +166,13 @@ async function refreshSession(refreshToken) {
   if (!session || session.revokedAt || session.expiresAt <= new Date() || !user || user.accountDisabled) {
     throw fail("refresh_invalid", 401);
   }
+  let config;
   try {
-    assertPartnerOpen(partner);
+    config = assertPartnerOpen(partner);
   } catch {
     throw fail("refresh_invalid", 401);
   }
+  await assertPolicyStillActive({ user, partner, config }, { now, post }, current);
 
   const next = newRefreshToken();
   // Conditional on the hash still being current, so two simultaneous refreshes cannot both succeed.
@@ -156,7 +182,7 @@ async function refreshSession(refreshToken) {
   );
   if (!rotated) throw fail("refresh_in_progress", 409);
 
-  return { user, partner, tokens: tokenPayload({ accessToken: signAccessToken(user, session._id), refreshToken: next }) };
+  return { user, partner, tokens: tokenPayload({ accessToken: whiteLabelAccessToken(user, session._id), refreshToken: next }) };
 }
 
 // Ends the session (the page's "close"/sign-out). Idempotent: an unknown or already-ended token is fine.

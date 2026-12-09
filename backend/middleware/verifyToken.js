@@ -66,9 +66,11 @@ function identityId(user) {
   return String(user._id || user.id);
 }
 
-function signAccessToken(user, sessionId) {
+// `extraClaims` (e.g. { wl: true } for a white label session, see middleware/blockWhiteLabelSessions.js) can add
+// claims but never override the core ones.
+function signAccessToken(user, sessionId, extraClaims = {}) {
   return jwt.sign(
-    { id: identityId(user), email: user.email, role: user.role, sid: String(sessionId) },
+    { ...extraClaims, id: identityId(user), email: user.email, role: user.role, sid: String(sessionId) },
     process.env.JWT_SECRET,
     { expiresIn: Math.floor(ACCESS_TOKEN_MS / 1000) }
   );

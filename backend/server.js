@@ -373,6 +373,8 @@ app.post("/api/razorpay/webhook", express.raw({ type: "*/*", limit: "1mb" }), re
 app.use("/api/admin/email-marketing", express.json({ limit: "3mb" }));
 app.use(express.json());
 app.use(require("cookie-parser")());
+// White label sessions may not reach the account and payment endpoints of the normal app (see the file for the list).
+app.use("/api", require("./middleware/blockWhiteLabelSessions").blockWhiteLabelSessions);
 
 // Every response carries an X-Request-Id so a user-reported error (or a
 // support ticket quoting the header) can be traced back to the matching

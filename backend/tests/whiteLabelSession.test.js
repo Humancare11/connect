@@ -313,6 +313,17 @@ describe("policy check by the partner's server (verifyUrl mode)", () => {
     for (const ip of ["8.8.8.8", "1.1.1.1", "2606:4700:4700::1111"]) assert.equal(isPublicAddress(ip), true, ip);
     assert.equal(isPublicAddress("not-an-ip"), false);
   });
+
+  test("NAT64 (64:ff9b::/96) and every spelling of a mapped private IPv4 are blocked", () => {
+    for (const ip of [
+      "64:ff9b::7f00:1", "64:ff9b::127.0.0.1", "64:ff9b::a00:1", "64:ff9b::10.0.0.1", "64:ff9b::c0a8:1", "64:ff9b::a9fe:a9fe",
+      "64:ff9b::808:808", // even a public IPv4 behind NAT64: the whole /96 is refused
+      "64:ff9b:0:0:0:0:7f00:1", "64:FF9B::7F00:1", "64:ff9b:1::1",
+      "::ffff:7f00:1", "::ffff:a00:1", "0:0:0:0:0:ffff:7f00:1", "::127.0.0.1", "::10.0.0.1",
+    ]) assert.equal(isPublicAddress(ip), false, ip);
+    for (const ip of ["::ffff:808:808", "::ffff:8.8.8.8", "2001:4860:4860::8888"]) assert.equal(isPublicAddress(ip), true, ip);
+    assert.equal(isPublicAddress("64:ff9a::1"), true, "just outside the range");
+  });
 });
 
 describe("rate limits", () => {
@@ -323,5 +334,65 @@ describe("rate limits", () => {
     assert.equal(last.status, 429);
     const other = await kit.call(env.base, "POST", "/api/white-label/session", { body: { token: "x" }, ip: "203.0.113.78" });
     assert.equal(other.status, 401, "another address is not affected");
+  });
+});
+
+describe("the policy is checked again when a session refreshes", () => {
+  const { refreshSession } = require("../services/whiteLabel/sessionService");
+  // Signs in under "trust the token", then (optionally) switches the partner to verifyUrl, as if it changed while the customer was inside.
+  const startSession = async ({ verifyUrl = false } = {}) => {
+    const { partner, key } = await kit.makePartner();
+    const res = await open(partner, key);
+    if (verifyUrl) {
+      await Partner.updateOne({ _id: partner._id }, { "whiteLabel.eligibility": { mode: "verifyUrl", verifyUrl: "https://partner.example.com/verify", timeoutMs: 3000, cacheSeconds: 600 } });
+    }
+    return { partnerDoc: partner, ...res.body };
+  };
+  const refresh = (refreshToken) => kit.call(env.base, "POST", "/api/white-label/session/refresh", { body: { refreshToken } });
+
+  test("a policy whose end date has passed ends the session at the next refresh", async () => {
+    const s = await startSession();
+    await User.updateOne({ _id: s.user.id }, { "whiteLabel.policyValidTo": "2020-01-01" });
+    const res = await refresh(s.refreshToken);
+    assert.equal(res.status, 403);
+    assert.equal(res.body.code, "policy_inactive");
+    assert.equal(await WhiteLabelSession.countDocuments({ user: s.user.id }), 0);
+    assert.equal((await kit.call(env.base, "GET", "/api/white-label/me", { token: s.accessToken })).status, 401, "the access token died with the session");
+    assert.equal((await refresh(s.refreshToken)).status, 401);
+  });
+
+  test("today is still inside the policy; a future end date is fine", async () => {
+    const s = await startSession();
+    await User.updateOne({ _id: s.user.id }, { "whiteLabel.policyValidTo": new Date().toISOString().slice(0, 10) });
+    assert.equal((await refresh(s.refreshToken)).status, 200);
+  });
+
+  test("verifyUrl partner: a cached answer is used; once expired and the partner says inactive the session ends", async () => {
+    const s = await startSession({ verifyUrl: true });
+    const user = await User.findById(s.user.id);
+    const record = await WhiteLabelSession.findOne({ user: user._id });
+    // Seed: a good answer (cached for 10 minutes) so the session could start; then ask again after the cache expired.
+    clearEligibilityCache();
+    let asked = 0;
+    const post = (answer) => async () => { asked += 1; return { status: 200, body: JSON.stringify(answer) }; };
+    const t0 = Date.now();
+
+    const first = await refreshSession(s.refreshToken, { now: t0, post: post({ active: true }) });
+    assert.equal(asked, 1);
+    const second = await refreshSession(first.tokens.refreshToken, { now: t0 + 5 * 60_000, post: post({ active: false }) });
+    assert.equal(asked, 1, "within 10 minutes the cached answer is used, the partner is not asked");
+    await assert.rejects(refreshSession(second.tokens.refreshToken, { now: t0 + 11 * 60_000, post: post({ active: false }) }), { code: "policy_inactive" });
+    assert.equal(asked, 2);
+    assert.equal(await WhiteLabelSession.countDocuments({ _id: record._id }), 0, "session removed");
+  });
+
+  test("verifyUrl partner down: 503, the session and its refresh token are kept", async () => {
+    const s = await startSession({ verifyUrl: true });
+    clearEligibilityCache();
+    const down = async () => { throw new Error("timeout"); };
+    await assert.rejects(refreshSession(s.refreshToken, { post: down }), { code: "policy_unverified" });
+    // Nothing was rotated or revoked: the same refresh token still works once the partner is back.
+    const back = await refreshSession(s.refreshToken, { post: async () => ({ status: 200, body: '{"active":true}' }) });
+    assert.ok(back.tokens.accessToken);
   });
 });

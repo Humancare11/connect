@@ -24,7 +24,7 @@ function newKeyPair() {
   return { privateKey, publicPem: pem, kid: parsePublicKey(pem).kid };
 }
 
-async function start() {
+async function start({ mount } = {}) {
   const mongod = await MongoMemoryServer.create();
   await mongoose.connect(mongod.getUri());
   await Promise.all([User.init(), Partner.init(), require("../../models/WhiteLabelTokenUse").init(), require("../../models/WhiteLabelSession").init()]);
@@ -32,6 +32,9 @@ async function start() {
   app.set("trust proxy", true); // each test call can present its own client address, so the per-address limits do not interfere
   app.use(express.json());
   app.use(cookieParser());
+  // Same order as server.js: the white label session guard first, then the routers.
+  app.use("/api", require("../../middleware/blockWhiteLabelSessions").blockWhiteLabelSessions);
+  if (mount) mount(app);
   app.use("/api/white-label", require("../../routes/whiteLabel"));
   app.use("/api/superadmin/white-label", require("../../routes/superadminWhiteLabel"));
   const server = http.createServer(app);
