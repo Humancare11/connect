@@ -157,3 +157,24 @@
   .de-topright{gap:8px}
   .de-top{padding:0 12px;gap:8px}
 }
+
+/* List your clinic (docs/design/clinic-listings/doctor-form.html) */
+.de-root .de-clinic .de-clinic-h{margin:24px 0 14px;font-size:16px;font-weight:800;color:#14264b}
+.de-clinic-note{display:flex;gap:10px;align-items:flex-start;font-size:13px;color:#1f4d36;margin:4px 0 6px}
+.de-clinic-note svg{flex-shrink:0;margin-top:1px;color:#087a41}
+.de-clinic-editing{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;font-size:13px;margin-top:12px}
+.de-root .de-clinic-editing .de-link{padding:0;font-size:13px;font-weight:700}
+.de-root .de-chipbox{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-height:48px;padding:7px 10px;cursor:text}
+.de-root .de-chipbox:focus-within{outline:2px solid #1546b5;outline-offset:1px}
+.de-root .de-chipbox-error{border-color:#bd2539}
+.de-root .de-chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;border-radius:30px;padding:5px 6px 5px 10px;background:#edf3ff;color:#1546b5}
+.de-root .de-chip button{display:grid;place-items:center;width:22px;height:22px;min-height:0;border:0;border-radius:50%;background:none;color:#1546b5;font-size:15px;line-height:1;padding:0;margin:0;cursor:pointer;box-shadow:none}
+.de-root .de-chip button:hover{background:#dbe7ff}
+.de-root .de-chip button:focus-visible{outline:2px solid #1546b5;outline-offset:1px}
+.de-root .de-chipbox input{flex:1 1 200px;min-width:0;border:0;outline:0;background:none;padding:4px 2px;margin:0;font-size:14px;color:#253e67;min-height:0;box-shadow:none}
+.de-phone-row{display:flex;gap:8px}
+.de-root .de-phone-row .de-phone-code{width:118px;flex-shrink:0}
+.de-root .de-phone-row input{flex:1;min-width:0}
+.de-root .de-textarea{min-height:90px;resize:vertical;line-height:1.45}
+.de-root .de-link-strong{padding:0;font-size:13px;font-weight:700}
+.de-root .de-control[aria-invalid="true"]{border-color:#bd2539}

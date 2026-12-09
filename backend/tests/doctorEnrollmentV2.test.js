@@ -397,26 +397,27 @@ describe("doctor onboarding v2 (real routes, in-memory MongoDB)", () => {
 
   test("clinic listing checks phone, contact person and angle brackets", async () => {
     const d = await newDoctor();
+    // The structured form (clinic listing redesign): the same checks, field names of the new form.
     const res = await call("POST", "/api/doctor/clinic-listing", { token: d.token, body: {
-      clinicName: "<script>", contactPerson: "@@@###", email: "a@clinic.example", phone: "hello!!", country: "India",
-      city: "Chennai", address: "1 <b> Road", services: "GP",
+      clinicName: "<script>", clinicType: "General clinic", contactPerson: "@@@###", email: "a@clinic.example", phoneCode: "+91", phone: "hello!!",
+      countryIso: "IN", state: "TN", city: "Chennai", zip: "600001", street: "1 <b> Road", serviceList: ["GP"],
     } });
     assert.equal(res.status, 400);
-    assert.deepEqual(Object.keys(res.body.errors).sort(), ["address", "clinicName", "contactPerson", "phone"]);
+    assert.deepEqual(Object.keys(res.body.errors).sort(), ["clinicName", "contactPerson", "phone", "street"]);
     assert.equal(await ClinicListing.countDocuments(), 0);
   });
 
   test("clinic listing: validation, submit, and only the own latest one is returned", async () => {
     const d = await newDoctor();
     const clinic = {
-      clinicName: "City Clinic", contactPerson: "Sam", email: "front@clinic.example", phone: "+91 44 2345 6789", country: "India",
-      city: "Chennai", address: "1 Main Road", services: "GP, ENT",
+      clinicName: "City Clinic", clinicType: "General clinic", contactPerson: "Sam", email: "front@clinic.example", phoneCode: "+91", phone: "9840012345",
+      countryIso: "IN", state: "TN", city: "Chennai", zip: "600001", street: "1 Main Road", serviceList: ["GP", "ENT"],
     };
     const post = (body) => call("POST", "/api/doctor/clinic-listing", { token: d.token, body });
 
     const empty = await post({ email: "empty@clinic.example" });
     assert.equal(empty.status, 400);
-    assert.ok(empty.body.errors.clinicName && empty.body.errors.services);
+    assert.ok(empty.body.errors.clinicName && empty.body.errors.serviceList);
     assert.equal((await post({ ...clinic, email: "nope" })).status, 400);
     assert.equal((await post({ ...clinic, email: "a@clinic.example", website: "javascript:alert(1)" })).status, 400);
 
@@ -435,11 +436,11 @@ describe("doctor onboarding v2 (real routes, in-memory MongoDB)", () => {
 });
 
 test("clinic listing field limits and types", () => {
-  const long = validateClinicListing({ clinicName: "x".repeat(201), services: "y".repeat(2000), address: "z".repeat(2001), city: { $ne: "" } });
+  const long = validateClinicListing({ clinicName: "x".repeat(101), serviceList: ["y".repeat(61)], street: "z".repeat(201), countryIso: "IN", city: { $ne: "" } });
   assert.ok(long.errors.clinicName);
-  assert.ok(long.errors.address);
+  assert.ok(long.errors.street);
   assert.ok(long.errors.city);
-  assert.equal(long.errors.services, undefined);
+  assert.ok(long.errors.serviceList);
 });
 
 test("support tickets accept the onboarding category", () => {

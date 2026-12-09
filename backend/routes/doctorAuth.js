@@ -5,8 +5,9 @@ const bcrypt = require("bcryptjs");
 const Doctor = require("../models/Doctor");
 const Enrollment = require("../models/Enrollment");
 const Session = require("../models/Session");
+const mongoose = require("mongoose");
 const ClinicListing = require("../models/ClinicListing");
-const { validateClinicListing } = require("../utils/clinicListing");
+const { validateClinicListing, clinicNameKey, CLINIC_MESSAGES } = require("../utils/clinicListing");
 const {
     STEP_NAMES,
     STEP_LABELS_V2,
@@ -1186,26 +1187,85 @@ router.get("/profile/:doctorId", async (req, res) => {
 });
 
 // ── Clinic listing ("List your clinic") ──────────────────────────────────────
+// One listing per clinic per doctor: a second listing with the same clinic name (any case or spacing)
+// is refused with 409 and the id of the existing one, which the doctor can edit instead.
+// What the doctor may see of a listing: never the admin's internal note.
+const DOCTOR_LISTING_FIELDS = "-internalNote -statusUpdatedBy -clinicNameKey";
+
+async function ownDuplicateListing(doctorId, key, exceptId) {
+    const notThis = exceptId ? { _id: { $ne: exceptId } } : {};
+    const keyed = await ClinicListing.findOne({ submittedByDoctorId: doctorId, clinicNameKey: key, ...notThis }).select("_id").lean();
+    if (keyed) return keyed._id;
+    // Older listings were saved without the key.
+    const older = await ClinicListing.find({ submittedByDoctorId: doctorId, clinicNameKey: { $exists: false }, ...notThis }).select("clinicName").lean();
+    return older.find((l) => clinicNameKey(l.clinicName) === key)?._id || null;
+}
+const duplicateReply = (res, existingId) =>
+    res.status(409).json({ message: CLINIC_MESSAGES.duplicate, code: "DUPLICATE_CLINIC", existingId: String(existingId) });
+const invalidReply = (res, errors) =>
+    res.status(400).json({ message: "Please correct the highlighted fields.", errors });
+
 router.post("/clinic-listing", verifyDoctorToken, contactLimiter, async (req, res) => {
     try {
         const { data, errors } = validateClinicListing(req.body);
-        if (Object.keys(errors).length) {
-            return res.status(400).json({ message: Object.values(errors)[0], errors });
-        }
-        const listing = await ClinicListing.create({ ...data, submittedByDoctorId: req.user.id });
+        if (Object.keys(errors).length) return invalidReply(res, errors);
+        const existing = await ownDuplicateListing(req.user.id, data.clinicNameKey);
+        if (existing) return duplicateReply(res, existing);
+        const created = await ClinicListing.create({ ...data, submittedByDoctorId: req.user.id });
+        const listing = await ClinicListing.findById(created._id).select(DOCTOR_LISTING_FIELDS).lean();
         return res.status(201).json({ message: "Clinic listing submitted.", listing });
     } catch (err) {
+        // Two submits at the same moment: the unique index lets only one through.
+        if (err?.code === 11000) {
+            const existing = await ownDuplicateListing(req.user.id, clinicNameKey(req.body?.clinicName)).catch(() => null);
+            return duplicateReply(res, existing || "");
+        }
         console.error("createClinicListing error:", err);
         return res.status(500).json({ message: "Server error." });
     }
 });
 
+// The doctor's latest listing (the form opens it for editing).
 router.get("/clinic-listing", verifyDoctorToken, async (req, res) => {
     try {
-        const listing = await ClinicListing.findOne({ submittedByDoctorId: req.user.id }).sort({ createdAt: -1 }).lean();
+        const listing = await ClinicListing.findOne({ submittedByDoctorId: req.user.id }).sort({ createdAt: -1 }).select(DOCTOR_LISTING_FIELDS).lean();
         return res.json({ listing });
     } catch (err) {
         console.error("getClinicListing error:", err);
+        return res.status(500).json({ message: "Server error." });
+    }
+});
+
+// One of the doctor's own listings. Someone else's answers 404, like a missing one.
+router.get("/clinic-listing/:id", verifyDoctorToken, async (req, res) => {
+    try {
+        if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: "Listing not found." });
+        const listing = await ClinicListing.findOne({ _id: req.params.id, submittedByDoctorId: req.user.id }).select(DOCTOR_LISTING_FIELDS).lean();
+        if (!listing) return res.status(404).json({ message: "Listing not found." });
+        return res.json({ listing });
+    } catch (err) {
+        console.error("getClinicListingById error:", err);
+        return res.status(500).json({ message: "Server error." });
+    }
+});
+
+// Edit one of the doctor's own listings. The admin status and note are kept.
+router.put("/clinic-listing/:id", verifyDoctorToken, contactLimiter, async (req, res) => {
+    try {
+        if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: "Listing not found." });
+        const listing = await ClinicListing.findOne({ _id: req.params.id, submittedByDoctorId: req.user.id });
+        if (!listing) return res.status(404).json({ message: "Listing not found." });
+        const { data, errors } = validateClinicListing(req.body);
+        if (Object.keys(errors).length) return invalidReply(res, errors);
+        const existing = await ownDuplicateListing(req.user.id, data.clinicNameKey, listing._id);
+        if (existing) return duplicateReply(res, existing);
+        listing.set({ ...data, doctorUpdatedAt: new Date() });
+        await listing.save();
+        const saved = await ClinicListing.findById(listing._id).select(DOCTOR_LISTING_FIELDS).lean();
+        return res.json({ message: "Clinic listing updated.", listing: saved });
+    } catch (err) {
+        if (err?.code === 11000) return duplicateReply(res, "");
+        console.error("updateClinicListing error:", err);
         return res.status(500).json({ message: "Server error." });
     }
 });
