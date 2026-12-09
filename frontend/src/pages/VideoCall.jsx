@@ -6278,7 +6278,7 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
       }
       setUploadingFile(true);
       try {
-        const uploaded = await uploadFileDirectToS3(file, isWhiteLabel ? { authRole: "whitelabel" } : undefined);
+        const uploaded = await uploadFileDirectToS3(file, isWhiteLabel ? { authRole: "whitelabel", appointmentId } : undefined);
         socket.emit("appointment-message", {
           appointmentId,
           senderId: currentUser.id,

@@ -166,6 +166,16 @@ describe("session tokens", () => {
     assert.equal(res.body.code, "not_white_label");
   });
 
+  test("a white label account's token without the white label claim is refused (Phase 6)", async () => {
+    const s = await start();
+    const user = await User.findById(s.user.id);
+    const session = await Session.create({ userId: String(user._id), role: "user", expiresAt: new Date(Date.now() + 3600e3) });
+    const { signAccessToken } = require("../middleware/verifyToken");
+    const res = await kit.call(env.base, "GET", "/api/white-label/me", { token: signAccessToken(user, session._id) });
+    assert.equal(res.status, 403);
+    assert.equal(res.body.code, "not_white_label");
+  });
+
   test("refresh rotates: a new pair works, the old refresh token does not", async () => {
     const s = await start();
     const r1 = await kit.call(env.base, "POST", "/api/white-label/session/refresh", { body: { refreshToken: s.refreshToken } });

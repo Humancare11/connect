@@ -203,7 +203,7 @@ export default function WhiteLabelBook({ base }) {
     try {
       const medicalReports = [];
       for (const file of form.files) {
-        medicalReports.push(await uploadFileDirectToS3(file, { authRole: "whitelabel" }));
+        medicalReports.push(await uploadFileDirectToS3(file, { authRole: "whitelabel", purpose: "wl-booking-report" }));
       }
       const data = await createBooking({
         reason: form.reason.trim(),

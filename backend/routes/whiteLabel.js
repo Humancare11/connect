@@ -24,11 +24,15 @@ const WhiteLabelSession = require("../models/WhiteLabelSession");
 const mongoose = require("mongoose");
 const Appointment = require("../models/Appointment");
 const ChatMessage = require("../models/ChatMessage");
+const Doctor = require("../models/Doctor");
 const { createS3PresignedGetUrl, DEFAULT_EXPIRY_SECONDS } = require("../utils/s3PresignedUrl");
-const { keyFromStoredValue } = require("../utils/uploadStorage");
+const uploadStorage = require("../utils/uploadStorage");
+const { keyFromStoredValue } = uploadStorage;
 const { verifyUserToken } = require("../middleware/verifyToken");
 const { whiteLabelOnly } = require("../middleware/whiteLabelAuth");
-const { whiteLabelSessionLimiter, whiteLabelRefreshLimiter, whiteLabelPublicLimiter, whiteLabelBookingLimiter } = require("../middleware/rateLimiters");
+const {
+  whiteLabelSessionLimiter, whiteLabelRefreshLimiter, whiteLabelPublicLimiter, whiteLabelBookingLimiter, whiteLabelReadLimiter, whiteLabelFileLinkLimiter,
+} = require("../middleware/rateLimiters");
 const WhiteLabelNotification = require("../models/WhiteLabelNotification");
 const booking = require("../services/whiteLabel/bookingService");
 const { syncBooking } = require("../services/whiteLabel/bookingSync");
@@ -111,6 +115,7 @@ router.get(
   "/me",
   verifyUserToken,
   whiteLabelOnly,
+  whiteLabelReadLimiter,
   wrap(async (req, res) => {
     const { user, partner } = req.whiteLabel;
     const record = await WhiteLabelSession.findOne({ session: req.user.sid, user: user._id }).select("sentFields").lean();
@@ -129,6 +134,7 @@ router.get(
   "/appointments/upcoming",
   verifyUserToken,
   whiteLabelOnly,
+  whiteLabelReadLimiter,
   wrap(async (req, res) => {
     const items = await Appointment.find({ patientId: req.whiteLabel.user._id, status: { $in: ["upcoming", "pending", "requested", "assigned", "confirmed"] } })
       .select("doctorId specialty category condition problem consultationType visit date time status appointmentDateTimeUtc createdAt")
@@ -142,7 +148,7 @@ router.get(
 
 // ── Booking ──────────────────────────────────────────────────────────────────
 
-const signedIn = [verifyUserToken, whiteLabelOnly];
+const signedIn = [verifyUserToken, whiteLabelOnly, whiteLabelReadLimiter];
 const CARD_FIELDS = "doctorId specialty category condition problem consultationType visit date time status appointmentDateTimeUtc patientTimezone bookedAt createdAt";
 // Only this patient's covered bookings with this partner.
 const ownBookings = (req) => ({
@@ -250,11 +256,15 @@ const MAX_FILE_APPOINTMENTS = 200;
 async function ownFiles(req, appointmentFilter = {}) {
   const appointments = await Appointment.find({ ...ownBookings(req), ...appointmentFilter })
     .select("_id date time appointmentDateTimeUtc patientTimezone medicalReports doctorId createdAt")
-    .populate("doctorId", "name")
     .sort({ createdAt: -1 })
     .limit(MAX_FILE_APPOINTMENTS)
     .lean();
   const ids = appointments.map((a) => a._id);
+  // Doctor names looked up apart, so the raw doctor id (used for the uploader check) is kept even if a name is missing.
+  const doctorIds = [...new Set(appointments.map((a) => a.doctorId && String(a.doctorId)).filter(Boolean))];
+  const doctorNames = new Map(
+    doctorIds.length ? (await Doctor.find({ _id: { $in: doctorIds } }).select("name").lean()).map((d) => [String(d._id), d.name || ""]) : []
+  );
   const messages = ids.length
     ? await ChatMessage.find({ appointmentId: { $in: ids }, fileUrl: { $nin: ["", null] } })
         .select("appointmentId senderRole fileUrl fileName fileType createdAt")
@@ -266,7 +276,7 @@ async function ownFiles(req, appointmentFilter = {}) {
     appointmentId: String(a._id),
     appointmentDate: a.date || "",
     appointmentTime: a.time || "",
-    doctorName: a.doctorId?.name || "",
+    doctorName: a.doctorId ? doctorNames.get(String(a.doctorId)) || "" : "",
   });
   const files = [];
   for (const a of appointments) {
@@ -278,7 +288,9 @@ async function ownFiles(req, appointmentFilter = {}) {
   for (const m of messages) {
     const a = byId.get(String(m.appointmentId));
     const key = keyFromStoredValue(m.fileUrl);
-    if (a && key) files.push({ key, name: m.fileName || "File", type: m.fileType || "", source: "call", from: m.senderRole === "doctor" ? "doctor" : "you", at: m.createdAt, ...about(a) });
+    // Who may have uploaded it: the patient or this appointment's doctor (checked against the storage before a link).
+    const uploaders = [String(req.whiteLabel.user._id), a?.doctorId ? String(a.doctorId) : ""].filter(Boolean);
+    if (a && key) files.push({ key, uploaders, name: m.fileName || "File", type: m.fileType || "", source: "call", from: m.senderRole === "doctor" ? "doctor" : "you", at: m.createdAt, ...about(a) });
   }
   return files;
 }
@@ -289,19 +301,33 @@ router.get(
   wrap(async (req, res) => {
     const files = await ownFiles(req);
     // The storage key is the file's handle for the link route below; it is only ever checked against this patient's own files.
-    return res.json({ items: files.map(({ key, ...f }) => ({ ...f, id: Buffer.from(key).toString("base64url") })) });
+    return res.json({ items: files.map(({ key, uploaders, ...f }) => ({ ...f, id: Buffer.from(key).toString("base64url") })) });
   })
 );
 
 router.get(
   "/documents/uploads/:appointmentId/:fileId/url",
   ...signedIn,
+  whiteLabelFileLinkLimiter,
   wrap(async (req, res) => {
     const { appointmentId, fileId } = req.params;
     if (!mongoose.isValidObjectId(appointmentId) || !/^[A-Za-z0-9_-]{1,700}$/.test(fileId)) return res.status(404).json({ msg: "File not found." });
     const key = Buffer.from(fileId, "base64url").toString("utf8");
     const files = await ownFiles(req, { _id: appointmentId });
-    if (!files.some((f) => f.key === key)) return res.status(404).json({ msg: "File not found." });
+    const file = files.find((f) => f.key === key);
+    if (!file) return res.status(404).json({ msg: "File not found." });
+    // A call message names its file itself, so a call file is signed only when the storage says the patient or this
+    // appointment's doctor uploaded it (a message cannot point the patient at someone else's file). Booking reports were
+    // checked the same way when the booking was made (utils/bookingReports.js).
+    if (file.source === "call") {
+      let head;
+      try {
+        head = await uploadStorage.headUploadByKey(key);
+      } catch {
+        return res.status(503).json({ msg: "The file store did not answer. Please try again." });
+      }
+      if (!head || !file.uploaders.includes(String(head.uploadedBy || ""))) return res.status(404).json({ msg: "File not found." });
+    }
     const signed = await createS3PresignedGetUrl(key, { expiresIn: DEFAULT_EXPIRY_SECONDS });
     return res.json({ url: signed.url, expiresAt: signed.expiresAt });
   })

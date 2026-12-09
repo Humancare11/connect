@@ -11,6 +11,7 @@ const { createS3PresignedPutUrl, DEFAULT_EXPIRY_SECONDS } = require("../utils/s3
 const User = require("../models/User");
 const Doctor = require("../models/Doctor");
 const Enrollment = require("../models/Enrollment");
+const Appointment = require("../models/Appointment");
 const { getS3ObjectUrl } = require("../config/s3");
 const { assertReportsBookable, BookingReportError } = require("../utils/bookingReports");
 const { uploadToken } = require("../utils/doctorDocuments");
@@ -54,6 +55,22 @@ function assertPurpose(purpose, originalName, size) {
     throw new Error(rule.message);
   }
 }
+
+// A white label session (signed `wl` claim) may upload only (a) a report for the booking it is about to send
+// (purpose "wl-booking-report"; the booking checks again that this patient uploaded it, utils/bookingReports.js), or
+// (b) a file for the call chat of its own confirmed appointment (appointmentId). Anything else is refused.
+const WL_BOOKING_PURPOSE = "wl-booking-report";
+class UploadScopeError extends Error {}
+async function assertWhiteLabelUploadScope(req) {
+  if (req.user?.wl !== true) return;
+  if (req.body?.purpose === WL_BOOKING_PURPOSE) return;
+  const appointmentId = String(req.body?.appointmentId || "");
+  const own = mongoose.isValidObjectId(appointmentId)
+    ? await Appointment.exists({ _id: appointmentId, patientId: req.user.id, status: "confirmed" })
+    : null;
+  if (!own) throw new UploadScopeError("Uploads here are only for your own booking or consultation.");
+}
+const scopeRefusal = (res, err) => res.status(403).json({ code: "upload_not_allowed", msg: err.message });
 
 // A doctor gets proof that this key was issued to them (see utils/doctorDocuments.js).
 const tokenFor = (req, key) => (req.user?.role === "doctor" ? { uploadToken: uploadToken(req.user.id, key) } : {});
@@ -229,6 +246,7 @@ router.post("/presign", verifyToken, presignLimiter, async (req, res) => {
 
     validateUploadMetadata({ originalName, contentType, size });
     assertPurpose(req.body.purpose, originalName, size);
+    await assertWhiteLabelUploadScope(req);
 
     const filename = generateStoredFilename(originalName);
     const folderKey = await resolveUploadFolder(req);
@@ -264,6 +282,7 @@ router.post("/presign", verifyToken, presignLimiter, async (req, res) => {
       },
     });
   } catch (err) {
+    if (err instanceof UploadScopeError) return scopeRefusal(res, err);
     console.error("upload presign error:", err);
     const status = /not allowed|too large|Executable|content type/i.test(err.message) ? 400 : 500;
     return res.status(status).json({ msg: status === 400 ? err.message : "Could not prepare direct upload." });
@@ -294,6 +313,7 @@ router.post("/", verifyToken, uploadLimiter, upload.single("file"), async (req, 
     const verifiedMime = await validateUploadedFile(req.file);
     req.file.mimetype = verifiedMime;
     assertPurpose(req.body.purpose, req.file.originalname, req.file.size);
+    await assertWhiteLabelUploadScope(req);
     req.file.filename = generateStoredFilename(req.file.originalname);
     const folderKey = await resolveUploadFolder(req);
     const uploaded = await storeUploadInS3(req.file, { userId: req.user.id, role: req.user.role, folderKey });
@@ -306,6 +326,7 @@ router.post("/", verifyToken, uploadLimiter, upload.single("file"), async (req, 
       ...tokenFor(req, uploaded.key),
     });
   } catch (err) {
+    if (err instanceof UploadScopeError) return scopeRefusal(res, err);
     console.error("upload validation/storage error:", err);
     const status = /not allowed|Executable|does not match|plain text/i.test(err.message) ? 400 : 500;
     return res.status(status).json({ msg: status === 400 ? err.message : "File could not be stored for shared access." });

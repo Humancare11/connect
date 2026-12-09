@@ -16,6 +16,8 @@ const whiteLabelSessionStore = new Map();
 const whiteLabelRefreshStore = new Map();
 const whiteLabelPublicStore = new Map();
 const whiteLabelBookingStore = new Map();
+const whiteLabelReadStore = new Map();
+const whiteLabelFileLinkStore = new Map();
 
 function getEntry(store, key) {
   return store.get(key) || { count: 0, firstAttemptAt: Date.now() };
@@ -128,6 +130,22 @@ const whiteLabelBookingLimiter = buildUserLimiter({
   windowMs: 60 * 60 * 1000,
   max:      10,
   message:  "Too many booking requests. Please wait {min} minutes and try again.",
+});
+
+// Every signed-in white label call, per patient: generous for a person, a ceiling for a script.
+const whiteLabelReadLimiter = buildUserLimiter({
+  store:    whiteLabelReadStore,
+  windowMs: 60 * 1000,
+  max:      300,
+  message:  "Too many requests. Please wait a moment and try again.",
+});
+
+// Signed file links, per patient: each one is a short-lived URL to a stored file.
+const whiteLabelFileLinkLimiter = buildUserLimiter({
+  store:    whiteLabelFileLinkStore,
+  windowMs: 60 * 1000,
+  max:      30,
+  message:  "Too many file requests. Please wait a moment and try again.",
 });
 
 const whiteLabelPublicLimiter = buildKeyedLimiter({
@@ -415,6 +433,8 @@ module.exports = {
   whiteLabelRefreshLimiter,
   whiteLabelPublicLimiter,
   whiteLabelBookingLimiter,
+  whiteLabelReadLimiter,
+  whiteLabelFileLinkLimiter,
   doctorSignatureLimiter,
   liveChatUploadLimiter,
   liveChatContactLimiter,

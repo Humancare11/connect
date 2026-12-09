@@ -11,6 +11,8 @@ const { getConfig, assertPartnerOpen } = require("../services/whiteLabel/partner
 
 async function whiteLabelOnly(req, res, next) {
   try {
+    // Only an access token issued by a white label session (signed `wl` claim, sessionService.js) is accepted here.
+    if (req.user?.wl !== true) return res.status(403).json({ code: "not_white_label", msg: "This account cannot use this service." });
     const user = await User.findById(req.user.id);
     if (!user || user.role !== "user" || !user.partner || !user.externalId || user.accountDisabled) {
       return res.status(403).json({ code: "not_white_label", msg: "This account cannot use this service." });

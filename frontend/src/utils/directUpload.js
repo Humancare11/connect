@@ -17,6 +17,8 @@ export async function uploadFileDirectToS3(file, options = {}) {
     ownerType: options.ownerType,
     ownerId: options.ownerId,
     purpose: options.purpose,
+    // White label call chat: the appointment the file is for (the server allows only the patient's own).
+    appointmentId: options.appointmentId,
   }, config);
 
   try {
@@ -39,6 +41,7 @@ export async function uploadFileDirectToS3(file, options = {}) {
     if (options.ownerId) form.append("ownerId", options.ownerId);
 
     if (options.purpose) form.append("purpose", options.purpose);
+    if (options.appointmentId) form.append("appointmentId", options.appointmentId);
 
     const fallback = await api.post("/api/upload", form, config);
     rememberUploadToken(fallback.data.key, fallback.data.uploadToken);

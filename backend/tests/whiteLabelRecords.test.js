@@ -19,6 +19,7 @@ const WhiteLabelNotification = require("../models/WhiteLabelNotification");
 const { isBlockedForWhiteLabel, RECORD_ROUTES } = require("../middleware/blockWhiteLabelSessions");
 const { documentsReady, onDocumentsReady } = require("../services/whiteLabel/bookingSync");
 const { CONSENT_VERSION } = require("../services/whiteLabel/bookingService");
+const uploadStorage = require("../utils/uploadStorage");
 
 const REFUSED = "not_available_in_white_label";
 const TZ = "Asia/Kolkata";
@@ -105,24 +106,38 @@ describe("the guard leaves the record routes open", () => {
 });
 
 describe("uploaded files", () => {
-  let me, other, mine, theirs;
+  let me, other, mine, theirs, doctorId;
+  // The storage's answer about who uploaded each key (S3 object metadata), faked here.
+  const uploadedBy = {};
+  const realHead = uploadStorage.headUploadByKey;
+  before(() => {
+    uploadStorage.headUploadByKey = async (key) => (key in uploadedBy ? { key, uploadedBy: uploadedBy[key] } : null);
+  });
+  after(() => {
+    uploadStorage.headUploadByKey = realHead;
+  });
   before(async () => {
     me = await open(partner, key, { sub: "rec-files-1" });
     other = await open(partner, key, { sub: "rec-files-2" });
-    mine = await covered(me.userId, partner, { medicalReports: [{ key: "uploads/booking-report.pdf", name: "blood.pdf", type: "application/pdf" }] });
+    doctorId = new mongoose.Types.ObjectId();
+    mine = await covered(me.userId, partner, { doctorId, medicalReports: [{ key: "uploads/booking-report.pdf", name: "blood.pdf", type: "application/pdf" }] });
     theirs = await covered(other.userId, partner, { medicalReports: [{ key: "uploads/other-report.pdf", name: "other.pdf" }] });
     await ChatMessage.create([
       { appointmentId: mine._id, senderId: mine.patientId, senderRole: "doctor", message: "", fileUrl: "uploads/call-photo.png", fileName: "rash.png", fileType: "image/png" },
       { appointmentId: theirs._id, senderId: theirs.patientId, senderRole: "user", message: "", fileUrl: "uploads/other-call.png", fileName: "x.png" },
+      // A message from this patient that names the other patient's file: it must never get a link.
+      { appointmentId: mine._id, senderId: mine.patientId, senderRole: "user", message: "", fileUrl: "uploads/other-call.png", fileName: "stolen.png" },
     ]);
+    uploadedBy["uploads/call-photo.png"] = String(doctorId);
+    uploadedBy["uploads/other-call.png"] = other.userId;
   });
 
   test("the list has the patient's booking and call files only", async () => {
     const res = await kit.call(env.base, "GET", "/api/white-label/documents/uploads", { token: me.token });
     assert.equal(res.status, 200);
     const names = res.body.items.map((f) => f.name).sort();
-    assert.deepEqual(names, ["blood.pdf", "rash.png"]);
-    const call = res.body.items.find((f) => f.source === "call");
+    assert.deepEqual(names, ["blood.pdf", "rash.png", "stolen.png"]);
+    const call = res.body.items.find((f) => f.name === "rash.png");
     assert.equal(call.from, "doctor");
     assert.equal(call.appointmentId, String(mine._id));
     // The storage key itself is never in the list.
@@ -146,6 +161,16 @@ describe("uploaded files", () => {
     assert.equal(viaMine.status, 404);
     const bad = await kit.call(env.base, "GET", `/api/white-label/documents/uploads/not-an-id/${otherId}/url`, { token: me.token });
     assert.equal(bad.status, 404);
+  });
+
+  test("a call file gets a link only when the patient or the appointment's doctor uploaded it", async () => {
+    const list = await kit.call(env.base, "GET", "/api/white-label/documents/uploads", { token: me.token });
+    const rash = list.body.items.find((f) => f.name === "rash.png");
+    const ok = await kit.call(env.base, "GET", `/api/white-label/documents/uploads/${rash.appointmentId}/${rash.id}/url`, { token: me.token });
+    assert.equal(ok.status, 200);
+    const stolen = list.body.items.find((f) => f.name === "stolen.png");
+    const no = await kit.call(env.base, "GET", `/api/white-label/documents/uploads/${stolen.appointmentId}/${stolen.id}/url`, { token: me.token });
+    assert.equal(no.status, 404);
   });
 
   test("a normal patient token cannot use the white label file routes", async () => {
@@ -257,5 +282,23 @@ describe("consultation type (Q7)", () => {
     const me = await open(videoOnly, videoKey, { sub: "rec-clinic-off", city: "Pune" });
     const res = await kit.call(env.base, "GET", "/api/white-label/clinics", { token: me.token });
     assert.deepEqual(res.body.items, []);
+  });
+});
+
+describe("rate limits (Phase 6)", () => {
+  test("file links are limited per patient", async () => {
+    const me = await open(partner, key, { sub: "rec-limit" });
+    const id = String(new mongoose.Types.ObjectId());
+    const codes = [];
+    for (let i = 0; i < 32; i += 1) {
+      const res = await kit.call(env.base, "GET", `/api/white-label/documents/uploads/${id}/abc/url`, { token: me.token });
+      codes.push(res.status);
+    }
+    assert.ok(codes.slice(0, 30).every((c) => c === 404), codes.join(","));
+    assert.equal(codes.at(-1), 429);
+    // Another patient is not affected.
+    const other = await open(partner, key, { sub: "rec-limit-2" });
+    const res = await kit.call(env.base, "GET", `/api/white-label/documents/uploads/${id}/abc/url`, { token: other.token });
+    assert.equal(res.status, 404);
   });
 });
