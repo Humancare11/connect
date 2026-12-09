@@ -1,0 +1,212 @@
+/* Admin → Clinic Listings (list and detail). Matches docs/design/clinic-listings/admin-list.html and admin-detail.html.
+   Fonts: Satoshi for headings, Inter for everything else. No other family, no generic fallback. */
+
+.cl {
+  font-family: "Inter";
+  color: #14264b;
+  font-size: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin: 0 auto;
+  box-sizing: border-box;
+  padding-bottom: 40px;
+}
+.cl--list { max-width: 1320px; }
+.cl--detail { max-width: 1120px; gap: 16px; }
+.cl *,
+.cl *::before,
+.cl *::after { box-sizing: border-box; }
+.cl button,
+.cl input,
+.cl select,
+.cl textarea { font-family: "Inter"; }
+.cl a { color: #1546b5; }
+.cl a:hover { color: #0f3790; }
+.cl :is(h1, h2) { font-family: "Satoshi", "Inter"; }
+
+.cl-head { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; justify-content: space-between; }
+.cl-eyebrow { font-size: 12px; font-weight: 800; letter-spacing: 0.08em; color: #1546b5; margin-bottom: 6px; }
+.cl-head h1 { margin: 0 0 4px; font-size: 30px; line-height: 1.15; font-weight: 800; color: #14264b; }
+.cl-head p { margin: 0; color: #526687; }
+
+.cl-card {
+  background: #fff;
+  border: 1px solid #e2eaf5;
+  border-radius: 16px;
+  box-shadow: 0 4px 18px rgba(32, 61, 104, 0.06);
+  min-width: 0;
+}
+.cl-pad { padding: 22px 24px; }
+
+.cl-btn {
+  font-size: 13px;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 9px 14px;
+  cursor: pointer;
+  border: 1px solid #cdd9eb;
+  background: #fff;
+  color: #17345e;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  text-decoration: none;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.cl a.cl-btn { color: #17345e; }
+.cl-btn:hover { background: #f3f7fd; }
+.cl-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.cl-btn--small { min-height: 36px; padding: 7px 14px; }
+.cl-btn--primary { background: #1546b5; border-color: #1546b5; color: #fff; }
+.cl-btn--primary:hover { background: #0f3790; }
+.cl-btn:focus-visible,
+.cl a:focus-visible,
+.cl-ctl:focus-visible,
+.cl-search:focus-within,
+.cl-stat:focus-visible { outline: 3px solid #2f6bdc; outline-offset: 2px; }
+
+/* Count cards (buttons: a click filters by that status) */
+.cl-stats { display: flex; flex-wrap: wrap; gap: 12px; }
+.cl-stat {
+  flex: 1 1 200px;
+  padding: 16px 18px;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+.cl-stat[aria-pressed="true"] { border-color: #1546b5; box-shadow: 0 0 0 1px #1546b5, 0 4px 18px rgba(32, 61, 104, 0.06); }
+.cl-stat b { display: block; font-size: 26px; font-weight: 800; line-height: 1.2; }
+.cl-lbl { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #5c6f8f; margin-bottom: 4px; }
+.cl-blue { color: #1546b5; }
+.cl-amber { color: #8a5a00; }
+.cl-green { color: #087a41; }
+
+/* Filters */
+.cl-filters { padding: 14px 16px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.cl-search {
+  flex: 2 1 280px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid #d5e0ef;
+  border-radius: 10px;
+  padding: 0 12px;
+  min-height: 40px;
+  background: #fff;
+}
+.cl-search input { border: 0; outline: 0; font-size: 13px; flex: 1; min-width: 0; background: none; color: #253e67; padding: 9px 0; }
+.cl-ctl {
+  font-size: 13px;
+  border: 1px solid #d5e0ef;
+  border-radius: 10px;
+  padding: 9px 12px;
+  background: #fff;
+  color: #253e67;
+  min-height: 40px;
+}
+.cl-filters .cl-ctl { flex: 1 1 150px; min-width: 0; }
+.cl-dates { flex: 2 1 300px; display: flex; gap: 8px; align-items: center; min-width: 0; }
+.cl-dates .cl-ctl { flex: 1 1 0; min-width: 0; }
+
+/* Table: scrolls inside its box on narrow screens */
+.cl-tablecard { overflow: hidden; }
+.cl-scroll { overflow-x: auto; }
+.cl-table { width: 100%; min-width: 720px; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+.cl-table th {
+  background: #f5f8fd;
+  text-align: left;
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #4f6386;
+  padding: 12px 14px;
+  border-bottom: 1px solid #e2eaf5;
+  font-weight: 700;
+}
+.cl-table td { padding: 14px; vertical-align: top; border-bottom: 1px solid #eef2f8; color: #14264b; overflow-wrap: anywhere; }
+.cl-table tbody tr:last-child td { border-bottom: 0; }
+.cl-table .cl-right { text-align: right; white-space: nowrap; width: 1%; }
+.cl-name { font-weight: 700; }
+.cl-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 700; border-radius: 30px; padding: 4px 10px; white-space: nowrap; line-height: 1.2; }
+.cl-chip--dup { background: #fff4dc; color: #8a5a00; margin-left: 8px; }
+.cl-chip--new { background: #e8eef9; color: #1546b5; }
+.cl-chip--contacted { background: #fff4dc; color: #8a5a00; }
+.cl-chip--closed { background: #d5f7e4; color: #087a41; }
+.cl-chip--type { background: #e8eef9; color: #203d68; }
+.cl-chip--service { background: #edf3ff; color: #1546b5; white-space: normal; }
+.cl-pager {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 16px;
+  border-top: 1px solid #eef2f8;
+  font-size: 13px;
+  color: #5c6f8f;
+}
+.cl-pager div { display: flex; gap: 6px; }
+.cl-pager .cl-btn { min-height: 34px; padding: 6px 12px; }
+.cl-state { padding: 36px 20px; text-align: center; color: #5c6f8f; }
+.cl-state--error { color: #bd2539; }
+
+/* Detail */
+.cl-crumb { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 13px; color: #5c6f8f; }
+.cl-crumb a { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; text-decoration: none; min-height: 32px; }
+.cl-crumb strong { color: #14264b; overflow-wrap: anywhere; }
+.cl-hero {
+  background: #203d68;
+  border-radius: 18px;
+  padding: 22px 24px;
+  color: #fff;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+}
+.cl-hero > div { min-width: 0; }
+.cl-hero h1 { margin: 0 0 6px; font-size: 26px; font-weight: 800; color: #fff; overflow-wrap: anywhere; }
+.cl-hero-sub { font-size: 13px; color: #dbe6f7; overflow-wrap: anywhere; }
+.cl-hero .cl-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.cl-hero .cl-btn { background: #fff; }
+.cl-hero .cl-btn[aria-disabled="true"] { opacity: 0.6; cursor: not-allowed; }
+.cl-hero a:focus-visible { outline-color: #fff; }
+.cl-cols { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.cl-main { flex: 999 1 560px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.cl-side { flex: 1 1 320px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.cl-ch { margin: 0 0 16px; padding-bottom: 12px; border-bottom: 1px solid #e6edf7; font-size: 17px; font-weight: 800; color: #14264b; }
+.cl-fs { display: flex; flex-wrap: wrap; gap: 16px 24px; }
+.cl-f { flex: 1 1 220px; min-width: 0; }
+.cl-fw { flex: 1 1 100%; min-width: 0; }
+.cl-f .cl-lbl,
+.cl-fw .cl-lbl { margin-bottom: 5px; }
+.cl-val { font-size: 14px; color: #14264b; font-weight: 500; line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; }
+.cl-muted { color: #5c6f8f; font-weight: 400; }
+.cl-chiprow { display: flex; flex-wrap: wrap; gap: 6px; }
+.cl-side-card--grey { background: #f8fafd; }
+.cl-who { font-size: 13px; color: #5c6f8f; margin-top: 4px; line-height: 1.6; overflow-wrap: anywhere; }
+.cl-form label { display: block; }
+.cl-form .cl-ctl { width: 100%; font-size: 14px; min-height: 44px; padding: 10px 12px; margin-bottom: 12px; }
+.cl-form textarea.cl-ctl { min-height: 90px; resize: vertical; }
+.cl-form .cl-btn { width: 100%; min-height: 42px; }
+.cl-saved { font-size: 12px; color: #5c6f8f; margin-top: 10px; line-height: 1.5; }
+.cl-msg { font-size: 13px; margin-top: 10px; font-weight: 600; }
+.cl-msg--ok { color: #087a41; }
+.cl-msg--err { color: #bd2539; }
+
+@media (max-width: 640px) {
+  .cl-head h1 { font-size: 24px; }
+  .cl-head .cl-btn { width: 100%; }
+  .cl-pad { padding: 18px 16px; }
+  .cl-hero { padding: 18px 16px; }
+  .cl-hero h1 { font-size: 22px; }
+  .cl-hero .cl-btn { width: 100%; }
+  .cl-dates { flex-wrap: wrap; }
+  .cl-dates .cl-ctl { flex: 1 1 130px; }
+}

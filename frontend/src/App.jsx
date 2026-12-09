@@ -818,6 +818,8 @@ const AdminDashboard = lazy(() => import("./pages/admin/AdminDashboard"));
 const SearchAnalytics = lazy(() => import("./pages/admin/SearchAnalytics"));
 const OurDoctors = lazy(() => import("./pages/admin/OurDoctors"));
 const ManageDoctors = lazy(() => import("./pages/admin/ManageDoctors"));
+const ClinicListings = lazy(() => import("./pages/admin/ClinicListings"));
+const ClinicListingDetail = lazy(() => import("./pages/admin/ClinicListingDetail"));
 const AdminDoctorProfile = lazy(
   () => import("./pages/admin/AdminDoctorProfile"),
 );
@@ -2075,6 +2077,26 @@ export function AppLayout() {
                     <PrivateRoute allowedRoles={["admin", "superadmin"]}>
                       <AdminLayout>
                         <ManageDoctors />
+                      </AdminLayout>
+                    </PrivateRoute>
+                  }
+                />
+                <Route
+                  path="/admin-dashboard/clinic-listings"
+                  element={
+                    <PrivateRoute allowedRoles={["admin", "superadmin"]}>
+                      <AdminLayout>
+                        <ClinicListings />
+                      </AdminLayout>
+                    </PrivateRoute>
+                  }
+                />
+                <Route
+                  path="/admin-dashboard/clinic-listings/:id"
+                  element={
+                    <PrivateRoute allowedRoles={["admin", "superadmin"]}>
+                      <AdminLayout>
+                        <ClinicListingDetail />
                       </AdminLayout>
                     </PrivateRoute>
                   }

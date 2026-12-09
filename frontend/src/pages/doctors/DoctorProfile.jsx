@@ -4,7 +4,10 @@ import { useNavigate } from "react-router-dom";
 import api, { normalizeFileUrl } from "../../api";
 import { useDoctorAuth } from "../../context/DoctorAuthContext";
 import { uploadFileDirectToS3 } from "../../utils/directUpload";
+import { withUploadTokens } from "../../utils/uploadTokens";
+import { FEE_CURRENCIES, GENDERS as ALLOWED_GENDERS } from "./enrollment/fieldRules";
 import { Country, State } from "country-state-city";
+import { stateCode, stateName } from "./enrollment/fieldRules";
 import "./DoctorProfile.css";
 import ChangeEmailPanel from "../../components/ChangeEmailPanel";
 import SignaturePanel from "../../components/SignaturePanel";
@@ -20,11 +23,8 @@ const getCountryName = (isoCode) => {
   return country?.name || isoCode;
 };
 
-const getStateName = (stateIsoCode, countryIsoCode) => {
-  if (!stateIsoCode || !countryIsoCode) return "";
-  const state = State.getStateByCodeAndCountry(stateIsoCode, countryIsoCode);
-  return state?.name || stateIsoCode;
-};
+// The record holds a state code, or a name from older forms.
+const getStateName = (state, country) => stateName(country, state);
 
 const splitPhoneValue = (fullValue, countryMeta) => {
   const digits = String(fullValue || "").replace(/\D/g, "");
@@ -56,6 +56,10 @@ const DAYS = [
   "Sunday",
 ];
 const GENDERS = ["Male", "Female", "Non-binary", "Prefer not to say"];
+// The server takes the allowed values; an older one stays selectable only on a record that holds it.
+const offered = (options, allowed, current) => [
+  ...new Set([...options.filter((o) => allowed.includes(o)), ...allowed, ...(current ? [current] : [])]),
+];
 const QUALIFICATIONS = ["MD", "DO", "NP", "PA", "Other"];
 const CONSULTATION_MODES = ["Video Call", "In-Person", "Both", "Phone Call"];
 const CURRENCIES = [
@@ -1181,7 +1185,7 @@ function DocumentCard({ label, value, doctorId, field, editable, onChange }) {
     setUploading(true);
     setError("");
     try {
-      const uploaded = await uploadFileDirectToS3(file);
+      const uploaded = await uploadFileDirectToS3(file, { purpose: "document" });
       onChange?.(uploaded.key || uploaded.url || "");
     } catch (err) {
       setError(err?.response?.data?.msg || err.message || "Upload failed.");
@@ -1244,6 +1248,7 @@ function PhotoEditor({ value, doctorId, editable, onChange, initials }) {
   const ref = useRef(null);
   const [preview, setPreview] = useState("");
   const [uploading, setUploading] = useState(false);
+  const [error, setError] = useState("");
   const directUrl = normalizeFileUrl(value);
   const showDirect = directUrl && /^(https?:\/\/|\/api\/)/i.test(directUrl);
   useEffect(
@@ -1257,9 +1262,13 @@ function PhotoEditor({ value, doctorId, editable, onChange, initials }) {
     if (preview) URL.revokeObjectURL(preview);
     setPreview(URL.createObjectURL(file));
     setUploading(true);
+    setError("");
     try {
-      const uploaded = await uploadFileDirectToS3(file);
+      const uploaded = await uploadFileDirectToS3(file, { purpose: "profilePhoto" });
       onChange(uploaded.key || uploaded.url || "");
+    } catch (err) {
+      setPreview("");
+      setError(err?.response?.data?.msg || err.message || "Upload failed.");
     } finally {
       setUploading(false);
     }
@@ -1303,6 +1312,11 @@ function PhotoEditor({ value, doctorId, editable, onChange, initials }) {
         <div style={{ fontSize: 12, color: "#64748b", marginTop: 4 }}>
           JPG, PNG, or WebP. Click the avatar to replace.
         </div>
+        {error && (
+          <div style={{ color: "#dc2626", fontSize: 12, marginTop: 4 }}>
+            {error}
+          </div>
+        )}
         {editable && (
           <button
             type="button"
@@ -1356,6 +1370,11 @@ function ProfileUpdateStatus({ enrollment }) {
           const textChanges = changes.filter(
             (c) => !DOCUMENT_FIELDS.has(c.field) && !AVAIL_FIELDS.has(c.field),
           );
+          // A state change is shown by name, under the new country when that changed too.
+          const countries = changes.find((c) => c.field === "country");
+          const shown = (change, key) => displayValue(change.field === "state"
+            ? getStateName(change[key], countries?.[key] || enrollment.country)
+            : change[key]);
           return (
             <>
               {textChanges.map((change) => (
@@ -1369,7 +1388,7 @@ function ProfileUpdateStatus({ enrollment }) {
                         Current approved
                       </div>
                       <div className="drprofile__doc-name">
-                        {displayValue(change.previousValue) || "-"}
+                        {shown(change, "previousValue") || "-"}
                       </div>
                     </div>
                     <div className="drprofile__change-col">
@@ -1377,7 +1396,7 @@ function ProfileUpdateStatus({ enrollment }) {
                         Submitted update
                       </div>
                       <div className="drprofile__doc-name">
-                        {displayValue(change.newValue) || "-"}
+                        {shown(change, "newValue") || "-"}
                       </div>
                     </div>
                   </div>
@@ -1625,14 +1644,14 @@ export default function DoctorProfile() {
       delete payload.customSpecialty;
       // The email is shown here but is never saved from this form (see Change Email), so a stale copy can't be sent back.
       delete payload.email;
-      const { data } = await api.post("/api/doctor/enrollment", payload);
+      const { data } = await api.post("/api/doctor/enrollment", withUploadTokens(payload));
       setEnrollment(data?.enrollment || enrollment);
       setEditMode(false);
       setToast({ ok: true, text: data?.message || "Profile saved." });
     } catch (err) {
       setToast({
         ok: false,
-        text: err?.response?.data?.message || "Could not save profile.",
+        text: [err?.response?.data?.message || "Could not save profile.", ...new Set(Object.values(err?.response?.data?.errors || {}))].join(" "),
       });
     } finally {
       setSaving(false);
@@ -1678,12 +1697,12 @@ export default function DoctorProfile() {
     }
     return (
       <select
-        value={form.state || ""}
+        value={stateCode(form.country, form.state)}
         onChange={(e) => update("state", e.target.value)}
       >
         <option value="">Select state...</option>
         {states.map((s) => (
-          <option key={s.isoCode} value={s.name}>
+          <option key={s.isoCode} value={s.isoCode}>
             {s.name}
           </option>
         ))}
@@ -2019,7 +2038,7 @@ export default function DoctorProfile() {
                     />
                   </div>
                 </InputField>
-                <InputField label="Gender">{sel("gender", GENDERS)}</InputField>
+                <InputField label="Gender">{sel("gender", offered(GENDERS, ALLOWED_GENDERS, form.gender))}</InputField>
                 <InputField label="Date of Birth">
                   {inp("dob", "", "date", "bday")}
                 </InputField>
@@ -2136,7 +2155,7 @@ export default function DoctorProfile() {
                   {inp("consultantFees", "Fee", "number")}
                 </InputField>
                 <InputField label="Fee Currency">
-                  {sel("feeCurrency", CURRENCIES)}
+                  {sel("feeCurrency", offered(CURRENCIES, FEE_CURRENCIES, form.feeCurrency))}
                 </InputField>
                 <InputField label="Clinic Name">
                   {inp("clinicName", "Clinic name")}
@@ -2542,9 +2561,9 @@ export default function DoctorProfile() {
                         : e.state
                           ? [e.state]
                           : []
-                      ).map((stateName) => (
+                      ).map((licensed) => (
                         <span
-                          key={stateName}
+                          key={licensed}
                           style={{
                             display: "inline-flex",
                             alignItems: "center",
@@ -2557,7 +2576,7 @@ export default function DoctorProfile() {
                             fontWeight: 600,
                           }}
                         >
-                          {stateName}
+                          {getStateName(licensed, e.country)}
                         </span>
                       ))}
                     </div>

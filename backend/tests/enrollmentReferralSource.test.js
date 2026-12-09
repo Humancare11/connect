@@ -25,6 +25,14 @@ const PASSWORD = "Passw0rd!x";
 let seq = 0;
 let mongod, server, base;
 
+// The mandatory fields every not-yet-approved doctor needs before a final submit.
+const MANDATORY = {
+  profilePhoto: "doctors/jane/photo.png", firstName: "Jane", phoneNumber: "9876543210", countryCode: "+91", gender: "Female",
+  dob: "1985-04-02", country: "US", state: "NY", zip: "10001", languagesKnown: ["English"], referralSource: "google",
+  registrationCountry: "US", medicalCouncilName: "State Medical Board", medicalRegistrationNumber: "MB-123",
+  medicalLicenseFile: "doctors/jane/reg.pdf",
+};
+
 async function call(method, path, { body, token } = {}) {
   const res = await fetch(`${base}${path}`, {
     method,
@@ -124,6 +132,7 @@ describe("enrollment step 1: how did you hear about us (real routes, in-memory M
 
   test("the final submit saves the answer and rejects a bad one", async () => {
     const { token, doctorId } = await newDoctor();
+    await Enrollment.updateOne({ doctorId }, MANDATORY);
     const bad = await call("POST", "/api/doctor/enrollment", {
       token, body: { doctorId: String(doctorId), zip: "10001", referralSource: "twitter" },
     });
