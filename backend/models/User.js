@@ -57,6 +57,8 @@ const userSchema = new mongoose.Schema(
           policyNumber: { type: String, default: "" },
           policyValidTo: { type: String, default: "" },
           lastSessionAt: { type: Date, default: null },
+          // The home address the partner sent (optional `address` claim); only prefills the house call address.
+          address: { type: String, default: "" },
         },
         { _id: false }
       ),

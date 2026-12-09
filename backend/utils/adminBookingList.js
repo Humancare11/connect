@@ -284,6 +284,9 @@ function coveredRowFields(a) {
       specialty: a.specialty || "",
       // getConfig fills the default list for a partner that never saved one.
       specialties: getConfig(partner || {}).specialties,
+      // Q7: how the consultation happens, and where for a house call or clinic visit (a request the admin confirms).
+      consultationType: a.consultationType || "video",
+      visit: a.visit ? { address: a.visit.address || "", clinicName: a.visit.clinicName || "", clinicAddress: a.visit.clinicAddress || "" } : null,
     },
   };
 }
@@ -319,7 +322,7 @@ function toCategoryRow(c) {
 
 const findAppointmentRows = (idFilter) =>
   Appointment.find({ _id: idFilter })
-    .select("patientId patientDetails doctorId category specialty date time patientTimezone consultationPrice paymentAmount paymentCurrency paymentStatus paymentGateway status assignedBy originalDoctorName isTesting rescheduleCount lastRescheduledAt bookedAt createdAt source billing")
+    .select("patientId patientDetails doctorId category specialty date time patientTimezone consultationPrice paymentAmount paymentCurrency paymentStatus paymentGateway status assignedBy originalDoctorName isTesting rescheduleCount lastRescheduledAt bookedAt createdAt source billing consultationType visit")
     .populate("patientId", "name country")
     .populate("doctorId", "name")
     .populate("billing.partner", "companyName whiteLabel.specialties")

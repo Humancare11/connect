@@ -7,7 +7,8 @@
 // report upload (/api/upload/presign), both with the white label session.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { createBooking, fetchBookingOptions, fetchSlots } from "../../api/whiteLabelApi";
+import { createBooking, fetchBookingOptions, fetchClinics, fetchSlots } from "../../api/whiteLabelApi";
+import { consultationTypeLabel } from "../../utils/whiteLabel/consultationType";
 import { useWhiteLabel } from "../../context/WhiteLabelContext";
 import { uploadFileDirectToS3 } from "../../utils/directUpload";
 import ReportFileList from "../../components/ReportFileList";
@@ -73,7 +74,14 @@ function formatMoney(amount, currency = "inr") {
   }
 }
 
-const emptyForm = { reason: "", date: "", time: "", problem: "", files: [] };
+const emptyForm = { reason: "", date: "", time: "", problem: "", files: [], consultationType: "video", address: "", clinicId: "" };
+const ADDRESS_MAX = 300;
+const TYPE_ICON = { video: "🎥", "house-call": "🏠", "in-clinic": "🏥" };
+const TYPE_HINT = {
+  video: "Talk to a doctor by video call.",
+  "house-call": "A doctor visits you at home. We confirm the visit with you.",
+  "in-clinic": "Visit a clinic near you. We confirm the visit with you.",
+};
 
 export default function WhiteLabelBook({ base }) {
   const { session } = useWhiteLabel();
@@ -92,7 +100,12 @@ export default function WhiteLabelBook({ base }) {
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState("");
   const [result, setResult] = useState(null);
+  const [clinicCity, setClinicCity] = useState(session?.user?.city || "");
+  const [clinicState, setClinicState] = useState({ key: "", city: "", items: [], error: "" });
   const fileInputRef = useRef(null);
+  const types = options?.consultationTypes?.length ? options.consultationTypes : ["video"];
+  // The house call address starts as the one the partner sent, if any; the patient can change it.
+  const partnerAddress = session?.user?.address || "";
 
   useEffect(() => {
     let live = true;
@@ -118,6 +131,29 @@ export default function WhiteLabelBook({ base }) {
       live = false;
     };
   }, [slotKey, form.date, timezone]);
+
+  // Clinics, only once "Clinic" is picked. Keyed by city so a late answer for another city never shows.
+  const clinicKey = form.consultationType === "in-clinic" ? `city:${clinicCity.trim().toLowerCase()}` : "";
+  useEffect(() => {
+    if (!clinicKey) return undefined;
+    let live = true;
+    fetchClinics(clinicCity.trim()).then(
+      (data) => live && setClinicState({ key: clinicKey, city: data.city || "", items: data.items || [], error: "" }),
+      (err) => live && setClinicState({ key: clinicKey, city: "", items: [], error: err?.response?.data?.msg || "Could not load clinics. Please try again." })
+    );
+    return () => {
+      live = false;
+    };
+    // clinicCity is part of clinicKey
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clinicKey]);
+  const clinicsLoading = Boolean(clinicKey) && clinicState.key !== clinicKey;
+  const clinics = clinicState.key === clinicKey ? clinicState.items : [];
+
+  const chooseType = (type) => {
+    setForm((f) => ({ ...f, consultationType: type, address: type === "house-call" && !f.address ? partnerAddress : f.address }));
+    setErrors((prev) => ({ ...prev, address: "", clinicId: "" }));
+  };
 
   const slotsLoading = Boolean(slotKey) && slotState.key !== slotKey;
   const slots = slotState.key === slotKey ? slotState.slots : [];
@@ -153,6 +189,8 @@ export default function WhiteLabelBook({ base }) {
     else if (form.date < today || form.date > lastDay) next.date = `Choose a date within the next ${MAX_DAYS_AHEAD} days.`;
     if (form.date && !form.time) next.time = "Please choose a time slot.";
     if (!form.problem.trim()) next.problem = "Please describe your problem.";
+    if (form.consultationType === "house-call" && !form.address.trim()) next.address = "Enter the address for the house call.";
+    if (form.consultationType === "in-clinic" && !form.clinicId) next.clinicId = "Choose a clinic.";
     if (!consents.telehealth || !consents.adult) next.consent = "Please tick both boxes to continue.";
     setErrors(next);
     return Object.values(next).every((v) => !v);
@@ -175,6 +213,9 @@ export default function WhiteLabelBook({ base }) {
         patientTimezone: timezone,
         consent: { telehealth: true, adult: true, version: CONSENT_VERSION },
         medicalReports,
+        consultationType: form.consultationType,
+        ...(form.consultationType === "house-call" ? { address: form.address.trim() } : {}),
+        ...(form.consultationType === "in-clinic" ? { clinicId: form.clinicId } : {}),
       });
       setResult(data);
       window.scrollTo?.({ top: 0, behavior: "smooth" });
@@ -182,6 +223,7 @@ export default function WhiteLabelBook({ base }) {
       const code = err?.response?.data?.code;
       setSendError(err?.response?.data?.msg || err?.message || "Could not send your booking request. Please try again.");
       // Someone took the last place in that slot: show the fresh slots and ask for another time.
+      if (code === "invalid_clinic") setForm((f) => ({ ...f, clinicId: "" }));
       if (code === "slot_unavailable" || code === "invalid_time") {
         setForm((f) => ({ ...f, time: "" }));
         setSlotsRefresh((n) => n + 1);
@@ -281,6 +323,96 @@ export default function WhiteLabelBook({ base }) {
 
         {!result ? (
           <div className="ap-form">
+            {/* ── Consultation type (Q7): Video, plus House call / Clinic when the partner offers them ── */}
+            {types.length > 1 && (
+              <>
+                <div className="ap-step">
+                  <div className="ap-step-header">
+                    <span className="ap-step-num">✦</span>
+                    <div className="ap-step-title" id="wl-type-label">
+                      Consultation Type <span style={{ color: "#e11d48" }}>*</span>
+                    </div>
+                  </div>
+                  <div className="wl-type" role="radiogroup" aria-labelledby="wl-type-label">
+                    {types.map((type) => (
+                      <button
+                        key={type}
+                        type="button"
+                        role="radio"
+                        aria-checked={form.consultationType === type}
+                        className={`wl-type__opt${form.consultationType === type ? " wl-type__opt--on" : ""}`}
+                        onClick={() => chooseType(type)}
+                      >
+                        <span className="wl-type__icon" aria-hidden="true">{TYPE_ICON[type]}</span>
+                        <span className="wl-type__name">{consultationTypeLabel(type)}</span>
+                        <small>{TYPE_HINT[type]}</small>
+                      </button>
+                    ))}
+                  </div>
+
+                  {form.consultationType === "house-call" && (
+                    <div className="wl-type__more">
+                      <label className="ap-step-title" htmlFor="wl-book-address">Address for the visit</label>
+                      <textarea
+                        id="wl-book-address"
+                        className="ap-textarea"
+                        rows={2}
+                        maxLength={ADDRESS_MAX}
+                        value={form.address}
+                        placeholder="House / flat, street, area, city, PIN"
+                        aria-invalid={errors.address ? "true" : undefined}
+                        aria-describedby={errors.address ? "wl-address-error" : undefined}
+                        onChange={(e) => setField("address", e.target.value)}
+                      />
+                      {errors.address && <p className="ap-error" id="wl-address-error" role="alert">{errors.address}</p>}
+                    </div>
+                  )}
+
+                  {form.consultationType === "in-clinic" && (
+                    <div className="wl-type__more">
+                      <label className="ap-step-title" htmlFor="wl-book-city">City</label>
+                      <input
+                        id="wl-book-city"
+                        className="ap-date-input"
+                        value={clinicCity}
+                        maxLength={100}
+                        placeholder="Your city"
+                        onChange={(e) => {
+                          setClinicCity(e.target.value);
+                          setField("clinicId", "");
+                        }}
+                      />
+                      {clinicsLoading ? (
+                        <p className="ap-step-meta">Loading clinics…</p>
+                      ) : clinicState.error ? (
+                        <p className="ap-error" role="alert">{clinicState.error}</p>
+                      ) : clinics.length === 0 ? (
+                        <p className="ap-step-meta">{clinicCity.trim() ? `No clinics listed in ${clinicCity.trim()} yet. Try another city or choose video.` : "Enter your city to see clinics."}</p>
+                      ) : (
+                        <div className="wl-type__clinics" role="radiogroup" aria-label="Clinics">
+                          {clinics.map((c) => (
+                            <button
+                              key={c.id}
+                              type="button"
+                              role="radio"
+                              aria-checked={form.clinicId === c.id}
+                              className={`wl-type__clinic${form.clinicId === c.id ? " wl-type__clinic--on" : ""}`}
+                              onClick={() => setField("clinicId", c.id)}
+                            >
+                              <strong>{c.name}</strong>
+                              <small>{c.address}</small>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {errors.clinicId && <p className="ap-error" role="alert">{errors.clinicId}</p>}
+                    </div>
+                  )}
+                </div>
+                <div className="ap-divider" />
+              </>
+            )}
+
             {/* ── Step 1: Date ── */}
             <div className="ap-step">
               <div className="ap-step-header">

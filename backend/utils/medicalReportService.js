@@ -134,6 +134,8 @@ async function createMedicalReport({ reportType, patient, patientName = "", issu
     originalFilename,
   });
 
+  if (linked) void require("../services/whiteLabel/bookingSync").documentsReady({ patientId: patient._id, type: "medicalReport" });
+
   if (linked && notify) {
     // Generic text only — no clinical detail ever leaves the server in a push payload.
     await sendPushToUser(patient._id, {

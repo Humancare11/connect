@@ -13,13 +13,19 @@
 //             GET  /appointments              all of the patient's bookings with counts (?stage=pending|confirmed|completed)
 //             GET  /notifications             the bell: latest items and the unread count
 //             POST /notifications/read        mark them all read
+//             GET  /clinics                   clinics in the patient's city, for the "Clinic" consultation type
+//             GET  /documents/uploads         files from the booking and the call chat of the patient's own bookings
+//             GET  /documents/uploads/:appointmentId/:fileId/url   short-lived link to one of those files
 //
 // Every signed-in query is filtered by this patient (req.whiteLabel.user) and this partner (req.whiteLabel.partner).
-// Documents are added in a later phase and use the same two middlewares.
 const express = require("express");
 const Partner = require("../models/Partner");
 const WhiteLabelSession = require("../models/WhiteLabelSession");
+const mongoose = require("mongoose");
 const Appointment = require("../models/Appointment");
+const ChatMessage = require("../models/ChatMessage");
+const { createS3PresignedGetUrl, DEFAULT_EXPIRY_SECONDS } = require("../utils/s3PresignedUrl");
+const { keyFromStoredValue } = require("../utils/uploadStorage");
 const { verifyUserToken } = require("../middleware/verifyToken");
 const { whiteLabelOnly } = require("../middleware/whiteLabelAuth");
 const { whiteLabelSessionLimiter, whiteLabelRefreshLimiter, whiteLabelPublicLimiter, whiteLabelBookingLimiter } = require("../middleware/rateLimiters");
@@ -125,7 +131,7 @@ router.get(
   whiteLabelOnly,
   wrap(async (req, res) => {
     const items = await Appointment.find({ patientId: req.whiteLabel.user._id, status: { $in: ["upcoming", "pending", "requested", "assigned", "confirmed"] } })
-      .select("doctorId specialty category condition problem consultationType date time status appointmentDateTimeUtc createdAt")
+      .select("doctorId specialty category condition problem consultationType visit date time status appointmentDateTimeUtc createdAt")
       .populate("doctorId", "name")
       .sort({ appointmentDateTimeUtc: 1, createdAt: -1 })
       .limit(20)
@@ -137,7 +143,7 @@ router.get(
 // ── Booking ──────────────────────────────────────────────────────────────────
 
 const signedIn = [verifyUserToken, whiteLabelOnly];
-const CARD_FIELDS = "doctorId specialty category condition problem consultationType date time status appointmentDateTimeUtc patientTimezone bookedAt createdAt";
+const CARD_FIELDS = "doctorId specialty category condition problem consultationType visit date time status appointmentDateTimeUtc patientTimezone bookedAt createdAt";
 // Only this patient's covered bookings with this partner.
 const ownBookings = (req) => ({
   patientId: req.whiteLabel.user._id,
@@ -156,6 +162,8 @@ router.get(
       reasonMax: booking.REASON_MAX,
       problemMax: booking.PROBLEM_MAX,
       slotMinutes: config.booking.slotMinutes,
+      consultationTypes: booking.offeredTypes(config),
+      addressMax: booking.ADDRESS_MAX,
     });
   })
 );
@@ -166,6 +174,18 @@ router.get(
   wrap(async (req, res) => {
     const { partner, config } = req.whiteLabel;
     return res.json(await booking.getSlots({ partner, config, date: String(req.query.date || ""), timezone: String(req.query.tz || "") }));
+  })
+);
+
+// Clinics for the "Clinic" consultation type: the patient's own city unless they search another (?city=).
+router.get(
+  "/clinics",
+  ...signedIn,
+  wrap(async (req, res) => {
+    const { user, config } = req.whiteLabel;
+    if (!booking.offeredTypes(config).includes("in-clinic")) return res.json({ city: "", items: [] });
+    const city = typeof req.query.city === "string" && req.query.city.trim() ? req.query.city : user.city || "";
+    return res.json({ city: String(city).trim().slice(0, 100), items: await booking.clinicsIn(city) });
   })
 );
 
@@ -216,6 +236,74 @@ router.get(
       a.stage === "completed" && b.stage === "completed" ? (b.startsAt > a.startsAt ? 1 : -1) : a.stage === "completed" ? 1 : b.stage === "completed" ? -1 : a.startsAt > b.startsAt ? 1 : -1
     );
     return res.json({ counts, items });
+  })
+);
+
+// ── Uploaded files ───────────────────────────────────────────────────────────
+// Files from the patient's own covered appointments: reports uploaded with the booking and files shared in the call
+// chat (by the patient or the doctor). Prescriptions, certificates, visit notes and medical reports come from the
+// normal patient routes (/api/medical/my-*, /api/consultation-reports/mine), which are already scoped to the patient.
+// A link is a short-lived signed URL, made only after the appointment and the file are checked to be the patient's.
+
+const MAX_FILE_APPOINTMENTS = 200;
+
+async function ownFiles(req, appointmentFilter = {}) {
+  const appointments = await Appointment.find({ ...ownBookings(req), ...appointmentFilter })
+    .select("_id date time appointmentDateTimeUtc patientTimezone medicalReports doctorId createdAt")
+    .populate("doctorId", "name")
+    .sort({ createdAt: -1 })
+    .limit(MAX_FILE_APPOINTMENTS)
+    .lean();
+  const ids = appointments.map((a) => a._id);
+  const messages = ids.length
+    ? await ChatMessage.find({ appointmentId: { $in: ids }, fileUrl: { $nin: ["", null] } })
+        .select("appointmentId senderRole fileUrl fileName fileType createdAt")
+        .sort({ createdAt: -1 })
+        .lean()
+    : [];
+  const byId = new Map(appointments.map((a) => [String(a._id), a]));
+  const about = (a) => ({
+    appointmentId: String(a._id),
+    appointmentDate: a.date || "",
+    appointmentTime: a.time || "",
+    doctorName: a.doctorId?.name || "",
+  });
+  const files = [];
+  for (const a of appointments) {
+    for (const r of a.medicalReports || []) {
+      const key = keyFromStoredValue(r.key || r.url);
+      if (key) files.push({ key, name: r.name || "Report", type: r.type || "", source: "booking", from: "you", at: a.createdAt || null, ...about(a) });
+    }
+  }
+  for (const m of messages) {
+    const a = byId.get(String(m.appointmentId));
+    const key = keyFromStoredValue(m.fileUrl);
+    if (a && key) files.push({ key, name: m.fileName || "File", type: m.fileType || "", source: "call", from: m.senderRole === "doctor" ? "doctor" : "you", at: m.createdAt, ...about(a) });
+  }
+  return files;
+}
+
+router.get(
+  "/documents/uploads",
+  ...signedIn,
+  wrap(async (req, res) => {
+    const files = await ownFiles(req);
+    // The storage key is the file's handle for the link route below; it is only ever checked against this patient's own files.
+    return res.json({ items: files.map(({ key, ...f }) => ({ ...f, id: Buffer.from(key).toString("base64url") })) });
+  })
+);
+
+router.get(
+  "/documents/uploads/:appointmentId/:fileId/url",
+  ...signedIn,
+  wrap(async (req, res) => {
+    const { appointmentId, fileId } = req.params;
+    if (!mongoose.isValidObjectId(appointmentId) || !/^[A-Za-z0-9_-]{1,700}$/.test(fileId)) return res.status(404).json({ msg: "File not found." });
+    const key = Buffer.from(fileId, "base64url").toString("utf8");
+    const files = await ownFiles(req, { _id: appointmentId });
+    if (!files.some((f) => f.key === key)) return res.status(404).json({ msg: "File not found." });
+    const signed = await createS3PresignedGetUrl(key, { expiresIn: DEFAULT_EXPIRY_SECONDS });
+    return res.json({ url: signed.url, expiresAt: signed.expiresAt });
   })
 );
 

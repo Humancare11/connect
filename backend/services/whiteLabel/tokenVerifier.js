@@ -52,6 +52,7 @@ function normalizeClaims(payload) {
     gender: normalizeGender(payload.gender),
     country: str(payload.country, 100),
     city: str(payload.city, 100),
+    address: str(payload.address, 300),
     policy: {
       number: str(policy.number, 100),
       status: str(policy.status, 30).toLowerCase(),

@@ -1,61 +1,99 @@
-// White label My Records: the patient My Records page (pages/user/MyRecords.jsx, MyRecords.css). There is no
-// /api/white-label records endpoint yet, and the patient records APIs must never be called from these pages, so the
-// lists are empty until that endpoint arrives.
-import { useState } from "react";
-import { useLocation } from "react-router-dom";
-import "../user/MyRecords.css";
+// White label My Records: the normal patient My Records page (pages/user/MyRecords.jsx) read with the white label
+// session. Prescriptions, certificates and medical reports come from the normal patient routes, which return only this
+// patient's own documents; the PDFs are made in the browser by the same slips. Below them, the files from the
+// patient's own bookings and calls (/api/white-label/documents/uploads), each opened through a 5-minute signed link.
+import { useEffect, useState } from "react";
+import MyRecords from "../user/MyRecords";
+import { useWhiteLabel } from "../../context/WhiteLabelContext";
+import { fetchUploadedFiles, fetchUploadedFileUrl } from "../../api/whiteLabelApi";
+import { formatPolicyDate } from "../../utils/whiteLabel/dashboardFormat";
 
-const TABS = [
-  { key: "prescriptions", label: "Prescriptions", icon: "💊", summary: "Prescriptions", empty: ["No prescriptions yet", "Prescriptions from your doctors will appear here after a completed consultation."] },
-  { key: "certificates", label: "Medical Certificates", icon: "📄", summary: "Certificates", empty: ["No certificates yet", "Medical certificates issued by your doctors will appear here."] },
-  { key: "reports", label: "Medical Reports", icon: "🩺", summary: "Reports", empty: ["No medical reports yet", "Medical reports issued to you will appear here."] },
-];
+const FILE_ICON = (type, name) => (/^image\//.test(type || "") || /\.(png|jpe?g|gif|webp)$/i.test(name || "") ? "🖼️" : "📎");
 
-export default function WhiteLabelRecords() {
-  const { search } = useLocation();
-  const asked = new URLSearchParams(search).get("tab");
-  const [activeTab, setActiveTab] = useState(TABS.some((t) => t.key === asked) ? asked : "prescriptions");
-  const current = TABS.find((t) => t.key === activeTab);
+function UploadedFiles() {
+  const [state, setState] = useState({ loading: true, items: [], error: "" });
+  const [opening, setOpening] = useState("");
+  const [openError, setOpenError] = useState("");
+
+  useEffect(() => {
+    let live = true;
+    fetchUploadedFiles().then(
+      (items) => live && setState({ loading: false, items, error: "" }),
+      () => live && setState({ loading: false, items: [], error: "Could not load your files. Please try again." })
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const open = async (file) => {
+    const id = `${file.appointmentId}/${file.id}`;
+    setOpening(id);
+    setOpenError("");
+    // Open the tab first (pop-up blockers allow it only inside the click), then point it at the signed link.
+    const tab = window.open("", "_blank");
+    if (tab) tab.opener = null;
+    try {
+      const { url } = await fetchUploadedFileUrl(file.appointmentId, file.id);
+      if (tab) tab.location.href = url;
+      else window.location.assign(url);
+    } catch {
+      tab?.close();
+      setOpenError("Could not open the file. Please try again.");
+    } finally {
+      setOpening("");
+    }
+  };
 
   return (
-    <div className="mr-root">
-      <header className="mr-header">
-        <span className="mr-eyebrow">Humancare Connect</span>
-        <h1 className="mr-title">My Medical Records</h1>
-      </header>
+    <section className="wl-files" aria-labelledby="wl-files-title">
+      <h2 id="wl-files-title" className="wl-files__title">Files from your consultations</h2>
+      <p className="wl-files__sub">Reports you added when booking, and files shared during a video call.</p>
+      {openError && <p className="mr-card-sub" role="alert">{openError}</p>}
+      {state.loading ? (
+        <div className="mr-loading"><div className="mr-spinner" /><p>Loading files…</p></div>
+      ) : state.error ? (
+        <p className="mr-card-sub" role="alert">{state.error}</p>
+      ) : state.items.length === 0 ? (
+        <div className="mr-empty">
+          <div className="mr-empty-icon">📎</div>
+          <h3>No files yet</h3>
+          <p>Files you upload with a booking or share in a call will appear here.</p>
+        </div>
+      ) : (
+        <div className="mr-list">
+          {state.items.map((f) => {
+            const id = `${f.appointmentId}/${f.id}`;
+            return (
+              <div className="mr-card mr-card--report" key={id}>
+                <div className="mr-card-top mr-card-top--static">
+                  <div className="mr-card-icon">{FILE_ICON(f.type, f.name)}</div>
+                  <div className="mr-card-meta">
+                    <h3 className="mr-card-title">{f.name}</h3>
+                    <p className="mr-card-sub">
+                      {f.source === "call" ? (f.from === "doctor" ? "Shared by your doctor in the call" : "Shared by you in the call") : "Added with your booking"}
+                      {f.appointmentDate && ` · Appointment ${formatPolicyDate(f.appointmentDate)}`}
+                      {f.doctorName && ` · Dr. ${f.doctorName.replace(/^dr\.?\s*/i, "")}`}
+                    </p>
+                  </div>
+                  <button className="mr-download-btn" type="button" onClick={() => open(f)} disabled={opening === id} title="Open file">
+                    {opening === id ? "…" : "⬇ Open"}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
 
-      <div className="mr-summary">
-        {TABS.map((t) => (
-          <div className="mr-summary-card" key={t.key}>
-            <span className="mr-summary-icon">{t.icon}</span>
-            <div>
-              <div className="mr-summary-num">0</div>
-              <div className="mr-summary-label">{t.summary}</div>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      <div className="mr-tabs">
-        {TABS.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            className={`mr-tab ${activeTab === t.key ? "mr-tab--active" : ""}`}
-            onClick={() => setActiveTab(t.key)}
-            aria-pressed={activeTab === t.key}
-          >
-            {t.icon} {t.label}
-            <span className="mr-tab-count">0</span>
-          </button>
-        ))}
-      </div>
-
-      <div className="mr-empty">
-        <div className="mr-empty-icon">{current.icon}</div>
-        <h3>{current.empty[0]}</h3>
-        <p>{current.empty[1]}</p>
-      </div>
-    </div>
+export default function WhiteLabelRecords() {
+  const { session } = useWhiteLabel();
+  return (
+    <MyRecords authRole="whitelabel" patient={session?.user || null}>
+      <UploadedFiles />
+    </MyRecords>
   );
 }

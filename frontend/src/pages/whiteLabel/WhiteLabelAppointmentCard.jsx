@@ -4,9 +4,9 @@
 import { Link } from "react-router-dom";
 import { formatWhen } from "../../utils/whiteLabel/appointmentTime";
 import { doctorInitial } from "../../utils/whiteLabel/dashboardFormat";
+import { consultationTypeLabel, visitLine } from "../../utils/whiteLabel/consultationType";
 import "../user/appointment.css";
 
-const MODE = { video: "Video consultation", house_call: "House call", clinic: "Clinic visit" };
 const BADGE = { pending: "⏳ Pending", confirmed: "✅ Confirmed", completed: "✔ Completed" };
 
 // Same wording as pendingNote() on the patient page: step 0 = no doctor yet, step 1 = waiting for the doctor.
@@ -30,11 +30,13 @@ export function WhiteLabelTracker({ item }) {
   );
 }
 
-// base: /white-label/:slug, for the Join link. Join is shown on a confirmed appointment, as on the normal patient
+// base: /white-label/:slug, for the Join link. Join is shown on a confirmed video appointment, as on the normal patient
 // Appointments page; the server lets the patient into the call room only while the booking is confirmed.
 export default function WhiteLabelAppointmentCard({ item, index = 0, base = "" }) {
   const tab = BADGE[item.stage] ? item.stage : "pending";
   const when = formatWhen(item);
+  const type = item.consultationType || "video";
+  const where = visitLine(type, item.visit);
   return (
     <div id={`appt-${item.id}`} className={`appt-card appt-card--${tab}`} style={{ animationDelay: `${index * 60}ms` }}>
       <div className="appt-card-left">
@@ -54,7 +56,7 @@ export default function WhiteLabelAppointmentCard({ item, index = 0, base = "" }
           <div className="appt-doctor-info">
             <h4 className="appt-doctor-name">{item.doctorName || "Doctor assignment pending"}</h4>
             <p className="appt-doctor-email">
-              {[item.specialty, MODE[item.consultationType] || MODE.video].filter(Boolean).join(" · ")}
+              {[item.specialty, consultationTypeLabel(type)].filter(Boolean).join(" · ")}
             </p>
           </div>
           <span className={`appt-badge appt-badge--${tab}`}>{BADGE[tab]}</span>
@@ -69,6 +71,12 @@ export default function WhiteLabelAppointmentCard({ item, index = 0, base = "" }
             <span className="appt-meta-icon">🕐</span>
             <span>{when.time || "—"}</span>
           </div>
+          {where && (
+            <div className="appt-meta-item appt-problem">
+              <span className="appt-meta-icon">{type === "in-clinic" ? "🏥" : "🏠"}</span>
+              <span>{where}</span>
+            </div>
+          )}
           {item.reason && (
             <div className="appt-meta-item appt-problem">
               <span className="appt-meta-icon">🩺</span>
@@ -87,7 +95,10 @@ export default function WhiteLabelAppointmentCard({ item, index = 0, base = "" }
 
         <div className="appt-card-actions">
           {tab === "pending" && <span className="appt-waiting-text">{pendingNote(item)}</span>}
-          {tab === "confirmed" && base && (
+          {tab === "confirmed" && type !== "video" && (
+            <span className="appt-waiting-text">{type === "house-call" ? "The doctor will visit you at this address." : "Please visit the clinic at this time."}</span>
+          )}
+          {tab === "confirmed" && type === "video" && base && (
             <Link to={`${base}/call/${item.id}`} state={{ role: "user" }} className="appt-btn appt-btn--primary">
               Join Consultation
             </Link>

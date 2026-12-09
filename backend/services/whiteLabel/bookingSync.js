@@ -7,6 +7,7 @@
 const PartnerCase = require("../../models/PartnerCase");
 const Doctor = require("../../models/Doctor");
 const WhiteLabelNotification = require("../../models/WhiteLabelNotification");
+const Appointment = require("../../models/Appointment");
 
 // The case status each appointment event moves to. A case that is already invoiced is never moved back.
 const CASE_STATUS = {
@@ -113,4 +114,49 @@ async function syncBooking(appointment, event, actor = null) {
   }
 }
 
-module.exports = { syncBooking, notificationText, CASE_STATUS };
+// ── Documents ready ──────────────────────────────────────────────────────────
+// Called after a doctor or admin adds a document for a patient. For a partner-covered appointment it adds a
+// "Documents ready" bell item (in-app; email and push stay behind the partner switch, see notificationGate.js) and
+// tells the hooks registered with onDocumentsReady (the partner webhook). Only the document type is passed on, never
+// its contents. Never throws.
+const DOCUMENT_LABEL = {
+  prescription: "prescription",
+  consultationReport: "visit note",
+  certificate: "medical certificate",
+  medicalReport: "medical report",
+};
+const documentHooks = [];
+const onDocumentsReady = (fn) => documentHooks.push(fn);
+
+async function documentsReady({ appointmentId = null, patientId = null, type }) {
+  try {
+    if (!DOCUMENT_LABEL[type]) return;
+    const query = appointmentId
+      ? { _id: appointmentId }
+      : patientId
+        ? { patientId, "billing.type": "partner" }
+        : null;
+    if (!query) return;
+    // A document not tied to an appointment (an admin medical report) goes on the patient's latest covered booking.
+    const appointment = await Appointment.findOne(query).sort({ createdAt: -1 }).select("patientId billing").lean();
+    if (!isCovered(appointment)) return;
+    await WhiteLabelNotification.create({
+      user: appointment.patientId,
+      partner: appointment.billing.partner,
+      appointment: appointment._id,
+      type: "documents",
+      text: `Your ${DOCUMENT_LABEL[type]} is ready. Open My Records to view it.`,
+    });
+    for (const hook of documentHooks) {
+      try {
+        await hook({ appointment, type });
+      } catch (err) {
+        console.error(`[whiteLabel] documents hook failed for appointment ${appointment._id}:`, err?.name || "Error");
+      }
+    }
+  } catch (err) {
+    console.error(`[whiteLabel] documents-ready failed (${type}):`, err?.name || "Error");
+  }
+}
+
+module.exports = { syncBooking, notificationText, CASE_STATUS, documentsReady, onDocumentsReady, DOCUMENT_LABEL };

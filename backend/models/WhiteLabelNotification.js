@@ -4,7 +4,7 @@ const mongoose = require("mongoose");
 // services/whiteLabel/bookingSync.js and read only through /api/white-label/notifications (always filtered by the
 // signed-in user and partner). The text is fixed wording plus a doctor name and a time; it never holds the problem
 // description or any other health detail.
-const TYPES = ["received", "assigned", "confirmed", "rescheduled", "completed", "cancelled"];
+const TYPES = ["received", "assigned", "confirmed", "rescheduled", "completed", "cancelled", "documents"];
 
 const whiteLabelNotificationSchema = new mongoose.Schema(
   {

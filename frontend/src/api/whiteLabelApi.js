@@ -23,3 +23,11 @@ export const fetchAppointments = (stage) =>
 // The bell.
 export const fetchNotifications = () => api.get(`${BASE}/notifications`, AS_WL).then((r) => r.data);
 export const markNotificationsRead = () => api.post(`${BASE}/notifications/read`, {}, AS_WL).then((r) => r.data);
+
+// Consultation type "Clinic" (Q7): clinics in the patient's city, or another city they type.
+export const fetchClinics = (city) => api.get(`${BASE}/clinics`, { ...AS_WL, ...(city ? { params: { city } } : {}) }).then((r) => r.data);
+
+// Records (Phase 4.2): files from the patient's own bookings and calls, and a short-lived link to one of them.
+export const fetchUploadedFiles = () => api.get(`${BASE}/documents/uploads`, AS_WL).then((r) => r.data.items || []);
+export const fetchUploadedFileUrl = (appointmentId, fileId) =>
+  api.get(`${BASE}/documents/uploads/${encodeURIComponent(appointmentId)}/${encodeURIComponent(fileId)}/url`, AS_WL).then((r) => r.data);

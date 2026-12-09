@@ -35,6 +35,7 @@ function serializeUser(user) {
     gender: user.gender || "",
     country: user.country || "",
     city: user.city || "",
+    address: user.whiteLabel?.address || "",
   };
 }
 
@@ -69,6 +70,10 @@ function serializeAppointmentCard(appt) {
     reason: appt.condition || "",
     problem: appt.problem || "",
     consultationType: appt.consultationType || "video",
+    // Where a house call or clinic visit happens; empty for video.
+    visit: appt.visit
+      ? { address: appt.visit.address || "", clinicName: appt.visit.clinicName || "", clinicAddress: appt.visit.clinicAddress || "" }
+      : null,
     date: appt.date || "",
     time: appt.time || "",
     // The exact instant and the patient's zone, so the page shows the time as the patient sees it.

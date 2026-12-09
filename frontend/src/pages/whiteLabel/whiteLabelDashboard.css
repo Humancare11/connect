@@ -286,3 +286,9 @@
   border: 1px dashed #cbd5e1;
   font-size: 18px;
 }
+
+/* My Records: files from the patient's bookings and calls (WhiteLabelRecords.jsx) */
+.wl-files { margin-top: 32px; }
+.wl-files__title { font-size: 18px; font-weight: 700; margin: 0 0 4px; }
+.wl-files__sub { color: #64748b; font-size: 13px; margin: 0 0 14px; }
+.hc-dash__activity-tag--record { background: rgba(124, 58, 237, 0.09); color: #6d28d9; }

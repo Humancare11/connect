@@ -8,7 +8,7 @@ import { useWhiteLabel } from "../../context/WhiteLabelContext";
 import { timeAgo } from "../../utils/whiteLabel/dashboardFormat";
 
 const POLL_MS = 60 * 1000;
-const ICON = { received: "📨", assigned: "👩‍⚕️", confirmed: "✅", rescheduled: "🕐", completed: "✔", cancelled: "✖" };
+const ICON = { received: "📨", assigned: "👩‍⚕️", confirmed: "✅", rescheduled: "🕐", completed: "✔", cancelled: "✖", documents: "📄" };
 
 export default function WhiteLabelBell({ base }) {
   const { version } = useWhiteLabel();
@@ -86,7 +86,7 @@ export default function WhiteLabelBell({ base }) {
             <ul className="wl-bell__list">
               {data.items.map((n) => (
                 <li key={n.id} className={n.read ? "" : "wl-bell__item--new"}>
-                  <Link to={`${base}/appointments`} className="wl-bell__item" onClick={() => setOpen(false)}>
+                  <Link to={`${base}/${n.type === "documents" ? "records" : "appointments"}`} className="wl-bell__item" onClick={() => setOpen(false)}>
                     <span className="wl-bell__icon" aria-hidden="true">
                       {ICON[n.type] || "🔔"}
                     </span>

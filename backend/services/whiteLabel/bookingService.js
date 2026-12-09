@@ -11,6 +11,7 @@
 // at that date and time. Patients no longer choose a specialty, so the count is per partner, not per specialty.
 const mongoose = require("mongoose");
 const Appointment = require("../../models/Appointment");
+const ClinicListing = require("../../models/ClinicListing");
 const PartnerCase = require("../../models/PartnerCase");
 const { CategoryPricing } = require("../../models/CategoryPricing");
 const { buildUtcDateTime } = require("../../utils/bookingTime");
@@ -33,6 +34,11 @@ const OPEN_STATUSES = ["upcoming", "requested", "pending", "assigned", "confirme
 // Fallback for the struck-through price when the partner has no override: the general consultation category.
 const DEFAULT_PRICE_CATEGORY = "general";
 const PRICE_FIELD = { usd: "price", eur: "priceEur", gbp: "priceGbp", inr: "priceInr" };
+
+const ADDRESS_MAX = 300;
+// Consultation types (Q7). Video is always offered; the other two only when the partner's `services` include them.
+const CONSULTATION_TYPES = ["video", "house-call", "in-clinic"];
+const CASE_SERVICE = { video: "teleconsultation", "house-call": "house-call", "in-clinic": "in-clinic" };
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 // Letters, digits, spaces and ordinary punctuation; control characters and markup are removed.
@@ -159,7 +165,49 @@ function readBookingInput(body = {}, config) {
   if (consent.telehealth !== true || consent.adult !== true) {
     throw bad(400, "consent_required", "Please tick both consent boxes.");
   }
-  return { reason, problem, timezone, date, time, medicalReports: body.medicalReports };
+  const consultationType = body.consultationType == null || body.consultationType === "" ? "video" : String(body.consultationType);
+  if (!offeredTypes(config).includes(consultationType)) throw bad(400, "invalid_consultation_type", "That consultation type is not available.");
+  let address = "";
+  let clinicId = "";
+  if (consultationType === "house-call") {
+    address = cleanText(body.address, ADDRESS_MAX);
+    if (!address) throw bad(400, "invalid_address", "Enter the address for the house call.");
+    if (address.length > ADDRESS_MAX) throw bad(400, "invalid_address", `Keep the address to ${ADDRESS_MAX} characters.`);
+  }
+  if (consultationType === "in-clinic") {
+    clinicId = String(body.clinicId || "");
+    if (!mongoose.isValidObjectId(clinicId)) throw bad(400, "invalid_clinic", "Choose a clinic.");
+  }
+  return { reason, problem, timezone, date, time, medicalReports: body.medicalReports, consultationType, address, clinicId };
+}
+
+// The types this partner offers, video first.
+function offeredTypes(config) {
+  const enabled = Array.isArray(config.services) ? config.services : [];
+  return CONSULTATION_TYPES.filter((t) => t === "video" || enabled.includes(t));
+}
+
+const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// Clinics a patient may pick: listed clinics in one city (case-insensitive, exact), not closed. Only the name, city
+// and address leave the server; the contact person, email and phone of the listing stay internal.
+async function clinicsIn(city) {
+  const name = cleanText(city, 100);
+  if (!name) return [];
+  const rows = await ClinicListing.find({ city: new RegExp(`^${escapeRegex(name)}$`, "i"), status: { $ne: "closed" } })
+    .select("clinicName city address")
+    .sort({ clinicName: 1 })
+    .limit(100)
+    .lean();
+  return rows.map((c) => ({ id: String(c._id), name: c.clinicName || "", city: c.city || "", address: c.address || "" }));
+}
+
+// The visit details stored on the appointment, or undefined for video. Throws when the clinic does not exist.
+async function visitFor(input) {
+  if (input.consultationType === "house-call") return { address: input.address };
+  if (input.consultationType !== "in-clinic") return undefined;
+  const clinic = await ClinicListing.findOne({ _id: input.clinicId, status: { $ne: "closed" } }).select("clinicName city address").lean();
+  if (!clinic) throw bad(400, "invalid_clinic", "That clinic is not available. Choose another one.");
+  return { clinicId: clinic._id, clinicName: clinic.clinicName || "", clinicAddress: clinic.address || "", city: clinic.city || "" };
 }
 
 // Creates the booking. Returns { appointment, partnerCase, warning }. `req` is only read for the booking source.
@@ -169,6 +217,7 @@ async function createBooking({ req, partner, config, user, body, now = Date.now(
   const at = buildUtcDateTime(input.date, input.time, input.timezone);
   if (!at || at.getTime() <= now) throw bad(409, "slot_unavailable", "That time has passed. Choose another slot.");
 
+  const visit = await visitFor(input);
   const checkedReports = await checkBookingReports(input.medicalReports, { userId: user._id });
   const caseNumber = await generatePartnerCaseNumber();
   const appointmentId = new mongoose.Types.ObjectId();
@@ -201,6 +250,8 @@ async function createBooking({ req, partner, config, user, body, now = Date.now(
             category: "",
             specialty: "",
             condition: input.reason,
+            consultationType: input.consultationType,
+            ...(visit ? { visit } : {}),
             consultationPrice: 0,
             patientDetails: {
               ...names,
@@ -236,7 +287,7 @@ async function createBooking({ req, partner, config, user, body, now = Date.now(
             source: "white-label",
             externalId: user.externalId || "",
             policyNumber,
-            serviceType: "teleconsultation",
+            serviceType: CASE_SERVICE[input.consultationType],
             preferredDate: input.date,
             preferredTime: input.time,
             patient: {
@@ -247,7 +298,11 @@ async function createBooking({ req, partner, config, user, body, now = Date.now(
               policyId: policyNumber,
               complaint: input.reason,
             },
-            location: { country: user.country || "", address: user.city || "" },
+            location: {
+              country: user.country || "",
+              clinicName: visit?.clinicName || "",
+              address: visit ? visit.address || visit.clinicAddress || "" : user.city || "",
+            },
             attachments: checkedReports.kept.map((r) => ({ name: r.name || "", key: r.key || "", url: "", type: r.type || "", size: r.size ? String(r.size) : "" })),
             status: "submitted",
             linkedAppointment: appointmentId,
@@ -276,4 +331,8 @@ module.exports = {
   createBooking,
   readBookingInput,
   dayIn,
+  offeredTypes,
+  clinicsIn,
+  CONSULTATION_TYPES,
+  ADDRESS_MAX,
 };

@@ -1,0 +1,261 @@
+// Phase 4.2: records, visit notes, uploaded files, "Documents ready", and the house call / clinic consultation types.
+process.env.STRIPE_SECRET_KEY = process.env.STRIPE_SECRET_KEY || "sk_test_dummy_not_used";
+process.env.JWT_SECRET = process.env.JWT_SECRET || "test-secret";
+// Signed links are made locally by the AWS SDK; these values only let it sign (nothing is sent to AWS).
+process.env.AWS_S3_BUCKET = process.env.AWS_S3_BUCKET || "test-bucket";
+process.env.AWS_ACCESS_KEY_ID = process.env.AWS_ACCESS_KEY_ID || "AKIATESTTESTTEST";
+process.env.AWS_SECRET_ACCESS_KEY = process.env.AWS_SECRET_ACCESS_KEY || "test-secret-key";
+process.env.AWS_REGION = process.env.AWS_REGION || "us-east-1";
+
+const { test, describe, before, after } = require("node:test");
+const assert = require("node:assert/strict");
+const mongoose = require("mongoose");
+const kit = require("./helpers/whiteLabelKit");
+const Appointment = require("../models/Appointment");
+const PartnerCase = require("../models/PartnerCase");
+const ChatMessage = require("../models/ChatMessage");
+const ClinicListing = require("../models/ClinicListing");
+const WhiteLabelNotification = require("../models/WhiteLabelNotification");
+const { isBlockedForWhiteLabel, RECORD_ROUTES } = require("../middleware/blockWhiteLabelSessions");
+const { documentsReady, onDocumentsReady } = require("../services/whiteLabel/bookingSync");
+const { CONSENT_VERSION } = require("../services/whiteLabel/bookingService");
+
+const REFUSED = "not_available_in_white_label";
+const TZ = "Asia/Kolkata";
+const dayIn = (offset) => {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const [y, m, d] = today.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + offset)).toISOString().slice(0, 10);
+};
+const eventually = async (check, ms = 3000) => {
+  const end = Date.now() + ms;
+  for (;;) {
+    const value = await check();
+    if (value || Date.now() > end) return value;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+};
+
+let env, partner, key, videoOnly, videoKey;
+const open = async (p, k, claims) => {
+  const res = await kit.call(env.base, "POST", "/api/white-label/session", { body: { token: kit.signPartnerToken(p, k, claims) } });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  return { token: res.body.accessToken, userId: res.body.user.id, user: res.body.user };
+};
+const valid = (over = {}) => ({
+  reason: "Knee pain",
+  problem: "Pain in the left knee for a week.",
+  date: dayIn(2),
+  time: "11:00 AM",
+  patientTimezone: TZ,
+  consent: { telehealth: true, adult: true, version: CONSENT_VERSION },
+  medicalReports: [],
+  ...over,
+});
+const book = (token, body) => kit.call(env.base, "POST", "/api/white-label/appointments", { token, body });
+const covered = (userId, p = partner, over = {}) =>
+  Appointment.create({
+    patientId: userId,
+    doctorId: null,
+    date: dayIn(3),
+    time: "10:00 AM",
+    consultationPrice: 0,
+    status: "completed",
+    billing: { type: "partner", partner: p._id },
+    ...over,
+  });
+
+before(async () => {
+  env = await kit.start({
+    replSet: true,
+    mount: (app) => {
+      app.use("/api/medical", require("../routes/medical"));
+      app.use("/api/consultation-reports", require("../routes/consultationReports"));
+    },
+  });
+  process.env.WHITE_LABEL_ENV = "staging";
+  await Promise.all([Appointment.init(), PartnerCase.init(), WhiteLabelNotification.init()]);
+  ({ partner, key } = await kit.makePartner());
+  ({ partner: videoOnly, key: videoKey } = await kit.makePartner({ whiteLabel: { services: ["video"] } }));
+});
+after(async () => {
+  await env.stop();
+});
+
+describe("the guard leaves the record routes open", () => {
+  test("no rule blocks a record route, in any spelling", () => {
+    assert.ok(RECORD_ROUTES.length >= 9);
+    for (const [method, route] of RECORD_ROUTES) {
+      assert.equal(method, "GET");
+      const url = route.replace(/:[A-Za-z]+/g, "abc123");
+      for (const variant of [url, `${url}/`, url.toUpperCase(), `${url}?x=1`]) {
+        assert.equal(isBlockedForWhiteLabel(method, variant), false, `${method} ${variant} is blocked`);
+      }
+    }
+  });
+
+  test("the normal patient record lists answer the white label session", async () => {
+    const me = await open(partner, key, { sub: "rec-lists" });
+    for (const path of ["/api/medical/my-prescriptions", "/api/medical/my-certificates", "/api/medical/my-reports", "/api/consultation-reports/mine"]) {
+      const res = await kit.call(env.base, "GET", path, { token: me.token });
+      assert.notEqual(res.body?.code, REFUSED, path);
+      assert.equal(res.status, 200, `${path}: ${JSON.stringify(res.body)}`);
+    }
+  });
+});
+
+describe("uploaded files", () => {
+  let me, other, mine, theirs;
+  before(async () => {
+    me = await open(partner, key, { sub: "rec-files-1" });
+    other = await open(partner, key, { sub: "rec-files-2" });
+    mine = await covered(me.userId, partner, { medicalReports: [{ key: "uploads/booking-report.pdf", name: "blood.pdf", type: "application/pdf" }] });
+    theirs = await covered(other.userId, partner, { medicalReports: [{ key: "uploads/other-report.pdf", name: "other.pdf" }] });
+    await ChatMessage.create([
+      { appointmentId: mine._id, senderId: mine.patientId, senderRole: "doctor", message: "", fileUrl: "uploads/call-photo.png", fileName: "rash.png", fileType: "image/png" },
+      { appointmentId: theirs._id, senderId: theirs.patientId, senderRole: "user", message: "", fileUrl: "uploads/other-call.png", fileName: "x.png" },
+    ]);
+  });
+
+  test("the list has the patient's booking and call files only", async () => {
+    const res = await kit.call(env.base, "GET", "/api/white-label/documents/uploads", { token: me.token });
+    assert.equal(res.status, 200);
+    const names = res.body.items.map((f) => f.name).sort();
+    assert.deepEqual(names, ["blood.pdf", "rash.png"]);
+    const call = res.body.items.find((f) => f.source === "call");
+    assert.equal(call.from, "doctor");
+    assert.equal(call.appointmentId, String(mine._id));
+    // The storage key itself is never in the list.
+    assert.ok(!JSON.stringify(res.body).includes("uploads/"));
+  });
+
+  test("a short-lived link for an own file", async () => {
+    const list = await kit.call(env.base, "GET", "/api/white-label/documents/uploads", { token: me.token });
+    const file = list.body.items.find((f) => f.name === "blood.pdf");
+    const res = await kit.call(env.base, "GET", `/api/white-label/documents/uploads/${file.appointmentId}/${file.id}/url`, { token: me.token });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.match(res.body.url, /X-Amz-Expires=300/);
+    assert.match(res.body.url, /booking-report\.pdf/);
+  });
+
+  test("another patient's file is not found, by their appointment or by guessing the key on mine", async () => {
+    const otherId = Buffer.from("uploads/other-report.pdf").toString("base64url");
+    const viaTheirs = await kit.call(env.base, "GET", `/api/white-label/documents/uploads/${theirs._id}/${otherId}/url`, { token: me.token });
+    assert.equal(viaTheirs.status, 404);
+    const viaMine = await kit.call(env.base, "GET", `/api/white-label/documents/uploads/${mine._id}/${otherId}/url`, { token: me.token });
+    assert.equal(viaMine.status, 404);
+    const bad = await kit.call(env.base, "GET", `/api/white-label/documents/uploads/not-an-id/${otherId}/url`, { token: me.token });
+    assert.equal(bad.status, 404);
+  });
+
+  test("a normal patient token cannot use the white label file routes", async () => {
+    const res = await kit.call(env.base, "GET", "/api/white-label/documents/uploads");
+    assert.equal(res.status, 401);
+  });
+});
+
+describe("documents ready", () => {
+  test("a document on a covered appointment adds a bell item and calls the hooks with the type only", async () => {
+    const me = await open(partner, key, { sub: "rec-docs-1" });
+    const appt = await covered(me.userId);
+    const seen = [];
+    onDocumentsReady(async ({ appointment, type }) => seen.push([String(appointment._id), type]));
+    await documentsReady({ appointmentId: appt._id, type: "prescription" });
+    const note = await WhiteLabelNotification.findOne({ user: me.userId, type: "documents" }).lean();
+    assert.ok(note);
+    assert.match(note.text, /prescription is ready/);
+    assert.deepEqual(seen.at(-1), [String(appt._id), "prescription"]);
+
+    const bell = await kit.call(env.base, "GET", "/api/white-label/notifications", { token: me.token });
+    assert.equal(bell.body.items[0].type, "documents");
+  });
+
+  test("a normal booking gets nothing, and an unknown type is ignored", async () => {
+    const userId = new mongoose.Types.ObjectId();
+    const normal = await Appointment.create({ patientId: userId, doctorId: null, date: dayIn(3), time: "10:00 AM", consultationPrice: 10, status: "completed" });
+    await documentsReady({ appointmentId: normal._id, type: "certificate" });
+    await documentsReady({ appointmentId: normal._id, type: "diagnosis" });
+    assert.equal(await WhiteLabelNotification.countDocuments({ appointment: normal._id }), 0);
+  });
+
+  test("a medical report without an appointment goes on the latest covered booking", async () => {
+    const me = await open(partner, key, { sub: "rec-docs-2" });
+    const appt = await covered(me.userId);
+    await documentsReady({ patientId: me.userId, type: "medicalReport" });
+    const note = await WhiteLabelNotification.findOne({ user: me.userId, type: "documents" }).lean();
+    assert.equal(String(note.appointment), String(appt._id));
+  });
+});
+
+describe("consultation type (Q7)", () => {
+  test("options list the partner's types, video first", async () => {
+    const all = await open(partner, key, { sub: "rec-type-opt" });
+    const res = await kit.call(env.base, "GET", "/api/white-label/booking/options", { token: all.token });
+    assert.deepEqual(res.body.consultationTypes, ["video", "house-call", "in-clinic"]);
+    const only = await open(videoOnly, videoKey, { sub: "rec-type-opt2" });
+    const res2 = await kit.call(env.base, "GET", "/api/white-label/booking/options", { token: only.token });
+    assert.deepEqual(res2.body.consultationTypes, ["video"]);
+  });
+
+  test("no type means video", async () => {
+    const me = await open(partner, key, { sub: "rec-type-video" });
+    const res = await book(me.token, valid());
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    assert.equal(res.body.appointment.consultationType, "video");
+    assert.equal(res.body.appointment.visit, null);
+  });
+
+  test("a house call needs an address and is stored on the appointment and the case", async () => {
+    const me = await open(partner, key, { sub: "rec-type-house", address: "12 MG Road, Pune" });
+    assert.equal(me.user.address, "12 MG Road, Pune", "the token address is offered for prefill");
+    const missing = await book(me.token, valid({ consultationType: "house-call" }));
+    assert.equal(missing.status, 400);
+    assert.equal(missing.body.code, "invalid_address");
+    const res = await book(me.token, valid({ consultationType: "house-call", address: "12 MG Road, Pune" }));
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    assert.equal(res.body.appointment.consultationType, "house-call");
+    assert.equal(res.body.appointment.visit.address, "12 MG Road, Pune");
+    const pc = await PartnerCase.findOne({ caseNumber: res.body.caseNumber }).lean();
+    assert.equal(pc.serviceType, "house-call");
+    assert.equal(pc.location.address, "12 MG Road, Pune");
+  });
+
+  test("a type the partner has not enabled is refused", async () => {
+    const me = await open(videoOnly, videoKey, { sub: "rec-type-off" });
+    const res = await book(me.token, valid({ consultationType: "house-call", address: "Somewhere 1" }));
+    assert.equal(res.status, 400);
+    assert.equal(res.body.code, "invalid_consultation_type");
+    const odd = await book(me.token, valid({ consultationType: "teleport" }));
+    assert.equal(odd.body.code, "invalid_consultation_type");
+  });
+
+  test("clinics are the patient's city, without the listing's contact details", async () => {
+    const doc = new mongoose.Types.ObjectId();
+    const base = { contactPerson: "Owner", email: "c@example.com", phone: "+91 98765 43210", country: "India", services: "GP", submittedByDoctorId: doc };
+    const [pune] = await ClinicListing.create([
+      { ...base, clinicName: "Pune Care", city: "Pune", address: "1 FC Road" },
+      { ...base, clinicName: "Closed Pune", city: "pune", address: "2 FC Road", status: "closed" },
+      { ...base, clinicName: "Mumbai Care", city: "Mumbai", address: "3 Link Road" },
+    ]);
+    const me = await open(partner, key, { sub: "rec-clinic", city: "PUNE" });
+    const res = await kit.call(env.base, "GET", "/api/white-label/clinics", { token: me.token });
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body.items, [{ id: String(pune._id), name: "Pune Care", city: "Pune", address: "1 FC Road" }]);
+
+    const pick = await book(me.token, valid({ consultationType: "in-clinic", clinicId: String(pune._id), time: "12:00 PM" }));
+    assert.equal(pick.status, 201, JSON.stringify(pick.body));
+    assert.equal(pick.body.appointment.visit.clinicName, "Pune Care");
+    const pc = await PartnerCase.findOne({ caseNumber: pick.body.caseNumber }).lean();
+    assert.equal(pc.serviceType, "in-clinic");
+    assert.equal(pc.location.clinicName, "Pune Care");
+
+    const bogus = await book(me.token, valid({ consultationType: "in-clinic", clinicId: String(new mongoose.Types.ObjectId()), time: "12:30 PM" }));
+    assert.equal(bogus.body.code, "invalid_clinic");
+  });
+
+  test("a partner without clinics lists none", async () => {
+    const me = await open(videoOnly, videoKey, { sub: "rec-clinic-off", city: "Pune" });
+    const res = await kit.call(env.base, "GET", "/api/white-label/clinics", { token: me.token });
+    assert.deepEqual(res.body.items, []);
+  });
+});

@@ -12,6 +12,7 @@ import {
   CARD_BELOW, assignedByHint, canAlternate, canAssign, canReschedule, formatBookedOn, formatConsultation, formatFee, originalDoctorHint, rowActions, rowNumber,
   shortBookingId, sourcePageText,
 } from "./bookingFormat";
+import { consultationTypeLabel, visitLine } from "../../../utils/whiteLabel/consultationType";
 
 function getCountryName(value) {
   if (!value) return "";
@@ -293,7 +294,16 @@ export default function BookingsTable({ rows, page, callSummaries = {}, actions,
                       <span className="adp-bk-muted">Not scheduled</span>
                     )}
                   </td>
-                  <td data-label="Fee" className="adp-bk-fee">{row.covered ? `Covered (${row.covered.partnerName})` : formatFee(row.fee, row.currency)}</td>
+                  <td data-label="Fee" className="adp-bk-fee">{row.covered ? (
+                    <>
+                      Covered ({row.covered.partnerName})
+                      {row.covered.consultationType && row.covered.consultationType !== "video" && (
+                        <span className="adp-bk-muted" title={visitLine(row.covered.consultationType, row.covered.visit)}>
+                          <br />{consultationTypeLabel(row.covered.consultationType)}
+                        </span>
+                      )}
+                    </>
+                  ) : formatFee(row.fee, row.currency)}</td>
                   <td data-label="Status" className="adp-bk-status"><StatusCell row={row} actions={actions} /></td>
                   <td data-label="Call" className="adp-bk-c-call"><CallBadge summary={callSummaries[row.id]} row={row} /></td>
                   <td data-label="Actions" className="adp-bk-actions-cell"><ActionsCell row={row} actions={actions} busy={busy} isSuperAdmin={isSuperAdmin} /></td>

@@ -57,7 +57,7 @@ function Shell() {
         <Route index element={<WhiteLabelDashboard base={base} />} />
         <Route path="appointments" element={<WhiteLabelAppointments base={base} />} />
         <Route path="records" element={<WhiteLabelRecords />} />
-        <Route path="visit-notes" element={<WhiteLabelVisitNotes base={base} />} />
+        <Route path="visit-notes/*" element={<WhiteLabelVisitNotes base={base} />} />
         <Route path="book" element={<WhiteLabelBook base={base} />} />
         {/* Addresses from the earlier app-style pages. */}
         <Route path="documents" element={<Navigate to={`${base}/records`} replace />} />

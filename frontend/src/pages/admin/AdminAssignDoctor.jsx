@@ -7,6 +7,7 @@ import "./AdminAssignDoctor.css";
 import { alternateDoctor, assignDoctor, revertDoctor } from "./appointments/bookingApi";
 import { toTime12, toTime24 } from "./appointments/bookingFormat";
 import { buildView, doctorDisplayName, isCurrentDoctor, listUrl, rankDoctors, savedMessage } from "./appointments/assignPageLogic";
+import { consultationTypeLabel, visitLine } from "../../utils/whiteLabel/consultationType";
 
 function getCountryName(isoCode) {
   if (!isoCode) return "";
@@ -276,6 +277,14 @@ export default function AdminAssignDoctor() {
                 <div className="aad-appt-field">
                   <span className="aad-appt-label">Fee</span>
                   <span className="aad-appt-val">Covered ({view.covered.partnerName})</span>
+                </div>
+                <div className="aad-appt-sep" />
+                <div className="aad-appt-field">
+                  <span className="aad-appt-label">Type</span>
+                  <span className="aad-appt-val">
+                    {consultationTypeLabel(view.covered.consultationType)}
+                    {visitLine(view.covered.consultationType, view.covered.visit) && ` · ${visitLine(view.covered.consultationType, view.covered.visit)}`}
+                  </span>
                 </div>
                 <div className="aad-appt-sep" />
               </>

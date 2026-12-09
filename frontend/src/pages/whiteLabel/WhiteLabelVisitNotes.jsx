@@ -1,20 +1,24 @@
-// White label Visit Notes: the patient My Visit Notes page (pages/user/MyVisitNotes.jsx, VisitNote.css). There is no
-// /api/white-label visit notes endpoint yet, and the patient API must never be called from these pages, so the list is
-// empty until that endpoint arrives.
-import { Link } from "react-router-dom";
-import "../doctors/DoctorPatients.css";
-import "../doctors/VisitNote.css";
+// White label Visit Notes: the normal patient My Visit Notes page (pages/user/MyVisitNotes.jsx) and its preview
+// (pages/doctors/VisitNotePreview.jsx), both read with the white label session through /api/consultation-reports/mine,
+// which returns only this patient's signed notes. Drafts are never sent to the patient.
+import { lazy, Suspense } from "react";
+import { Route, Routes } from "react-router-dom";
+import MyVisitNotes from "../user/MyVisitNotes";
+
+const VisitNotePreview = lazy(() => import("../doctors/VisitNotePreview"));
 
 export default function WhiteLabelVisitNotes({ base }) {
   return (
-    <div className="vn-page">
-      <span className="vn-eyebrow">Patient account</span>
-      <h2>Visit Notes</h2>
-      <p className="vn-sub">
-        All your consultation notes, newest first. Drafts are never shown here. Looking for other reports?{" "}
-        <Link to={`${base}/records`}>Go to My Records</Link>
-      </p>
-      <div className="vn-empty">No consultations yet. Your doctor&apos;s signed notes will appear here.</div>
-    </div>
+    <Routes>
+      <Route index element={<MyVisitNotes role="whitelabel" base={base} />} />
+      <Route
+        path=":reportId"
+        element={
+          <Suspense fallback={<div className="vn-empty">Loading…</div>}>
+            <VisitNotePreview role="whitelabel" />
+          </Suspense>
+        }
+      />
+    </Routes>
   );
 }

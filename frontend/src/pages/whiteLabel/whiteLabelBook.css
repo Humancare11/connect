@@ -108,3 +108,17 @@
     margin-top: 0;
   }
 }
+
+/* Consultation type (Q7) */
+.wl-type { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+.wl-type__opt, .wl-type__clinic {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left;
+  padding: 12px 14px; border: 1.5px solid #e2e8f0; border-radius: 12px; background: #fff; cursor: pointer; font: inherit; color: inherit;
+}
+.wl-type__opt small, .wl-type__clinic small { color: #64748b; font-size: 12px; line-height: 1.4; }
+.wl-type__opt--on, .wl-type__clinic--on { border-color: var(--partner, #2b3fa3); box-shadow: 0 0 0 3px color-mix(in srgb, var(--partner, #2b3fa3) 15%, transparent); }
+.wl-type__opt:focus-visible, .wl-type__clinic:focus-visible { outline: 2px solid var(--partner, #2b3fa3); outline-offset: 2px; }
+.wl-type__icon { font-size: 20px; }
+.wl-type__name { font-weight: 600; }
+.wl-type__more { display: grid; gap: 8px; margin-top: 14px; }
+.wl-type__clinics { display: grid; gap: 8px; max-height: 280px; overflow: auto; }

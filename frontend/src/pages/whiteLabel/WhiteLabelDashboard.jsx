@@ -1,7 +1,9 @@
 // White label Dashboard: the patient dashboard (pages/user/Dashboard.jsx, dashboard.css) with the Support Tickets card
-// replaced by "Covered by <Partner>". Data comes only from /api/white-label, scoped to this patient and partner.
+// replaced by "Covered by <Partner>". Appointments come from /api/white-label; prescriptions and certificates from the
+// normal patient routes read with the white label session (the same data as My Records), all scoped to this patient.
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import api from "../../api";
 import { fetchAppointments } from "../../api/whiteLabelApi";
 import { useWhiteLabel } from "../../context/WhiteLabelContext";
 import { formatWhen } from "../../utils/whiteLabel/appointmentTime";
@@ -21,29 +23,65 @@ function toActivity(item) {
     title: item.doctorName ? `Appointment with ${item.doctorName}` : `${item.reason || item.specialty || "Consultation"} request`,
     detail: [when.date, when.time].filter(Boolean).join(" · ") || "Time to be confirmed",
     status: completed ? "completed" : confirmed ? "confirmed" : "pending",
+    tag: "appointment",
+    tagText: "Appointment",
+    to: "appointments",
     // When the request was made, so "2 hours ago" means the booking, not the consultation.
     createdAt: item.bookedAt || item.startsAt || "",
   };
 }
 
-function RecordCard({ icon, title, dot, empty, to, cta }) {
-  // Prescriptions and certificates are not shared on white label pages yet, so both lists are empty for now.
+const AS_WL = { authRole: "whitelabel" };
+const shortDate = (value) => {
+  const d = value ? new Date(value) : null;
+  return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—";
+};
+const drName = (doc) => (doc?.doctorId?.name ? `Dr. ${String(doc.doctorId.name).replace(/^dr\.?\s*/i, "")}` : "Doctor");
+
+// A prescription or certificate as a Recent Activity row, as the patient dashboard shows them.
+function toRecordActivity(doc, kind) {
+  return {
+    id: `${kind}-${doc._id}`,
+    icon: kind === "prescription" ? "💊" : "📄",
+    title: kind === "prescription" ? `Prescription from ${drName(doc)}` : `Medical certificate from ${drName(doc)}`,
+    detail: doc.diagnosis || "",
+    tag: "record",
+    tagText: kind === "prescription" ? "Prescription" : "Certificate",
+    status: "completed",
+    createdAt: doc.createdAt || "",
+    to: kind === "prescription" ? "records" : "records?tab=certificates",
+  };
+}
+
+function RecordCard({ icon, title, dot, empty, to, cta, list, meta }) {
   return (
     <div className="hc-dash__record-card">
       <div className="hc-dash__record-header">
         <span className="hc-dash__record-icon">{icon}</span>
         <div>
           <h4 className="hc-dash__record-title">{title}</h4>
-          <p className="hc-dash__record-count">0 total</p>
+          <p className="hc-dash__record-count">{list.length} total</p>
         </div>
       </div>
       <div className="hc-dash__record-list">
-        <div className="hc-dash__record-item wl-dash__none">
-          <div className={`hc-dash__record-item-dot hc-dash__record-item-dot--${dot}`} />
-          <div className="hc-dash__record-item-body">
-            <span className="hc-dash__record-item-meta">{empty}</span>
+        {list.length === 0 ? (
+          <div className="hc-dash__record-item wl-dash__none">
+            <div className={`hc-dash__record-item-dot hc-dash__record-item-dot--${dot}`} />
+            <div className="hc-dash__record-item-body">
+              <span className="hc-dash__record-item-meta">{empty}</span>
+            </div>
           </div>
-        </div>
+        ) : (
+          list.slice(0, 3).map((doc) => (
+            <div key={doc._id} className="hc-dash__record-item">
+              <div className={`hc-dash__record-item-dot hc-dash__record-item-dot--${dot}`} />
+              <div className="hc-dash__record-item-body">
+                <span className="hc-dash__record-item-title">{doc.diagnosis}</span>
+                <span className="hc-dash__record-item-meta">{meta(doc)}</span>
+              </div>
+            </div>
+          ))
+        )}
       </div>
       <Link to={to} className="hc-dash__record-cta">{cta}</Link>
     </div>
@@ -54,16 +92,25 @@ export default function WhiteLabelDashboard({ base }) {
   const { session, version } = useWhiteLabel();
   const { user, partner, policy } = session;
   const [items, setItems] = useState([]);
+  const [records, setRecords] = useState({ prescriptions: [], certificates: [] });
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const navigate = useNavigate();
-  const openAppointments = () => navigate(`${base}/appointments`);
+  const openActivity = (act) => navigate(`${base}/${act.to}`);
 
   useEffect(() => {
     let live = true;
-    fetchAppointments()
-      .then((data) => live && setItems(data.items || []), () => live && setItems([]))
-      .finally(() => live && setLoading(false));
+    const list = (url) => api.get(url, AS_WL).then((r) => (Array.isArray(r.data) ? r.data : []), () => []);
+    Promise.all([
+      fetchAppointments().then((data) => data.items || [], () => []),
+      list("/api/medical/my-prescriptions"),
+      list("/api/medical/my-certificates"),
+    ]).then(([appointments, prescriptions, certificates]) => {
+      if (!live) return;
+      setItems(appointments);
+      setRecords({ prescriptions, certificates });
+      setLoading(false);
+    });
     return () => { live = false; };
   }, [version]);
 
@@ -72,7 +119,11 @@ export default function WhiteLabelDashboard({ base }) {
   const completedCount = items.filter((i) => i.stage === "completed").length;
 
   // Newest request first.
-  const activities = items.map(toActivity).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  const activities = [
+    ...items.map(toActivity),
+    ...records.prescriptions.map((d) => toRecordActivity(d, "prescription")),
+    ...records.certificates.map((d) => toRecordActivity(d, "certificate")),
+  ].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   const totalPages = Math.max(1, Math.ceil(activities.length / ACTIVITY_PAGE_SIZE));
   const shown = activities.slice((Math.min(page, totalPages) - 1) * ACTIVITY_PAGE_SIZE, Math.min(page, totalPages) * ACTIVITY_PAGE_SIZE);
   const validTo = formatPolicyDate(policy.validTo);
@@ -132,8 +183,26 @@ export default function WhiteLabelDashboard({ base }) {
           <Link to={`${base}/records`} className="hc-dash__section-link">View all →</Link>
         </div>
         <div className="hc-dash__records-grid">
-          <RecordCard icon="💊" title="Prescriptions" dot="rx" empty="No prescriptions yet" to={`${base}/records`} cta="View prescriptions →" />
-          <RecordCard icon="📄" title="Medical Certificates" dot="cert" empty="No certificates yet" to={`${base}/records?tab=certificates`} cta="View certificates →" />
+          <RecordCard
+            icon="💊"
+            title="Prescriptions"
+            dot="rx"
+            empty="No prescriptions yet"
+            to={`${base}/records`}
+            cta="View prescriptions →"
+            list={records.prescriptions}
+            meta={(rx) => `${drName(rx)} · ${shortDate(rx.createdAt)}`}
+          />
+          <RecordCard
+            icon="📄"
+            title="Medical Certificates"
+            dot="cert"
+            empty="No certificates yet"
+            to={`${base}/records?tab=certificates`}
+            cta="View certificates →"
+            list={records.certificates}
+            meta={(cert) => `${drName(cert)} · Issued ${shortDate(cert.issuedDate || cert.createdAt)}`}
+          />
         </div>
       </div>
 
@@ -154,7 +223,7 @@ export default function WhiteLabelDashboard({ base }) {
           <div className="hc-dash__empty">
             <div className="hc-dash__empty-icon">📋</div>
             <h3>No activity yet</h3>
-            <p>Your appointments will appear here once you book one.</p>
+            <p>Your appointments and records will appear here once you book one.</p>
             <Link to={bookTo} className="hc-dash__empty-cta">Book Appointment</Link>
           </div>
         ) : (
@@ -165,11 +234,11 @@ export default function WhiteLabelDashboard({ base }) {
                 className="hc-dash__activity-item hc-dash__activity-item--clickable"
                 role="button"
                 tabIndex={0}
-                onClick={openAppointments}
+                onClick={() => openActivity(act)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
-                    openAppointments();
+                    openActivity(act);
                   }
                 }}
               >
@@ -178,8 +247,8 @@ export default function WhiteLabelDashboard({ base }) {
                 <div className="hc-dash__activity-body">
                   <span className="hc-dash__activity-title">{act.title}</span>
                   <span className="hc-dash__activity-meta">
-                    <span className="hc-dash__activity-tag hc-dash__activity-tag--appointment">Appointment</span>
-                    &nbsp;· {act.detail}
+                    <span className={`hc-dash__activity-tag hc-dash__activity-tag--${act.tag}`}>{act.tagText}</span>
+                    {act.detail && <>&nbsp;· {act.detail}</>}
                   </span>
                 </div>
                 <span className="hc-dash__activity-time">{timeAgo(act.createdAt)}</span>

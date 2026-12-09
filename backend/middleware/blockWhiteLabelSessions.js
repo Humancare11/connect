@@ -46,6 +46,22 @@ const CALL_ROUTES = [
   ["POST", "/api/upload"], // the same, when the direct upload fails
 ];
 
+// What the white label My Records and Visit Notes pages read through the normal patient API (Phase 4.2). Read-only and
+// scoped to the signed-in patient by each route; tests/whiteLabelRecords.test.js fails if a rule above ever matches one.
+// The white label-only routes (/api/white-label/documents/uploads..., /clinics) are not listed: the guard never
+// touches /api/white-label.
+const RECORD_ROUTES = [
+  ["GET", "/api/medical/my-prescriptions"],
+  ["GET", "/api/medical/my-prescriptions/:id/signature"],
+  ["GET", "/api/medical/my-certificates"],
+  ["GET", "/api/medical/my-certificates/:id/signature"],
+  ["GET", "/api/medical/my-reports"],
+  ["GET", "/api/medical/my-reports/:id/download"],
+  ["GET", "/api/consultation-reports/mine"],
+  ["GET", "/api/consultation-reports/mine/:id"],
+  ["GET", "/api/consultation-reports/mine/:id/signature"],
+];
+
 const COOKIES = ["userToken", "adminToken", "doctorToken", "employeeAdminToken", "partnerToken"];
 
 // Express matches routes case-insensitively and ignores a trailing slash, so the rules must too.
@@ -85,4 +101,4 @@ function blockWhiteLabelSessions(req, res, next) {
   return res.status(403).json({ code: "not_available_in_white_label", msg: "This action is not available here." });
 }
 
-module.exports = { blockWhiteLabelSessions, isBlockedForWhiteLabel, RULES, CALL_ROUTES };
+module.exports = { blockWhiteLabelSessions, isBlockedForWhiteLabel, RULES, CALL_ROUTES, RECORD_ROUTES };

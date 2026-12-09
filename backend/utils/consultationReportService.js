@@ -147,6 +147,7 @@ async function finaliseNote({ doctorId, noteId, confirm }) {
 
   const linked = await ConsultationNote.updateOne({ _id: note._id, reportId: null }, { $set: { reportId: report._id, status: "final" }, $inc: { __v: 1 } });
   if (linked.modifiedCount !== 1) console.error("visit note: report created but note link missing", String(report._id));
+  void require("../services/whiteLabel/bookingSync").documentsReady({ appointmentId: note.appointmentId, type: "consultationReport" });
   return report;
 }
 

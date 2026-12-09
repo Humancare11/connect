@@ -149,6 +149,22 @@ const appointmentSchema = new mongoose.Schema(
       ),
       default: undefined,
     },
+    // White label (Q7): how the consultation happens. Absent on normal bookings, which are video. "house-call" and
+    // "in-clinic" are requests the admin confirms; `visit` holds where (address, or the chosen clinic's name/address).
+    consultationType: { type: String, enum: ["video", "house-call", "in-clinic"], default: undefined },
+    visit: {
+      type: new mongoose.Schema(
+        {
+          address:       { type: String, default: "" },
+          clinicId:      { type: mongoose.Schema.Types.ObjectId, ref: "ClinicListing", default: null },
+          clinicName:    { type: String, default: "" },
+          clinicAddress: { type: String, default: "" },
+          city:          { type: String, default: "" },
+        },
+        { _id: false }
+      ),
+      default: undefined,
+    },
   },
   { timestamps: true }
 );

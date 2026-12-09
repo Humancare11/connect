@@ -146,7 +146,7 @@ describe("partner token verification", () => {
 describe("claims and policy rules", () => {
   test("only known claims are kept, with limits", () => {
     const c = normalizeClaims({ sub: "a-1", name: "  Jo  ", email: "JO@Example.com", dob: "1990-02-30", gender: "x", isAdmin: true, role: "admin", policy: { number: "P1", status: "ACTIVE" } });
-    assert.deepEqual(Object.keys(c).sort(), ["city", "country", "dob", "email", "externalId", "gender", "name", "phone", "policy"]);
+    assert.deepEqual(Object.keys(c).sort(), ["address", "city", "country", "dob", "email", "externalId", "gender", "name", "phone", "policy"]);
     assert.equal(c.dob, "");
     assert.equal(c.email, "jo@example.com");
     assert.equal(c.policy.status, "active");

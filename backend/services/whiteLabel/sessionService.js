@@ -43,7 +43,7 @@ async function consumeToken(partnerId, jti, expiresAt) {
 // Finds or creates the patient. Facts the partner sent are kept up to date (the partner is the source of truth for
 // them); the user's own country/city are only filled when empty, because they mean "where I am now".
 async function upsertPatient({ partner, claims }) {
-  const policyFacts = { policyNumber: claims.policy.number, policyValidTo: claims.policy.validTo, lastSessionAt: new Date() };
+  const policyFacts = { policyNumber: claims.policy.number, policyValidTo: claims.policy.validTo, lastSessionAt: new Date(), address: claims.address || "" };
 
   let user = await User.findOne({ partner: partner._id, externalId: claims.externalId });
   if (!user) {

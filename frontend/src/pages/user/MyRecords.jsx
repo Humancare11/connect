@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, useEffect, useLayoutEffect, useCallback, useRef } from "react";
+import { createContext, lazy, Suspense, useContext, useState, useEffect, useLayoutEffect, useCallback, useRef } from "react";
 import { useLocation } from "react-router-dom";
 import "./MyRecords.css";
 import api from "../../api";
@@ -18,6 +18,11 @@ const MedicalCertificateSlip = lazy(() =>
   })),
 );
 
+// Which session the page reads with: "user" (the normal patient app) or "whitelabel" (pages/whiteLabel/WhiteLabelRecords.jsx,
+// same endpoints, the white label session's token). Both are scoped to the signed-in patient by the server.
+const RecordsRole = createContext("user");
+const roleConfig = (authRole) => (authRole === "user" ? undefined : { authRole });
+
 function formatDate(d) {
   if (!d) return "—";
   const parsed = new Date(d);
@@ -32,7 +37,8 @@ function PrescriptionCard({ rx, patient }) {
   const [downloading, setDownloading] = useState(false);
   const slipRef = useRef(null);
   // Doctor's signature, fetched through the patient-scoped route (only for signed prescriptions)
-  const signatureUrl = useDocumentSignature(`/api/medical/my-prescriptions/${rx._id}/signature`, "user", rx.isSigned);
+  const authRole = useContext(RecordsRole);
+  const signatureUrl = useDocumentSignature(`/api/medical/my-prescriptions/${rx._id}/signature`, authRole, rx.isSigned);
 
   const handleDownload = async (e) => {
     e.stopPropagation();
@@ -146,7 +152,8 @@ function CertificateCard({ cert, patient }) {
   const [open,        setOpen]        = useState(false);
   const [downloading, setDownloading] = useState(false);
   const slipRef = useRef(null);
-  const signatureUrl = useDocumentSignature(`/api/medical/my-certificates/${cert._id}/signature`, "user", cert.isSigned);
+  const authRole = useContext(RecordsRole);
+  const signatureUrl = useDocumentSignature(`/api/medical/my-certificates/${cert._id}/signature`, authRole, cert.isSigned);
 
   const handleDownload = async (e) => {
     e.stopPropagation();
@@ -210,12 +217,13 @@ function MedicalReportCard({ report }) {
   const [downloading, setDownloading] = useState(false);
   const [error,       setError]       = useState("");
   const voided = report.status === "voided";
+  const authRole = useContext(RecordsRole);
 
   const handleDownload = async () => {
     setDownloading(true);
     setError("");
     try {
-      const res = await api.get(`/api/medical/my-reports/${report._id}/download`);
+      const res = await api.get(`/api/medical/my-reports/${report._id}/download`, roleConfig(authRole));
       if (res.data?.url) window.open(res.data.url, "_blank", "noopener,noreferrer");
     } catch (err) {
       setError(err.response?.data?.msg || "Could not open the report. Please try again.");
@@ -251,9 +259,11 @@ function MedicalReportCard({ report }) {
 
 // ── Main Page ─────────────────────────────────────────────────────────────────
 
-export default function MyRecords() {
+// authRole/patient: set by the white label page (its patient is not in AuthContext); `children` is shown under the tabs.
+export default function MyRecords({ authRole = "user", patient = null, children = null } = {}) {
   const location = useLocation();
-  const { user } = useAuth();
+  const { user: authUser } = useAuth();
+  const user = patient || authUser;
 
   const [prescriptions,  setPrescriptions]  = useState([]);
   const [certificates,   setCertificates]   = useState([]);
@@ -274,9 +284,9 @@ export default function MyRecords() {
     setError("");
 
     const [rxRes, certRes, reportRes] = await Promise.allSettled([
-      api.get("/api/medical/my-prescriptions"),
-      api.get("/api/medical/my-certificates"),
-      api.get("/api/medical/my-reports"),
+      api.get("/api/medical/my-prescriptions", roleConfig(authRole)),
+      api.get("/api/medical/my-certificates", roleConfig(authRole)),
+      api.get("/api/medical/my-reports", roleConfig(authRole)),
     ]);
 
     if (rxRes.status === "fulfilled") {
@@ -296,7 +306,7 @@ export default function MyRecords() {
     setReports(reportRes.status === "fulfilled" && Array.isArray(reportRes.value.data) ? reportRes.value.data : []);
 
     if (withLoader) setLoading(false);
-  }, []);
+  }, [authRole]);
 
   const queueRefresh = useCallback(() => {
     if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
@@ -333,6 +343,7 @@ export default function MyRecords() {
   ];
 
   return (
+    <RecordsRole.Provider value={authRole}>
     <div className="mr-root">
       <header className="mr-header">
         <span className="mr-eyebrow">Humancare Connect</span>
@@ -420,6 +431,8 @@ export default function MyRecords() {
           </div>
         )
       )}
+      {children}
     </div>
+    </RecordsRole.Provider>
   );
 }

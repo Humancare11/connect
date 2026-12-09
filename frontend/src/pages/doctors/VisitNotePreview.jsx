@@ -49,6 +49,8 @@ const ROLE_API = {
   doctor: { prefix: "/api/consultation-reports/doctor", authRole: "doctor" },
   user: { prefix: "/api/consultation-reports/mine", authRole: "user" },
   admin: { prefix: "/api/consultation-reports/admin", authRole: "admin" },
+  // The white label patient: the same patient routes, read with the white label session (pages/whiteLabel).
+  whitelabel: { prefix: "/api/consultation-reports/mine", authRole: "whitelabel" },
 };
 
 // "Visit Note Preview" - used by the doctor, the patient and the admin. `role` decides which API scope is called;
