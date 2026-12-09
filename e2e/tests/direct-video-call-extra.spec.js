@@ -154,8 +154,20 @@ test.describe("direct call — extra coverage", () => {
         waitForRetryButton(host.page),
         waitForRetryButton(guest.page),
       ]);
-      await Promise.all([hostBtn.click(), guestBtn.click()]);
+      // Either side's Retry can bring the call back for both: the other side
+      // rebuilds on the new offer and its notice goes away, sometimes while
+      // its own button is still sliding in. A tap that finds no button left
+      // is fine; a button still there that cannot be tapped is not.
+      const tap = (btn) => btn.click({ timeout: 5_000 }).catch(async (err) => {
+        if (await btn.count()) throw err;
+      });
+      await Promise.all([tap(hostBtn), tap(guestBtn)]);
       await bothRecovered(host, guest, 20_000, "after both Retry");
+      // No rebuild loop: once recovered, nobody rebuilds again.
+      const rebuilds = async () => [await host.logs.count(/requestPcRebuild:START/), await guest.logs.count(/requestPcRebuild:START/)];
+      const settled = await rebuilds();
+      await host.page.waitForTimeout(10_000);
+      expect(await rebuilds(), "rebuilds in the 10 s after recovery").toEqual(settled);
     } finally {
       await writeLogs("b3-both-retry", host, guest);
       await host.context.close();
