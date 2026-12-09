@@ -414,9 +414,10 @@ export default function PhoneInputField({
   );
 
   const applyCountry = useCallback(
-    (c, shouldEmit = true) => {
+    (c, shouldEmit = true, byUser = false) => {
       setCountry(c);
       onCountryChange?.({
+        byUser,
         code: c.code,
         name: c.name,
         dialCode: `+${c.dial}`,
@@ -442,7 +443,7 @@ export default function PhoneInputField({
 
   const handleSelect = (c) => {
     userSelectedRef.current = true;
-    applyCountry(c);
+    applyCountry(c, true, true);
     setOpen(false);
     setSearch("");
     setTimeout(() => inputRef.current?.focus(), 50);

@@ -245,6 +245,7 @@ router.post("/presign", verifyToken, presignLimiter, async (req, res) => {
       expiresIn: DEFAULT_EXPIRY_SECONDS,
       contentType,
       metadata,
+      contentLength: size,
     });
 
     return res.json({
