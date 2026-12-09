@@ -157,6 +157,33 @@ describe("tester bug routes (real routes, in-memory MongoDB)", () => {
     assert.equal((await submit(d, {})).status, 201);
   });
 
+  test("submit checks payout completeness itself: no final flag is involved", async () => {
+    // Incomplete payout sent in the submit body.
+    const d = await newDoctor();
+    const res = await call(d, "POST", "/api/doctor/enrollment", {
+      doctorId: d.doctorId, onboardingVersion: 2,
+      ...uploaded(d.doctorId, { ...IDENTITY, ...LICENCE, payoutCountry: "IN", accountHolderName: "Jane Roe", bankName: "", accountNumber: "" }),
+    });
+    assert.equal(res.status, 400);
+    assert.deepEqual(Object.keys(res.body.errors).sort(), ["accountNumber", "bankName"]);
+    const notSubmitted = await stored(d);
+    assert.ok(!notSubmitted?.formCompleted, "nothing was submitted");
+    assert.equal(notSubmitted?.submittedAt, undefined);
+
+    // Incomplete payout already stored by autosave (saves without final), submit body without payout fields.
+    const e = await newDoctor();
+    assert.equal((await step(e, "payout", { bankName: "HDFC" })).status, 200);
+    assert.equal((await step(e, "payout", { accountHolderName: "Jane Roe" })).status, 200);
+    const second = await submit(e, {});
+    assert.equal(second.status, 400);
+    assert.deepEqual(Object.keys(second.body.errors).sort(), ["accountNumber", "payoutCountry"]);
+    // A final flag sent to the submit route changes nothing.
+    const flagged = await call(e, "POST", "/api/doctor/enrollment", { doctorId: e.doctorId, onboardingVersion: 2, final: false, ...uploaded(e.doctorId, { ...IDENTITY, ...LICENCE }) });
+    assert.equal(flagged.status, 400);
+    // Completed: accepted.
+    assert.equal((await submit(e, { payoutCountry: "IN", accountNumber: "1234567890" })).status, 201);
+  });
+
   test("payout: untouched, or only the pre-filled own country, passes; another country alone does not", async () => {
     const d = await newDoctor();
     assert.equal((await step(d, "payout", {}, { final: true })).status, 200);
