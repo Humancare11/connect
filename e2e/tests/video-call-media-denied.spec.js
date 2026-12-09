@@ -86,7 +86,8 @@ test.describe("appointment call — camera/mic denied", () => {
         const gate = doctor.page.getByTestId("media-gate");
         await expect(gate).toContainText(/permission is blocked/i, { timeout: 15_000 });
         await doctor.page.waitForTimeout(3_000);
-        await expect(patient.page.locator(".hc-vc__timer")).toHaveCount(0);
+        // The patient has no call timer (doctor-only): still waiting is the sign.
+        await expect(patient.page.locator(".hc-vc__waiting")).toBeVisible();
         await passGate(doctor.page);
       } else {
         // No gate: straight in, with the camera-error banner.

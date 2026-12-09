@@ -99,11 +99,13 @@ test.describe("pre-call camera/mic gate", () => {
         await peer.page.goto(apptUrl(), { waitUntil: "domcontentloaded" });
         await held.page.goto(apptUrl(), { waitUntil: "domcontentloaded" });
         await expect(gateOf(held)).toContainText(/Camera: in use by another app/, { timeout: 20_000 });
+        // The peer is still waiting for them (the call timer is doctor-only,
+        // so it cannot tell a held doctor apart from an absent one).
         await held.page.waitForTimeout(4_000);
-        await expect(peer.page.locator(".hc-vc__timer")).toHaveCount(0);
+        await expect(peer.page.locator(".hc-vc__waiting")).toBeVisible();
         await passGate(held.page);
         await expect(gateOf(held)).toHaveCount(0);
-        await expect(peer.page.locator(".hc-vc__timer")).toBeVisible({ timeout: 30_000 });
+        await expect(peer.page.locator(".hc-vc__waiting")).toBeHidden({ timeout: 30_000 });
       } finally {
         await held.context.close();
         await peer.context.close();
