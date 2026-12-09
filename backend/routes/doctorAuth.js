@@ -31,7 +31,7 @@ const { recordFailedLogin } = require("../utils/securityMonitor");
 const { loginLimiter, otpRequestLimiter, otpVerifyLimiter, contactLimiter, emailChangeRequestLimiter, emailChangeVerifyLimiter } = require("../middleware/rateLimiters");
 const { requestEmailChange, verifyEmailChange, EmailChangeError } = require("../utils/doctorEmailChange");
 const { keyFromStoredValue } = require("../utils/uploadStorage");
-const { validateEnrollmentFields, isValidName, isValidFee, MESSAGES } = require("../utils/doctorFieldRules");
+const { validateEnrollmentFields, isValidName, isValidFee, MESSAGES, PAYOUT_MESSAGES, payoutMissing } = require("../utils/doctorFieldRules");
 const { resolveDocumentFields, isSignableDoctorDocumentKey, REUPLOAD_MESSAGE } = require("../utils/doctorDocuments");
 const { notifyAdminDoctorRegistered, notifyAdminEnrollmentSubmitted, notifyAdminDoctorProfileUpdated, notifyAdminDoctorDeletionRequested } = require("../utils/adminNotifications");
 const { createS3PresignedGetUrl, DEFAULT_EXPIRY_SECONDS } = require("../utils/s3PresignedUrl");
@@ -243,6 +243,13 @@ const buildPendingProfileChanges = (enrollment, updates) =>
 const SIGNUP_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const isValidSignupEmail = (email) =>
     typeof email === "string" && email.trim().length <= 254 && SIGNUP_EMAIL_RE.test(email.trim());
+
+// Payout stays optional, but a started payout needs all four fields. Judged on the saved record with the
+// new values over it. Returns { field: message } or {}.
+const payoutErrors = (stored, data) => {
+    const merged = { ...stored, ...data };
+    return Object.fromEntries(payoutMissing(merged).map((field) => [field, PAYOUT_MESSAGES[field]]));
+};
 
 // The 400 body of a refused enrollment save, or null when everything is fine.
 const invalidFields = (documentErrors, formatErrors) => {
@@ -670,7 +677,12 @@ router.post("/enrollment", verifyDoctorToken, async (req, res) => {
             ? Object.fromEntries(buildPendingProfileChanges(enrollment, enrollmentData)
                 .map(({ field }) => [field, enrollmentData[field]]))
             : enrollmentData;
-        const invalid = invalidFields(documentErrors, validateEnrollmentFields(toCheck, { stored: saved }).errors);
+        // A fee is judged with the currency sent alongside it, even when only the fee changed.
+        if (isApproved && "consultantFees" in toCheck && enrollmentData.feeCurrency) toCheck.feeCurrency = enrollmentData.feeCurrency;
+        const invalid = invalidFields(documentErrors, {
+            ...validateEnrollmentFields(toCheck, { stored: saved }).errors,
+            ...(isApproved ? {} : payoutErrors(saved, enrollmentData)),
+        });
         if (invalid) return res.status(400).json(invalid);
 
         // ZIP / Postal Code is a mandatory enrollment field. Enforce it on the
@@ -952,7 +964,7 @@ function normalizeReferral(data) {
 // final submit.
 router.patch("/enrollment/step", verifyDoctorToken, async (req, res) => {
     try {
-        const { doctorId, step, data } = req.body;
+        const { doctorId, step, data, final } = req.body;
         if (!doctorId) return res.status(400).json({ message: "Doctor ID required" });
         if (req.user.id !== doctorId) return res.status(403).json({ message: "Access denied." });
 
@@ -1008,7 +1020,11 @@ router.patch("/enrollment/step", verifyDoctorToken, async (req, res) => {
         if (referralError) return res.status(400).json({ message: referralError });
         const saved = enrollment.toObject();
         const documentErrors = resolveDocumentFields(safeData, { doctorId, stored: saved });
-        const invalid = invalidFields(documentErrors, validateEnrollmentFields(safeData, { partial: true, stored: saved }).errors);
+        // "Save" and "Continue" send final: true and need a complete payout; autosave saves field by field.
+        const invalid = invalidFields(documentErrors, {
+            ...validateEnrollmentFields(safeData, { partial: true, stored: saved }).errors,
+            ...(final === true && stepName === "payout" ? payoutErrors(saved, safeData) : {}),
+        });
         if (invalid) return res.status(400).json(invalid);
         enrollment.set(safeData);
         for (const key of Object.keys(safeData)) {

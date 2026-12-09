@@ -21,7 +21,8 @@ import {
   ArrowLeftIcon, ArrowRightIcon, CheckIcon, ClockIcon, ClubIcon, InfoIcon, LockIcon, SearchIcon,
 } from "./enrollment/icons";
 import { fetchVisitorCountry } from "../../utils/visitorCountry";
-import { LIMITS, MESSAGES, hasStates, isValidZip } from "./enrollment/fieldRules";
+import { LIMITS, MESSAGES, hasStates, isValidZip, payoutStarted } from "./enrollment/fieldRules";
+import { afterPaste, stripTo } from "./enrollment/inputFilters";
 import { withUploadTokens } from "../../utils/uploadTokens";
 import "./DoctorEnrollments.css";
 
@@ -104,9 +105,9 @@ const dialToIso = (dialCode) => {
 // Keeps a stored value selectable even when it is not one of the offered options.
 const withCurrent = (options, current) => (current && !options.includes(current) ? [...options, current] : options);
 
-function CountrySelect({ value, onChange, onBlur, placeholder }) {
+function CountrySelect({ value, onChange, onBlur, placeholder, autoComplete, name }) {
   return (
-    <select className="de-control" value={value} onChange={(e) => onChange(e.target.value)} onBlur={onBlur}>
+    <select className="de-control" name={name} autoComplete={autoComplete} value={value} onChange={(e) => onChange(e.target.value)} onBlur={onBlur}>
       <option value="">{placeholder}</option>
       {value && !ALL_COUNTRIES.some((c) => c.isoCode === value) && <option value={value}>{value}</option>}
       {ALL_COUNTRIES.map((c) => <option key={c.isoCode} value={c.isoCode}>{c.name}</option>)}
@@ -160,6 +161,10 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
   const [search, setSearch] = useState("");
   const [supportOpen, setSupportOpen] = useState(false);
   const [phoneCountry, setPhoneCountry] = useState(() => dialToIso(initialRecord?.countryCode));
+  // Choosing a Country sets the phone code to match, until the doctor picks a phone code themselves
+  // (or already saved a number with one in an earlier visit).
+  const phoneCodeByHand = useRef(Boolean(initialRecord?.countryCode && initialRecord?.phoneNumber));
+  const [phoneFollowCountry, setPhoneFollowCountry] = useState("");
   // The country is only looked up for a doctor who has saved neither a number nor a code.
   const [lookupPhoneCountry] = useState(() =>
     (initialRecord?.countryCode || initialRecord?.phoneNumber ? undefined : () => fetchVisitorCountry()));
@@ -249,6 +254,13 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
     };
   }, [autosave, doctorId]);
 
+  // The default consultation duration is saved as soon as the availability step is reached.
+  useEffect(() => {
+    if (step === 4 && !isSubmitted(recordRef.current) && !recordRef.current?.consultationDuration && formRef.current.consultationDuration) {
+      autosave.touch("consultationDuration", "availability", 0);
+    }
+  }, [step, autosave]);
+
   // After the new step has rendered: a scroll started earlier is cut short by the height change.
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "instant" });
@@ -274,6 +286,17 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
     className: "de-control", value: form[key], onChange: (e) => set(key, e.target.value),
     onBlur: () => { checkField(key); autosave.blur(key); },
   });
+  // A text box that only takes the characters the server accepts: filtered on typing and on paste.
+  const filteredBind = (key, kind, max) => ({
+    ...bind(key),
+    maxLength: max,
+    onChange: (e) => set(key, stripTo(kind, e.target.value)),
+    onPaste: (e) => {
+      e.preventDefault();
+      const { selectionStart, selectionEnd } = e.target;
+      set(key, afterPaste(kind, formRef.current[key], e.clipboardData.getData("text"), selectionStart, selectionEnd, max));
+    },
+  });
   const onBusy = (isBusy) => setUploads((n) => n + (isBusy ? 1 : -1));
 
   // A new country empties the state, and a ZIP that does not fit it.
@@ -281,8 +304,14 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
     if (country === formRef.current.country) return;
     const zip = formRef.current.zip.trim();
     const misfit = Boolean(zip) && Boolean(country) && !isValidZip(zip, country);
+    const previous = formRef.current.country;
     set("country", country);
     set("state", "");
+    if (country && !phoneCodeByHand.current) setPhoneFollowCountry(country);
+    // The payout country follows until payout details are started.
+    const f = formRef.current;
+    const payoutUntouched = !f.accountHolderName.trim() && !f.bankName.trim() && !f.accountNumber.trim();
+    if (country && payoutUntouched && (!f.payoutCountry || f.payoutCountry === previous)) apply({ payoutCountry: country });
     if (misfit) {
       set("zip", "");
       setErrors((current) => ({ ...current, zip: MESSAGES.zip }));
@@ -290,6 +319,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
   };
 
   const goStep = (next) => {
+    if (next === 5 && !formRef.current.payoutCountry && formRef.current.country) apply({ payoutCountry: formRef.current.country });
     autosave.flush({ all: true });
     setStep(next);
     setErrors({});
@@ -314,9 +344,9 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
     }
     // A fee the payload cannot carry must not end in "Saved".
     if (name === "availability") {
-      const fee = formatErrors(name, form, record).feeAmount;
-      if (fee) {
-        setErrors({ feeAmount: fee });
+      const found = formatErrors(name, form, record);
+      if (found.feeAmount || found.feeCurrency) {
+        setErrors({ feeAmount: found.feeAmount, feeCurrency: found.feeCurrency });
         setNotice({ ok: false, text: "Please correct the highlighted fields." });
         return false;
       }
@@ -325,7 +355,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
     try {
       await autosave.run(async () => {
         const data = withUploadTokens(stepData(name, formRef.current));
-        const res = await api.patch(STEP_URL, { doctorId, step: name, data });
+        const res = await api.patch(STEP_URL, { doctorId, step: name, data, final: true });
         const saved = res.data?.enrollment;
         if (saved) updateRecord(saved);
         return isDecided(saved) ? [] : STEP_FORM_KEYS[name];
@@ -347,7 +377,9 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
     const found = stepErrors(name, form, record);
     if (Object.keys(found).length) {
       setErrors(found);
-      const missing = Object.keys(requiredErrors(name, form)).length > 0;
+      // Anything that is not a format error is a missing value (mandatory fields, a started payout).
+      const wrong = formatErrors(name, form, record);
+      const missing = Object.keys(found).some((key) => !wrong[key]);
       setNotice({ ok: false, text: missing ? "Please complete the required fields." : "Please correct the highlighted fields." });
       return;
     }
@@ -441,10 +473,10 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
       <div className="de-sectionlabel">Name</div>
       <div className="de-fields">
         <Field label="First Name" required info="Use the name on your official documents" error={errors.firstName} group>
-          <input {...bind("firstName")} maxLength={LIMITS.firstName[1]} aria-label="First Name" placeholder="First name" autoComplete="given-name" />
+          <input {...filteredBind("firstName", "letters", LIMITS.firstName[1])} aria-label="First Name" placeholder="First name" autoComplete="given-name" />
         </Field>
         <Field label="Last Name" error={errors.surname}>
-          <input {...bind("surname")} maxLength={LIMITS.surname[1]} placeholder="Last name" autoComplete="family-name" />
+          <input {...filteredBind("surname", "letters", LIMITS.surname[1])} placeholder="Last name" autoComplete="family-name" />
         </Field>
 
         <div className="de-wide de-sectionlabel">Contact</div>
@@ -454,12 +486,14 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
               value={form.countryCode + form.phoneNumber}
               defaultCountry={phoneCountry}
               detectCountry={lookupPhoneCountry}
+              forceCountryCode={phoneFollowCountry || undefined}
               dropdownClassName="de-pif-drop"
               placeholder="Mobile number"
               showCountryNameInDropdown
               maxLength={LIMITS.phoneNumber[1]}
               limitIndianNumber
               onCountryChange={(meta) => {
+                if (meta.byUser) phoneCodeByHand.current = true;
                 setPhoneCountry(meta.code || "US");
                 apply({ countryCode: meta.dialCode || formRef.current.countryCode });
               }}
@@ -580,7 +614,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
           </Field>
         )}
         <Field label="Qualification" error={errors.qualification}>
-          <input {...bind("qualification")} placeholder="e.g. MBBS, MD" />
+          <input {...filteredBind("qualification", "qualification", LIMITS.qualification)} placeholder="e.g. MBBS, MD" />
         </Field>
         <Field label="Years of experience" error={errors.experience}>
           <input {...bind("experience")} type="number" min="0" max={LIMITS.experience[1]} step="1" placeholder="Years" />
@@ -633,7 +667,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
           <Field label={form.feeInputMode === "patient" ? "Patient-facing consultation price" : "Desired doctor payout (your 70%)"} error={errors.feeAmount}>
             <input {...bind("feeAmount")} type="number" min="0" step="0.01" placeholder="Enter amount" />
           </Field>
-          <Field label="Currency" error={errors.feeCurrency}>
+          <Field label="Currency" required={Boolean(String(form.feeAmount).trim())} error={errors.feeCurrency}>
             <select {...bind("feeCurrency")}>
               <option value="">Choose currency</option>
               {withCurrent(CURRENCIES, form.feeCurrency).map((c) => <option key={c}>{c}</option>)}
@@ -663,21 +697,22 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
     );
   };
 
+  const payoutOn = payoutStarted(form);
   const payout = () => (
     <div className="de-formcard">
       <h1>Payout Details</h1>
       <div className="de-sub">Enter payment details when you are ready. Payment terms should be reviewed before you accept services.</div>
       <div className="de-fields">
-        <Field label="Country" error={errors.payoutCountry}>
-          <CountrySelect value={form.payoutCountry} onChange={(v) => set("payoutCountry", v)} onBlur={() => autosave.blur("payoutCountry")} placeholder="Select country" />
+        <Field label="Country" required={payoutOn} error={errors.payoutCountry}>
+          <CountrySelect name="hcc-payout-country" autoComplete="off" value={form.payoutCountry} onChange={(v) => set("payoutCountry", v)} onBlur={() => autosave.blur("payoutCountry")} placeholder="Select country" />
         </Field>
-        <Field label="Account holder name" error={errors.accountHolderName}>
-          <input {...bind("accountHolderName")} placeholder="Account holder" />
+        <Field label="Account holder name" required={payoutOn} error={errors.accountHolderName}>
+          <input {...filteredBind("accountHolderName", "letters", LIMITS.accountHolderName[1])} placeholder="Account holder" autoComplete="off" />
         </Field>
-        <Field label="Bank / payment method" error={errors.bankName}>
+        <Field label="Bank / payment method" required={payoutOn} error={errors.bankName}>
           <input {...bind("bankName")} placeholder="Bank or payout provider" />
         </Field>
-        <Field label="Account / payout details" error={errors.accountNumber}>
+        <Field label="Account / payout details" required={payoutOn} error={errors.accountNumber}>
           <input {...bind("accountNumber")} placeholder="Account or payout details" autoComplete="off" />
         </Field>
       </div>

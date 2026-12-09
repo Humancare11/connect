@@ -303,6 +303,16 @@ describe("admin View Profile page in a real browser", { skip: skipReason || fals
     assert.ok((await text(card("Step 2"))).includes("Completed"));
   });
 
+  test("Step 4 shows the default 15-minute duration; Step 2 shows every licence detail", async () => {
+    const id = (await api.makeDoctor({ ...MIN_V2, consultationDuration: 15, degreeFile: "doctors/c/degree.pdf", licenseExpiryDate: new Date("2030-06-30") })).enrollmentId;
+    await open(id);
+    assert.match(await text(card("Step 4")), /CONSULTATION DURATION 15 minutes/i);
+    const s2 = await text(card("Step 2"));
+    for (const expected of [/COUNTRY OF REGISTRATION India/i, /MEDICAL COUNCIL \/ AUTHORITY Kerala Council/i, /REGISTRATION NUMBER KL-1/i, /LICENCE EXPIRY .*2030.*Valid/i, /Registration certificate PDF · reg\.pdf Open PDF/, /Primary qualification certificate PDF · degree\.pdf Open PDF/]) {
+      assert.match(s2, expected);
+    }
+  });
+
   test("a nearly empty record renders placeholders and no errors", async () => {
     await open(ids.empty);
     assert.ok((await text(card("Step 1"))).includes("Filled"));

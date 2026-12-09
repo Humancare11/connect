@@ -28,6 +28,8 @@ const MESSAGES = {
   feeMode: "Please choose how to set your price",
   fee: "Enter a valid fee",
   currency: "Please choose a currency",
+  currencyRequired: "Please select a currency",
+  qualification: "Letters, spaces and . , ( ) - / & only, up to 100 characters",
   accountHolder: "Enter a valid account holder name",
   accountNumber: "Enter a valid account number",
   required: "This field is required",
@@ -70,6 +72,8 @@ const HAS_LETTER = /\p{L}/u;
 // First and last name: no punctuation. Signup and account holder names use NAME_CHARS.
 const PERSON_CHARS = /^[\p{L}\p{M} ]+$/u;
 const NO_ANGLES = /^[^<>]*$/;
+// Qualification such as "MBBS, MD" or "M.D. (Cardiology)": letters, spaces and . , ( ) - / & only.
+const QUALIFICATION_CHARS = /^[\p{L}\p{M} .,()/&-]+$/u;
 
 const isBlank = (value) => value === undefined || value === null || (typeof value === "string" && value.trim() === "");
 const asText = (value) => (typeof value === "string" || typeof value === "number" ? String(value).trim() : null);
@@ -184,6 +188,21 @@ const isValidFee = (value, currency) => {
 };
 
 const check = (ok, message) => (ok ? "" : message);
+
+// Payout is optional, but once any of it is filled all four fields are needed. A country alone that is
+// just the doctor's own country counts as the pre-filled suggestion, not as a started payout.
+const PAYOUT_FIELDS = ["payoutCountry", "accountHolderName", "bankName", "accountNumber"];
+const PAYOUT_MESSAGES = {
+  payoutCountry: "Please select the payout country", accountHolderName: "Account holder name is required",
+  bankName: "Bank / payment method is required", accountNumber: "Account number is required",
+};
+const payoutStarted = (values) => {
+  const filled = (field) => !isBlank(values?.[field]);
+  const details = ["accountHolderName", "bankName", "accountNumber"].some(filled);
+  return details || (filled("payoutCountry") && values.payoutCountry !== values.country);
+};
+// The payout fields still empty, when the payout has been started; otherwise none.
+const payoutMissing = (values) => (payoutStarted(values) ? PAYOUT_FIELDS.filter((field) => isBlank(values?.[field])) : []);
 const countryOf = ({ data, stored }) => (isBlank(data.country) ? stored.country : data.country);
 
 // field -> (value, context) => message, or "" when valid. context: { data, stored, now }.
@@ -216,7 +235,10 @@ const RULES = {
   licenseExpiryDate: (v, { now }) => check(isFutureDate(v, now), MESSAGES.expired),
   specialization: (v) => check(
     SPECIALTIES.includes(v) || (within(asText(v), LIMITS.specialtyText) && /^[\p{L}\p{M} ]+$/u.test(asText(v))), MESSAGES.specialty),
-  qualification: (v) => check(plainText(v, LIMITS.qualification), MESSAGES.tooLong),
+  qualification: (v) => {
+    const text = asText(v);
+    return check(text !== null && text.length <= LIMITS.qualification && QUALIFICATION_CHARS.test(text), MESSAGES.qualification);
+  },
   experience: (v, { data, stored, now }) => {
     const years = Number(asText(v) ?? NaN);
     const age = ageOn(isBlank(data.dob) ? stored.dob : data.dob, now);
@@ -238,7 +260,7 @@ const RULES = {
 };
 
 // A saved value that is sent back unchanged always passes: the rules judge new and edited values.
-const KEPT_AS_STORED = ["firstName", "surname", "city", "zip", "address", "state", "experience"];
+const KEPT_AS_STORED = ["firstName", "surname", "city", "zip", "address", "state", "experience", "qualification"];
 // These are only unchanged while the country is.
 const COUNTRY_BOUND = ["zip", "state"];
 const isUnchanged = (field, value, { data, stored }) =>
@@ -262,6 +284,10 @@ const validateEnrollmentFields = (data, { partial = true, stored = {}, now = new
     const code = sent.countryCode !== undefined ? sent.countryCode : saved.countryCode;
     if (!isBlank(number) && !isValidPhone(code, number)) errors.phoneNumber = MESSAGES.phone;
   }
+  // A fee needs the currency it is in: never assumed.
+  if (!isBlank(sent.consultantFees) && isBlank(sent.feeCurrency)) {
+    errors.feeCurrency = MESSAGES.currencyRequired;
+  }
   if (!partial) {
     for (const field of required) if (isBlank(sent[field])) errors[field] = MESSAGES.required;
   }
@@ -272,4 +298,5 @@ const validateEnrollmentFields = (data, { partial = true, stored = {}, now = new
 module.exports = {
   MESSAGES, LIMITS, GENDERS, LEGACY_GENDERS, LANGUAGES, SPECIALTIES, DURATIONS, FEE_CURRENCIES, FEE_CAPS, RULES,
   isValidName, isValidZip, hasStates, stateCode, stateName, isValidPhone, isAdultDob, ageOn, isFutureDate, isValidTimezone, isValidFee, validateEnrollmentFields,
+  PAYOUT_FIELDS, PAYOUT_MESSAGES, payoutStarted, payoutMissing,
 };

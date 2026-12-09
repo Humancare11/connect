@@ -2,7 +2,7 @@
 // a step save and the final submit both use stepData().
 import { amountFromPrice, feeBreakdown } from "../../../utils/doctorFee.js";
 import { SPECIALTIES } from "./content.js";
-import { MESSAGES, hasStates, stateCode, validateEnrollmentFields } from "./fieldRules.js";
+import { MESSAGES, PAYOUT_MESSAGES, hasStates, payoutMissing, stateCode, validateEnrollmentFields } from "./fieldRules.js";
 
 export const STEP_NAMES = ["identity", "licence", "professional", "availability", "payout"];
 const DRAFT_STEPS = ["identity", "licence", "professional", "availability"];
@@ -142,7 +142,8 @@ export function formatErrors(step, form, record) {
 
 // Everything that stops "Continue": missing mandatory fields, then wrong formats.
 export function stepErrors(step, values, record) {
-  return { ...formatErrors(step, values, record), ...requiredErrors(step, values) };
+  const payout = step === "payout" ? Object.fromEntries(payoutMissing(values).map((f) => [f, PAYOUT_MESSAGES[f]])) : {};
+  return { ...formatErrors(step, values, record), ...requiredErrors(step, values), ...payout };
 }
 
 // Fields that are only meaningful together: sent together, and held back together.

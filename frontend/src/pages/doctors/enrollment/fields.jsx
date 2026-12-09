@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import api from "../../../api";
 import { uploadFileDirectToS3 } from "../../../utils/directUpload";
 import { CheckIcon, InfoIcon, PersonIcon } from "./icons";
+import { LIST_MAX, listPlacement } from "./listPlacement";
 
 export function Req() {
   return <span className="de-req">*</span>;
@@ -31,7 +32,12 @@ export function Field({ label, required, info, error, hint, wide, group, childre
 // Multi-select that looks like the design's select.
 export function MultiSelect({ options, value, onChange, placeholder }) {
   const [open, setOpen] = useState(false);
+  const [place, setPlace] = useState({ up: false, maxHeight: LIST_MAX });
   const ref = useRef(null);
+  const toggleOpen = () => {
+    if (!open && ref.current) setPlace(listPlacement(ref.current.getBoundingClientRect(), window.innerHeight));
+    setOpen((v) => !v);
+  };
 
   useEffect(() => {
     if (!open) return undefined;
@@ -50,11 +56,11 @@ export function MultiSelect({ options, value, onChange, placeholder }) {
 
   return (
     <div className="de-multi" ref={ref}>
-      <button type="button" className="de-control de-multi-trigger" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+      <button type="button" className="de-control de-multi-trigger" aria-expanded={open} onClick={toggleOpen}>
         {value.length ? value.join(", ") : placeholder}
       </button>
       {open && (
-        <div className="de-multi-list" data-lenis-prevent>
+        <div className={`de-multi-list${place.up ? " de-multi-up" : ""}`} style={{ maxHeight: place.maxHeight }} data-lenis-prevent>
           {all.map((item) => (
             <label key={item} className="de-multi-option">
               <input type="checkbox" checked={value.includes(item)} onChange={() => toggle(item)} />
@@ -159,21 +165,29 @@ export function PhotoUpload({ doctorId, value, onChange, onBusy, error }) {
 
 export function DocumentUpload({ label, value, onChange, onBusy, error }) {
   const upload = useUpload(onChange, onBusy, "document");
+  const input = useRef(null);
   const pick = (file) => {
     if (!file) return;
     if (!/\.pdf$/i.test(file.name)) upload.fail("Only PDF files are allowed.");
     else upload.upload(file);
   };
+  const plainLabel = String(label).replace(/\s*\*$/, "");
   return (
     <Field label={label} wide group error={upload.error || error} hint="PDF only, up to 10 MB">
-      <input className="de-control" type="file" accept=".pdf" aria-label={label} disabled={upload.busy} onChange={(e) => { pick(e.target.files[0]); e.target.value = ""; }} />
-      {upload.busy && <div className="de-hint">Uploading {upload.name}…</div>}
-      {value && !upload.busy && (
-        <div className="de-file-done">
-          <CheckIcon /> Uploaded: {upload.name || fileName(value)}
-          <button type="button" className="de-link" onClick={() => { upload.reset(); onChange(""); }}>Remove</button>
-        </div>
-      )}
+      <input ref={input} type="file" hidden accept=".pdf" aria-label={plainLabel} disabled={upload.busy} onChange={(e) => { pick(e.target.files[0]); e.target.value = ""; }} />
+      <div className="de-control de-filebox" data-testid="file-box">
+        {upload.busy ? (
+          <span className="de-filename">Uploading {upload.name}…</span>
+        ) : value ? (
+          <>
+            <CheckIcon />
+            <span className="de-filename">{upload.name || fileName(value)}</span>
+            <button type="button" className="de-link" aria-label={`Remove ${plainLabel}`} onClick={() => { upload.reset(); onChange(""); }}>Remove</button>
+          </>
+        ) : (
+          <button type="button" className="de-filepick" aria-label={`Choose file for ${plainLabel}`} onClick={() => input.current?.click()}>Choose file</button>
+        )}
+      </div>
     </Field>
   );
 }
