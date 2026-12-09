@@ -5,6 +5,7 @@ import "../../styles/whiteLabel/whiteLabel.css";
 import WhiteLabelAppointments from "./WhiteLabelAppointments";
 import WhiteLabelAuthError from "./WhiteLabelAuthError";
 import WhiteLabelBook from "./WhiteLabelBook";
+import WhiteLabelCall from "./WhiteLabelCall";
 import WhiteLabelDashboard from "./WhiteLabelDashboard";
 import WhiteLabelLayout from "./WhiteLabelLayout";
 import WhiteLabelRecords from "./WhiteLabelRecords";
@@ -38,6 +39,16 @@ function Shell() {
   }
   if (status === "error") {
     return <div className="wl" style={style}><WhiteLabelAuthError /></div>;
+  }
+  // The video consultation takes the whole screen, like the normal call page: no sidebar or top bar, and no .wl
+  // wrapper (its element rules would restyle the call page).
+  if (section === "call") {
+    return (
+      <Routes>
+        <Route path="call/:appointmentId" element={<WhiteLabelCall />} />
+        <Route path="*" element={<Navigate to={`${base}/appointments`} replace />} />
+      </Routes>
+    );
   }
   // Signed in: the patient dashboard layout with the four white label pages.
   return (

@@ -35,6 +35,17 @@ const RULES = [
   { prefix: "/api/tickets/user", exceptMethods: READ_ONLY },
 ];
 
+// What a white label patient's video consultation uses (frontend pages/VideoCall.jsx in exitMode "white-label"). None
+// of these may ever match a rule above: tests/whiteLabelCall.test.js fails if one does. Each route checks its own
+// access: the appointment is read only by its own patient, the call room (Socket.IO "join-appointment-room", not an
+// HTTP route) admits only that patient while the booking is confirmed (utils/appointmentRoomAccess.js).
+const CALL_ROUTES = [
+  ["GET", "/api/appointments/patient/:id"], // the appointment the patient is joining
+  ["GET", "/api/rtc/ice-servers"], // STUN/TURN credentials
+  ["POST", "/api/upload/presign"], // a file shared in the call chat
+  ["POST", "/api/upload"], // the same, when the direct upload fails
+];
+
 const COOKIES = ["userToken", "adminToken", "doctorToken", "employeeAdminToken", "partnerToken"];
 
 // Express matches routes case-insensitively and ignores a trailing slash, so the rules must too.
@@ -74,4 +85,4 @@ function blockWhiteLabelSessions(req, res, next) {
   return res.status(403).json({ code: "not_available_in_white_label", msg: "This action is not available here." });
 }
 
-module.exports = { blockWhiteLabelSessions, isBlockedForWhiteLabel, RULES };
+module.exports = { blockWhiteLabelSessions, isBlockedForWhiteLabel, RULES, CALL_ROUTES };

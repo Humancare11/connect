@@ -170,6 +170,13 @@ export function setWhiteLabelRefreshHandler(handler) {
   whiteLabelRefresh = typeof handler === "function" ? handler : null;
 }
 
+// Renews the white label session on purpose (the video call keeps it alive during a long consultation). Rejects with
+// { code } like the session manager: "network" is a passing failure, anything else means the session is over.
+export function refreshWhiteLabelSession() {
+  if (!whiteLabelRefresh) return Promise.reject(Object.assign(new Error("No white label session."), { code: "session_ended" }));
+  return whiteLabelRefresh();
+}
+
 api.interceptors.response.use(
   (response) => {
     if (response.data?.accessToken) {

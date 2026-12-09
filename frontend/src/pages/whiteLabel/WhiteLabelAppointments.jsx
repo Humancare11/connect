@@ -97,7 +97,7 @@ export default function WhiteLabelAppointments({ base }) {
         ) : (
           <div className="appt-list">
             {list.map((item, i) => (
-              <WhiteLabelAppointmentCard key={item.id} item={item} index={i} />
+              <WhiteLabelAppointmentCard key={item.id} item={item} index={i} base={base} />
             ))}
           </div>
         )}

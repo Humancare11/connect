@@ -3,12 +3,13 @@ import { useParams, useNavigate, useLocation } from "react-router-dom";
 import socket, { setSocketAuthRole } from "../socket";
 import "./videocall.css";
 import HumancareLogo from "../assets/VideoCallingImage.png";
-import api, { getUserAuthToken } from "../api";
+import api, { getUserAuthToken, refreshWhiteLabelSession } from "../api";
 import CallMoreMenu from "../components/CallMoreMenu";
 import useMobileCallControls from "../hooks/useMobileCallControls";
 import { useAuth } from "../context/AuthContext";
 import { useDoctorAuth } from "../context/DoctorAuthContext";
 import { uploadFileDirectToS3 } from "../utils/directUpload";
+import { WHITE_LABEL_EXIT, patientCallExits } from "../utils/callExit";
 import createLogger from "../utils/logger";
 import {
   retryDebugLog,
@@ -951,13 +952,35 @@ const fmtDuration = (secs) => {
   return h > 0 ? `${h}:${m}:${s}` : `${m}:${s}`;
 };
 
-export default function VideoCall() {
+// exitMode "white-label": a partner's customer joins from the white label pages (pages/whiteLabel/WhiteLabelCall.jsx).
+// The call itself is the same; only who the patient is (whiteLabelUser, from the white label session rather than the
+// normal patient login), which token the requests and the socket use ("whitelabel"), how the session is kept alive,
+// and where leaving the call goes (back to /white-label/:slug/appointments) differ. Such a page is never the doctor.
+export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {}) {
   const { appointmentId } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
 
-  const { doctor, loading: doctorLoading } = useDoctorAuth();
-  const { user, loading: userLoading } = useAuth();
+  const isWhiteLabel = exitMode === WHITE_LABEL_EXIT;
+  const doctorAuth = useDoctorAuth() || {};
+  const userAuth = useAuth() || {};
+  const doctor = isWhiteLabel ? null : doctorAuth.doctor;
+  const doctorLoading = isWhiteLabel ? false : doctorAuth.loading;
+  const user = isWhiteLabel ? whiteLabelUser : userAuth.user;
+  const userLoading = isWhiteLabel ? !whiteLabelUser : userAuth.loading;
+  // The api.js token bucket for the patient side of this call.
+  const patientAuthRole = isWhiteLabel ? "whitelabel" : "user";
+  const apiRoleFor = useCallback((role) => (role === "user" ? patientAuthRole : role), [patientAuthRole]);
+  const patientExits = useMemo(() => patientCallExits({ exitMode, pathname: location.pathname }), [exitMode, location.pathname]);
+  // Keeps the session alive / renews it before a socket reconnect. White label sessions renew through their own
+  // endpoint (api.js refreshWhiteLabelSession); POST /api/auth/refresh has no session for them and would end the call.
+  const refreshCallSession = useCallback(
+    (doctorSide) =>
+      isWhiteLabel && !doctorSide
+        ? refreshWhiteLabelSession()
+        : api.post("/api/auth/refresh", null, { authRole: doctorSide ? "doctor" : "user" }),
+    [isWhiteLabel],
+  );
   const doctorId = doctor?._id || doctor?.id || "";
   const userId = user?._id || "";
 
@@ -1523,7 +1546,7 @@ export default function VideoCall() {
             role === "doctor"
               ? `/api/appointments/doctor/${appointmentId}`
               : `/api/appointments/patient/${appointmentId}`;
-          const res = await api.get(endpoint, { authRole: role });
+          const res = await api.get(endpoint, { authRole: apiRoleFor(role) });
           if (cancelled) return;
           setAppt(res.data);
           setActiveRole(role);
@@ -1547,7 +1570,7 @@ export default function VideoCall() {
     return () => {
       cancelled = true;
     };
-  }, [appointmentId, doctor, user, doctorLoading, userLoading, requestedRole]);
+  }, [appointmentId, doctor, user, doctorLoading, userLoading, requestedRole, apiRoleFor]);
 
   // ── Fetch ICE server config once the role is known ────────────────
   // A fresh, short-lived TURN credential is minted server-side on every
@@ -1585,7 +1608,7 @@ export default function VideoCall() {
       if (!(ttlSeconds > 0)) return;
       refreshTimer = window.setTimeout(async () => {
         try {
-          const res = await api.get("/api/rtc/ice-servers", { authRole: activeRole });
+          const res = await api.get("/api/rtc/ice-servers", { authRole: apiRoleFor(activeRole) });
           if (cancelled) return;
           const fresh = sanitizeIceServers(res.data?.iceServers);
           if (validateIceServers(fresh)) throw new Error("unusable ICE config");
@@ -1604,7 +1627,7 @@ export default function VideoCall() {
 
     const attemptFetch = (attempt) => {
       api
-        .get("/api/rtc/ice-servers", { authRole: activeRole })
+        .get("/api/rtc/ice-servers", { authRole: apiRoleFor(activeRole) })
         .then((res) => {
           if (cancelled) return;
           const iceServers = sanitizeIceServers(res.data?.iceServers);
@@ -1755,10 +1778,10 @@ export default function VideoCall() {
       return "/doctor-dashboard/patients";
     }
     if (apptPatientId && userId && String(apptPatientId) === String(userId)) {
-      return "/user/dashboard";
+      return patientExits.home;
     }
-    return isDoctor ? "/doctor-dashboard/patients" : "/user/dashboard";
-  }, [apptDoctorId, doctorId, apptPatientId, userId, isDoctor]);
+    return isDoctor ? "/doctor-dashboard/patients" : patientExits.home;
+  }, [apptDoctorId, doctorId, apptPatientId, userId, isDoctor, patientExits]);
 
   const showInlineMessage = useCallback((message, duration = 4000) => {
     // Cancel any pending clear from a previous toast so an older timer
@@ -2034,7 +2057,7 @@ export default function VideoCall() {
     // independently and asynchronously on the server, so "join-appointment-room"
     // can't assume "user-online" (sent just before it) has already finished
     // resolving identity. See the server's resolveSocketIdentity for why.
-    const authToken = getUserAuthToken(activeRole);
+    const authToken = getUserAuthToken(apiRoleFor(activeRole));
     if (activeUserId) {
       socket.emit("user-online", {
         userId: activeUserId,
@@ -2084,7 +2107,7 @@ export default function VideoCall() {
     }
     logVideoEvent("appointment_room_join_requested", { socketId: socket.id });
     return true;
-  }, [appointmentId, confirmJoin, doctorId, isDoctor, logVideoEvent, signalGate, userId]);
+  }, [appointmentId, confirmJoin, doctorId, isDoctor, logVideoEvent, signalGate, userId, apiRoleFor]);
 
   // Re-attempts the room join on the live socket (local media untouched). When
   // `refreshAuth` is set the session cookie is refreshed first and the socket
@@ -2094,14 +2117,12 @@ export default function VideoCall() {
       if (completedRef.current) return;
       if (refreshAuth) {
         try {
-          await api.post("/api/auth/refresh", null, {
-            authRole: isDoctor ? "doctor" : "user",
-          });
+          await refreshCallSession(isDoctor);
         } catch {
           // Still retried below; the backoff decides when to give up.
         }
         if (completedRef.current) return;
-        setSocketAuthRole(isDoctor ? "doctor" : "user");
+        setSocketAuthRole(isDoctor ? "doctor" : patientAuthRole);
         joinedSocketIdRef.current = "";
         // "connect" re-runs the join with the fresh handshake credentials.
         socket.disconnect();
@@ -2115,7 +2136,7 @@ export default function VideoCall() {
       }
       emitOnlineAndJoinRoom();
     },
-    [emitOnlineAndJoinRoom, isDoctor],
+    [emitOnlineAndJoinRoom, isDoctor, patientAuthRole, refreshCallSession],
   );
 
   const retryJoinManually = useCallback(() => {
@@ -4769,7 +4790,7 @@ export default function VideoCall() {
       if (!mounted) return;
       if (["complete", "completed"].includes(status) && !isDoctor) {
         setShowCompletedOverlay(true);
-        setTimeout(() => navigate("/user/dashboard", { replace: true }), 4000);
+        setTimeout(() => navigate(patientExits.home, { replace: true }), 4000);
         return;
       }
       // Patient-side cancellation had no handling here at all previously —
@@ -5094,12 +5115,12 @@ export default function VideoCall() {
         if (!mounted) return;
         logVideoEvent("resume_socket_probe_failed", { via: "visibilitychange" });
         try {
-          await api.post("/api/auth/refresh", null, { authRole: isDoctor ? "doctor" : "user" });
+          await refreshCallSession(isDoctor);
         } catch {
           // Non-fatal - the rejoin retries below handle a still-bad session.
         }
         if (!mounted) return;
-        setSocketAuthRole(isDoctor ? "doctor" : "user");
+        setSocketAuthRole(isDoctor ? "doctor" : patientAuthRole);
         joinedSocketIdRef.current = "";
         socket.disconnect();
         socket.connect();
@@ -5111,7 +5132,7 @@ export default function VideoCall() {
     // setSocketAuthRole's own comment for why that matters. Set before any
     // connect()/reconnect_attempt below so the very next handshake already
     // carries the right token.
-    setSocketAuthRole(isDoctor ? "doctor" : "user");
+    setSocketAuthRole(isDoctor ? "doctor" : patientAuthRole);
 
     if (socket.connected && !socketAuthRefreshedRef.current) {
       socketAuthRefreshedRef.current = true;
@@ -5416,6 +5437,9 @@ export default function VideoCall() {
     assignStreams,
     playAssignedVideos,
     isDoctor,
+    patientAuthRole,
+    patientExits.home,
+    refreshCallSession,
     attachLocalMediaStream,
     verifyLocalPlaybackLiveness,
     emitOnlineAndJoinRoom,
@@ -5501,10 +5525,7 @@ export default function VideoCall() {
     authRefreshFailureCountRef.current = 0;
     const heartbeat = setInterval(
       () => {
-        api
-          .post("/api/auth/refresh", null, {
-            authRole: isDoctor ? "doctor" : "user",
-          })
+        refreshCallSession(isDoctor)
           .then(() => {
             authRefreshFailureCountRef.current = 0;
           })
@@ -5518,7 +5539,12 @@ export default function VideoCall() {
             // never on a single failure, so one dropped request can't tear
             // down an otherwise-healthy call.
             const status = err?.response?.status;
-            const isConfirmedAuthFailure = status === 401 || status === 403;
+            // A white label renewal fails with { code } instead: only "network" (and an unverified policy, which the
+            // session keeps) is passing; any other code means that session is over.
+            const isConfirmedAuthFailure =
+              status === 401 ||
+              status === 403 ||
+              (isWhiteLabel && !status && Boolean(err?.code) && !["network", "policy_unverified"].includes(err.code));
             if (
               !isConfirmedAuthFailure &&
               authRefreshFailureCountRef.current < AUTH_REFRESH_FAILURE_THRESHOLD
@@ -5545,7 +5571,7 @@ export default function VideoCall() {
       4 * 60 * 1000,
     );
     return () => clearInterval(heartbeat);
-  }, [inCall, isDoctor, performCleanup]);
+  }, [inCall, isDoctor, isWhiteLabel, performCleanup, refreshCallSession]);
 
   // ── Controls ──────────────────────────────────────────────────────
   const toggleMute = useCallback(() => {
@@ -6252,7 +6278,7 @@ export default function VideoCall() {
       }
       setUploadingFile(true);
       try {
-        const uploaded = await uploadFileDirectToS3(file);
+        const uploaded = await uploadFileDirectToS3(file, isWhiteLabel ? { authRole: "whitelabel" } : undefined);
         socket.emit("appointment-message", {
           appointmentId,
           senderId: currentUser.id,
@@ -6270,7 +6296,7 @@ export default function VideoCall() {
         setUploadingFile(false);
       }
     },
-    [appointmentId, currentUser, showInlineMessage],
+    [appointmentId, currentUser, showInlineMessage, isWhiteLabel],
   );
 
   // ── Other party info ──────────────────────────────────────────────
@@ -6630,7 +6656,7 @@ export default function VideoCall() {
                 onClick={() => {
                   setLeaveConfirm(false);
                   performCleanup();
-                  navigate(pendingLeaveRef.current || "/user/dashboard", {
+                  navigate(pendingLeaveRef.current || patientExits.home, {
                     replace: true,
                   });
                 }}
@@ -6668,7 +6694,7 @@ export default function VideoCall() {
           </span>
           <button
             className="hc-vc__rx-notif-view"
-            onClick={() => navigate("/user/my-records")}
+            onClick={() => navigate(patientExits.records)}
           >
             View
           </button>

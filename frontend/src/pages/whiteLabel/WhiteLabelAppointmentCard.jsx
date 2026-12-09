@@ -1,6 +1,7 @@
 // One white label appointment as the patient Appointments page shows it (pages/user/appointment.css classes), used by
 // the Appointments list and by the booking page's Confirmed step. A pending request also shows the tracker:
 // Request received → Sent to doctor → Doctor confirms.
+import { Link } from "react-router-dom";
 import { formatWhen } from "../../utils/whiteLabel/appointmentTime";
 import "../user/appointment.css";
 
@@ -28,7 +29,9 @@ export function WhiteLabelTracker({ item }) {
   );
 }
 
-export default function WhiteLabelAppointmentCard({ item, index = 0 }) {
+// base: /white-label/:slug, for the Join link. Join is shown on a confirmed appointment, as on the normal patient
+// Appointments page; the server lets the patient into the call room only while the booking is confirmed.
+export default function WhiteLabelAppointmentCard({ item, index = 0, base = "" }) {
   const tab = BADGE[item.stage] ? item.stage : "pending";
   const when = formatWhen(item);
   return (
@@ -76,11 +79,10 @@ export default function WhiteLabelAppointmentCard({ item, index = 0 }) {
 
         <div className="appt-card-actions">
           {tab === "pending" && <span className="appt-waiting-text">{pendingNote(item)}</span>}
-          {tab === "confirmed" && (
-            // The white label call screen is a later phase; until then the button is shown but inactive.
-            <button type="button" className="appt-btn appt-btn--primary" disabled aria-disabled="true" title="Coming next">
+          {tab === "confirmed" && base && (
+            <Link to={`${base}/call/${item.id}`} state={{ role: "user" }} className="appt-btn appt-btn--primary">
               Join Consultation
-            </button>
+            </Link>
           )}
         </div>
       </div>
