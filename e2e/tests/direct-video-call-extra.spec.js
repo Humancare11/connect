@@ -332,14 +332,24 @@ test.describe("direct call — extra coverage", () => {
       // Must show an error (not stay blank forever) within ~12s, not the
       // full 30s the prompt is still pretending to think about.
       await expect(guest.page.locator(".dvcall-prejoin-preview__error")).toBeVisible({ timeout: 12_000 });
-      await expect(guest.page.getByRole("button", { name: "Retry Camera/Mic" })).toBeVisible();
-
-      // "Join now" isn't gated on the preview promise — the guest can still
-      // proceed and join receive-only despite the still-pending prompt (Step
-      // 3's own 8s timeout/recvonly fallback, already covered by d1/d2, takes
-      // over from here).
       await guest.page.getByLabel("Your name").fill("Guest D4");
-      await guest.page.getByRole("button", { name: "Join now" }).click();
+      if (GATE_ON) {
+        // The gate takes over: the reason, its own Retry, "Join now" held,
+        // and its big button still lets the guest in.
+        const gate = guest.page.getByTestId("media-gate");
+        await expect(gate).toContainText(/has not answered yet/);
+        await expect(gate.getByRole("button", { name: "Retry" })).toBeVisible();
+        await expect(guest.page.getByRole("button", { name: "Join now" })).toBeDisabled();
+        await passGate(guest.page);
+        await expect(gate).toHaveCount(0);
+      } else {
+        await expect(guest.page.getByRole("button", { name: "Retry Camera/Mic" })).toBeVisible();
+        // "Join now" isn't gated on the preview promise — the guest can still
+        // proceed and join receive-only despite the still-pending prompt (Step
+        // 3's own 8s timeout/recvonly fallback, already covered by d1/d2, takes
+        // over from here).
+        await guest.page.getByRole("button", { name: "Join now" }).click();
+      }
 
       await joinAsGuest(host, roomId, "Host D4");
       await waitForVideoFlowing(guest.page, { timeoutMs: 20_000, label: "guest (recvonly, prompt still pending)" });
