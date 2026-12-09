@@ -25,7 +25,7 @@
 }
 .wl *, .wl *::before, .wl *::after { box-sizing: border-box; min-width: 0; }
 .wl h1, .wl h2, .wl h3, .wl h4, .wl p { margin: 0; }
-.wl h1, .wl h2, .wl h3 { font-family: "Plus Jakarta Sans", Inter, sans-serif; letter-spacing: -0.02em; line-height: 1.12; }
+.wl h1, .wl h2, .wl h3 { font-weight: 700; font-family: "Plus Jakarta Sans", Inter, sans-serif; letter-spacing: -0.02em; line-height: 1.12; }
 .wl :where(button) { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .wl button:focus-visible, .wl a:focus-visible { outline: 3px solid #7aa2ff; outline-offset: 2px; }
 .wl-mono { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 11.5px; font-weight: 500; }
@@ -75,7 +75,7 @@
 
 /* section heads, cards */
 .wl-sh { display: flex; justify-content: space-between; align-items: baseline; }
-.wl-sh h3 { font-size: 18px; }
+.wl-sh h3 { font-size: 18px; font-weight: 700; }
 .wl-sh button { border: 0; background: none; color: var(--hp); font-weight: 600; font-size: 13px; min-height: 32px; padding: 0; }
 .wl-card { background: #fff; border-radius: 20px; padding: 16px; box-shadow: 0 1px 3px rgba(21, 27, 51, 0.06), 0 6px 16px -12px rgba(21, 27, 51, 0.18); }
 .wl-ac-top { display: flex; gap: 12px; align-items: flex-start; }
@@ -187,10 +187,10 @@
   .wl-hi b { font-size: 22px; }
   .wl-grid2 { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 18px; align-items: start; }
   .wl-colA, .wl-colB { display: flex; flex-direction: column; gap: 16px; }
-  .wl-hero { padding: 28px 30px 30px; min-height: 270px; }
-  .wl-hero h2 { font-size: 31px; }
+  .wl-hero { padding: 24px 30px 26px; min-height: 212px; }
+  .wl-hero h2 { font-size: 31px; margin-top: 16px; }
   .wl-hero p { font-size: 14.5px; }
-  .wl-hero__art { width: 206px; height: 184px; right: 44px; top: 52px; }
+  .wl-hero__art { width: 206px; height: 184px; right: 44px; top: 14px; }
   .wl-bh { padding: 18px 26px 10px; }
   .wl-sheet .wl-scroll { max-width: 720px; width: 100%; margin: 0 auto; }
 }

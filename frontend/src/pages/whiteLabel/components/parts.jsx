@@ -1,10 +1,11 @@
 import Icon, { BrandMark, HeroIllustration } from "./Icon";
+import { formatWhen } from "../../../utils/whiteLabel/appointmentTime";
 
 /* eslint-disable react-refresh/only-export-components */
 export const initialOf = (name) => (String(name || "").trim()[0] || "?").toUpperCase();
 export const firstName = (name) => String(name || "").trim().split(/\s+/)[0] || "";
 
-export function Header({ user, onAccount }) {
+export function Header({ user, onAccount, onBell, hasUnread = false }) {
   const place = [user.city, user.country].filter(Boolean).join(", ");
   return (
     <header className="wl-hdr">
@@ -18,6 +19,10 @@ export function Header({ user, onAccount }) {
           </span>
         )}
       </div>
+      <button type="button" className="wl-ibox" onClick={onBell} aria-label="Notifications">
+        <Icon name="bell" />
+        {hasUnread && <i className="wl-badge" />}
+      </button>
       <button type="button" className="wl-ava" onClick={onAccount} aria-label="Account">
         {initialOf(user.name)}
       </button>
@@ -44,6 +49,7 @@ export function Hero({ onStart }) {
         <i />
         Available 24/7 · HIPAA Compliant
       </span>
+      <span className="wl-hero__chev" aria-hidden="true"><Icon name="chev" /></span>
       <h2>Book an Appointment</h2>
       <p>Choose a specialty to get started</p>
       <button type="button" className="wl-hero__go" onClick={onStart}>
@@ -112,6 +118,7 @@ const MODE = { video: "Video", house_call: "House call", clinic: "Clinic" };
 
 export function AppointmentCard({ item }) {
   const [cls, label] = PILL[item.stage] || PILL.pending;
+  const when = formatWhen(item);
   const steps = ["Request received", item.doctorName ? `Sent to ${item.doctorName}` : "Sent to a doctor", "Doctor confirms your time"];
   return (
     <article className="wl-card">
@@ -123,10 +130,10 @@ export function AppointmentCard({ item }) {
         </div>
         <span className={`wl-pill ${cls}`}>{label}</span>
       </div>
-      {(item.date || item.time) && (
+      {(when.date || when.time) && (
         <div className="wl-meta">
-          {item.date && <span><Icon name="cal" />{item.date}</span>}
-          {item.time && <span><Icon name="clock" />{item.time}</span>}
+          {when.date && <span><Icon name="cal" />{when.date}</span>}
+          {when.time && <span><Icon name="clock" />{when.time}</span>}
         </div>
       )}
       {(item.reason || item.problem) && (

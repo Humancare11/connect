@@ -71,6 +71,9 @@ function serializeAppointmentCard(appt) {
     consultationType: appt.consultationType || "video",
     date: appt.date || "",
     time: appt.time || "",
+    // The exact instant and the patient's zone, so the page shows the time as the patient sees it.
+    startsAt: appt.appointmentDateTimeUtc ? new Date(appt.appointmentDateTimeUtc).toISOString() : "",
+    timezone: appt.patientTimezone || "",
     doctorName: doctor ? doctor.name : "",
   };
 }

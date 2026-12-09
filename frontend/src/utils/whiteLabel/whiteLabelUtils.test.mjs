@@ -160,3 +160,23 @@ test("error mapping from responses", () => {
   assert.equal(ERROR_SCREENS.policy_unverified.retry, true);
   assert.equal(ERROR_SCREENS.token_expired.retry, undefined);
 });
+
+import { to12Hour, formatWhen } from "./appointmentTime.js";
+import test2 from "node:test";
+import assert2 from "node:assert/strict";
+
+test2("to12Hour converts 24-hour times", () => {
+  assert2.equal(to12Hour("10:30"), "10:30 AM");
+  assert2.equal(to12Hour("00:05"), "12:05 AM");
+  assert2.equal(to12Hour("12:00"), "12:00 PM");
+  assert2.equal(to12Hour("14:05"), "2:05 PM");
+  assert2.equal(to12Hour("soon"), "soon");
+});
+
+test2("formatWhen uses the patient's timezone", () => {
+  const at = "2026-12-12T05:00:00.000Z";
+  assert2.deepEqual(formatWhen({ startsAt: at, timezone: "Asia/Kolkata" }), { date: "12 Dec 2026", time: "10:30 AM" });
+  assert2.equal(formatWhen({ startsAt: at, timezone: "Asia/Dubai" }).time, "9:00 AM");
+  assert2.equal(formatWhen({ startsAt: at, timezone: "Not/AZone" }).time.endsWith("M"), true);
+  assert2.deepEqual(formatWhen({ date: "12 Dec", time: "14:05" }), { date: "12 Dec", time: "2:05 PM" });
+});
