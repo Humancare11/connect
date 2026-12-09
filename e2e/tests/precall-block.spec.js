@@ -2,7 +2,7 @@
 // reason, and can always go on.
 import { request } from "@playwright/test";
 import { DOCTOR_STATE, PATIENT_STATE } from "../global-setup.js";
-import { expect, newParty, passGate, test } from "../helpers/harness.js";
+import { expect, GATE_ON, newParty, passGate, test } from "../helpers/harness.js";
 
 const apptUrl = () => `/video-call/${process.env.TEST_APPOINTMENT_ID}`;
 
@@ -55,6 +55,7 @@ test.describe("pre-call camera/mic gate", () => {
     ["patient", { video: "NotFoundError", audio: "NotFoundError" }, /Camera: none found/, "Join without camera and microphone"],
   ]) {
     test(`direct PIN room, ${role}, ${button}: held with the reason, QR and copy offered, then joins`, async ({ browser, baseURL }) => {
+      test.skip(!GATE_ON, "gate off (VITE_RTC_PRECALL_BLOCK=0): nothing to hold");
       const room = await createPinRoom(baseURL);
       const party = await newParty(browser, role, null, baseURL);
       await failDevices(party.page, devices);
@@ -90,6 +91,7 @@ test.describe("pre-call camera/mic gate", () => {
 
   for (const [role, state] of [["doctor", DOCTOR_STATE], ["patient", PATIENT_STATE]]) {
     test(`appointment ${role}: not in the room until they choose`, async ({ browser, baseURL }) => {
+      test.skip(!GATE_ON, "gate off (VITE_RTC_PRECALL_BLOCK=0): nothing to hold");
       const held = await newParty(browser, role, state, baseURL);
       const peer = await newParty(browser, "peer", role === "doctor" ? PATIENT_STATE : DOCTOR_STATE, baseURL);
       await failDevices(held.page, { video: "NotReadableError" });

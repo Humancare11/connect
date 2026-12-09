@@ -4,7 +4,7 @@
 // grants permission via the camera-error banner's "Retry". Also covers the
 // HIGH fix: that same Retry button must not hang forever on a stuck prompt.
 import { DOCTOR_STATE, PATIENT_STATE } from "../global-setup.js";
-import { passGate,
+import { GATE_ON, passGate,
   expect,
   newParty,
   overrideGetUserMedia,
@@ -68,7 +68,7 @@ test.describe("appointment call — camera/mic denied", () => {
     }
   });
 
-  test("doctor denies camera/mic: held at the gate, then joins receive-only, patient still receives doctor's video after doctor's Retry", async ({
+  test("doctor denies camera/mic: held at the gate (when on), then joins receive-only, patient still receives doctor's video after doctor's Retry", async ({
     browser,
     baseURL,
   }) => {
@@ -81,12 +81,17 @@ test.describe("appointment call — camera/mic denied", () => {
         patient.page.goto(url(), { timeout: 20_000, waitUntil: "domcontentloaded" }),
       ]);
 
-      // Held at the gate with the reason; the patient does not see the doctor arrive.
-      const gate = doctor.page.getByTestId("media-gate");
-      await expect(gate).toContainText(/permission is blocked/i, { timeout: 15_000 });
-      await doctor.page.waitForTimeout(3_000);
-      await expect(patient.page.locator(".hc-vc__timer")).toHaveCount(0);
-      await passGate(doctor.page);
+      if (GATE_ON) {
+        // Held at the gate with the reason; the patient does not see the doctor arrive.
+        const gate = doctor.page.getByTestId("media-gate");
+        await expect(gate).toContainText(/permission is blocked/i, { timeout: 15_000 });
+        await doctor.page.waitForTimeout(3_000);
+        await expect(patient.page.locator(".hc-vc__timer")).toHaveCount(0);
+        await passGate(doctor.page);
+      } else {
+        // No gate: straight in, with the camera-error banner.
+        await expect(doctor.page.locator(".hc-vc__error-bar")).toBeVisible({ timeout: 15_000 });
+      }
 
       // Patient is still the offerer and has real media — doctor (no local
       // tracks) must still join and receive the patient's video. handleOffer

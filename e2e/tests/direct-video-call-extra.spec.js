@@ -18,7 +18,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { LOCAL_MONGO_URI } from "../helpers/env.js";
 import { createDirectRoom } from "../helpers/directRoomSeed.js";
-import { passGate,
+import { GATE_ON, passGate,
   bothRecovered,
   expect,
   liveMediaTracks,
@@ -52,8 +52,10 @@ async function writeLogs(name, ...parties) {
   }
 }
 
-// A guest whose camera and microphone fail: the gate's button joins.
+// A guest whose camera and microphone fail: the gate's button joins. With the
+// gate off, "Join now" joins straight away, as before the gate.
 async function joinThroughGate(party, roomId, name) {
+  if (!GATE_ON) return joinAsGuest(party, roomId, name);
   await party.page.goto(`/direct-video-call/${roomId}`, { waitUntil: "domcontentloaded" });
   await party.page.getByLabel("Your name").fill(name);
   await passGate(party.page);
