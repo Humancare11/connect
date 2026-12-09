@@ -2911,3 +2911,14 @@
     animation: none;
   }
 }
+
+/* Pre-call gate builds: the camera-error reason names each device and can be
+   longer than the screen is wide; wrap it so Retry stays reachable. */
+.hc-vc__error-bar--wrap {
+  white-space: normal;
+  width: max-content;
+  max-width: min(calc(100vw - 28px), 560px);
+  flex-wrap: wrap;
+  justify-content: center;
+  text-align: center;
+}

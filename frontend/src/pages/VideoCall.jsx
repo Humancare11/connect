@@ -7513,7 +7513,9 @@ export default function VideoCall() {
       )}
       {/* Cam error banner */}
       {camError && gateProblems.length === 0 && (
-        <div className="hc-vc__error-bar">
+        // With the gate, the reason names each failed device and is long:
+        // let it wrap so the Retry button stays on screen.
+        <div className={`hc-vc__error-bar${PRECALL_BLOCK_ENABLED ? " hc-vc__error-bar--wrap" : ""}`}>
           <FiAlertTriangle />{" "}
           {camErrorReason ||
             "Camera or microphone access denied. Check browser permissions and retry."}
