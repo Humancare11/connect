@@ -188,9 +188,10 @@ router.post(
     const created = await Appointment.findById(appointment._id).select(CARD_FIELDS).lean();
     res.status(201).json({ appointment: serializeAppointmentCard(created), caseNumber: partnerCase.caseNumber, ...(warning ? { warning } : {}) });
 
-    // After the response; none of these can fail the booking. Admin emails show the real contact address.
+    // After the response; none of these can fail the booking. The patient mail is addressed to the internal login
+    // address, so the Q10 gate in sendEmail decides (real address only when the partner allows patient emails).
     void syncBooking(appointment, "received");
-    notifyAppointmentBooked({ appointment, patient: { ...user.toObject(), email: user.contactEmail || "" }, doctor: null });
+    notifyAppointmentBooked({ appointment, patient: user.toObject(), doctor: null });
     void notifyAdminAppointmentBooked({ appointment, doctor: null });
   })
 );

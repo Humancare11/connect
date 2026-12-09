@@ -135,7 +135,7 @@ export default function AdminPartnerCaseDetail() {
             style={{ marginBottom: 10 }}
             onClick={() => navigate("/admin-dashboard/partner-cases")}
           >
-            ← Partners Cases
+            ← Partner Cases
           </button>
           <h1 className="pt-page-title">
             {c.caseNumber}{" "}

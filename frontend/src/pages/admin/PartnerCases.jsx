@@ -40,7 +40,7 @@ export default function AdminPartnerCases() {
     <div className="pcs-page">
       <div className="pcs-inner">
         <div className="pcs-head">
-          <h1 className="pcs-title">Partners Cases</h1>
+          <h1 className="pcs-title">Partner Cases</h1>
           <p className="pcs-sub">Care cases submitted by Partner Companies</p>
         </div>
 

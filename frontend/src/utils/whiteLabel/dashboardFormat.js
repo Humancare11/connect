@@ -29,3 +29,11 @@ export function timeAgo(value, now = Date.now()) {
   const span = m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`;
   return ahead ? `in ${span}` : `${span} ago`;
 }
+
+// The appointment card avatar: "Dr Meera Rao" -> "M" (a leading "Dr"/"Dr." is skipped); "" when no doctor is assigned
+// yet, so the card shows a neutral placeholder instead of a letter.
+export function doctorInitial(name) {
+  const words = String(name || "").trim().split(/\s+/).filter(Boolean);
+  const first = /^dr\.?$/i.test(words[0] || "") ? words[1] : words[0];
+  return first ? first.charAt(0).toUpperCase() : "";
+}

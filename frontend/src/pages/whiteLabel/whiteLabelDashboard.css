@@ -278,3 +278,11 @@
     right: 12px;
   }
 }
+
+/* Appointment card avatar before a doctor is assigned: neutral, not a letter. */
+.appt-avatar.wl-avatar--pending {
+  background: #f1f5f9;
+  color: #64748b;
+  border: 1px dashed #cbd5e1;
+  font-size: 18px;
+}

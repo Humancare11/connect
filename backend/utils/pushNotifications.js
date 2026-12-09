@@ -1,5 +1,6 @@
 const { admin, getFirebaseApp } = require("../config/firebaseAdmin");
 const User = require("../models/User");
+const { pushAllowedFor } = require("../services/whiteLabel/notificationGate");
 
 const INVALID_TOKEN_ERROR_CODES = new Set([
   "messaging/invalid-registration-token",
@@ -17,7 +18,9 @@ async function sendPushToUser(userId, { title, body, data = {} } = {}) {
     const firebaseApp = getFirebaseApp();
     if (!firebaseApp) return;
 
-    const user = await User.findById(userId).select("fcmTokens").lean();
+    const user = await User.findById(userId).select("fcmTokens role partner externalId").lean();
+    // Q10: a white label patient gets pushes only when their partner allows them.
+    if (!(await pushAllowedFor(user))) return;
     const tokens = (user?.fcmTokens || [])
       .map((entry) => entry.token)
       .filter(Boolean);

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { formatPolicyDate, greeting, timeAgo } from "./dashboardFormat.js";
+import { doctorInitial, formatPolicyDate, greeting, timeAgo } from "./dashboardFormat.js";
 
 test("greeting follows the hour", () => {
   assert.equal(greeting(8), "Good morning");
@@ -28,4 +28,14 @@ test("timeAgo handles past, future and missing times", () => {
   assert.equal(timeAgo("2026-12-12T12:00:00Z", now), "in 2d");
   assert.equal(timeAgo("", now), "");
   assert.equal(timeAgo("not a date", now), "");
+});
+
+test("doctorInitial: neutral until a doctor is assigned, then the doctor's initial", () => {
+  assert.equal(doctorInitial(""), "");
+  assert.equal(doctorInitial(null), "");
+  assert.equal(doctorInitial("   "), "");
+  assert.equal(doctorInitial("Dr Meera Rao"), "M");
+  assert.equal(doctorInitial("Dr. meera Rao"), "M");
+  assert.equal(doctorInitial("Anil Shah"), "A");
+  assert.equal(doctorInitial("Dr"), "");
 });

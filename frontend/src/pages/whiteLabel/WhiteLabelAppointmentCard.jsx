@@ -3,6 +3,7 @@
 // Request received → Sent to doctor → Doctor confirms.
 import { Link } from "react-router-dom";
 import { formatWhen } from "../../utils/whiteLabel/appointmentTime";
+import { doctorInitial } from "../../utils/whiteLabel/dashboardFormat";
 import "../user/appointment.css";
 
 const MODE = { video: "Video consultation", house_call: "House call", clinic: "Clinic visit" };
@@ -37,7 +38,14 @@ export default function WhiteLabelAppointmentCard({ item, index = 0, base = "" }
   return (
     <div id={`appt-${item.id}`} className={`appt-card appt-card--${tab}`} style={{ animationDelay: `${index * 60}ms` }}>
       <div className="appt-card-left">
-        <div className="appt-avatar">{item.doctorName ? item.doctorName.trim().charAt(0).toUpperCase() : "D"}</div>
+        {/* A neutral placeholder until a doctor is assigned, then the doctor's initial. */}
+        {doctorInitial(item.doctorName) ? (
+          <div className="appt-avatar" aria-hidden="true">{doctorInitial(item.doctorName)}</div>
+        ) : (
+          <div className="appt-avatar wl-avatar--pending" title="Doctor not assigned yet" aria-label="Doctor not assigned yet">
+            ⏳
+          </div>
+        )}
         <div className={`appt-status-line status-line--${tab}`} />
       </div>
 
