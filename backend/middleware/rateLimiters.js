@@ -12,6 +12,9 @@ const uploadStore = new Map();
 const directVideoRoomPublicStore = new Map();
 const registerDraftStore = new Map();
 const doctorSignatureStore = new Map();
+const whiteLabelSessionStore = new Map();
+const whiteLabelRefreshStore = new Map();
+const whiteLabelPublicStore = new Map();
 
 function getEntry(store, key) {
   return store.get(key) || { count: 0, firstAttemptAt: Date.now() };
@@ -96,6 +99,34 @@ const doctorSignatureLimiter = buildUserLimiter({
   windowMs: 10 * 60 * 1000,
   max:      20,
   message:  "Too many signature uploads. Please wait {min} minutes and try again.",
+});
+
+// White label (partner customers opening the booking page). All three are per client address: the endpoints are
+// reached before any account exists, and a partner's WebView users are spread over many addresses.
+const byAddress = { keyFn: () => "", describeKey: (req, key) => `ip:${key}` };
+
+const whiteLabelSessionLimiter = buildKeyedLimiter({
+  ...byAddress,
+  store:    whiteLabelSessionStore,
+  windowMs: 5 * 60 * 1000,
+  max:      30,
+  message:  "Too many attempts. Please wait {min} minutes and try again.",
+});
+
+const whiteLabelRefreshLimiter = buildKeyedLimiter({
+  ...byAddress,
+  store:    whiteLabelRefreshStore,
+  windowMs: 5 * 60 * 1000,
+  max:      120,
+  message:  "Too many requests. Please wait {min} minutes and try again.",
+});
+
+const whiteLabelPublicLimiter = buildKeyedLimiter({
+  ...byAddress,
+  store:    whiteLabelPublicStore,
+  windowMs: 60 * 1000,
+  max:      120,
+  message:  "Too many requests. Please wait a moment and try again.",
 });
 
 const registrationLimiter = buildEmailLimiter({
@@ -371,6 +402,9 @@ const appVersionLimiter = buildKeyedLimiter({
 });
 
 module.exports = {
+  whiteLabelSessionLimiter,
+  whiteLabelRefreshLimiter,
+  whiteLabelPublicLimiter,
   doctorSignatureLimiter,
   liveChatUploadLimiter,
   liveChatContactLimiter,

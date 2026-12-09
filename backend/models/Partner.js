@@ -1,5 +1,88 @@
 const mongoose = require("mongoose");
 
+// White label (a partner's own app/website opens our booking page). Everything that differs between
+// partners lives here, so adding a partner needs no code change. Edited only by a Super Admin
+// (routes/superadminWhiteLabel.js); never serialised to a partner or a patient as is.
+const encryptedSchema = new mongoose.Schema(
+  { cipherText: String, iv: String, authTag: String, keyVersion: String },
+  { _id: false }
+);
+
+const signingKeySchema = new mongoose.Schema(
+  {
+    kid: { type: String, required: true },
+    publicKey: { type: String, required: true }, // PEM (SPKI), RS256
+    active: { type: Boolean, default: true },
+    createdAt: { type: Date, default: Date.now },
+    // Set when retired. A retired key still verifies until retiredAt + the grace period (tokens in flight).
+    retiredAt: { type: Date, default: null },
+  },
+  { _id: false }
+);
+
+const whiteLabelSchema = new mongoose.Schema(
+  {
+    enabled: { type: Boolean, default: false },
+    // draft: refused everywhere. test: staging only (WHITE_LABEL_ENV=staging). live: anywhere.
+    status: { type: String, enum: ["draft", "test", "live"], default: "draft" },
+    theme: {
+      primary: { type: String, default: "#2B3FA3" },
+      logoKey: { type: String, default: "" },
+    },
+    allowedOrigins: { type: [String], default: [] },
+    keys: { type: [signingKeySchema], default: [] },
+    // Only for draft/test partners, so a Super Admin can mint test links. Deleted when the partner goes live.
+    testKeyPair: {
+      type: new mongoose.Schema(
+        {
+          kid: String,
+          publicKey: String,
+          privateKeyEnc: encryptedSchema,
+          createdAt: { type: Date, default: Date.now },
+        },
+        { _id: false }
+      ),
+      default: undefined,
+    },
+    webhook: {
+      url: { type: String, default: "" },
+      secretEnc: { type: encryptedSchema, default: undefined },
+      events: { type: [String], default: [] },
+    },
+    services: { type: [String], default: ["video", "house-call", "in-clinic"] },
+    specialties: { type: [String], default: ["General Practitioner", "Pediatrics", "Dermatology"] },
+    sharedDocuments: { type: [String], default: [] },
+    eligibility: {
+      mode: { type: String, enum: ["token", "verifyUrl"], default: "token" },
+      verifyUrl: { type: String, default: "" },
+      timeoutMs: { type: Number, default: 3000 },
+      cacheSeconds: { type: Number, default: 600 },
+    },
+    booking: {
+      windowStart: { type: String, default: "08:00" },
+      windowEnd: { type: String, default: "22:00" },
+      slotMinutes: { type: Number, default: 30 },
+      maxPerSlot: { type: Number, default: 3 },
+    },
+    notifications: {
+      patientEmail: { type: Boolean, default: false },
+      patientPush: { type: Boolean, default: false },
+    },
+    // The struck-through fee. `amount` null = use CategoryPricing for the specialty.
+    priceDisplay: {
+      amount: { type: Number, default: null, min: 0 },
+      currency: { type: String, enum: ["inr", "usd", "eur", "gbp"], default: "inr" },
+    },
+    invoice: {
+      billToName: { type: String, default: "" },
+      address: { type: String, default: "" },
+      taxId: { type: String, default: "" },
+      paymentTerms: { type: String, default: "" },
+    },
+  },
+  { _id: false }
+);
+
 // A Partner Company — an external organisation that submits care cases to
 // Humancare on behalf of its own clients/patients. Created and managed
 // exclusively by a Super Admin. The login account itself is a separate
@@ -29,6 +112,9 @@ const partnerSchema = new mongoose.Schema(
     },
     deactivatedAt: { type: Date, default: null },
     deactivatedReason: { type: String, default: "" },
+
+    // White label settings. Absent on old partners; read through services/whiteLabel/partnerConfig.js.
+    whiteLabel: { type: whiteLabelSchema, default: undefined },
 
     // The Super Admin who created the company.
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },

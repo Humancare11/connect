@@ -1,0 +1,246 @@
+// The one place that knows the defaults and the rules of Partner.whiteLabel. Reading code uses getConfig(); the
+// Super Admin route uses sanitizeSettings(). Nothing here touches the database.
+const { fail } = require("./errors");
+
+const SERVICES = ["video", "house-call", "in-clinic"];
+const DOCUMENT_TYPES = ["prescription", "consultationReport", "certificate", "medicalReport"];
+const STATUSES = ["draft", "test", "live"];
+const CURRENCIES = ["inr", "usd", "eur", "gbp"];
+const SLOT_MINUTES = [15, 20, 30, 60];
+const DEFAULT_SPECIALTIES = ["General Practitioner", "Pediatrics", "Dermatology"];
+const MAX_ORIGINS = 10;
+const MAX_SPECIALTIES = 60;
+const HEX_COLOUR = /^#[0-9a-fA-F]{6}$/;
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+const DEFAULTS = Object.freeze({
+  enabled: false,
+  status: "draft",
+  theme: { primary: "#2B3FA3", logoKey: "" },
+  allowedOrigins: [],
+  keys: [],
+  webhook: { url: "", events: [] },
+  services: [...SERVICES],
+  specialties: [...DEFAULT_SPECIALTIES],
+  sharedDocuments: [],
+  eligibility: { mode: "token", verifyUrl: "", timeoutMs: 3000, cacheSeconds: 600 },
+  booking: { windowStart: "08:00", windowEnd: "22:00", slotMinutes: 30, maxPerSlot: 3 },
+  notifications: { patientEmail: false, patientPush: false },
+  priceDisplay: { amount: null, currency: "inr" },
+  invoice: { billToName: "", address: "", taxId: "", paymentTerms: "" },
+});
+
+// WHITE_LABEL_ENV=staging marks the UAT/staging backend. Unset means production, the safe side: a test partner can
+// never open a session on production just because someone forgot a variable.
+const isStaging = () => String(process.env.WHITE_LABEL_ENV || "").trim().toLowerCase() === "staging";
+
+const toPlain = (value) => (value && typeof value.toObject === "function" ? value.toObject() : value || {});
+
+// The partner's white label settings with every default filled in. Never returns the Mongoose subdocument itself.
+function getConfig(partner) {
+  const wl = toPlain(partner?.whiteLabel);
+  const pick = (key) => ({ ...DEFAULTS[key], ...toPlain(wl[key]) });
+  return {
+    enabled: wl.enabled === true,
+    status: STATUSES.includes(wl.status) ? wl.status : DEFAULTS.status,
+    theme: pick("theme"),
+    allowedOrigins: Array.isArray(wl.allowedOrigins) ? wl.allowedOrigins : [],
+    keys: Array.isArray(wl.keys) ? wl.keys : [],
+    testKeyPair: wl.testKeyPair || null,
+    webhook: { ...DEFAULTS.webhook, ...toPlain(wl.webhook) },
+    services: Array.isArray(wl.services) && wl.services.length ? wl.services : [...DEFAULTS.services],
+    specialties: Array.isArray(wl.specialties) && wl.specialties.length ? wl.specialties : [...DEFAULTS.specialties],
+    sharedDocuments: Array.isArray(wl.sharedDocuments) ? wl.sharedDocuments : [],
+    eligibility: pick("eligibility"),
+    booking: pick("booking"),
+    notifications: pick("notifications"),
+    priceDisplay: pick("priceDisplay"),
+    invoice: pick("invoice"),
+  };
+}
+
+// Throws unless this partner may open sessions right now.
+function assertPartnerOpen(partner, config = getConfig(partner)) {
+  if (!partner || partner.status !== "active" || !config.enabled) throw fail("partner_disabled", 403);
+  if (config.status === "live") return config;
+  if (config.status === "test" && isStaging()) return config;
+  throw fail("partner_not_live", 403);
+}
+
+const minutes = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3));
+
+// Only https origins (http://localhost outside production, for development), as plain origins with no path.
+function cleanOrigin(value, { production }) {
+  let url;
+  try {
+    url = new URL(String(value || "").trim());
+  } catch {
+    return null;
+  }
+  const local = ["localhost", "127.0.0.1"].includes(url.hostname);
+  if (url.protocol !== "https:" && !(local && !production && url.protocol === "http:")) return null;
+  if (url.username || url.password || url.pathname !== "/" || url.search || url.hash) return null;
+  return url.origin;
+}
+
+function cleanHttpsUrl(value) {
+  try {
+    const url = new URL(String(value || "").trim());
+    if (url.protocol !== "https:" || url.username || url.password || url.hash) return null;
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+const text = (value, max) =>
+  String(value == null ? "" : value)
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001F\u007F]/g, "")
+    .trim()
+    .slice(0, max);
+
+const has = (obj, key) => obj && typeof obj === "object" && Object.prototype.hasOwnProperty.call(obj, key);
+
+// Validates a Super Admin edit. Returns { patch, errors }: `patch` holds only the fields that were sent and are valid,
+// as { "dotted.path": value } ready for doc.set(); `errors` lists what was refused. Status and keys are NOT handled
+// here (they have their own checks in the route, because they depend on stored state).
+function sanitizeSettings(body, { production = process.env.NODE_ENV === "production" } = {}) {
+  const patch = {};
+  const errors = [];
+  const src = body && typeof body === "object" ? body : {};
+
+  if (has(src, "enabled")) {
+    if (typeof src.enabled === "boolean") patch.enabled = src.enabled;
+    else errors.push("enabled must be true or false.");
+  }
+
+  if (has(src, "theme")) {
+    const t = src.theme || {};
+    if (has(t, "primary")) {
+      if (HEX_COLOUR.test(String(t.primary))) patch["theme.primary"] = String(t.primary).toUpperCase();
+      else errors.push("Primary colour must look like #2B3FA3.");
+    }
+    if (has(t, "logoKey")) patch["theme.logoKey"] = text(t.logoKey, 500);
+  }
+
+  if (has(src, "allowedOrigins")) {
+    const list = Array.isArray(src.allowedOrigins) ? src.allowedOrigins : null;
+    if (!list || list.length > MAX_ORIGINS) {
+      errors.push(`Allowed origins must be a list of at most ${MAX_ORIGINS}.`);
+    } else {
+      const cleaned = list.map((o) => cleanOrigin(o, { production }));
+      if (cleaned.includes(null)) errors.push("Every allowed origin must be a plain https origin, e.g. https://www.example.com.");
+      else patch.allowedOrigins = [...new Set(cleaned)];
+    }
+  }
+
+  if (has(src, "services")) {
+    const list = Array.isArray(src.services) ? [...new Set(src.services)] : null;
+    if (!list || !list.length || list.some((s) => !SERVICES.includes(s))) {
+      errors.push(`Enable at least one service of: ${SERVICES.join(", ")}.`);
+    } else patch.services = list;
+  }
+
+  if (has(src, "specialties")) {
+    const list = Array.isArray(src.specialties) ? [...new Set(src.specialties.map((s) => text(s, 120)))] : null;
+    if (!list || !list.length || list.length > MAX_SPECIALTIES || list.some((s) => !s)) {
+      errors.push(`Choose between 1 and ${MAX_SPECIALTIES} specialties.`);
+    } else patch.specialties = list;
+  }
+
+  if (has(src, "sharedDocuments")) {
+    const list = Array.isArray(src.sharedDocuments) ? [...new Set(src.sharedDocuments)] : null;
+    if (!list || list.some((d) => !DOCUMENT_TYPES.includes(d))) errors.push("Unknown document type in sharedDocuments.");
+    else patch.sharedDocuments = list;
+  }
+
+  if (has(src, "eligibility")) {
+    const e = src.eligibility || {};
+    if (has(e, "mode")) {
+      if (["token", "verifyUrl"].includes(e.mode)) patch["eligibility.mode"] = e.mode;
+      else errors.push("Eligibility mode must be token or verifyUrl.");
+    }
+    if (has(e, "verifyUrl")) {
+      const raw = text(e.verifyUrl, 1000);
+      if (!raw) patch["eligibility.verifyUrl"] = "";
+      else {
+        const url = cleanHttpsUrl(raw);
+        if (url) patch["eligibility.verifyUrl"] = url;
+        else errors.push("The verify URL must be a https address.");
+      }
+    }
+  }
+
+  if (has(src, "booking")) {
+    const b = src.booking || {};
+    const next = {};
+    if (has(b, "windowStart")) next.windowStart = String(b.windowStart);
+    if (has(b, "windowEnd")) next.windowEnd = String(b.windowEnd);
+    if (has(b, "slotMinutes")) next.slotMinutes = Number(b.slotMinutes);
+    if (has(b, "maxPerSlot")) next.maxPerSlot = Number(b.maxPerSlot);
+    let ok = true;
+    for (const k of ["windowStart", "windowEnd"]) {
+      if (has(next, k) && !HHMM.test(next[k])) {
+        errors.push(`${k} must look like 08:00.`);
+        ok = false;
+      }
+    }
+    if (has(next, "slotMinutes") && !SLOT_MINUTES.includes(next.slotMinutes)) {
+      errors.push(`slotMinutes must be one of ${SLOT_MINUTES.join(", ")}.`);
+      ok = false;
+    }
+    if (has(next, "maxPerSlot") && !(Number.isInteger(next.maxPerSlot) && next.maxPerSlot >= 1 && next.maxPerSlot <= 50)) {
+      errors.push("maxPerSlot must be a whole number from 1 to 50.");
+      ok = false;
+    }
+    if (ok) for (const [k, v] of Object.entries(next)) patch[`booking.${k}`] = v;
+  }
+
+  if (has(src, "notifications")) {
+    const n = src.notifications || {};
+    for (const k of ["patientEmail", "patientPush"]) {
+      if (!has(n, k)) continue;
+      if (typeof n[k] === "boolean") patch[`notifications.${k}`] = n[k];
+      else errors.push(`${k} must be true or false.`);
+    }
+  }
+
+  if (has(src, "priceDisplay")) {
+    const p = src.priceDisplay || {};
+    if (has(p, "amount")) {
+      if (p.amount === null || p.amount === "") patch["priceDisplay.amount"] = null;
+      else if (Number.isFinite(Number(p.amount)) && Number(p.amount) >= 0 && Number(p.amount) <= 10_000_000) {
+        patch["priceDisplay.amount"] = Number(p.amount);
+      } else errors.push("Price must be a number of 0 or more, or empty to use the specialty price.");
+    }
+    if (has(p, "currency")) {
+      if (CURRENCIES.includes(String(p.currency).toLowerCase())) patch["priceDisplay.currency"] = String(p.currency).toLowerCase();
+      else errors.push(`Currency must be one of ${CURRENCIES.join(", ")}.`);
+    }
+  }
+
+  if (has(src, "invoice")) {
+    const i = src.invoice || {};
+    const limits = { billToName: 200, address: 500, taxId: 100, paymentTerms: 300 };
+    for (const [k, max] of Object.entries(limits)) if (has(i, k)) patch[`invoice.${k}`] = text(i[k], max);
+  }
+
+  return { patch, errors };
+}
+
+module.exports = {
+  SERVICES,
+  DOCUMENT_TYPES,
+  STATUSES,
+  CURRENCIES,
+  DEFAULTS,
+  DEFAULT_SPECIALTIES,
+  getConfig,
+  assertPartnerOpen,
+  sanitizeSettings,
+  cleanOrigin,
+  cleanHttpsUrl,
+  isStaging,
+  minutes,
+};
