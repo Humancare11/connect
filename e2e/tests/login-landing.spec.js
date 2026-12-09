@@ -5,14 +5,18 @@ import { expect, newParty, test } from "../helpers/harness.js";
 const LOGINS = {
   patient: { page: "/login", env: "PATIENT", email: "#patient-login-email", password: "#patient-login-password", home: /\/user\/dashboard/ },
   doctor: { page: "/doctor-login", env: "DOCTOR", email: "#doctor-login-email", password: "#doctor-login-password", home: /\/doctor-dashboard/ },
-  admin: { page: "/adminauth", env: "ADMIN", email: '.login-form-box input[name="email"]', password: '.login-form-box input[name="password"]', home: /\/admin-dashboard/ },
+  // The admin page keeps two forms mounted (admin / super admin); the admin one sits in .login-form-box.
+  admin: { page: "/adminauth", env: "ADMIN", form: ".login-form-box form", email: '.login-form-box input[name="email"]', password: '.login-form-box input[name="password"]', home: /\/admin-dashboard/ },
 };
 
 async function signIn(page, who) {
   const login = LOGINS[who];
   await page.locator(login.email).fill(process.env[`TEST_${login.env}_EMAIL`]);
   await page.locator(login.password).fill(process.env[`TEST_${login.env}_PASSWORD`]);
-  await page.locator("form", { has: page.locator(login.email) }).locator('button[type="submit"]').click();
+  // `has` matches inside the form, so a selector that starts above the form
+  // (the admin's .login-form-box) needs the form named directly.
+  const form = login.form ? page.locator(login.form) : page.locator("form", { has: page.locator(login.email) });
+  await form.locator('button[type="submit"]').click();
 }
 
 async function withVisitor(browser, baseURL, run) {
