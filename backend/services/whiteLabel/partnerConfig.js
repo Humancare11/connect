@@ -4,6 +4,16 @@ const { fail } = require("./errors");
 
 const SERVICES = ["video", "house-call", "in-clinic"];
 const DOCUMENT_TYPES = ["prescription", "consultationReport", "certificate", "medicalReport"];
+// Webhook events a partner can subscribe to (Phase 5, services/whiteLabel/webhookService.js).
+const WEBHOOK_EVENTS = [
+  "booking.created",
+  "appointment.assigned",
+  "appointment.confirmed",
+  "appointment.rescheduled",
+  "appointment.cancelled",
+  "appointment.completed",
+  "documents.ready",
+];
 const STATUSES = ["draft", "test", "live"];
 const CURRENCIES = ["inr", "usd", "eur", "gbp"];
 const SLOT_MINUTES = [15, 20, 30, 60];
@@ -220,6 +230,24 @@ function sanitizeSettings(body, { production = process.env.NODE_ENV === "product
     }
   }
 
+  if (has(src, "webhook")) {
+    const w = src.webhook || {};
+    if (has(w, "url")) {
+      const raw = text(w.url, 1000);
+      if (!raw) patch["webhook.url"] = "";
+      else {
+        const url = cleanHttpsUrl(raw);
+        if (url) patch["webhook.url"] = url;
+        else errors.push("The webhook URL must be a https address.");
+      }
+    }
+    if (has(w, "events")) {
+      const list = Array.isArray(w.events) ? [...new Set(w.events)] : null;
+      if (!list || list.some((e) => !WEBHOOK_EVENTS.includes(e))) errors.push(`Webhook events must be from: ${WEBHOOK_EVENTS.join(", ")}.`);
+      else patch["webhook.events"] = list;
+    }
+  }
+
   if (has(src, "invoice")) {
     const i = src.invoice || {};
     const limits = { billToName: 200, address: 500, taxId: 100, paymentTerms: 300 };
@@ -232,6 +260,7 @@ function sanitizeSettings(body, { production = process.env.NODE_ENV === "product
 module.exports = {
   SERVICES,
   DOCUMENT_TYPES,
+  WEBHOOK_EVENTS,
   STATUSES,
   CURRENCIES,
   DEFAULTS,

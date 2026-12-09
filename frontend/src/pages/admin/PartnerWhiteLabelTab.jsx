@@ -3,6 +3,7 @@ import api from "../../api";
 import WhiteLabelSettingsForm from "./whiteLabel/WhiteLabelSettingsForm";
 import WhiteLabelKeysPanel from "./whiteLabel/WhiteLabelKeysPanel";
 import WhiteLabelTestLink from "./whiteLabel/WhiteLabelTestLink";
+import WhiteLabelWebhookPanel from "./whiteLabel/WhiteLabelWebhookPanel";
 import "./whiteLabel/PartnerWhiteLabel.css";
 
 // The "White Label" panel of a Partner Company: everything that makes this partner's booking page behave, edited here
@@ -49,6 +50,7 @@ export default function PartnerWhiteLabelTab({ partner, onClose }) {
           )}
           <WhiteLabelSettingsForm key={settings.status + settings.partnerId} settings={settings} options={options} onSaved={setSettings} />
           <WhiteLabelKeysPanel settings={settings} onChange={setSettings} />
+          <WhiteLabelWebhookPanel key={`wh-${settings.partnerId}`} settings={settings} options={options} onChange={setSettings} />
           <WhiteLabelTestLink settings={settings} onChange={setSettings} />
         </>
       )}

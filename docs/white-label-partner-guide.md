@@ -28,6 +28,7 @@ Header: `{ "alg": "RS256", "kid": "<your key id>" }`
 | `name` | yes | Full name |
 | `email` | yes | Customer's real email (used for contact and the consultation, not for login) |
 | `phone`, `dob`, `gender`, `country`, `city` | no | Pre-fills the booking form |
+| `address` | no | Home address (up to 300 characters). Pre-fills the address of a house call request; the customer can change it |
 | `policy` | depends | `{ number, status, validFrom, validTo }`. Required if eligibility is by token |
 
 Create a new token every time the customer taps the button. Do not cache or reuse tokens.
@@ -110,9 +111,102 @@ If you do not answer, the customer sees "This link has expired" with a Close but
 
 Test partners work only on our staging environment. Super Admin can create a test link for you to open. Test keys are removed when you go live.
 
-## 9. Security rules
+## 9. Webhooks
+
+We send your server a signed HTTPS `POST` when one of your customers' bookings changes. Super Admin sets your
+webhook URL (https only, a public address), the events you want, and gives you a signing secret (`whsec_...`) once.
+If the secret is rotated, the old one stops working at once.
+
+### Events
+
+| Event | When |
+| --- | --- |
+| `booking.created` | Your customer sent a booking request |
+| `appointment.assigned` | We assigned a doctor |
+| `appointment.confirmed` | The doctor confirmed the time |
+| `appointment.rescheduled` | The time was changed |
+| `appointment.cancelled` | The booking was cancelled |
+| `appointment.completed` | The consultation is complete |
+| `documents.ready` | A document is ready for the customer (only document types you are set up to receive) |
+
+### Headers
+
+| Header | Value |
+| --- | --- |
+| `Content-Type` | `application/json` |
+| `X-Humancare-Event` | The event name |
+| `X-Humancare-Event-Id` | `evt_<uuid>`. The same on every retry of this event: use it to ignore duplicates |
+| `X-Humancare-Timestamp` | Unix time in seconds of this attempt |
+| `X-Humancare-Signature` | `sha256=<hex>`: HMAC-SHA256 with your secret over `<timestamp>.<raw body>` |
+
+### Body
+
+```json
+{
+  "id": "evt_7c1e0c8e-6a0d-4b7e-9d43-2f2b1f0f6a11",
+  "event": "appointment.confirmed",
+  "createdAt": "2026-12-10T09:15:02.118Z",
+  "partner": "your-slug",
+  "customer": { "externalId": "cust-8812", "policyNumber": "POL-123456" },
+  "appointment": {
+    "id": "6b1983ca7ecb438330744558",
+    "caseNumber": "HC-2026-000123",
+    "status": "confirmed",
+    "consultationType": "video",
+    "scheduledAt": "2026-12-12T04:30:00.000Z",
+    "bookedAt": "2026-12-10T08:02:44.000Z",
+    "updatedAt": "2026-12-10T09:15:01.900Z"
+  }
+}
+```
+
+`documents.ready` adds `"documents": { "types": ["prescription"] }`. Types: `prescription`, `consultationReport`
+(visit note), `certificate`, `medicalReport`.
+
+`status` is one of `requested`, `assigned`, `confirmed`, `completed`, `cancelled`. `consultationType` is `video`,
+`house-call` or `in-clinic`.
+
+There is **no health information** in a webhook: no symptoms, reason, diagnosis, prescription or document content.
+Your customer sees their documents on our page.
+
+### Answering and retries
+
+Answer with any `2xx` status within 5 seconds; do the real work after answering. Any other answer, a timeout or a
+connection error is retried after 1 minute, 5 minutes, 30 minutes, 2 hours and 12 hours; after that the delivery is
+marked failed. Super Admin can resend any delivery from the delivery log (same event id). Events can arrive out of
+order or more than once: use `X-Humancare-Event-Id` to drop duplicates and `appointment.updatedAt` to keep the latest.
+
+### Checking the signature (Node.js)
+
+```js
+const crypto = require("crypto");
+const express = require("express");
+const app = express();
+
+// Read the raw body: the signature covers the exact bytes we sent.
+app.post("/humancare/webhooks", express.raw({ type: "application/json" }), (req, res) => {
+  const timestamp = req.get("X-Humancare-Timestamp") || "";
+  const signature = req.get("X-Humancare-Signature") || "";
+  const expected = "sha256=" + crypto
+    .createHmac("sha256", process.env.HUMANCARE_WEBHOOK_SECRET)
+    .update(`${timestamp}.${req.body.toString("utf8")}`)
+    .digest("hex");
+
+  const fresh = Math.abs(Date.now() / 1000 - Number(timestamp)) < 300; // refuse replays older than 5 minutes
+  const valid = signature.length === expected.length &&
+    crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected));
+  if (!fresh || !valid) return res.status(401).end();
+
+  const event = JSON.parse(req.body.toString("utf8"));
+  res.status(204).end(); // answer first
+  // then: skip if event.id was already handled, else update your records
+});
+```
+
+## 10. Security rules
 
 - Never log the token or put it in a URL's query string.
 - Sign tokens only on your server.
 - Keep tokens for 5 minutes or less, and one per tap.
 - Tell us at once if a private key may have leaked; we will disable it immediately.
+- Keep the webhook secret on your server only. Check every webhook's signature and timestamp before trusting it.

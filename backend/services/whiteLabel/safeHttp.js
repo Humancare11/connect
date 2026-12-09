@@ -81,6 +81,10 @@ function postJson(url, body, { headers = {}, timeoutMs = 3000, maxBytes = 64 * 1
       return reject(new Error("invalid_url"));
     }
     if (target.protocol !== "https:" || target.username || target.password) return reject(new Error("invalid_url"));
+    // Node does not call `lookup` for an IP address written in the URL (https://127.0.0.1/, https://[::1]/), so a
+    // literal address is checked here; host names are checked by the lookup at connect time.
+    const literal = target.hostname.replace(/^\[|\]$/g, "");
+    if (net.isIP(literal) && !isPublicAddress(literal)) return reject(new Error("destination_not_public"));
 
     const payload = Buffer.from(typeof body === "string" ? body : JSON.stringify(body), "utf8");
     let settled = false;

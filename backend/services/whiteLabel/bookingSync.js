@@ -95,10 +95,15 @@ async function syncCase(appointment, event, actor) {
 
 // event: "received" | "assigned" | "confirmed" | "rescheduled" | "completed" | "reopened" | "cancelled".
 // actor (optional): { id, name, role } for the case history.
+// The partner webhook (Phase 5). Loaded lazily: webhookService also reads this file's callers' models.
+const webhooks = () => require("./webhookService");
+
 async function syncBooking(appointment, event, actor = null) {
   try {
     if (!isCovered(appointment)) return;
     if (event !== "received") await syncCase(appointment, event, actor);
+    // Queued, sent in the background: the partner is never waited for.
+    if (webhooks().SYNC_EVENT[event]) void webhooks().enqueue(webhooks().SYNC_EVENT[event], appointment._id);
     const doctorName = ["assigned", "confirmed", "completed"].includes(event) ? await doctorNameOf(appointment) : "";
     const text = notificationText(event, { doctorName, appointment });
     if (!text) return;
@@ -116,8 +121,8 @@ async function syncBooking(appointment, event, actor = null) {
 
 // ── Documents ready ──────────────────────────────────────────────────────────
 // Called after a doctor or admin adds a document for a patient. For a partner-covered appointment it adds a
-// "Documents ready" bell item (in-app; email and push stay behind the partner switch, see notificationGate.js) and
-// tells the hooks registered with onDocumentsReady (the partner webhook). Only the document type is passed on, never
+// "Documents ready" bell item (in-app; email and push stay behind the partner switch, see notificationGate.js), queues
+// the partner's documents.ready webhook, and tells the hooks registered with onDocumentsReady. Only the document type is passed on, never
 // its contents. Never throws.
 const DOCUMENT_LABEL = {
   prescription: "prescription",
@@ -147,6 +152,7 @@ async function documentsReady({ appointmentId = null, patientId = null, type }) 
       type: "documents",
       text: `Your ${DOCUMENT_LABEL[type]} is ready. Open My Records to view it.`,
     });
+    void webhooks().enqueue("documents.ready", appointment._id, { types: [type] });
     for (const hook of documentHooks) {
       try {
         await hook({ appointment, type });

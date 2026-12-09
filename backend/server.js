@@ -69,6 +69,7 @@ const { scheduleSearchAnalyticsRollup } = require("./jobs/searchAnalyticsJobs");
 const { scheduleInvoiceReconciliation } = require("./jobs/invoiceReconciliationJob");
 const { schedulePendingReports } = require("./jobs/pendingReportsJob");
 const { scheduleEmailSync } = require("./jobs/emailSyncJob");
+const { scheduleWhiteLabelWebhooks } = require("./jobs/whiteLabelWebhookJob");
 const { startMarketingWorker } = require("./services/marketing/worker");
 const { mountLiveChat, seedLiveChatDefaults } = require("./services/liveChat");
 const { ensureDefaults: ensureRetentionDefaults } = require("./controllers/retentionController");
@@ -177,6 +178,7 @@ const startServer = async () => {
   scheduleInvoiceReconciliation();
   schedulePendingReports();
   scheduleEmailSync();
+  scheduleWhiteLabelWebhooks();
   startMarketingWorker(); // no-op unless MARKETING_ENABLED=true
   await seedLiveChatDefaults().catch((err) => console.error("[livechat] seed failed:", err.message));
 

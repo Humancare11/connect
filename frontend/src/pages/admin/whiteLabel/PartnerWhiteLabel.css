@@ -23,3 +23,10 @@
 .sa-wl__actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 .sa-wl__error { color: #b91c1c; font-size: 13px; margin: 8px 0; }
 .sa-wl__ok { color: #15803d; font-size: 13px; margin: 8px 0; }
+.sa-wl__table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.sa-wl__table th, .sa-wl__table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #f1f5f9; white-space: nowrap; }
+.sa-wl__table th { color: #6b7280; font-weight: 600; }
+.sa-wl__table code { font-size: 11px; }
+.sa-wl__pill--wh-sent { background: #f0fdf4; color: #16a34a; }
+.sa-wl__pill--wh-pending, .sa-wl__pill--wh-sending { background: #fffbeb; color: #92400e; }
+.sa-wl__pill--wh-failed { background: #fef2f2; color: #b91c1c; }

@@ -8,9 +8,11 @@ const HealthcareSpecialty = require("../models/HealthcareSpecialty");
 const { verifyAdminToken, superAdminOnly } = require("../middleware/verifyToken");
 const { buildAllowedOrigins, normalizeOrigin, parseOriginList } = require("../utils/allowedOrigins");
 const {
-  SERVICES, DOCUMENT_TYPES, STATUSES, CURRENCIES, getConfig, sanitizeSettings, isStaging,
+  SERVICES, DOCUMENT_TYPES, WEBHOOK_EVENTS, STATUSES, CURRENCIES, getConfig, sanitizeSettings, isStaging,
 } = require("../services/whiteLabel/partnerConfig");
 const { parsePublicKey, generateTestKeyPair, signTestToken, MAX_ACTIVE_KEYS } = require("../services/whiteLabel/keyService");
+const webhooks = require("../services/whiteLabel/webhookService");
+const WhiteLabelWebhookDelivery = require("../models/WhiteLabelWebhookDelivery");
 
 const router = express.Router();
 router.use(verifyAdminToken, superAdminOnly);
@@ -70,6 +72,7 @@ router.get("/options", async (req, res) => {
     res.json({
       services: SERVICES,
       documentTypes: DOCUMENT_TYPES,
+      webhookEvents: WEBHOOK_EVENTS,
       statuses: STATUSES,
       currencies: CURRENCIES,
       specialties: names.filter(Boolean).sort((a, b) => a.localeCompare(b)),
@@ -182,6 +185,73 @@ function linkBase(req) {
 }
 
 const clip = (v, max) => String(v == null ? "" : v).slice(0, max);
+
+// ── Webhooks (Phase 5) ───────────────────────────────────────────────────────
+// URL and events are saved with PUT /partners/:id ({ webhook: { url, events } }). The secret is made here, returned
+// once, and stored encrypted; making a new one replaces the old one at once.
+router.post("/partners/:id/webhook/rotate-secret", loadPartner, async (req, res) => {
+  try {
+    const secret = webhooks.newSecret();
+    await Partner.updateOne({ _id: req.partner._id }, { $set: { "whiteLabel.webhook.secretEnc": webhooks.encryptSecret(secret) } });
+    res.set("Cache-Control", "no-store");
+    return res.json({ secret });
+  } catch (err) {
+    return serverError(res, err, "rotate webhook secret");
+  }
+});
+
+const DELIVERY_PAGE = 25;
+// The delivery log, newest first. No payload in the list (it is small and has no health data, but the screen does not
+// need it); ?status=pending|sending|sent|failed narrows it.
+router.get("/partners/:id/webhook/deliveries", loadPartner, async (req, res) => {
+  try {
+    const filter = { partner: req.partner._id };
+    if (WhiteLabelWebhookDelivery.STATUSES.includes(req.query.status)) filter.status = req.query.status;
+    const page = Math.max(1, Math.min(1000, parseInt(req.query.page, 10) || 1));
+    const [rows, total] = await Promise.all([
+      WhiteLabelWebhookDelivery.find(filter)
+        .select("event eventId appointment status attempts nextAttemptAt lastAttemptAt lastResponseCode lastError sentAt resends createdAt")
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * DELIVERY_PAGE)
+        .limit(DELIVERY_PAGE)
+        .lean(),
+      WhiteLabelWebhookDelivery.countDocuments(filter),
+    ]);
+    return res.json({
+      page,
+      pages: Math.max(1, Math.ceil(total / DELIVERY_PAGE)),
+      total,
+      items: rows.map((r) => ({
+        id: String(r._id),
+        event: r.event,
+        eventId: r.eventId,
+        appointmentId: r.appointment ? String(r.appointment) : "",
+        status: r.status,
+        attempts: r.attempts,
+        nextAttemptAt: r.status === "pending" ? r.nextAttemptAt : null,
+        lastAttemptAt: r.lastAttemptAt,
+        lastResponseCode: r.lastResponseCode,
+        lastError: r.lastError,
+        sentAt: r.sentAt,
+        resends: r.resends,
+        createdAt: r.createdAt,
+      })),
+    });
+  } catch (err) {
+    return serverError(res, err, "webhook deliveries");
+  }
+});
+
+router.post("/partners/:id/webhook/deliveries/:deliveryId/resend", loadPartner, async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.deliveryId)) return fail(res, 404, "Delivery not found.");
+    const result = await webhooks.resend(req.partner._id, req.params.deliveryId);
+    if (!result) return fail(res, 409, "This delivery is being sent right now, or it does not exist.");
+    return res.json({ status: result.status, lastResponseCode: result.lastResponseCode, lastError: result.lastError });
+  } catch (err) {
+    return serverError(res, err, "webhook resend");
+  }
+});
 
 // Makes a link a person can open to land signed in as a made-up customer. Valid for 5 minutes and one use.
 router.post("/partners/:id/test-link", loadPartner, (req, res) => {
