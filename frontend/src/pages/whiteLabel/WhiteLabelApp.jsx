@@ -1,22 +1,20 @@
 import { useEffect } from "react";
-import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { WhiteLabelProvider, useWhiteLabel } from "../../context/WhiteLabelContext";
 import "../../styles/whiteLabel/whiteLabel.css";
-import { BottomNav, Sidebar } from "./components/parts";
-import WhiteLabelAccount from "./WhiteLabelAccount";
+import WhiteLabelAppointments from "./WhiteLabelAppointments";
 import WhiteLabelAuthError from "./WhiteLabelAuthError";
 import WhiteLabelComingNext from "./WhiteLabelComingNext";
-import WhiteLabelHome from "./WhiteLabelHome";
-
-const TITLES = { book: "Book a consultation", appointments: "My Appointments", documents: "My Documents" };
+import WhiteLabelDashboard from "./WhiteLabelDashboard";
+import WhiteLabelLayout from "./WhiteLabelLayout";
+import WhiteLabelRecords from "./WhiteLabelRecords";
+import WhiteLabelVisitNotes from "./WhiteLabelVisitNotes";
 
 function Shell() {
   const { slug, status, session, branding } = useWhiteLabel();
-  const navigate = useNavigate();
   const { pathname } = useLocation();
   const base = `/white-label/${slug}`;
   const section = pathname.slice(base.length).replace(/^\/+|\/+$/g, "").split("/")[0] || "home";
-  const go = (key) => navigate(key === "home" ? base : `${base}/${key}`);
 
   useEffect(() => {
     const previous = document.title;
@@ -31,30 +29,31 @@ function Shell() {
   const color = branding?.primaryColor;
   const style = /^#[0-9a-f]{3,8}$/i.test(color || "") ? { "--partner": color } : undefined;
 
-  let body;
   if (status === "loading") {
-    body = <div className="wl-center" role="status" aria-live="polite"><div className="wl-spin" /><p>Opening your doctor service…</p></div>;
-  } else if (status === "error") {
-    body = <WhiteLabelAuthError />;
-  } else {
-    body = (
-      <>
-        <Sidebar active={section} onGo={go} partner={session.partner} policy={session.policy} />
-        <div className="wl-main">
-          <Routes>
-            <Route index element={<WhiteLabelHome go={go} />} />
-            <Route path="account" element={<WhiteLabelAccount go={go} />} />
-            {Object.entries(TITLES).map(([key, title]) => (
-              <Route key={key} path={key} element={<WhiteLabelComingNext title={title} onBack={() => go("home")} />} />
-            ))}
-            <Route path="*" element={<Navigate to={base} replace />} />
-          </Routes>
-          {(section === "home" || section === "appointments") && <BottomNav active={section} onGo={go} />}
-        </div>
-      </>
+    return (
+      <div className="wl" style={style}>
+        <div className="wl-center" role="status" aria-live="polite"><div className="wl-spin" /><p>Opening your doctor service…</p></div>
+      </div>
     );
   }
-  return <div className="wl" style={style}>{body}</div>;
+  if (status === "error") {
+    return <div className="wl" style={style}><WhiteLabelAuthError /></div>;
+  }
+  // Signed in: the patient dashboard layout with the four white label pages.
+  return (
+    <WhiteLabelLayout base={base} section={section} session={session} style={style}>
+      <Routes>
+        <Route index element={<WhiteLabelDashboard base={base} />} />
+        <Route path="appointments" element={<WhiteLabelAppointments base={base} />} />
+        <Route path="records" element={<WhiteLabelRecords />} />
+        <Route path="visit-notes" element={<WhiteLabelVisitNotes base={base} />} />
+        <Route path="book" element={<WhiteLabelComingNext title="Book Appointment" subtitle={`Covered by ${session.partner.name} · you pay ₹0`} backTo={base} />} />
+        {/* Addresses from the earlier app-style pages. */}
+        <Route path="documents" element={<Navigate to={`${base}/records`} replace />} />
+        <Route path="*" element={<Navigate to={base} replace />} />
+      </Routes>
+    </WhiteLabelLayout>
+  );
 }
 
 export default function WhiteLabelApp() {
