@@ -1,0 +1,110 @@
+/* White label Book Appointment: Appointment.css (the normal booking form) placed inside the white label dashboard.
+   Only the page frame, the "Consultation for" input and the covered fee are added here. */
+
+.wl-book.ap-page {
+  min-height: 0;
+  background: transparent;
+  padding: 0 0 40px;
+}
+
+.wl-book .ap-page-title {
+  max-width: 1100px;
+  margin: 0 auto 18px;
+}
+
+.wl-book .ap-hero-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.wl-book__reason-input {
+  display: block;
+  width: 100%;
+  max-width: 560px;
+  box-sizing: border-box;
+  margin-top: 4px;
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ap-ink);
+  background: var(--ap-bg-input);
+  border: 1px solid var(--ap-border);
+  border-radius: var(--ap-radius-md);
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.wl-book__reason-input::placeholder {
+  color: #9ca3af;
+  font-weight: 400;
+}
+
+.wl-book__reason-input:focus {
+  border-color: var(--ap-primary);
+  box-shadow: 0 0 0 3px rgba(26, 58, 92, 0.12);
+  background: #fff;
+}
+
+.wl-book__reason-input--err {
+  border-color: var(--ap-error-border);
+  background: var(--ap-error-bg);
+}
+
+.wl-book .ap-hero-body .ap-error {
+  margin: 6px 0 0;
+}
+
+.wl-book__was {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ap-muted);
+  margin-right: 4px;
+}
+
+.wl-book__covered {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #15803d;
+}
+
+.wl-book__consent {
+  margin-top: 18px;
+  padding: 6px 14px;
+  border: 1px solid var(--ap-border);
+  border-radius: var(--ap-radius-md);
+  background: #fafbfc;
+}
+
+.wl-book .ap-submit {
+  margin-top: 16px;
+}
+
+.wl-book__card {
+  width: 100%;
+  max-width: 640px;
+  margin: 8px 0 20px;
+  text-align: left;
+}
+
+.wl-book__done .ap-submit,
+.wl-book__done .ap-btn-outline {
+  width: 100%;
+  max-width: 640px;
+}
+
+@media (max-width: 540px) {
+  .wl-book.ap-page {
+    padding: 0 0 32px;
+  }
+
+  .wl-book__fee {
+    flex-wrap: wrap;
+  }
+
+  .wl-book__covered {
+    margin-top: 0;
+  }
+}

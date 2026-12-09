@@ -65,6 +65,8 @@ export default function AdminAssignDoctor() {
   const [error, setError] = useState("");
   // Only for a Next Available category booking, where the admin picks the appointment time.
   const [appointmentTime, setAppointmentTime] = useState("");
+  // Only for a white label booking with no specialty yet.
+  const [specialty, setSpecialty] = useState("");
 
   useEffect(() => {
     let alive = true;
@@ -95,7 +97,11 @@ export default function AdminAssignDoctor() {
     };
   }, [id]);
 
-  const rankedDoctors = useMemo(() => (view ? rankDoctors(doctors, view.fit, query) : []), [view, doctors, query]);
+  // For a covered booking the specialty the admin picks ranks the doctors.
+  const rankedDoctors = useMemo(
+    () => (view ? rankDoctors(doctors, specialty ? { ...view.fit, specialty } : view.fit, query) : []),
+    [view, doctors, query, specialty],
+  );
 
   // Runs one save; on success it goes back to the list with a toast, on failure the server's message stays on this page.
   const save = async (action, call) => {
@@ -117,10 +123,18 @@ export default function AdminAssignDoctor() {
       setError("Enter the appointment time you're assigning before selecting a doctor.");
       return;
     }
+    if (view.needsSpecialty && !specialty) {
+      setError("Choose the specialty for this covered booking before selecting a doctor.");
+      return;
+    }
     setAssigningDoctorId(String(doctor.id));
     const ok = await (view.hasDoctor
       ? save("alternate", () => alternateDoctor(id, { doctorId: doctor.id }))
-      : save("assign", () => assignDoctor(id, { doctorId: doctor.id, ...(view.needsTime ? { appointmentTime: appointmentTime.trim() } : {}) })));
+      : save("assign", () => assignDoctor(id, {
+            doctorId: doctor.id,
+            ...(view.needsTime ? { appointmentTime: appointmentTime.trim() } : {}),
+            ...(view.needsSpecialty ? { specialty } : {}),
+          })));
     if (!ok) setAssigningDoctorId("");
   };
 
@@ -234,9 +248,38 @@ export default function AdminAssignDoctor() {
             <div className="aad-appt-sep" />
             <div className="aad-appt-field">
               <span className="aad-appt-label">Specialty</span>
-              <span className="aad-appt-val">{view.specialty || "—"}</span>
+              {view.needsSpecialty ? (
+                <select
+                  aria-label="Specialty"
+                  className="aad-appt-val"
+                  value={specialty}
+                  onChange={(e) => {
+                    setSpecialty(e.target.value);
+                    setError("");
+                  }}
+                  style={{ border: "1px solid #cbd5e1", borderRadius: 6, padding: "2px 8px" }}
+                >
+                  <option value="">Choose…</option>
+                  {view.covered.specialties.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <span className="aad-appt-val">{view.specialty || "—"}</span>
+              )}
             </div>
             <div className="aad-appt-sep" />
+            {view.covered && (
+              <>
+                <div className="aad-appt-field">
+                  <span className="aad-appt-label">Fee</span>
+                  <span className="aad-appt-val">Covered ({view.covered.partnerName})</span>
+                </div>
+                <div className="aad-appt-sep" />
+              </>
+            )}
             <div className="aad-appt-field">
               <span className="aad-appt-label">Condition</span>
               <span className="aad-appt-val">{view.condition || "—"}</span>

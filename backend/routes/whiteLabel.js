@@ -6,15 +6,29 @@
 //             POST /session/logout            end the session
 //   signed in (verifyUserToken + whiteLabelOnly):
 //             GET  /me                        the patient, partner and policy for this session
+//             GET  /appointments/upcoming     open requests (Home)
+//             GET  /booking/options           struck-through price and the booking limits
+//             GET  /slots                     request slots for one day (?date=YYYY-MM-DD&tz=Area/City)
+//             POST /appointments              send a covered booking request (Appointment + PartnerCase)
+//             GET  /appointments              all of the patient's bookings with counts (?stage=pending|confirmed|completed)
+//             GET  /notifications             the bell: latest items and the unread count
+//             POST /notifications/read        mark them all read
 //
-// Booking, appointments and documents are added in later phases and use the same two middlewares.
+// Every signed-in query is filtered by this patient (req.whiteLabel.user) and this partner (req.whiteLabel.partner).
+// Documents are added in a later phase and use the same two middlewares.
 const express = require("express");
 const Partner = require("../models/Partner");
 const WhiteLabelSession = require("../models/WhiteLabelSession");
 const Appointment = require("../models/Appointment");
 const { verifyUserToken } = require("../middleware/verifyToken");
 const { whiteLabelOnly } = require("../middleware/whiteLabelAuth");
-const { whiteLabelSessionLimiter, whiteLabelRefreshLimiter, whiteLabelPublicLimiter } = require("../middleware/rateLimiters");
+const { whiteLabelSessionLimiter, whiteLabelRefreshLimiter, whiteLabelPublicLimiter, whiteLabelBookingLimiter } = require("../middleware/rateLimiters");
+const WhiteLabelNotification = require("../models/WhiteLabelNotification");
+const booking = require("../services/whiteLabel/bookingService");
+const { syncBooking } = require("../services/whiteLabel/bookingSync");
+const { notifyAppointmentBooked } = require("../utils/bookingNotifications");
+const { notifyAdminAppointmentBooked } = require("../utils/adminNotifications");
+const { logReportOutcome, reportsWarning } = require("../utils/bookingReports");
 const { WhiteLabelError } = require("../services/whiteLabel/errors");
 const { getConfig } = require("../services/whiteLabel/partnerConfig");
 const { verifyPartnerToken, sentFields } = require("../services/whiteLabel/tokenVerifier");
@@ -117,6 +131,118 @@ router.get(
       .limit(20)
       .lean();
     return res.json({ items: items.map(serializeAppointmentCard) });
+  })
+);
+
+// ── Booking ──────────────────────────────────────────────────────────────────
+
+const signedIn = [verifyUserToken, whiteLabelOnly];
+const CARD_FIELDS = "doctorId specialty category condition problem consultationType date time status appointmentDateTimeUtc patientTimezone bookedAt createdAt";
+// Only this patient's covered bookings with this partner.
+const ownBookings = (req) => ({
+  patientId: req.whiteLabel.user._id,
+  "billing.type": "partner",
+  "billing.partner": req.whiteLabel.partner._id,
+});
+
+router.get(
+  "/booking/options",
+  ...signedIn,
+  wrap(async (req, res) => {
+    const { config } = req.whiteLabel;
+    return res.json({
+      listPrice: await booking.listPrice(config),
+      consentVersion: booking.CONSENT_VERSION,
+      reasonMax: booking.REASON_MAX,
+      problemMax: booking.PROBLEM_MAX,
+      slotMinutes: config.booking.slotMinutes,
+    });
+  })
+);
+
+router.get(
+  "/slots",
+  ...signedIn,
+  wrap(async (req, res) => {
+    const { partner, config } = req.whiteLabel;
+    return res.json(await booking.getSlots({ partner, config, date: String(req.query.date || ""), timezone: String(req.query.tz || "") }));
+  })
+);
+
+router.post(
+  "/appointments",
+  ...signedIn,
+  whiteLabelBookingLimiter,
+  wrap(async (req, res) => {
+    const { user, partner, config } = req.whiteLabel;
+    const { appointment, partnerCase, checkedReports } = await booking.createBooking({ req, partner, config, user, body: req.body || {} });
+
+    const io = req.app.get("io");
+    if (io) {
+      const event = { appointmentId: appointment._id, patientId: user._id, doctorId: null, status: appointment.status, date: appointment.date, time: appointment.time };
+      io.to("admin_room").emit("new-appointment", event);
+      io.to(`patient_${user._id}`).emit("appointment-updated", { appointmentId: appointment._id, status: appointment.status });
+    }
+    logReportOutcome(checkedReports, { patientId: String(user._id), bookingId: String(appointment._id), kind: "white-label" });
+    const warning = reportsWarning(checkedReports);
+    const created = await Appointment.findById(appointment._id).select(CARD_FIELDS).lean();
+    res.status(201).json({ appointment: serializeAppointmentCard(created), caseNumber: partnerCase.caseNumber, ...(warning ? { warning } : {}) });
+
+    // After the response; none of these can fail the booking. Admin emails show the real contact address.
+    void syncBooking(appointment, "received");
+    notifyAppointmentBooked({ appointment, patient: { ...user.toObject(), email: user.contactEmail || "" }, doctor: null });
+    void notifyAdminAppointmentBooked({ appointment, doctor: null });
+  })
+);
+
+const STAGES = ["pending", "confirmed", "completed"];
+
+router.get(
+  "/appointments",
+  ...signedIn,
+  wrap(async (req, res) => {
+    const rows = await Appointment.find({ ...ownBookings(req), status: { $ne: "cancelled" } })
+      .select(CARD_FIELDS)
+      .populate("doctorId", "name")
+      .sort({ appointmentDateTimeUtc: -1, createdAt: -1 })
+      .limit(200)
+      .lean();
+    const cards = rows.map(serializeAppointmentCard).filter((c) => STAGES.includes(c.stage));
+    const counts = Object.fromEntries(STAGES.map((k) => [k, cards.filter((c) => c.stage === k).length]));
+    const stage = STAGES.includes(req.query.stage) ? req.query.stage : "";
+    // Open requests soonest first; completed ones newest first.
+    const items = (stage ? cards.filter((c) => c.stage === stage) : cards).sort((a, b) =>
+      a.stage === "completed" && b.stage === "completed" ? (b.startsAt > a.startsAt ? 1 : -1) : a.stage === "completed" ? 1 : b.stage === "completed" ? -1 : a.startsAt > b.startsAt ? 1 : -1
+    );
+    return res.json({ counts, items });
+  })
+);
+
+// ── Bell ─────────────────────────────────────────────────────────────────────
+
+const ownNotifications = (req) => ({ user: req.whiteLabel.user._id, partner: req.whiteLabel.partner._id });
+
+router.get(
+  "/notifications",
+  ...signedIn,
+  wrap(async (req, res) => {
+    const [rows, unread] = await Promise.all([
+      WhiteLabelNotification.find(ownNotifications(req)).sort({ createdAt: -1 }).limit(30).lean(),
+      WhiteLabelNotification.countDocuments({ ...ownNotifications(req), readAt: null }),
+    ]);
+    return res.json({
+      unread,
+      items: rows.map((n) => ({ id: String(n._id), type: n.type, text: n.text, appointmentId: String(n.appointment), createdAt: n.createdAt, read: Boolean(n.readAt) })),
+    });
+  })
+);
+
+router.post(
+  "/notifications/read",
+  ...signedIn,
+  wrap(async (req, res) => {
+    await WhiteLabelNotification.updateMany({ ...ownNotifications(req), readAt: null }, { $set: { readAt: new Date() } });
+    return res.json({ unread: 0 });
   })
 );
 

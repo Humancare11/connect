@@ -23,6 +23,9 @@ const { CANCEL_REASONS } = require("./bookingAdminFields");
 // Called through the module objects (not destructured) so tests can replace them.
 const notify = require("./bookingNotifications");
 const push = require("./pushNotifications");
+const Partner = require("../models/Partner");
+const { getConfig } = require("../services/whiteLabel/partnerConfig");
+const { syncBooking } = require("../services/whiteLabel/bookingSync");
 
 const ACTIVE_CATEGORY_STATUSES = ["Assigned", "Confirmed"];
 const SLOT_TAKEN = "The selected doctor is already booked for this slot.";
@@ -240,10 +243,26 @@ function afterDoctorChange(app, { kind, updated, target, previous }) {
   }));
 }
 
+// A partner-covered (white label) appointment has no specialty until the admin picks one when assigning. Returns the
+// fields to save ({} for every other booking), or throws 400 when the specialty is missing or not one the partner offers.
+async function coveredSpecialtyFields(loaded, specialty) {
+  const { kind, doc } = loaded;
+  if (kind !== "appointment" || doc.billing?.type !== "partner") return {};
+  const chosen = String(specialty || "").trim();
+  if (!chosen) {
+    if (doc.specialty) return {};
+    throw new LifecycleError(400, "Choose the specialty for this covered booking before assigning a doctor.", "specialty_required");
+  }
+  const partner = await Partner.findById(doc.billing.partner).lean();
+  const offered = partner ? getConfig(partner).specialties : [];
+  if (!offered.includes(chosen)) throw new LifecycleError(400, "That specialty is not offered for this partner.", "specialty_invalid");
+  return { specialty: chosen };
+}
+
 // ── Actions ──────────────────────────────────────────────────────────────────
 
 // Doctor-less Upcoming (or Pending with no doctor) -> Assigned.
-async function assignDoctor(app, id, { doctorId, appointmentTime } = {}, actor) {
+async function assignDoctor(app, id, { doctorId, appointmentTime, specialty } = {}, actor) {
   const loaded = await loadBooking(id);
   const { kind, doc } = loaded;
 
@@ -256,6 +275,7 @@ async function assignDoctor(app, id, { doctorId, appointmentTime } = {}, actor) 
     throw new LifecycleError(409, `A ${statusOf(loaded)} booking can't be assigned a doctor.`);
   }
 
+  const covered = await coveredSpecialtyFields(loaded, specialty);
   const target = await resolveDoctor(doctorId);
 
   // Next Available category bookings have no time until the admin gives one.
@@ -270,8 +290,10 @@ async function assignDoctor(app, id, { doctorId, appointmentTime } = {}, actor) 
     ...doctorChangeFields(loaded, target, actor),
     status: assignedStatus(kind),
     ...(needsTime ? { assignedSlot: time } : {}),
+    ...covered,
   });
   afterDoctorChange(app, { kind, updated, target, previous: null });
+  if (kind === "appointment") void syncBooking(updated, "assigned", { ...actor, role: "admin" });
   return { kind, id: String(updated._id), paid: updated.paymentStatus === "paid" };
 }
 
@@ -326,6 +348,7 @@ async function swapDoctor(app, id, { doctorId, revert = false } = {}, actor) {
 
   const updated = await conditionalUpdate(loaded, set);
   afterDoctorChange(app, { kind, updated, target, previous });
+  if (kind === "appointment") void syncBooking(updated, "assigned", { ...actor, role: "admin" });
   return { kind, id: String(updated._id), paid: updated.paymentStatus === "paid" };
 }
 
@@ -369,6 +392,7 @@ async function cancelBooking(app, id, { reason } = {}, actor) {
   });
 
   emitBookingUpdate(app, updated, kind);
+  if (kind === "appointment") void syncBooking(updated, "cancelled", { ...actor, role: "admin" });
   const io = app.get("io");
   if (io && doctor?.userId) {
     io.to(`doctor_${doctor.userId}`).emit("appointment-updated", { appointmentId: updated._id, status: "cancelled" });

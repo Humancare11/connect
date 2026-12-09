@@ -4,7 +4,7 @@ import { WhiteLabelProvider, useWhiteLabel } from "../../context/WhiteLabelConte
 import "../../styles/whiteLabel/whiteLabel.css";
 import WhiteLabelAppointments from "./WhiteLabelAppointments";
 import WhiteLabelAuthError from "./WhiteLabelAuthError";
-import WhiteLabelComingNext from "./WhiteLabelComingNext";
+import WhiteLabelBook from "./WhiteLabelBook";
 import WhiteLabelDashboard from "./WhiteLabelDashboard";
 import WhiteLabelLayout from "./WhiteLabelLayout";
 import WhiteLabelRecords from "./WhiteLabelRecords";
@@ -47,7 +47,7 @@ function Shell() {
         <Route path="appointments" element={<WhiteLabelAppointments base={base} />} />
         <Route path="records" element={<WhiteLabelRecords />} />
         <Route path="visit-notes" element={<WhiteLabelVisitNotes base={base} />} />
-        <Route path="book" element={<WhiteLabelComingNext title="Book Appointment" subtitle={`Covered by ${session.partner.name} · you pay ₹0`} backTo={base} />} />
+        <Route path="book" element={<WhiteLabelBook base={base} />} />
         {/* Addresses from the earlier app-style pages. */}
         <Route path="documents" element={<Navigate to={`${base}/records`} replace />} />
         <Route path="*" element={<Navigate to={base} replace />} />

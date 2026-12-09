@@ -2,7 +2,7 @@
 // replaced by "Covered by <Partner>". Data comes only from /api/white-label, scoped to this patient and partner.
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { fetchUpcoming } from "../../api/whiteLabelApi";
+import { fetchAppointments } from "../../api/whiteLabelApi";
 import { useWhiteLabel } from "../../context/WhiteLabelContext";
 import { formatWhen } from "../../utils/whiteLabel/appointmentTime";
 import { formatPolicyDate, greeting, timeAgo } from "../../utils/whiteLabel/dashboardFormat";
@@ -14,13 +14,15 @@ const ACTIVITY_PAGE_SIZE = 8;
 function toActivity(item) {
   const when = formatWhen(item);
   const confirmed = item.stage === "confirmed";
+  const completed = item.stage === "completed";
   return {
     id: item.id,
-    icon: confirmed ? "✅" : "⏳",
-    title: item.doctorName ? `Appointment with ${item.doctorName}` : `${item.specialty || "Consultation"} request`,
+    icon: completed ? "✔" : confirmed ? "✅" : "⏳",
+    title: item.doctorName ? `Appointment with ${item.doctorName}` : `${item.reason || item.specialty || "Consultation"} request`,
     detail: [when.date, when.time].filter(Boolean).join(" · ") || "Time to be confirmed",
-    status: confirmed ? "confirmed" : "pending",
-    createdAt: item.startsAt || "",
+    status: completed ? "completed" : confirmed ? "confirmed" : "pending",
+    // When the request was made, so "2 hours ago" means the booking, not the consultation.
+    createdAt: item.bookedAt || item.startsAt || "",
   };
 }
 
@@ -59,8 +61,8 @@ export default function WhiteLabelDashboard({ base }) {
 
   useEffect(() => {
     let live = true;
-    fetchUpcoming()
-      .then((rows) => live && setItems(rows), () => live && setItems([]))
+    fetchAppointments()
+      .then((data) => live && setItems(data.items || []), () => live && setItems([]))
       .finally(() => live && setLoading(false));
     return () => { live = false; };
   }, [version]);
@@ -69,7 +71,8 @@ export default function WhiteLabelDashboard({ base }) {
   const confirmedCount = items.filter((i) => i.stage === "confirmed").length;
   const completedCount = items.filter((i) => i.stage === "completed").length;
 
-  const activities = items.map(toActivity);
+  // Newest request first.
+  const activities = items.map(toActivity).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   const totalPages = Math.max(1, Math.ceil(activities.length / ACTIVITY_PAGE_SIZE));
   const shown = activities.slice((Math.min(page, totalPages) - 1) * ACTIVITY_PAGE_SIZE, Math.min(page, totalPages) * ACTIVITY_PAGE_SIZE);
   const validTo = formatPolicyDate(policy.validTo);

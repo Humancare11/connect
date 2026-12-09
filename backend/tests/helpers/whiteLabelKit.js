@@ -8,7 +8,7 @@ const express = require("express");
 const cookieParser = require("cookie-parser");
 const mongoose = require("mongoose");
 const jwt = require("jsonwebtoken");
-const { MongoMemoryServer } = require("mongodb-memory-server");
+const { MongoMemoryServer, MongoMemoryReplSet } = require("mongodb-memory-server");
 
 const Partner = require("../../models/Partner");
 const User = require("../../models/User");
@@ -24,8 +24,9 @@ function newKeyPair() {
   return { privateKey, publicPem: pem, kid: parsePublicKey(pem).kid };
 }
 
-async function start({ mount } = {}) {
-  const mongod = await MongoMemoryServer.create();
+// replSet: true starts a one-node replica set, for routes that use a transaction (the white label booking).
+async function start({ mount, replSet = false } = {}) {
+  const mongod = replSet ? await MongoMemoryReplSet.create({ replSet: { count: 1 } }) : await MongoMemoryServer.create();
   await mongoose.connect(mongod.getUri());
   await Promise.all([User.init(), Partner.init(), require("../../models/WhiteLabelTokenUse").init(), require("../../models/WhiteLabelSession").init()]);
   const app = express();

@@ -115,6 +115,13 @@ const partnerCaseSchema = new mongoose.Schema(
 
     linkedAppointment: { type: mongoose.Schema.Types.ObjectId, ref: "Appointment", default: null },
 
+    // Where the case came from. Absent = the Partner Dashboard. "white-label" = a booking a partner's customer made on the
+    // white label pages; its status follows the linked appointment (services/whiteLabel/bookingSync.js), so admins
+    // assign and change it from Admin → Appointments, not here.
+    source: { type: String, enum: ["partner-portal", "white-label"], default: undefined },
+    externalId: { type: String, default: "" },
+    policyNumber: { type: String, default: "" },
+
     // ── Shared ──
     messages: { type: [messageSchema], default: [] },
     statusHistory: { type: [statusHistorySchema], default: [] },
@@ -125,6 +132,7 @@ const partnerCaseSchema = new mongoose.Schema(
 partnerCaseSchema.index({ partner: 1, createdAt: -1 });
 partnerCaseSchema.index({ status: 1, createdAt: -1 });
 partnerCaseSchema.index({ partner: 1, status: 1 });
+partnerCaseSchema.index({ partner: 1, source: 1, createdAt: -1 });
 
 partnerCaseSchema.statics.CASE_STATUSES = CASE_STATUSES;
 

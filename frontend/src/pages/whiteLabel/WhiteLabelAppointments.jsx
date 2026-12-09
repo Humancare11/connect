@@ -1,24 +1,18 @@
 // White label Appointments: the patient Appointments page (pages/user/Appointments.jsx, appointment.css) fed from
-// /api/white-label/appointments/upcoming. That endpoint returns pending and confirmed bookings only, so the Completed
-// tab stays empty until completed bookings are shared on white label pages.
+// GET /api/white-label/appointments, which returns this patient's covered bookings (pending, confirmed and completed).
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { fetchUpcoming } from "../../api/whiteLabelApi";
+import { fetchAppointments } from "../../api/whiteLabelApi";
 import { useWhiteLabel } from "../../context/WhiteLabelContext";
-import { formatWhen } from "../../utils/whiteLabel/appointmentTime";
+import WhiteLabelAppointmentCard from "./WhiteLabelAppointmentCard";
 import "../user/appointment.css";
 
 const TABS = ["pending", "confirmed", "completed"];
-const MODE = { video: "Video consultation", house_call: "House call", clinic: "Clinic visit" };
-const BADGE = { pending: "⏳ Pending", confirmed: "✅ Confirmed", completed: "✔ Completed" };
 const EMPTY = {
   pending: ["⏳", "You have no appointments awaiting confirmation."],
   confirmed: ["✅", "No confirmed appointments right now."],
   completed: ["📋", "Your completed consultations will appear here."],
 };
-
-// Same wording as pendingNote() on the patient page: step 0 = no doctor yet, step 1 = waiting for the doctor.
-const pendingNote = (item) => (item.step >= 1 ? "Awaiting doctor confirmation" : "Awaiting admin review and doctor assignment");
 
 export default function WhiteLabelAppointments({ base }) {
   const { version } = useWhiteLabel();
@@ -28,8 +22,8 @@ export default function WhiteLabelAppointments({ base }) {
 
   useEffect(() => {
     let live = true;
-    fetchUpcoming()
-      .then((rows) => live && setItems(rows), () => live && setItems([]))
+    fetchAppointments()
+      .then((data) => live && setItems(data.items || []), () => live && setItems([]))
       .finally(() => live && setLoading(false));
     return () => { live = false; };
   }, [version]);
@@ -102,56 +96,9 @@ export default function WhiteLabelAppointments({ base }) {
           </div>
         ) : (
           <div className="appt-list">
-            {list.map((item, i) => {
-              const when = formatWhen(item);
-              return (
-                <div id={`appt-${item.id}`} className={`appt-card appt-card--${tab}`} key={item.id} style={{ animationDelay: `${i * 60}ms` }}>
-                  <div className="appt-card-left">
-                    <div className="appt-avatar">{item.doctorName ? item.doctorName.trim().charAt(0).toUpperCase() : "D"}</div>
-                    <div className={`appt-status-line status-line--${tab}`} />
-                  </div>
-
-                  <div className="appt-card-body">
-                    <div className="appt-card-top">
-                      <div className="appt-doctor-info">
-                        <h4 className="appt-doctor-name">{item.doctorName || "Doctor assignment pending"}</h4>
-                        <p className="appt-doctor-email">
-                          {[item.specialty, MODE[item.consultationType] || MODE.video].filter(Boolean).join(" · ")}
-                        </p>
-                      </div>
-                      <span className={`appt-badge appt-badge--${tab}`}>{BADGE[tab]}</span>
-                    </div>
-
-                    <div className="appt-meta">
-                      <div className="appt-meta-item">
-                        <span className="appt-meta-icon">📅</span>
-                        <span>{when.date || "—"}</span>
-                      </div>
-                      <div className="appt-meta-item">
-                        <span className="appt-meta-icon">🕐</span>
-                        <span>{when.time || "—"}</span>
-                      </div>
-                      {(item.problem || item.reason) && (
-                        <div className="appt-meta-item appt-problem">
-                          <span className="appt-meta-icon">📝</span>
-                          <span>{item.problem || item.reason}</span>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="appt-card-actions">
-                      {tab === "pending" && <span className="appt-waiting-text">{pendingNote(item)}</span>}
-                      {tab === "confirmed" && (
-                        // The white label call screen is a later phase; until then the button is shown but inactive.
-                        <button type="button" className="appt-btn appt-btn--primary" disabled aria-disabled="true" title="Coming next">
-                          Join Consultation
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
+            {list.map((item, i) => (
+              <WhiteLabelAppointmentCard key={item.id} item={item} index={i} />
+            ))}
           </div>
         )}
       </div>

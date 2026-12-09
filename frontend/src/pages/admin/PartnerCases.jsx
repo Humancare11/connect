@@ -162,7 +162,9 @@ export default function AdminPartnerCases() {
                     <td className="pcs-muted pcs-td--date">
                       {c.createdAt ? new Date(c.createdAt).toLocaleDateString() : "—"}
                     </td>
-                    <td className="pcs-amount pcs-td--amount">{formatMoney(c.amountCents, c.currency)}</td>
+                    <td className="pcs-amount pcs-td--amount">
+                      {c.source === "white-label" ? `Covered (${c.partner?.companyName || "Partner"})` : formatMoney(c.amountCents, c.currency)}
+                    </td>
                   </tr>
                 );
               })}

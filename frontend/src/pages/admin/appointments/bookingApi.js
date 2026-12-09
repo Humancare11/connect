@@ -4,8 +4,9 @@ import api from "../../../api";
 // error carries the server's { msg, code } (see explainActionError).
 const post = (id, action, body = {}) => api.post(`/api/admin/bookings/${id}/${action}`, body);
 
-export const assignDoctor = (id, { doctorId, appointmentTime }) =>
-  post(id, "assign-doctor", { doctorId, ...(appointmentTime ? { appointmentTime } : {}) });
+// specialty: only for a white label (partner-covered) booking, which arrives with none.
+export const assignDoctor = (id, { doctorId, appointmentTime, specialty }) =>
+  post(id, "assign-doctor", { doctorId, ...(appointmentTime ? { appointmentTime } : {}), ...(specialty ? { specialty } : {}) });
 export const alternateDoctor = (id, { doctorId }) => post(id, "alternate-doctor", { doctorId });
 export const revertDoctor = (id) => post(id, "revert-doctor");
 export const reactivateBooking = (id) => post(id, "reactivate");

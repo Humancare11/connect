@@ -18,7 +18,10 @@ const CategoryConsultation = require("../models/CategoryConsultation");
 const User = require("../models/User");
 const Doctor = require("../models/Doctor");
 const Enrollment = require("../models/Enrollment");
+// Registers the model behind billing.partner (white label bookings), which the row query populates.
+require("../models/Partner");
 const { SOURCE_FILTERS, sourceRowFields, sourceFilterMatch, sourceSearchClauses } = require("./bookingSource");
+const { getConfig } = require("../services/whiteLabel/partnerConfig");
 
 const STATUS_KEYS = ["upcoming", "assigned", "pending", "confirmed", "complete", "cancelled"];
 const TAB_KEYS = ["all", ...STATUS_KEYS, "testing"];
@@ -266,6 +269,22 @@ function toAppointmentRow(a) {
     paid: a.paymentStatus === "paid",
     paymentGateway: a.paymentGateway || "",
     ...sourceRowFields(a.source),
+    ...coveredRowFields(a),
+  };
+}
+
+// A white label booking the partner pays for: the list shows "Covered (<Partner>)" instead of a fee, and the assign
+// page asks for a specialty (one the partner offers) when the booking has none yet. Absent for every other booking.
+function coveredRowFields(a) {
+  if (a.billing?.type !== "partner") return {};
+  const partner = a.billing.partner && typeof a.billing.partner === "object" ? a.billing.partner : null;
+  return {
+    covered: {
+      partnerName: partner?.companyName || "Partner",
+      specialty: a.specialty || "",
+      // getConfig fills the default list for a partner that never saved one.
+      specialties: getConfig(partner || {}).specialties,
+    },
   };
 }
 
@@ -300,9 +319,10 @@ function toCategoryRow(c) {
 
 const findAppointmentRows = (idFilter) =>
   Appointment.find({ _id: idFilter })
-    .select("patientId patientDetails doctorId category date time patientTimezone consultationPrice paymentAmount paymentCurrency paymentStatus paymentGateway status assignedBy originalDoctorName isTesting rescheduleCount lastRescheduledAt bookedAt createdAt source")
+    .select("patientId patientDetails doctorId category specialty date time patientTimezone consultationPrice paymentAmount paymentCurrency paymentStatus paymentGateway status assignedBy originalDoctorName isTesting rescheduleCount lastRescheduledAt bookedAt createdAt source billing")
     .populate("patientId", "name country")
     .populate("doctorId", "name")
+    .populate("billing.partner", "companyName whiteLabel.specialties")
     .lean();
 
 const findCategoryRows = (idFilter) =>

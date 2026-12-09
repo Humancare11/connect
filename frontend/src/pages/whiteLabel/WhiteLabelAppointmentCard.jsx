@@ -1,0 +1,89 @@
+// One white label appointment as the patient Appointments page shows it (pages/user/appointment.css classes), used by
+// the Appointments list and by the booking page's Confirmed step. A pending request also shows the tracker:
+// Request received → Sent to doctor → Doctor confirms.
+import { formatWhen } from "../../utils/whiteLabel/appointmentTime";
+import "../user/appointment.css";
+
+const MODE = { video: "Video consultation", house_call: "House call", clinic: "Clinic visit" };
+const BADGE = { pending: "⏳ Pending", confirmed: "✅ Confirmed", completed: "✔ Completed" };
+
+// Same wording as pendingNote() on the patient page: step 0 = no doctor yet, step 1 = waiting for the doctor.
+const pendingNote = (item) => (item.step >= 1 ? "Awaiting doctor confirmation" : "Awaiting admin review and doctor assignment");
+
+// item.step: 0 request received, 1 sent to a doctor, 2 doctor confirmed.
+export function WhiteLabelTracker({ item }) {
+  const steps = ["Request received", item.doctorName ? `Sent to ${item.doctorName}` : "Sent to doctor", "Doctor confirms"];
+  return (
+    <ol className="wl-track" aria-label="Booking progress">
+      {steps.map((label, i) => {
+        const state = i <= item.step ? "done" : i === item.step + 1 ? "now" : "";
+        return (
+          <li key={label} className={state ? `wl-track--${state}` : undefined} aria-current={state === "now" ? "step" : undefined}>
+            <i aria-hidden="true">{state === "done" ? "✓" : ""}</i>
+            <span>{label}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+export default function WhiteLabelAppointmentCard({ item, index = 0 }) {
+  const tab = BADGE[item.stage] ? item.stage : "pending";
+  const when = formatWhen(item);
+  return (
+    <div id={`appt-${item.id}`} className={`appt-card appt-card--${tab}`} style={{ animationDelay: `${index * 60}ms` }}>
+      <div className="appt-card-left">
+        <div className="appt-avatar">{item.doctorName ? item.doctorName.trim().charAt(0).toUpperCase() : "D"}</div>
+        <div className={`appt-status-line status-line--${tab}`} />
+      </div>
+
+      <div className="appt-card-body">
+        <div className="appt-card-top">
+          <div className="appt-doctor-info">
+            <h4 className="appt-doctor-name">{item.doctorName || "Doctor assignment pending"}</h4>
+            <p className="appt-doctor-email">
+              {[item.specialty, MODE[item.consultationType] || MODE.video].filter(Boolean).join(" · ")}
+            </p>
+          </div>
+          <span className={`appt-badge appt-badge--${tab}`}>{BADGE[tab]}</span>
+        </div>
+
+        <div className="appt-meta">
+          <div className="appt-meta-item">
+            <span className="appt-meta-icon">📅</span>
+            <span>{when.date || "—"}</span>
+          </div>
+          <div className="appt-meta-item">
+            <span className="appt-meta-icon">🕐</span>
+            <span>{when.time || "—"}</span>
+          </div>
+          {item.reason && (
+            <div className="appt-meta-item appt-problem">
+              <span className="appt-meta-icon">🩺</span>
+              <span>{item.reason}</span>
+            </div>
+          )}
+          {item.problem && (
+            <div className="appt-meta-item appt-problem">
+              <span className="appt-meta-icon">📝</span>
+              <span>{item.problem}</span>
+            </div>
+          )}
+        </div>
+
+        {tab === "pending" && <WhiteLabelTracker item={item} />}
+
+        <div className="appt-card-actions">
+          {tab === "pending" && <span className="appt-waiting-text">{pendingNote(item)}</span>}
+          {tab === "confirmed" && (
+            // The white label call screen is a later phase; until then the button is shown but inactive.
+            <button type="button" className="appt-btn appt-btn--primary" disabled aria-disabled="true" title="Coming next">
+              Join Consultation
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

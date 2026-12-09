@@ -416,7 +416,7 @@ describe("GET /api/white-label/appointments/upcoming", () => {
     assert.equal(res.status, 200);
     assert.equal(res.body.items.length, 1);
     const card = res.body.items[0];
-    assert.deepEqual(Object.keys(card).sort(), ["consultationType", "date", "doctorName", "id", "problem", "reason", "specialty", "stage", "startsAt", "step", "time", "timezone"]);
+    assert.deepEqual(Object.keys(card).sort(), ["bookedAt", "consultationType", "date", "doctorName", "id", "problem", "reason", "specialty", "stage", "startsAt", "step", "time", "timezone"]);
     assert.equal(card.stage, "pending");
     assert.equal(card.step, 0);
     assert.equal(card.doctorName, "");

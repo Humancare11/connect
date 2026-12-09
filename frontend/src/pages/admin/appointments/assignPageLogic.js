@@ -197,6 +197,9 @@ export function buildView(row, appointment, detail) {
     country,
     category: a.category || "",
     specialty: a.specialty || "",
+    // A white label booking has no specialty until the admin picks one here.
+    covered: row.covered || null,
+    needsSpecialty: Boolean(row.covered && !row.covered.specialty && !hasDoctor),
     condition: a.condition || "",
     date: a.date || "",
     time: a.time || "",

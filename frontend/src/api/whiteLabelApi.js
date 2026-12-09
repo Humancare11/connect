@@ -11,3 +11,15 @@ export const endSession = (refreshToken) => api.post(`${BASE}/session/logout`, {
 export const fetchMe = () => api.get(`${BASE}/me`, AS_WL).then((r) => r.data);
 export const fetchPartnerPublic = (slug) => api.get(`${BASE}/partners/${encodeURIComponent(slug)}/public`, { ...AS_WL, skipAuthRefresh: true }).then((r) => r.data);
 export const fetchUpcoming = () => api.get(`${BASE}/appointments/upcoming`, AS_WL).then((r) => r.data.items || []);
+
+// Booking (Phase 3). Nothing here touches payment: a covered booking costs the patient ₹0.
+export const fetchBookingOptions = () => api.get(`${BASE}/booking/options`, AS_WL).then((r) => r.data);
+export const fetchSlots = (date, tz) => api.get(`${BASE}/slots`, { ...AS_WL, params: { date, tz } }).then((r) => r.data);
+export const createBooking = (body) => api.post(`${BASE}/appointments`, body, AS_WL).then((r) => r.data);
+// { counts: { pending, confirmed, completed }, items }; stage narrows items to one tab.
+export const fetchAppointments = (stage) =>
+  api.get(`${BASE}/appointments`, { ...AS_WL, ...(stage ? { params: { stage } } : {}) }).then((r) => r.data);
+
+// The bell.
+export const fetchNotifications = () => api.get(`${BASE}/notifications`, AS_WL).then((r) => r.data);
+export const markNotificationsRead = () => api.post(`${BASE}/notifications/read`, {}, AS_WL).then((r) => r.data);

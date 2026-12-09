@@ -3,9 +3,12 @@ import { rememberUploadToken } from "./uploadTokens";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 
+// options.authRole picks the session that uploads (e.g. "whitelabel" on the white label pages); left out, api.js chooses
+// from the URL as before.
 export async function uploadFileDirectToS3(file, options = {}) {
   if (!file) throw new Error("No file selected.");
   if (file.size > MAX_FILE_SIZE) throw new Error("Max 10 MB per file.");
+  const config = options.authRole ? { authRole: options.authRole } : undefined;
 
   const { data } = await api.post("/api/upload/presign", {
     originalName: file.name,
@@ -14,7 +17,7 @@ export async function uploadFileDirectToS3(file, options = {}) {
     ownerType: options.ownerType,
     ownerId: options.ownerId,
     purpose: options.purpose,
-  });
+  }, config);
 
   try {
     const uploadRes = await fetch(data.uploadUrl, {
@@ -37,7 +40,7 @@ export async function uploadFileDirectToS3(file, options = {}) {
 
     if (options.purpose) form.append("purpose", options.purpose);
 
-    const fallback = await api.post("/api/upload", form);
+    const fallback = await api.post("/api/upload", form, config);
     rememberUploadToken(fallback.data.key, fallback.data.uploadToken);
     return fallback.data;
   }

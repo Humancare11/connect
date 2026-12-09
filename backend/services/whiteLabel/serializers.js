@@ -47,7 +47,7 @@ function serializePolicy(user) {
 // assigned, legacy "upcoming"/"requested"); only a doctor's confirm makes it "confirmed".
 const STAGE_BY_STATUS = {
   pending: "pending", upcoming: "pending", requested: "pending", assigned: "pending",
-  confirmed: "confirmed", complete: "completed", completed: "completed",
+  confirmed: "confirmed", complete: "completed", completed: "completed", cancelled: "cancelled",
 };
 
 // Tracker position for a pending request: 0 request received, 1 sent to a doctor, 2 doctor confirmed.
@@ -75,6 +75,8 @@ function serializeAppointmentCard(appt) {
     startsAt: appt.appointmentDateTimeUtc ? new Date(appt.appointmentDateTimeUtc).toISOString() : "",
     timezone: appt.patientTimezone || "",
     doctorName: doctor ? doctor.name : "",
+    // When the request was made (Recent Activity), never the payment or admin timestamps.
+    bookedAt: appt.bookedAt ? new Date(appt.bookedAt).toISOString() : appt.createdAt ? new Date(appt.createdAt).toISOString() : "",
   };
 }
 

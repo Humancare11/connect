@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import ErrorBoundary from "../../components/ui/ErrorBoundary";
+import WhiteLabelBell from "./WhiteLabelBell";
 import "../user/user.css";
 import "./whiteLabelDashboard.css";
 
@@ -105,6 +106,7 @@ export default function WhiteLabelLayout({ base, section, session, style, childr
           </div>
 
           <div className="hc-ul__topbar-right">
+            <WhiteLabelBell base={base} />
             <Link to={pathFor("book")} className="hc-ul__topbar-book">
               <IconPlus /> <span>Book Appointment</span>
             </Link>

@@ -33,6 +33,7 @@ const { timeToMinutes, buildUtcDateTime } = require("../utils/bookingTime");
 const { bookingSourceFor } = require("../utils/bookingSource");
 const { snapshotForBooking } = require("../utils/patientProfile");
 const { safeStoredReports, checkBookingReports, logReportOutcome, reportsWarning } = require("../utils/bookingReports");
+const { syncBooking } = require("../services/whiteLabel/bookingSync");
 
 const ACTIVE_DOCTOR_STATUSES = ["assigned", "pending", "confirmed"];
 
@@ -694,6 +695,7 @@ const confirmAppointment = async (req, res) => {
     }
 
     res.status(200).json({ msg: "Appointment confirmed.", appointment });
+    if (!isCategory) void syncBooking(appointment, "confirmed", { id: req.user.id, name: confirmingDoctor?.name || "", role: "doctor" });
     // In-app admin notification, after the response: never throws, deduplicated per transition.
     void notifyAdminAppointmentDoctorAction({ appointment, isCategory, doctorId: req.user.id, action: "confirmed", transitionFrom });
   } catch (error) {
@@ -834,6 +836,7 @@ const cancelAppointment = async (req, res) => {
     });
 
     res.status(200).json({ msg: "Appointment cancelled.", appointment });
+    if (!isCategory) void syncBooking(appointment, "cancelled", { id: req.user.id, role: "doctor" });
   } catch (error) {
     console.error("cancelAppointment error:", error);
     res.status(500).json({ msg: "Failed to cancel appointment." });

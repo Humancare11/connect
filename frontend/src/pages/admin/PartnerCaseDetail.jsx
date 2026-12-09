@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { Link, useParams, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import adminPartnerApi from "../../api/adminPartnerApi";
 import {
@@ -204,53 +204,75 @@ export default function AdminPartnerCaseDetail() {
           <div className="pt-card">
             <p className="pt-card-title">Manage</p>
  
-            <div className="pt-field">
-              <label>Advance status</label>
-              <div className="pt-manage-actions">
-                {transitions.length === 0 && <span className="pt-hint">No further transitions.</span>}
-                {transitions.map((s) => (
-                  <button
-                    key={s}
-                    className="pt-btn pt-btn-ghost"
-                    disabled={mStatus.isPending}
-                    onClick={() => mStatus.mutate(s)}
-                  >
-                    → {statusLabel(s)}
-                  </button>
-                ))}
-              </div>
-            </div>
- 
-            <div className="pt-field">
-              <label>Assign doctor</label>
-              <select value={doctorId} onChange={(e) => setDoctorId(e.target.value)}>
-                <option value="">Select a doctor…</option>
-                {(doctorsQ.data || [])
-                  .filter((e) => e.doctorId?._id)
-                  .map((e) => (
-                    <option key={e._id} value={e.doctorId._id}>
-                      {(e.firstName || e.doctorId?.name || "") + " " + (e.surname || "")} — {e.specialization || "General"}
-                    </option>
-                  ))}
-              </select>
-            </div>
-            {c.serviceType === "teleconsultation" && (
+            {c.source === "white-label" ? (
+              <>
+                {/* A white label booking follows its appointment (assign, doctor confirm, complete). */}
+                <p className="pt-hint">
+                  White label booking, covered by {c.partner?.companyName || "the partner"}. Assign the doctor, pick the
+                  specialty and change the status from Admin → Appointments; this case follows it.
+                </p>
+                {c.linkedAppointment && (
+                  <Link className="pt-btn pt-btn-ghost" to={`/admin-dashboard/appointments/${c.linkedAppointment._id || c.linkedAppointment}/assign`}>
+                    Open the booking
+                  </Link>
+                )}
+                {c.assignedDoctor?.name && (
+                  <p className="pt-hint">
+                    Currently: <strong>{c.assignedDoctor.name}</strong>
+                  </p>
+                )}
+              </>
+            ) : (
+              <>
               <div className="pt-field">
-                <label>Video link (optional)</label>
-                <input value={videoLink} onChange={(e) => setVideoLink(e.target.value)} placeholder="https://…" />
+                <label>Advance status</label>
+                <div className="pt-manage-actions">
+                  {transitions.length === 0 && <span className="pt-hint">No further transitions.</span>}
+                  {transitions.map((s) => (
+                    <button
+                      key={s}
+                      className="pt-btn pt-btn-ghost"
+                      disabled={mStatus.isPending}
+                      onClick={() => mStatus.mutate(s)}
+                    >
+                      → {statusLabel(s)}
+                    </button>
+                  ))}
+                </div>
               </div>
-            )}
-            <button
-              className="pt-btn"
-              disabled={!doctorId || mAssign.isPending}
-              onClick={() => mAssign.mutate()}
-            >
-              {mAssign.isPending ? "Assigning…" : "Assign"}
-            </button>
-            {c.assignedDoctor?.name && (
-              <p className="pt-hint">
-                Currently: <strong>{c.assignedDoctor.name}</strong>
-              </p>
+ 
+              <div className="pt-field">
+                <label>Assign doctor</label>
+                <select value={doctorId} onChange={(e) => setDoctorId(e.target.value)}>
+                  <option value="">Select a doctor…</option>
+                  {(doctorsQ.data || [])
+                    .filter((e) => e.doctorId?._id)
+                    .map((e) => (
+                      <option key={e._id} value={e.doctorId._id}>
+                        {(e.firstName || e.doctorId?.name || "") + " " + (e.surname || "")} — {e.specialization || "General"}
+                      </option>
+                    ))}
+                </select>
+              </div>
+              {c.serviceType === "teleconsultation" && (
+                <div className="pt-field">
+                  <label>Video link (optional)</label>
+                  <input value={videoLink} onChange={(e) => setVideoLink(e.target.value)} placeholder="https://…" />
+                </div>
+              )}
+              <button
+                className="pt-btn"
+                disabled={!doctorId || mAssign.isPending}
+                onClick={() => mAssign.mutate()}
+              >
+                {mAssign.isPending ? "Assigning…" : "Assign"}
+              </button>
+              {c.assignedDoctor?.name && (
+                <p className="pt-hint">
+                  Currently: <strong>{c.assignedDoctor.name}</strong>
+                </p>
+              )}
+              </>
             )}
           </div>
  
