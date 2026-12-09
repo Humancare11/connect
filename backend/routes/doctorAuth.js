@@ -722,6 +722,12 @@ router.post("/enrollment", verifyDoctorToken, async (req, res) => {
             enrollment.completedSteps = 5;
             enrollment.currentStep = 5;
             enrollment.currentStepLabel = STEP_LABELS[4];
+            // Submission dates: first submission is kept; approved doctors' edits do not touch them.
+            if (!wasApproved) {
+                const submittedNow = new Date();
+                if (!enrollment.submittedAt) enrollment.submittedAt = submittedNow;
+                enrollment.lastSubmittedAt = submittedNow;
+            }
             if (wasApproved) {
                 enrollment.approvalStatus = "approved";
                 enrollment.verified = true;
@@ -768,6 +774,8 @@ router.post("/enrollment", verifyDoctorToken, async (req, res) => {
                 applicationStatus: "Pending",
                 pendingRequestType: "new_enrollment",
                 profileDeleteRequestStatus: "none",
+                submittedAt: new Date(),
+                lastSubmittedAt: new Date(),
             });
             if (isV2) applyV2Submission(enrollment);
             await enrollment.save();

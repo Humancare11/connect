@@ -156,6 +156,11 @@ const enrollmentSchema = new mongoose.Schema({
     payout: Boolean,
   },
 
+  // Submission dates. submittedAt is set once, on the first submission; lastSubmittedAt on every
+  // submission or resubmission by a doctor who is not approved. Approved doctors' edits leave both alone.
+  submittedAt: { type: Date, default: undefined },
+  lastSubmittedAt: { type: Date, default: undefined },
+
   // Admin approval
   approvalStatus: {
     type: String,
