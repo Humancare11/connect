@@ -1,6 +1,13 @@
 /* White label additions on top of the patient dashboard styles (pages/user/user.css, dashboard.css). Every rule is
    scoped to .wl-dash, the white label shell, so the normal patient dashboard is not affected. */
 
+/* The page background covers the whole page height. user.css fixes it to the viewport (background-attachment: fixed),
+   which iOS Safari ignores and full-page captures paint only for the first screen; the gradient is subtle enough that
+   letting it scroll with the page looks the same. The sidebar stays position: fixed (full height while scrolling). */
+.wl-dash.hc-ul__page {
+  background-attachment: scroll;
+}
+
 /* "Covered by" note at the foot of the sidebar, where the patient sidebar has Sign Out. */
 .wl-dash .wl-dash__cover {
   margin: 0 12px 14px;
