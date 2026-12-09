@@ -11,6 +11,7 @@
 const express = require("express");
 const Partner = require("../models/Partner");
 const WhiteLabelSession = require("../models/WhiteLabelSession");
+const Appointment = require("../models/Appointment");
 const { verifyUserToken } = require("../middleware/verifyToken");
 const { whiteLabelOnly } = require("../middleware/whiteLabelAuth");
 const { whiteLabelSessionLimiter, whiteLabelRefreshLimiter, whiteLabelPublicLimiter } = require("../middleware/rateLimiters");
@@ -19,7 +20,7 @@ const { getConfig } = require("../services/whiteLabel/partnerConfig");
 const { verifyPartnerToken, sentFields } = require("../services/whiteLabel/tokenVerifier");
 const { assertEligible } = require("../services/whiteLabel/eligibilityService");
 const { consumeToken, startSession, refreshSession, endSession } = require("../services/whiteLabel/sessionService");
-const { serializePartnerPublic, serializePartnerForSession, serializeUser, serializePolicy } = require("../services/whiteLabel/serializers");
+const { serializePartnerPublic, serializePartnerForSession, serializeUser, serializePolicy, serializeAppointmentCard } = require("../services/whiteLabel/serializers");
 
 const router = express.Router();
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,99}$/;
@@ -99,6 +100,23 @@ router.get(
       policy: serializePolicy(user),
       readOnlyFields: record?.sentFields || [],
     });
+  })
+);
+
+// The customer's open requests (pending or confirmed), soonest first, for the Home "Upcoming" card. Scoped to this
+// customer's own appointments; the full lists and filters arrive with booking.
+router.get(
+  "/appointments/upcoming",
+  verifyUserToken,
+  whiteLabelOnly,
+  wrap(async (req, res) => {
+    const items = await Appointment.find({ patientId: req.whiteLabel.user._id, status: { $in: ["upcoming", "pending", "requested", "assigned", "confirmed"] } })
+      .select("doctorId specialty category condition problem consultationType date time status appointmentDateTimeUtc createdAt")
+      .populate("doctorId", "name")
+      .sort({ appointmentDateTimeUtc: 1, createdAt: -1 })
+      .limit(20)
+      .lean();
+    return res.json({ items: items.map(serializeAppointmentCard) });
   })
 );
 

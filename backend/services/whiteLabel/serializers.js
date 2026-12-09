@@ -43,4 +43,38 @@ function serializePolicy(user) {
   return { number: wl.policyNumber || "", validTo: wl.policyValidTo || "" };
 }
 
-module.exports = { serializePartnerPublic, serializePartnerForSession, serializeUser, serializePolicy };
+// How the page groups an appointment. "pending" covers everything before the doctor confirms (new request, doctor
+// assigned, legacy "upcoming"/"requested"); only a doctor's confirm makes it "confirmed".
+const STAGE_BY_STATUS = {
+  pending: "pending", upcoming: "pending", requested: "pending", assigned: "pending",
+  confirmed: "confirmed", complete: "completed", completed: "completed",
+};
+
+// Tracker position for a pending request: 0 request received, 1 sent to a doctor, 2 doctor confirmed.
+function trackerStep(status, hasDoctor) {
+  if (STAGE_BY_STATUS[status] !== "pending") return 2;
+  return hasDoctor ? 1 : 0;
+}
+
+// One appointment as the page's card. Only these fields; never payment, admin, entry, source or doctor-contact data.
+// `doctorId` may be populated ({ name }) or a bare id.
+function serializeAppointmentCard(appt) {
+  const doctor = appt.doctorId && typeof appt.doctorId === "object" && appt.doctorId.name ? appt.doctorId : null;
+  const stage = STAGE_BY_STATUS[appt.status];
+  return {
+    id: String(appt._id),
+    stage: stage || "pending",
+    step: trackerStep(appt.status, !!appt.doctorId),
+    specialty: appt.specialty || appt.category || "",
+    reason: appt.condition || "",
+    problem: appt.problem || "",
+    consultationType: appt.consultationType || "video",
+    date: appt.date || "",
+    time: appt.time || "",
+    doctorName: doctor ? doctor.name : "",
+  };
+}
+
+module.exports = {
+  STAGE_BY_STATUS,
+  serializeAppointmentCard, serializePartnerPublic, serializePartnerForSession, serializeUser, serializePolicy };

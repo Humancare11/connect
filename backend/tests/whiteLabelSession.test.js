@@ -396,3 +396,48 @@ describe("the policy is checked again when a session refreshes", () => {
     assert.ok(back.tokens.accessToken);
   });
 });
+
+describe("GET /api/white-label/appointments/upcoming", () => {
+  const Appointment = require("../models/Appointment");
+  const Doctor = require("../models/Doctor");
+  const make = (patientId, over = {}) =>
+    Appointment.create({ patientId, date: "2026-12-20", time: "10:00 AM", specialty: "Dermatology", condition: "Rash", problem: "itchy", status: "pending", paymentAmount: 999, ...over });
+
+  test("lists only this customer's open requests, as safe cards", async () => {
+    const a = await kit.makePartner();
+    const b = await kit.makePartner();
+    const ua = (await open(a.partner, a.key)).body;
+    const ub = (await open(b.partner, b.key)).body;
+    await make(ua.user.id);
+    await make(ua.user.id, { status: "completed" });
+    await make(ub.user.id, { specialty: "OTHER PARTNER" });
+
+    const res = await kit.call(env.base, "GET", "/api/white-label/appointments/upcoming", { token: ua.accessToken });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.items.length, 1);
+    const card = res.body.items[0];
+    assert.deepEqual(Object.keys(card).sort(), ["consultationType", "date", "doctorName", "id", "problem", "reason", "specialty", "stage", "step", "time"]);
+    assert.equal(card.stage, "pending");
+    assert.equal(card.step, 0);
+    assert.equal(card.doctorName, "");
+    assert.ok(!JSON.stringify(res.body).includes("OTHER PARTNER"));
+    assert.ok(!/paymentAmount|patientId|doctorId|source/.test(JSON.stringify(res.body)));
+  });
+
+  test("an assigned doctor moves the tracker; a confirm shows as confirmed", async () => {
+    const { partner, key } = await kit.makePartner();
+    const s = (await open(partner, key)).body;
+    const doctor = await Doctor.create({ name: "Dr. Test", email: `dr${Date.now()}@example.com`, password: "x" });
+    await make(s.user.id, { status: "assigned", doctorId: doctor._id });
+    await make(s.user.id, { status: "confirmed", doctorId: doctor._id, date: "2026-12-21" });
+    const items = (await kit.call(env.base, "GET", "/api/white-label/appointments/upcoming", { token: s.accessToken })).body.items;
+    const assigned = items.find((i) => i.stage === "pending");
+    assert.equal(assigned.step, 1);
+    assert.equal(assigned.doctorName, "Dr. Test");
+    assert.equal(items.find((i) => i.stage === "confirmed").step, 2);
+  });
+
+  test("needs a white label session", async () => {
+    assert.equal((await kit.call(env.base, "GET", "/api/white-label/appointments/upcoming")).status, 401);
+  });
+});

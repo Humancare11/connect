@@ -928,6 +928,7 @@ const PaymentHistory = lazy(() => import("./pages/user/PaymentHistory"));
 const UserRaiseTicket = lazy(() => import("./pages/user/RaiseTicket"));
 
 const PaymentLinkCheckout = lazy(() => import("./pages/PaymentLinkCheckout"));
+const WhiteLabelApp = lazy(() => import("./pages/whiteLabel/WhiteLabelApp"));
 
 //Main pages of categories, specialties and conditions
 const Specialties = lazy(() => import("./pages/Specialties"));
@@ -1278,6 +1279,19 @@ function SiteCookieBanner() {
 
 export function AppLayout() {
   const location = useLocation();
+
+  // White label pages are a partner's customer inside the partner's own app: no site header, footer, chat, trackers or cookie banner.
+  if (location.pathname.startsWith("/white-label/")) {
+    return (
+      <MotionConfig reducedMotion="user">
+        <Suspense fallback={<RouteFallback />}>
+          <Routes>
+            <Route path="/white-label/:partnerSlug/*" element={<WhiteLabelApp />} />
+          </Routes>
+        </Suspense>
+      </MotionConfig>
+    );
+  }
 
   const hideLayout =
     location.pathname.startsWith("/doctor-dashboard") ||

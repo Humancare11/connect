@@ -9,8 +9,9 @@ import { dispatchSessionActivity, SESSION_EXPIRED_EVENT } from "./utils/session"
 // refreshed, a 401/400 there just means bad credentials. Covers
 // /api/auth/login, /api/doctor/login, every "*-login" endpoint
 // (admin-login, payment-admin-login, employee-admin-login, partner-login,
-// doctor-login), and /api/auth/google(-doctor).
-const AUTH_BOOTSTRAP_URL_RE = /\/api\/(auth\/refresh|auth\/login|doctor\/login|auth\/[a-z-]*-login|auth\/google(-doctor)?)\b/;
+// doctor-login), /api/auth/google(-doctor), and the white label session calls
+// (sign in, refresh, sign out: their own 401 means "session over", not "refresh me").
+const AUTH_BOOTSTRAP_URL_RE = /\/api\/(auth\/refresh|auth\/login|doctor\/login|auth\/[a-z-]*-login|auth\/google(-doctor)?|white-label\/session)\b/;
 
 const AUTH_ROLES = new Set(["user", "doctor", "admin", "superadmin", "paymentadmin", "employeeadmin", "partner"]);
 const TOKEN_ROLE_ALIASES = {
@@ -23,6 +24,9 @@ const authTokens = {
   admin: { accessToken: "", refreshToken: "" },
   employeeadmin: { accessToken: "", refreshToken: "" },
   partner: { accessToken: "", refreshToken: "" },
+  // White label customers (src/pages/whiteLabel). Memory only, never mixed with the "user" bucket, and not listed in
+  // AUTH_ROLES (no X-Auth-Role header, no cookies).
+  whitelabel: { accessToken: "", refreshToken: "" },
 };
 let activeAuthRole = "";
 
@@ -34,6 +38,7 @@ const normalizeAuthRole = (role = "") => {
 const inferAuthRoleFromUrl = (url = "") => {
   const value = String(url || "");
 
+  if (value.startsWith("/api/white-label")) return "whitelabel";
   if (value.startsWith("/api/doctor")) return "doctor";
   if (value.startsWith("/api/notes")) return "doctor";
   // Visit Notes: the role is part of the path (see backend/routes/consultationReports.js).
@@ -142,6 +147,9 @@ api.interceptors.request.use((config) => {
   const tokens = getRoleTokens(role);
   const token = url.includes("/api/auth/refresh") ? tokens?.refreshToken : tokens?.accessToken;
   config.headers = config.headers || {};
+  // White label sessions never use cookies (iOS WebViews block third-party cookies, and the session must not leak into
+  // the normal site's cookie jar).
+  if (role === "whitelabel") config.withCredentials = false;
   if (role && AUTH_ROLES.has(role)) {
     config.headers["X-Auth-Role"] = role;
   }
@@ -154,6 +162,13 @@ api.interceptors.request.use((config) => {
 });
 
 const refreshPromisesByRole = new Map();
+
+// The white label session renews itself differently from the normal app (a rotating token in the request body, see
+// utils/whiteLabel/sessionManager.js), so a 401 on a white label call runs this instead of POST /api/auth/refresh.
+let whiteLabelRefresh = null;
+export function setWhiteLabelRefreshHandler(handler) {
+  whiteLabelRefresh = typeof handler === "function" ? handler : null;
+}
 
 api.interceptors.response.use(
   (response) => {
@@ -174,6 +189,25 @@ api.interceptors.response.use(
     const original = error.config;
     const status = error.response?.status;
     const url = original?.url || "";
+
+    if (
+      status === 401 &&
+      original &&
+      !original._retry &&
+      !original.skipAuthRefresh &&
+      whiteLabelRefresh &&
+      !AUTH_BOOTSTRAP_URL_RE.test(url) &&
+      normalizeAuthRole(original.authRole || inferAuthRoleFromUrl(url)) === "whitelabel"
+    ) {
+      original._retry = true;
+      try {
+        await whiteLabelRefresh();
+        return api(original);
+      } catch {
+        // The white label page is told by the refresh handler itself; this request simply fails.
+        return Promise.reject(error);
+      }
+    }
 
     if (
       status === 401 &&
