@@ -13,6 +13,7 @@ const presignStore = new Map();
 const uploadStore = new Map();
 const directVideoRoomPublicStore = new Map();
 const registerDraftStore = new Map();
+const ticketCreateStore = new Map();
 const doctorSignatureStore = new Map();
 
 function getEntry(store, key) {
@@ -30,7 +31,7 @@ function pruneExpired(store, windowMs) {
 // Retry-After + recordSecurityEvent response. keyFn derives the bucket key
 // from the request (e.g. email or authenticated user id), falling back to IP.
 function buildKeyedLimiter({ windowMs, max, message, store, keyFn, describeKey }) {
-  return (req, res, next) => {
+  const limiter = (req, res, next) => {
     pruneExpired(store, windowMs);
 
     const key = keyFn(req) || req.ip;
@@ -67,6 +68,9 @@ function buildKeyedLimiter({ windowMs, max, message, store, keyFn, describeKey }
     store.set(key, entry);
     next();
   };
+  // Forgets every count (tests that reuse one account).
+  limiter.reset = () => store.clear();
+  return limiter;
 }
 
 function buildEmailLimiter({ windowMs, max, message, store }) {
@@ -98,6 +102,15 @@ const doctorSignatureLimiter = buildUserLimiter({
   windowMs: 10 * 60 * 1000,
   max:      20,
   message:  "Too many signature uploads. Please wait {min} minutes and try again.",
+});
+
+// New support tickets, per doctor or patient: each one emails every admin. Runs after the ticket is checked,
+// so a refused ticket is not counted. Replies to an open ticket are not limited here.
+const ticketCreateLimiter = buildUserLimiter({
+  store:    ticketCreateStore,
+  windowMs: 60 * 60 * 1000,
+  max:      5,
+  message:  "You have raised too many tickets. Please wait {min} minutes, or reply to an existing ticket.",
 });
 
 const registrationLimiter = buildEmailLimiter({
@@ -401,6 +414,7 @@ module.exports = {
   otpRequestLimiter,
   otpVerifyLimiter,
   passwordResetLimiter,
+  ticketCreateLimiter,
   emailChangeRequestLimiter,
   emailChangeVerifyLimiter,
   presignLimiter,

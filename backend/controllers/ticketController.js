@@ -20,6 +20,22 @@ const forUser  = (t) => serializeTicket(t, { forUser: true });
 const withAdminRefs = (query) =>
   query.populate("createdBy", "name email").populate("resolvedBy", "name email").populate("closedBy", "name email");
 
+// A new ticket's text and category, before it is counted against the limit. The forms allow less than this.
+const TICKET_LIMITS = { title: 150, description: 2000 };
+const validateNewTicket = (Model) => (req, res, next) => {
+  const { title, description, category } = req.body || {};
+  const refuse = (message) => res.status(400).json({ message });
+  if (![title, description].every((value) => typeof value === "string" && value.trim())) {
+    return refuse("Title and description are required.");
+  }
+  if (title.trim().length > TICKET_LIMITS.title) return refuse(`Title can be up to ${TICKET_LIMITS.title} characters.`);
+  if (description.trim().length > TICKET_LIMITS.description) {
+    return refuse(`Description can be up to ${TICKET_LIMITS.description} characters.`);
+  }
+  if (category && !Model.schema.path("category").enumValues.includes(category)) return refuse("Please choose a category from the list.");
+  return next();
+};
+
 // Create a ticket (for doctors)
 const createTicket = async (req, res) => {
   try {
@@ -28,10 +44,6 @@ const createTicket = async (req, res) => {
 
     if (req.user.role !== "doctor") {
       return res.status(403).json({ message: "Access denied. Doctors only." });
-    }
-
-    if (!title || !description) {
-      return res.status(400).json({ message: "Title and description are required." });
     }
 
     const ticket = await Ticket.create({
@@ -89,9 +101,6 @@ const getAllTickets = async (req, res) => {
 const createUserTicket = async (req, res) => {
   try {
     const { title, description, category, userTimezone } = req.body;
-    if (!title || !description) {
-      return res.status(400).json({ message: "Title and description are required." });
-    }
     const ticket = await UserTicket.create({
       title,
       description,
@@ -208,6 +217,7 @@ const adminClose = (Model, room) => async (req, res) => {
 };
 
 module.exports = {
+  validateNewTicket,
   createTicket,
   getDoctorTickets,
   getAllTickets,

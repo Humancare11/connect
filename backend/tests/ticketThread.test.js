@@ -79,6 +79,8 @@ describe("support ticket conversations (real routes, in-memory MongoDB)", () => 
     await mongod.stop();
   });
   beforeEach(async () => {
+    // One patient raises every ticket here; the limit has its own test (ticketLimits.test.js).
+    require("../middleware/rateLimiters").ticketCreateLimiter.reset();
     await Promise.all([Ticket.deleteMany({}), UserTicket.deleteMany({}), AdminNotification.deleteMany({})]);
     sent.length = 0;
   });
