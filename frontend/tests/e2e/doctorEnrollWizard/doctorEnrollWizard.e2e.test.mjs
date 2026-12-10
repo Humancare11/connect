@@ -458,6 +458,34 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
     await shot("dashboard-phone");
   });
 
+  const openProfile = async (record) => {
+    current = await api.makeDoctor({ ...READY, city: "Chennai", approvalStatus: "approved", formCompleted: true, pendingRequestType: "none", ...record });
+    await page?.close();
+    page = await context.newPage();
+    page.on("pageerror", (error) => pageErrors.push(String(error)));
+    await context.clearCookies();
+    await context.addCookies([{ name: "doctorToken", value: current.token, url: harnessUrl }]);
+    await page.goto(`${harnessUrl}/tests/e2e/doctorEnrollWizard/harness/profile.html?doctorId=${current.doctorId}`);
+    await page.getByRole("button", { name: "Edit Profile" }).waitFor();
+  };
+
+  test("13. a broken saved schedule crashes neither the dashboard profile, its edit form nor the public profile", async () => {
+    const broken = { Monday: { enabled: true, blocks: { not: "array" } }, Tuesday: { enabled: true, blocks: [null, { start: "20:00", end: "02:00" }] }, Friday: 5 };
+    await openProfile({ availability: broken });
+    await page.getByText("20:00 - 02:00").waitFor();
+    await page.getByRole("button", { name: "Edit Profile" }).click();
+    await page.getByRole("button", { name: "Toggle Friday" }).click();
+    assert.equal(await page.locator(".drprofile__avail-day").count(), 7);
+    assert.equal(await page.locator(".drprofile__avail-day-on").count(), 3);
+
+    // An API that still sends the raw value: the page protects itself too.
+    const { _id } = await stored();
+    await page.route(`**/api/doctor/${_id}`, (route) => route.fulfill({ json: { id: _id, name: "Test Doctor", specialty: "Cardiology", availability: broken, languages: [] } }));
+    await page.goto(`${harnessUrl}/tests/e2e/doctorEnrollWizard/harness/profile.html?publicId=${_id}`);
+    await page.getByText("8pm–2am").first().waitFor();
+    assert.deepEqual(pageErrors, []);
+  });
+
   test("7. the default 15-minute duration is saved on reaching the availability step and on submit", async () => {
     await open(READY);
     await goTo("Availability");

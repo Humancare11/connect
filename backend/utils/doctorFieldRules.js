@@ -41,6 +41,12 @@ const MESSAGES = {
   accountUpi: "Enter a valid UPI ID, for example name@okaxis",
   accountWise: "Enter the email or account number of your Wise account",
   required: "This field is required",
+  plainText: "Too long or has invalid characters",
+  year: "Enter a valid year",
+  choice: "Please choose from the list",
+  swift: "Enter a valid SWIFT / BIC or IFSC code (8–11 letters and digits)",
+  email: "Enter a valid email address",
+  availability: "Availability is not valid. Please check the days and times.",
 };
 
 const LIMITS = {
@@ -51,10 +57,14 @@ const LIMITS = {
   qualification: 100, specialtyText: [2, 60], experience: [0, 99], aboutDoctor: 1000,
   availabilityText: 100, bankName: 100, accountNumber: [6, 34], referralSourceOther: 100,
   email: 254, upiHandle: [2, 256], upiBank: [2, 64],
+  shortText: 100, medicalSchool: 150, clinicAddress: 300, listItems: 100, firstYear: 1940, dayBlocks: 10,
 };
 
 // Availability is stored as text the pickers write: "Mon, Tue, Wed" and "09:00-17:00".
 const WEEK_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+// The older weekly schedule: { Monday: { enabled, blocks: [{ start: "09:00", end: "17:00" }] }, ... }.
+const SCHEDULE_DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const CONSULTATION_MODES = ["Video Call", "In-Person", "Both", "Phone Call"];
 // Payment methods, as stored in payoutMethod, with the labels the dropdowns show.
 const PAYOUT_METHODS = ["bank", "paypal", "upi", "wise", "other"];
 const PAYOUT_METHOD_LABELS = { bank: "Bank transfer", paypal: "PayPal", upi: "UPI", wise: "Wise", other: "Other" };
@@ -222,6 +232,34 @@ const isHoursText = (value) => {
   return h1 * 60 + m1 < h2 * 60 + m2;
 };
 
+const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+const onlyKeys = (value, keys) => Object.keys(value).every((key) => keys.includes(key));
+const CLOCK_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+// A block may run past midnight (20:00 to 02:00), so the end can be before the start but not equal to it.
+const isTimeBlock = (block) => isRecord(block) && CLOCK_TIME.test(block.start) && CLOCK_TIME.test(block.end) && block.start !== block.end;
+// A day that is off may keep unfinished times; a day that is on needs at least one complete block.
+const isScheduleDay = (day) => {
+  if (!isRecord(day) || !onlyKeys(day, ["enabled", "blocks"]) || typeof day.enabled !== "boolean") return false;
+  const blocks = day.blocks === undefined ? [] : day.blocks;
+  if (!Array.isArray(blocks) || blocks.length > LIMITS.dayBlocks) return false;
+  const shaped = blocks.every((b) => isRecord(b) && onlyKeys(b, ["start", "end"])
+    && [b.start, b.end].every((time) => time === undefined || time === "" || (typeof time === "string" && CLOCK_TIME.test(time))));
+  return shaped && (!day.enabled || (blocks.length > 0 && blocks.every(isTimeBlock)));
+};
+const isSchedule = (value) => isRecord(value) && onlyKeys(value, SCHEDULE_DAYS) && Object.values(value).every(isScheduleDay);
+// What can safely be shown of a stored schedule, whatever is in it: known days with complete blocks, or null.
+const cleanSchedule = (value) => {
+  if (!isRecord(value)) return null;
+  const days = SCHEDULE_DAYS.filter((day) => isRecord(value[day])).map((day) => [day, {
+    enabled: value[day].enabled === true,
+    blocks: (Array.isArray(value[day].blocks) ? value[day].blocks : []).filter(isTimeBlock)
+      .slice(0, LIMITS.dayBlocks).map(({ start, end }) => ({ start, end })),
+  }]);
+  return days.length ? Object.fromEntries(days) : null;
+};
+const isTextList = (value) =>
+  Array.isArray(value) && value.length <= LIMITS.listItems && value.every((item) => typeof item === "string" && plainText(item, LIMITS.shortText));
+
 const isEmail = (text) => text.length <= LIMITS.email && EMAIL.test(text);
 // An IBAN: country, check digits and account; the ISO 13616 mod-97 check must give 1.
 const isIban = (value) => {
@@ -330,6 +368,25 @@ const RULES = {
   payoutMethod: (v) => check(PAYOUT_METHODS.includes(v), MESSAGES.payoutMethod),
   bankName: (v) => check(plainText(v, LIMITS.bankName), MESSAGES.tooLong),
   accountNumber: accountError,
+  // Fields of the older form, the profile page and the admin edit page.
+  countryCode: (v) => check(/^\+?\d{1,4}$/.test(asText(v) || ""), MESSAGES.phone),
+  subSpecialization: (v) => check(plainText(v, LIMITS.shortText), MESSAGES.plainText),
+  medicalSchool: (v) => check(plainText(v, LIMITS.medicalSchool), MESSAGES.plainText),
+  registrationYear: (v, { now }) => check(
+    /^\d{4}$/.test(asText(v) || "") && Number(v) >= LIMITS.firstYear && Number(v) <= now.getFullYear(), MESSAGES.year),
+  medicalLicense: (v) => check(
+    within(asText(v), LIMITS.medicalRegistrationNumber) && /^[A-Za-z0-9 ./-]+$/.test(asText(v)), MESSAGES.registrationNumber),
+  consultationMode: (v) => check(CONSULTATION_MODES.includes(v), MESSAGES.choice),
+  clinicName: (v) => check(plainText(v, LIMITS.shortText), MESSAGES.plainText),
+  clinicAddress: (v) => check(plainText(v, LIMITS.clinicAddress), MESSAGES.plainText),
+  idProofType: (v) => check(plainText(v, LIMITS.shortText), MESSAGES.plainText),
+  licensedStates: (v) => check(isTextList(v), MESSAGES.plainText),
+  internationalLicenses: (v) => check(isTextList(v), MESSAGES.plainText),
+  ifscCode: (v) => check(/^[A-Za-z0-9]{8,11}$/.test(asText(v) || ""), MESSAGES.swift),
+  paypalId: (v) => check(plainText(v, LIMITS.email), MESSAGES.plainText),
+  payoutEmail: (v) => check(isEmail(asText(v) || ""), MESSAGES.email),
+  stripeAccountId: (v) => check(plainText(v, LIMITS.shortText), MESSAGES.plainText),
+  availability: (v) => check(isSchedule(v), MESSAGES.availability),
   referralSourceOther: (v) => check(typeof v === "string" && v.trim().length <= LIMITS.referralSourceOther, MESSAGES.tooLong),
 };
 
@@ -337,13 +394,20 @@ const RULES = {
 const KEPT_AS_STORED = [
   "firstName", "surname", "city", "zip", "address", "state", "experience", "qualification",
   "medicalCouncilName", "availableDaysText", "availableHoursText", "bankName", "accountNumber",
+  "countryCode", "subSpecialization", "medicalSchool", "registrationYear", "medicalLicense", "consultationMode",
+  "clinicName", "clinicAddress", "idProofType", "licensedStates", "internationalLicenses", "ifscCode", "paypalId",
+  "payoutEmail", "stripeAccountId", "availability",
 ];
+// Lists and schedules are compared by content, whatever the order of their keys.
+const contentOf = (value) => JSON.stringify(value, (key, item) =>
+  (isRecord(item) ? Object.fromEntries(Object.keys(item).sort().map((k) => [k, item[k]])) : item));
+const sameValue = (a, b) => ([a, b].some((v) => v && typeof v === "object") ? contentOf(a) === contentOf(b) : asText(a) === asText(b));
 // These are only unchanged while the field they depend on is: ZIP and state on the country, the
 // account details on the payment method.
 const BOUND_TO = { zip: "country", state: "country", accountNumber: "payoutMethod" };
 const isUnchanged = (field, value, { data, stored }) => {
   const bound = BOUND_TO[field];
-  return KEPT_AS_STORED.includes(field) && !isBlank(stored[field]) && asText(value) === asText(stored[field])
+  return KEPT_AS_STORED.includes(field) && !isBlank(stored[field]) && sameValue(value, stored[field])
     && (!bound || isBlank(data[bound]) || data[bound] === stored[bound]);
 };
 
@@ -380,4 +444,5 @@ module.exports = {
   isValidName, isValidZip, hasStates, stateCode, stateName, isValidPhone, isAdultDob, ageOn, isFutureDate, isValidTimezone, isValidFee, validateEnrollmentFields,
   PAYOUT_FIELDS, PAYOUT_MESSAGES, payoutStarted, payoutMissing,
   WEEK_DAYS, PAYOUT_METHODS, PAYOUT_METHOD_LABELS, isIban, isDaysText, isHoursText,
+  SCHEDULE_DAYS, CONSULTATION_MODES, isSchedule, cleanSchedule,
 };

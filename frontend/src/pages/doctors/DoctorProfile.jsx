@@ -4,6 +4,8 @@ import { useNavigate } from "react-router-dom";
 import api, { normalizeFileUrl } from "../../api";
 import { useDoctorAuth } from "../../context/DoctorAuthContext";
 import { uploadFileDirectToS3 } from "../../utils/directUpload";
+import { editableSchedule } from "./scheduleForm";
+import { cleanSchedule } from "./enrollment/fieldRules";
 import { withUploadTokens } from "../../utils/uploadTokens";
 import { FEE_CURRENCIES, GENDERS as ALLOWED_GENDERS } from "./enrollment/fieldRules";
 import { Country, State } from "country-state-city";
@@ -207,17 +209,6 @@ const DEFAULT_DAY_BLOCK = {
   enabled: false,
   blocks: [{ start: "09:00", end: "17:00" }],
 };
-const buildDefaultAvailability = (existing = {}) =>
-  Object.fromEntries(
-    DAYS.map((d) => [
-      d,
-      existing[d] ?? {
-        ...DEFAULT_DAY_BLOCK,
-        blocks: [{ start: "09:00", end: "17:00" }],
-      },
-    ]),
-  );
-
 const STATUS_META = {
   pending: { label: "Pending", bg: "#fef3c7", color: "#92400e" },
   approved: { label: "Approved", bg: "#dcfce7", color: "#166534" },
@@ -1555,7 +1546,7 @@ export default function DoctorProfile() {
   const beginEdit = () => {
     setForm({
       ...initialForm,
-      availability: buildDefaultAvailability(initialForm.availability),
+      availability: editableSchedule(initialForm.availability),
     });
     if (initialForm.countryCode) {
       setPhoneCountryCode(getCountryCodeFromDialCode(initialForm.countryCode));
@@ -1764,6 +1755,7 @@ export default function DoctorProfile() {
   const publicSlug = doctor?.doctorId
     ? `${doctor.doctorId}-${slugifyDoctorName(fullName)}`
     : "";
+  const savedSchedule = cleanSchedule(e.availability);
   const languages = Array.isArray(e.languagesKnown)
     ? e.languagesKnown.join(", ")
     : e.languagesKnown;
@@ -2717,12 +2709,10 @@ export default function DoctorProfile() {
                   Timezone: {e.timezone}
                 </div>
               )}
-              {e.availability &&
-                typeof e.availability === "object" &&
-                Object.keys(e.availability).length > 0 ? (
+              {savedSchedule ? (
                 <div className="drprofile__grid">
                   {DAYS.map((day) => {
-                    const d = e.availability?.[day];
+                    const d = savedSchedule[day];
                     if (!d) return null;
                     return (
                       <div

@@ -12,13 +12,14 @@ const { recordActivity } = require("../utils/activityLogger");
 const { sendDoctorApprovalEmail } = require("../utils/sendEmail");
 const { notifyAdminDoctorDecision } = require("../utils/adminNotifications");
 const { sendAccountDeletionEmail } = require("../utils/accountDeletionEmail");
-const { PAYOUT_METHODS } = require("../utils/doctorFieldRules");
+const { PAYOUT_METHODS, MESSAGES, validateEnrollmentFields } = require("../utils/doctorFieldRules");
+const { PROFILE_CHANGE_LABELS, DOCTOR_DOCUMENT_FIELDS, buildPendingProfileChanges } = require("../utils/doctorProfileChanges");
 const deletionHistory = require("../utils/accountDeletionHistory");
 const { randomInt } = require("crypto");
 const { recordSecurityEvent } = require("../utils/securityMonitor");
 const { revokeUserSessions } = require("../utils/tokenRevocation");
 const { keyFromStoredValue } = require("../utils/uploadStorage");
-const { isSignableDoctorDocumentKey } = require("../utils/doctorDocuments");
+const { isSignableDoctorDocumentKey, REUPLOAD_MESSAGE } = require("../utils/doctorDocuments");
 const { toAdminUser } = require("../utils/signupMethod");
 const { usersNeedingCountryReview } = require("../utils/countryChangeLog");
 const { createS3PresignedGetUrl, DEFAULT_EXPIRY_SECONDS } = require("../utils/s3PresignedUrl");
@@ -27,13 +28,6 @@ const { countStepsDone, computeStepStatus } = require("../utils/enrollmentSteps"
 const ClinicListing = require("../models/ClinicListing");
 const AdminNotification = require("../models/AdminNotification");
 const STEP_LABELS = ["Identity", "Professional", "Availability", "Payout", "Submitted"];
-const DOCTOR_DOCUMENT_FIELDS = new Set([
-  "profilePhoto",
-  "idProof",
-  "degreeFile",
-  "medicalLicenseFile",
-  "malpracticeInsuranceFile",
-]);
 
 const inferProgressFromFields = (enrollment) => {
   if (!enrollment) return { completedSteps: 0, currentStep: 1 };
@@ -1187,6 +1181,34 @@ const processDoctorPayout = async (req, res) => {
   }
 };
 
+// The 400 body for an admin edit with invalid values, or null. Only fields the admin changed are checked, so older
+// values in untouched fields never block a save.
+const ADMIN_ONLY_EDIT_LABELS = { idProofType: "ID Proof Type", stripeAccountId: "Stripe Account ID" };
+const adminEditErrors = (enrollment, updates) => {
+  const stored = enrollment.toObject();
+  const changed = Object.fromEntries(buildPendingProfileChanges(enrollment, updates).map(({ field }) => [field, updates[field]]));
+  for (const field of Object.keys(ADMIN_ONLY_EDIT_LABELS)) {
+    if (updates[field] !== undefined && String(updates[field] ?? "") !== String(stored[field] ?? "")) changed[field] = updates[field];
+  }
+  const toCheck = { ...changed };
+  // A fee is judged in its currency, also when only the fee changed.
+  if ("consultantFees" in toCheck) toCheck.feeCurrency = updates.feeCurrency || stored.feeCurrency || "USD";
+  const { errors } = validateEnrollmentFields(toCheck, { stored });
+  if (!("feeCurrency" in changed)) delete errors.feeCurrency;
+  for (const field of DOCTOR_DOCUMENT_FIELDS) {
+    if (changed[field] && !isSignableDoctorDocumentKey(changed[field])) errors[field] = REUPLOAD_MESSAGE;
+  }
+  // Every text field must be text: an object would be stored as "[object Object]" or fail in the database.
+  for (const [field, value] of Object.entries(changed)) {
+    if (!errors[field] && value && typeof value === "object" && !["availability", "languagesKnown", "licensedStates", "internationalLicenses"].includes(field)) {
+      errors[field] = MESSAGES.plainText;
+    }
+  }
+  if (!Object.keys(errors).length) return null;
+  const labels = { ...PROFILE_CHANGE_LABELS, ...ADMIN_ONLY_EDIT_LABELS };
+  return { msg: `Please correct: ${Object.entries(errors).map(([field, message]) => `${labels[field] || field} (${message})`).join("; ")}`, errors };
+};
+
 // PUT /api/admin/doctors/:id — admin edits a doctor's enrollment record (all fields)
 const updateDoctorByAdmin = async (req, res) => {
   try {
@@ -1223,6 +1245,7 @@ const updateDoctorByAdmin = async (req, res) => {
     if (payoutMethod !== undefined && payoutMethod !== "" && !PAYOUT_METHODS.includes(payoutMethod)) {
       return res.status(400).json({ msg: "Choose a valid payment method." });
     }
+    const textOrEmpty = (value) => value === undefined || value === null || ["string", "number"].includes(typeof value);
     const normalizedFileFields = {
       profilePhoto: profilePhoto === undefined || profilePhoto === "" ? profilePhoto : keyFromStoredValue(profilePhoto),
       idProof: idProof === undefined || idProof === "" ? idProof : keyFromStoredValue(idProof),
@@ -1252,8 +1275,10 @@ const updateDoctorByAdmin = async (req, res) => {
     Object.entries(strings).forEach(([k, v]) => { if (v !== undefined) updates[k] = v; });
 
     // ── Numeric fields ────────────────────────────────────────────────
-    if (experience !== undefined) updates.experience = Number(experience) || 0;
-    if (consultantFees !== undefined) updates.consultantFees = Number(consultantFees) || 0;
+    // An empty fee keeps the stored one; text that is not a number is refused by the checks below.
+    const toNumber = (value) => (textOrEmpty(value) && Number.isFinite(Number(value)) ? Number(value) : String(value));
+    if (experience !== undefined) updates.experience = toNumber(experience);
+    if (consultantFees !== undefined && consultantFees !== null && consultantFees !== "") updates.consultantFees = toNumber(consultantFees);
 
     // ── Languages — accept array or comma-separated string ────────────
     if (languagesKnown !== undefined) {
@@ -1275,9 +1300,12 @@ const updateDoctorByAdmin = async (req, res) => {
     }
 
     // ── Availability (Mixed) ──────────────────────────────────────────
-    if (availability !== undefined && typeof availability === "object") {
+    if (availability !== undefined && availability !== null) {
       updates.availability = availability;
     }
+
+    const invalid = adminEditErrors(enrollment, updates);
+    if (invalid) return res.status(400).json(invalid);
 
     // ── Derived boolean flags ─────────────────────────────────────────
     if (profilePhoto !== undefined) {

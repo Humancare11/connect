@@ -5,6 +5,7 @@ import { uploadFileDirectToS3 } from "../../utils/directUpload";
 
 import { Country, State } from "country-state-city";
 import { PAYOUT_METHODS, PAYOUT_METHOD_LABELS, stateCode } from "../doctors/enrollment/fieldRules";
+import { editableSchedule } from "../doctors/scheduleForm";
 import AdminDoctorProfileView from "./AdminDoctorProfileView";
 import { getStateName } from "./doctorProfileViewHelpers";
 import { useConfirm } from "../../components/ui/ConfirmDialog";
@@ -1530,28 +1531,9 @@ function AdminEditForm({ enrollment, onSaved, onCancel, showToast }) {
 
   // ── Availability ──
   const [timezone, setTimezone] = useState(e.timezone || "");
-  const [avail, setAvail] = useState(() => {
-    const saved = e.availability;
-    const hasData =
-      saved && typeof saved === "object" && Object.keys(saved).length > 0;
-    return hasData
-      ? saved
-      : DAYS.reduce(
-        (a, day) => ({
-          ...a,
-          [day]: {
-            enabled: false,
-            blocks: [{ start: "09:00", end: "17:00" }],
-          },
-        }),
-        {},
-      );
-  });
-
-  // The week below is only a blank starting point when the doctor has no schedule. It is saved
-  // only if the doctor already had one or the admin changes it, never as a made-up all-off week.
-  const hadAvailability =
-    !!e.availability && typeof e.availability === "object" && Object.keys(e.availability).length > 0;
+  // Always a complete, well-formed week, whatever is stored. Days without a schedule start switched off;
+  // the week is saved only if the admin changes it, never as a made-up all-off week.
+  const [avail, setAvail] = useState(() => editableSchedule(e.availability));
   const [availTouched, setAvailTouched] = useState(false);
   const setAvailEdited = (updater) => {
     setAvailTouched(true);
@@ -1618,7 +1600,7 @@ function AdminEditForm({ enrollment, onSaved, onCancel, showToast }) {
             : [],
         ...urls,
         timezone,
-        ...(hadAvailability || availTouched ? { availability: avail } : {}),
+        ...(availTouched ? { availability: avail } : {}),
       };
       delete payload.customSpecialty;
       // A blank account number means "keep the stored one": it is never sent.

@@ -454,9 +454,51 @@ describe("admin View Profile page in a real browser", { skip: skipReason || fals
     await page.getByRole("button", { name: /Save/ }).first().click();
     await until(async () => (await stored(ids.old)).accountNumber === "555566667777", "the new number saved");
     assert.equal(puts[0].accountNumber, "555566667777");
-    assert.equal(puts[0].availability.Monday.enabled, true);
+    assert.equal(puts[0].availability, undefined, "an untouched schedule is not sent");
+    assert.equal((await stored(ids.old)).availability.Monday.enabled, true);
     await until(async () => (await text(card("Step 5"))).includes("•••• •••• 7777"), "masked again");
     assert.ok(!(await page.content()).includes("555566667777"));
+  });
+
+  test("edit form: a broken saved schedule opens as a blank week, is left alone, and can be replaced (night shift too)", async () => {
+    const { enrollmentId } = await api.makeDoctor({ ...OLD_FORM, firstName: "Bad", surname: "Week" });
+    const save = async () => {
+      await page.getByRole("button", { name: /Save/ }).first().click();
+      await page.waitForSelector(".adpv-hero");
+    };
+    const edit = async () => {
+      await page.locator(".adpv-hero-actions").getByRole("button", { name: "Edit profile" }).click();
+      await page.waitForSelector(".adpv-editbar");
+    };
+    for (const broken of ["junk", { Monday: { enabled: true, blocks: { not: "array" } }, Tuesday: null, Wednesday: { enabled: true, blocks: [null] } }]) {
+      await api.Enrollment.collection.updateOne({ _id: (await stored(enrollmentId))._id }, { $set: { availability: broken } });
+      await open(enrollmentId);
+      await edit();
+      assert.equal(await page.getByText("Wednesday", { exact: true }).count() > 0, true);
+      await page.getByPlaceholder(/Leave blank to keep/).fill("555566667777");
+      await save();
+      assert.deepEqual((await stored(enrollmentId)).availability, broken);
+    }
+    await edit();
+    const monday = page.getByText("Monday", { exact: true }).last().locator("xpath=../..");
+    assert.equal(await monday.locator('input[type="time"]').count(), 2);
+    await monday.locator('input[type="time"]').nth(0).fill("20:00");
+    await monday.locator('input[type="time"]').nth(1).fill("02:00");
+    await save();
+    const week = (await stored(enrollmentId)).availability;
+    assert.deepEqual(week.Monday, { enabled: true, blocks: [{ start: "20:00", end: "02:00" }] });
+  });
+
+  test("edit form: a value the server refuses is named, and the form stays open", async () => {
+    await open(ids.old);
+    await page.locator(".adpv-hero-actions").getByRole("button", { name: "Edit profile" }).click();
+    await page.waitForSelector(".adpv-editbar");
+    const school = page.locator('input[value="Grant Medical College"]');
+    await school.fill("x".repeat(151));
+    await page.getByRole("button", { name: /Save/ }).first().click();
+    await page.getByText("Please correct: Medical School (Too long or has invalid characters)").first().waitFor();
+    assert.equal(await page.locator(".adpv-editbar").count(), 1);
+    assert.equal((await stored(ids.old)).medicalSchool, "Grant Medical College");
   });
 
   for (const width of [375, 320]) {
