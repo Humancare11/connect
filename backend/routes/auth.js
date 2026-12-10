@@ -60,7 +60,7 @@ router.post("/partner-logout", verifyPartnerToken, partnerLogout);
 router.get ("/partner-me",     verifyPartnerToken, partnerMe);
 
 // ── Doctor auth (legacy via authController) ───────────────────────────────────
-router.post("/doctor-register", registrationLimiter, doctorRegister);
+router.post("/doctor-register", otpVerifyLimiter, registrationLimiter, doctorRegister);
 router.post("/doctor-login",    loginLimiter, doctorLogin);
 
 // ── Protected user routes ─────────────────────────────────────────────────────

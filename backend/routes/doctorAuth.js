@@ -27,6 +27,7 @@ const {
 } = require("../middleware/verifyToken");
 const { createAndSendOTP, verifyOTPCode, padToMinDuration } = require("../utils/otpUtils");
 const { assertPasswordAllowed, rememberPassword } = require("../utils/passwordPolicy");
+const { isValidSignupEmail, createDoctorAccount } = require("../utils/doctorSignup");
 const { revokeSession, revokeUserSessions } = require("../utils/tokenRevocation");
 const { recordFailedLogin } = require("../utils/securityMonitor");
 const { loginLimiter, otpRequestLimiter, otpVerifyLimiter, contactLimiter, emailChangeRequestLimiter, emailChangeVerifyLimiter } = require("../middleware/rateLimiters");
@@ -242,10 +243,6 @@ const buildPendingProfileChanges = (enrollment, updates) =>
                 : updates[field],
         }));
 
-const SIGNUP_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-const isValidSignupEmail = (email) =>
-    typeof email === "string" && email.trim().length <= 254 && SIGNUP_EMAIL_RE.test(email.trim());
-
 // Payout stays optional, but a started payout needs all four fields. Judged on the saved record with the
 // new values over it. Returns { field: message } or {}.
 const payoutErrors = (stored, data) => {
@@ -313,25 +310,7 @@ router.post("/register", otpVerifyLimiter, async (req, res) => {
         const check = await verifyOTPCode(cleanEmail, otp, "register", "doctor");
         if (!check.valid) return res.status(400).json({ message: check.msg });
 
-        const doctor = await Doctor.create({ name, email: cleanEmail, password });
-        await rememberPassword({ userId: doctor._id, userType: "doctor", passwordHash: doctor.password });
-
-        // Auto-create a minimal enrollment so the doctor can be tracked immediately
-        const nameParts = name.trim().split(/\s+/);
-        const minimalEnrollment = await Enrollment.create({
-            doctorId: doctor._id,
-            firstName: nameParts[0] || "",
-            surname: nameParts.slice(1).join(" ") || "",
-            email: cleanEmail,
-            approvalStatus: "pending",
-            formCompleted: false,
-            completedSteps: 0,
-            currentStep: 1,
-            currentStepLabel: STEP_LABELS[0],
-            applicationStatus: "Pending",
-            pendingRequestType: "new_enrollment",
-            profileDeleteRequestStatus: "none",
-        });
+        const { doctor, enrollment: minimalEnrollment } = await createDoctorAccount({ name, email: cleanEmail, password });
 
         const session = await issueAuthCookies(res, withDoctorRole(doctor));
         const tokens = buildTokenPayload(doctor, session);
