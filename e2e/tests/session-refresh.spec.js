@@ -65,7 +65,7 @@ test.describe("session refresh reliability", () => {
       // and fast — waiting on the bell's own 30s background poll instead
       // worked (confirmed manually) but made this test's timing margin
       // uncomfortably tight against its own poll-cycle alignment.
-      await admin.page.getByRole("button", { name: "Direct call alerts" }).click();
+      await admin.page.getByRole("button", { name: /^Notifications(, \d+ unread)?$/ }).click();
       await expect(admin.page).toHaveURL(/\/adminauth/, { timeout: 15_000 });
       // .first(): AdminAuth.jsx renders both the admin and super-admin
       // panels in the DOM at once (CSS just flips which is visually
