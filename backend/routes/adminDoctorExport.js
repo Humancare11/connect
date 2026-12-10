@@ -46,6 +46,9 @@ const locationOf = (d) => ({
   state: stateName(d.enrollment?.state, d.enrollment?.country),
 });
 
+// A cell starting with one of these could be run as a formula by a spreadsheet: quote it.
+const safeCell = (value) => (typeof value === "string" && /^[=+\-@\t\r]/.test(value) ? `'${value}` : value);
+
 // Only whitelisted columns exist here, so nothing else (password, tokens, payout, files...) can reach a sheet.
 const COLUMNS = {
   basic: [
@@ -154,7 +157,7 @@ function createAdminDoctorExportRouter({ guard = [verifyAdminToken, superAdminOn
 
       const cursor = Doctor.aggregate(buildPipeline(type)).allowDiskUse(true).cursor({ batchSize: 500 });
       for await (const doc of cursor) {
-        sheet.addRow(columns.map((c) => c.get(doc))).commit();
+        sheet.addRow(columns.map((c) => safeCell(c.get(doc)))).commit();
         rows += 1;
       }
       sheet.commit();

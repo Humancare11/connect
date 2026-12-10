@@ -108,7 +108,19 @@ describe("admin doctor export", () => {
     assert.equal(byName["Pending Doc"], "Pending");
     assert.equal(byName["Old Doc"], "Approved");
     const phone = headers.indexOf("Phone Number");
-    assert.equal(data[0][phone], "+91 9876543210");
+    // A leading + is quoted so a spreadsheet never reads the cell as a formula.
+    assert.equal(data[0][phone], "'+91 9876543210");
+  });
+
+  test("cells that look like formulas are quoted", async () => {
+    const d = await Doctor.create({ name: "Formula", email: "formula@x.co", password: "x" });
+    await Enrollment.create({ doctorId: d._id, firstName: "=HYPERLINK(1)", city: "@cmd", address: "-2+3", zip: "12345" });
+    const { headers, data } = await sheet(await get("?type=all&fields=full"));
+    const row = data.find((r) => r[headers.indexOf("Email")] === "formula@x.co");
+    assert.equal(row[headers.indexOf("Name")], "'=HYPERLINK(1)");
+    assert.equal(row[headers.indexOf("City")], "'@cmd");
+    assert.equal(row[headers.indexOf("Address")], "'-2+3");
+    assert.equal(row[headers.indexOf("Zip")], "12345");
   });
 
   test("active export excludes pending, disabled and not-started doctors", async () => {
@@ -121,7 +133,7 @@ describe("admin doctor export", () => {
     assert.deepEqual(headers, ["Name", "Phone Number", "Email", "Country", "State", "Specialization"]);
     assert.ok(data.every((r) => r.length === 6));
     // "Newest" is stored as legacy codes IN / KL; "Old" as full names.
-    assert.deepEqual(data[0], ["Newest Doc", "+91 9876543210", "newest@x.co", "India", "Kerala", "Cardiology"]);
+    assert.deepEqual(data[0], ["Newest Doc", "'+91 9876543210", "newest@x.co", "India", "Kerala", "Cardiology"]);
     assert.deepEqual(data[1].slice(3), ["India", "Kerala", "Dermatology"]);
   });
 

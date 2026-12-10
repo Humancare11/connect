@@ -17,10 +17,14 @@ const { randomInt } = require("crypto");
 const { recordSecurityEvent } = require("../utils/securityMonitor");
 const { revokeUserSessions } = require("../utils/tokenRevocation");
 const { keyFromStoredValue } = require("../utils/uploadStorage");
+const { isSignableDoctorDocumentKey } = require("../utils/doctorDocuments");
 const { toAdminUser } = require("../utils/signupMethod");
 const { usersNeedingCountryReview } = require("../utils/countryChangeLog");
 const { createS3PresignedGetUrl, DEFAULT_EXPIRY_SECONDS } = require("../utils/s3PresignedUrl");
 
+const { countStepsDone, computeStepStatus } = require("../utils/enrollmentSteps");
+const ClinicListing = require("../models/ClinicListing");
+const AdminNotification = require("../models/AdminNotification");
 const STEP_LABELS = ["Identity", "Professional", "Availability", "Payout", "Submitted"];
 const DOCTOR_DOCUMENT_FIELDS = new Set([
   "profilePhoto",
@@ -105,7 +109,11 @@ const normalizeEnrollmentWorkflow = (enrollment) => {
   // (e.g. after re-opening the wizard to review/edit) even though every
   // field of data is complete. Mirrors the values the submit/approve
   // endpoints already write.
-  const completedSteps = enrollment.formCompleted
+  // Onboarding v2 submissions keep the real number of finished steps (optional ones may be open).
+  const isV2 = enrollment.onboardingVersion === 2 && enrollment.approvalStatus !== "approved";
+  const completedSteps = isV2
+    ? countStepsDone(enrollment.stepsDone)
+    : enrollment.formCompleted
     ? 5
     : Number.isFinite(Number(enrollment.completedSteps))
       ? Number(enrollment.completedSteps)
@@ -129,6 +137,69 @@ const normalizeEnrollmentWorkflow = (enrollment) => {
     profileUpdateRequestStatus: enrollment.profileUpdateRequestStatus || (enrollment.pendingRequestType === "profile_update" ? "pending" : "none"),
     profileDeleteRequestStatus: enrollment.profileDeleteRequestStatus || "none",
   };
+};
+
+// ── Single-doctor admin view ─────────────────────────────────────────────────
+// The View Profile page never receives the full payout account number: only the last four digits.
+// Superadmins can fetch the full number on demand (getDoctorPayoutAccount).
+const last4 = (value) => String(value ?? "").replace(/\s+/g, "").slice(-4);
+const maskedChange = (change) => (change && change.field === "accountNumber"
+  ? { ...change, previousValue: change.previousValue ? `•••• ${last4(change.previousValue)}` : change.previousValue, newValue: change.newValue ? `•••• ${last4(change.newValue)}` : change.newValue }
+  : change);
+
+// Submission dates for records saved before submittedAt existed: the admin "enrollment submitted"
+// notification for this doctor is created right after the submit, so its time marks it. Nothing is
+// written back. Notifications expire after 90 days, so older records may have none ("—" in the page).
+const submissionDatesFallback = async (enrollment) => {
+  const id = String(enrollment._id);
+  const first = await AdminNotification.findOne({ type: "doctor_enrollment_submitted", dedupeKey: `doctor_enrollment_submitted:${id}` }).select("createdAt").lean();
+  const escaped = id.replace(/[^a-f0-9]/gi, "");
+  const latest = await AdminNotification.findOne({ type: "doctor_enrollment_submitted", refId: id, dedupeKey: new RegExp(`^doctor_enrollment_submitted:${escaped}`) })
+    .sort({ createdAt: -1 }).select("createdAt").lean();
+  return { submittedAt: first?.createdAt || null, lastSubmittedAt: latest?.createdAt || first?.createdAt || null };
+};
+
+const buildAdminDoctorView = async (rawEnrollment) => {
+  const normalized = normalizeEnrollmentWorkflow(rawEnrollment);
+  const stepStatus = computeStepStatus(rawEnrollment);
+  const accountNumber = rawEnrollment.accountNumber;
+  const view = { ...normalized, stepStatus };
+  delete view.accountNumber;
+  view.hasAccountNumber = Boolean(String(accountNumber ?? "").trim());
+  view.accountNumberLast4 = view.hasAccountNumber ? last4(accountNumber) : "";
+  if (Array.isArray(view.pendingProfileChanges)) view.pendingProfileChanges = view.pendingProfileChanges.map(maskedChange);
+  if (view.profileUpdateSnapshot && typeof view.profileUpdateSnapshot === "object" && "accountNumber" in view.profileUpdateSnapshot) {
+    view.profileUpdateSnapshot = { ...view.profileUpdateSnapshot, accountNumber: `•••• ${last4(view.profileUpdateSnapshot.accountNumber)}` };
+  }
+
+  // Submission dates: the stored ones, else the notification time, else null.
+  let { submittedAt, lastSubmittedAt } = rawEnrollment;
+  let datesFrom = submittedAt ? "record" : "none";
+  if (!submittedAt) {
+    try {
+      const fallback = await submissionDatesFallback(rawEnrollment);
+      if (fallback.submittedAt) { submittedAt = fallback.submittedAt; lastSubmittedAt = lastSubmittedAt || fallback.lastSubmittedAt; datesFrom = "notification"; }
+    } catch (err) { console.warn("submission date fallback failed:", err.message); }
+  }
+  view.submittedAt = submittedAt || null;
+  view.lastSubmittedAt = lastSubmittedAt || submittedAt || null;
+  view.submissionDatesSource = datesFrom;
+
+  // Clinic listing summary for the Step 3 box (listings are keyed by the Doctor account).
+  const accountId = rawEnrollment.doctorId?._id || rawEnrollment.doctorId;
+  let clinicListing = { count: 0, latest: null };
+  if (accountId) {
+    try {
+      const filter = { submittedByDoctorId: accountId };
+      const [count, latest] = await Promise.all([
+        ClinicListing.countDocuments(filter),
+        ClinicListing.findOne(filter).sort({ createdAt: -1 }).select("status createdAt").lean(),
+      ]);
+      clinicListing = { count, latest: latest ? { status: latest.status, createdAt: latest.createdAt } : null };
+    } catch (err) { console.warn("clinic listing summary failed:", err.message); }
+  }
+  view.clinicListing = clinicListing;
+  return view;
 };
 
 const getAdminStats = async (req, res) => {
@@ -261,7 +332,7 @@ const approveDoctor = async (req, res) => {
       await notifyDoctorApproved(enrollment);
     }
 
-    res.status(200).json({ msg: "Doctor approved", enrollment: normalizeEnrollmentWorkflow(enrollment.toObject()) });
+    res.status(200).json({ msg: "Doctor approved", enrollment: await buildAdminDoctorView(enrollment.toObject()) });
     // In-app admin notification for a genuine first approval, after the response: never throws.
     if (!isProfileUpdateRequest && !wasApproved) {
       void notifyAdminDoctorDecision({ enrollment, doctor: enrollment.doctorId, decision: "approved", decidedFrom });
@@ -326,7 +397,7 @@ const rejectDoctor = async (req, res) => {
 
     res.status(200).json({
       msg: isProfileUpdateRequest ? "Profile update rejected. Previous approved profile restored." : "Doctor rejected",
-      enrollment: normalizeEnrollmentWorkflow(enrollment.toObject()),
+      enrollment: await buildAdminDoctorView(enrollment.toObject()),
     });
     // In-app admin notification for a genuine rejection, after the response: never throws.
     if (!isProfileUpdateRequest && !wasRejected) {
@@ -394,7 +465,7 @@ const rejectDoctorDeleteRequest = async (req, res) => {
 
     return res.status(200).json({
       msg: "Doctor delete request rejected.",
-      enrollment: normalizeEnrollmentWorkflow(enrollment.toObject()),
+      enrollment: await buildAdminDoctorView(enrollment.toObject()),
     });
   } catch (error) {
     console.error("rejectDoctorDeleteRequest error:", error);
@@ -1160,6 +1231,8 @@ const updateDoctorByAdmin = async (req, res) => {
       // Availability
       timezone,
     };
+    // A blank account number means "keep the stored one": the page never receives the full number.
+    if (typeof strings.accountNumber === "string" && !strings.accountNumber.trim()) delete strings.accountNumber;
     Object.entries(strings).forEach(([k, v]) => { if (v !== undefined) updates[k] = v; });
 
     // ── Numeric fields ────────────────────────────────────────────────
@@ -1241,7 +1314,7 @@ const updateDoctorByAdmin = async (req, res) => {
 
     return res.status(200).json({
       msg: "Doctor profile updated successfully.",
-      enrollment: normalizeEnrollmentWorkflow(enrollment.toObject()),
+      enrollment: await buildAdminDoctorView(enrollment.toObject()),
     });
   } catch (error) {
     console.error("updateDoctorByAdmin error:", error);
@@ -1261,6 +1334,10 @@ const getDoctorDocumentAccessUrl = async (req, res) => {
 
     const key = keyFromStoredValue(enrollment[field]);
     if (!key) return res.status(404).json({ msg: "Document not uploaded." });
+    if (!isSignableDoctorDocumentKey(key)) {
+      console.warn(`Refused to sign a non-doctor document key: doctor ${enrollment.doctorId}, field ${field}`);
+      return res.status(403).json({ msg: "This document cannot be opened. Ask the doctor to upload it again." });
+    }
 
     const signed = await createS3PresignedGetUrl(key, { expiresIn: DEFAULT_EXPIRY_SECONDS });
     await recordActivity(req, {
@@ -1287,13 +1364,39 @@ const getDoctorDocumentAccessUrl = async (req, res) => {
   }
 };
 
+// Superadmin only (route guard). Returns the full payout account number and logs who asked.
+const getDoctorPayoutAccount = async (req, res) => {
+  try {
+    const enrollment = await Enrollment.findById(req.params.id).select("accountNumber doctorId").lean();
+    if (!enrollment) return res.status(404).json({ msg: "Enrollment not found" });
+    await recordActivity(req, {
+      action: "ADMIN_PAYOUT_ACCOUNT_REVEALED",
+      resource: "Enrollment",
+      resourceId: req.params.id,
+      userId: req.user?.id,
+      userEmail: req.user?.email || "",
+      userRole: req.user?.role || "superadmin",
+      details: { doctorId: String(enrollment.doctorId || "") },
+    });
+    // recordActivity is a deliberate no-op in this project (see utils/activityLogger.js), so also
+    // leave a line in the server log. The account number itself is never logged.
+    console.info(`[audit] payout account revealed: enrollment=${req.params.id} by=${req.user?.id} role=${req.user?.role}`);
+    res.set("Cache-Control", "no-store");
+    return res.json({ accountNumber: enrollment.accountNumber || "" });
+  } catch (error) {
+    if (error.name === "CastError") return res.status(404).json({ msg: "Enrollment not found" });
+    console.error("getDoctorPayoutAccount error:", error);
+    return res.status(500).json({ msg: "Could not load the account number." });
+  }
+};
+
 const getDoctorById = async (req, res) => {
   try {
     const enrollment = await Enrollment.findById(req.params.id)
       .populate("doctorId", "name email doctorId isEnrolled")
       .lean();
     if (!enrollment) return res.status(404).json({ msg: "Enrollment not found" });
-    res.status(200).json(normalizeEnrollmentWorkflow(enrollment));
+    res.status(200).json(await buildAdminDoctorView(enrollment));
   } catch (error) {
     if (error.name === "CastError") return res.status(404).json({ msg: "Enrollment not found" });
     console.error("getDoctorById error:", error);
@@ -1302,9 +1405,11 @@ const getDoctorById = async (req, res) => {
 };
 
 module.exports = {
+  buildAdminDoctorView,
   getAdminStats,
   getAllDoctors,
   getDoctorById,
+  getDoctorPayoutAccount,
   getDoctorDocumentAccessUrl,
   updateDoctorByAdmin,
   approveDoctor,

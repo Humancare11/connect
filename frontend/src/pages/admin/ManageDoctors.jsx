@@ -8,6 +8,9 @@ import DoctorFilters from "../../components/admin/DoctorFilters";
 import "./AdminDashboard.css";
 
 const STEP_LABELS = ["Identity", "Professional", "Availability", "Payout", "Submitted"];
+// Onboarding v2: one bar per named step (stepsDone), "Submitted" is only a status label.
+const STEP_LABELS_V2 = ["Identity", "Medical Licence", "Professional", "Availability", "Payout"];
+const STEP_KEYS_V2 = ["identity", "licence", "professional", "availability", "payout"];
 
 function getCountryName(isoCode) {
   if (!isoCode) return "";
@@ -75,7 +78,11 @@ function getProgress(enrollment) {
   const safeCompleted = Math.max(0, Math.min(5, completedSteps));
   const safeCurrent = Math.max(1, Math.min(5, currentStep));
 
+  const v2 = enrollment?.onboardingVersion === 2;
+
   return {
+    barLabels: v2 ? STEP_LABELS_V2 : STEP_LABELS,
+    barsDone: v2 && !isApproved ? STEP_KEYS_V2.map((key) => enrollment.stepsDone?.[key] === true) : null,
     completedSteps: safeCompleted,
     currentStep: safeCurrent,
     currentStepLabel: enrollment?.currentStepLabel || STEP_LABELS[Math.max(0, Math.min(4, safeCurrent - 1))],
@@ -96,9 +103,9 @@ function ProgressCell({ progress }) {
   return (
     <div style={{ minWidth: 120 }}>
       <div style={{ display: "flex", gap: 3, alignItems: "center", marginBottom: 4 }}>
-        {STEP_LABELS.map((label, idx) => {
+        {progress.barLabels.map((label, idx) => {
           const stepNo = idx + 1;
-          const done = stepNo <= progress.completedSteps;
+          const done = progress.barsDone ? progress.barsDone[idx] : stepNo <= progress.completedSteps;
           const active = stepNo === progress.currentStep && !done;
           return (
             <div
@@ -412,7 +419,10 @@ export default function ManageDoctors() {
                     requestType === "profile_update" && (row.profileUpdateRequestStatus || "pending") === "pending";
                   const canApprove =
                     hasPendingProfileUpdate ||
-                    (row.approvalStatus !== "approved" && (progress.completedSteps >= 4 || row.approvalStatus === "rejected"));
+                    (row.approvalStatus !== "approved" &&
+                      (progress.completedSteps >= 4 || row.approvalStatus === "rejected" ||
+                        // v2 can be submitted with only the two mandatory steps done.
+                        (row.onboardingVersion === 2 && row.formCompleted)));
 
                   return (
                     <tr key={row._id}>

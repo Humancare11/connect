@@ -27,6 +27,14 @@ const SECRET_BIO = "private bio text about my illness 98765";
 let seq = 0;
 let mongod, server, base;
 
+// The mandatory fields every not-yet-approved doctor needs before a final submit.
+const MANDATORY = {
+  profilePhoto: "doctors/jane/photo.png", firstName: "Jane", phoneNumber: "9876543210", countryCode: "+91", gender: "Female",
+  dob: "1985-04-02", country: "US", state: "NY", zip: "10001", languagesKnown: ["English"], referralSource: "google",
+  registrationCountry: "US", medicalCouncilName: "State Medical Board", medicalRegistrationNumber: "MB-123",
+  medicalLicenseFile: "doctors/jane/reg.pdf",
+};
+
 async function call(method, path, { body, token } = {}) {
   const res = await fetch(`${base}${path}`, {
     method,
@@ -181,6 +189,7 @@ describe("admin notification for doctor profile updates (real routes, in-memory 
     const otp = [...mails].reverse().find((m) => m.to === email)?.code;
     const res = await call("POST", "/api/doctor/register", { body: { name: "New Doc", email, password: PASSWORD, confirmPassword: PASSWORD, otp } });
     await settle();
+    await Enrollment.updateOne({ doctorId: res.body.doctor.id }, MANDATORY);
     const first = await edit(res.body.accessToken, res.body.doctor.id);
     assert.equal(first.status, 201);
     await settle();

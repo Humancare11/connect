@@ -4,23 +4,14 @@ import api, { normalizeFileUrl } from "../../api";
 import { uploadFileDirectToS3 } from "../../utils/directUpload";
 
 import { Country, State } from "country-state-city";
+import { stateCode } from "../doctors/enrollment/fieldRules";
+import AdminDoctorProfileView from "./AdminDoctorProfileView";
+import { getStateName } from "./doctorProfileViewHelpers";
 import { useConfirm } from "../../components/ui/ConfirmDialog";
+import { useAdmin } from "../../context/AdminContext";
 import PhoneInputField, {
   COUNTRIES as PHONE_COUNTRIES,
 } from "../../components/PhoneInputField";
-
-// Helper functions to convert ISO codes to display names
-const getCountryName = (isoCode) => {
-  if (!isoCode) return "";
-  const country = Country.getCountryByCode(isoCode);
-  return country?.name || isoCode;
-};
-
-const getStateName = (stateIsoCode, countryIsoCode) => {
-  if (!stateIsoCode || !countryIsoCode) return "";
-  const state = State.getStateByCodeAndCountry(stateIsoCode, countryIsoCode);
-  return state?.name || stateIsoCode;
-};
 
 const splitPhoneValue = (fullValue, countryMeta) => {
   const digits = String(fullValue || "").replace(/\D/g, "");
@@ -52,7 +43,8 @@ const DAYS = [
   "Saturday",
   "Sunday",
 ];
-const GENDERS = ["Male", "Female", "Others"];
+// Same options as the enrollment wizard. A legacy stored value ("Others", "Non-binary") is added to the select when present.
+const GENDERS = ["Female", "Male", "Other", "Prefer not to say"];
 const QUALIFICATIONS = ["MD", "DO", "NP", "PA", "Other"];
 const CONSULTATION_MODES = ["Video Call", "In-Person", "Both", "Phone Call"];
 const CURRENCIES = [
@@ -278,26 +270,6 @@ const TIMEZONES = [
   "Pacific/Guam (ChST)",
 ];
 
-// ─── Status metadata ──────────────────────────────────────────────────────────
-const STATUS_META = {
-  pending: { label: "Pending", bg: "#fef3c7", color: "#92400e" },
-  approved: { label: "Approved", bg: "#dcfce7", color: "#166534" },
-  rejected: { label: "Rejected", bg: "#fee2e2", color: "#991b1b" },
-};
-const REQUEST_META = {
-  none: { label: "No Active Request", bg: "#f8fafc", color: "#64748b" },
-  new_enrollment: { label: "New Enrollment", bg: "#eff6ff", color: "#1d4ed8" },
-  profile_update: {
-    label: "Profile Update Request",
-    bg: "#fef3c7",
-    color: "#92400e",
-  },
-  profile_delete: {
-    label: "Profile Delete Request",
-    bg: "#fee2e2",
-    color: "#991b1b",
-  },
-};
 const STEP_LABELS = [
   "Identity",
   "Professional",
@@ -344,27 +316,6 @@ function getRequestType(e) {
   if (e.pendingRequestType === "profile_update") return "profile_update";
   if (e.pendingRequestType === "new_enrollment") return "new_enrollment";
   return "none";
-}
-
-function formatDateTime(value) {
-  if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleString(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
-}
-
-// Treat updatedAt as a real edit only if it trails createdAt by more than a
-// few seconds — the initial create + first onboarding save can land within
-// the same request cycle and shouldn't read as a "last updated" event.
-function wasUpdatedAfterCreation(createdAt, updatedAt) {
-  if (!createdAt || !updatedAt) return false;
-  const created = new Date(createdAt).getTime();
-  const updated = new Date(updatedAt).getTime();
-  if (Number.isNaN(created) || Number.isNaN(updated)) return false;
-  return updated - created > 5000;
 }
 
 // ─── Shared display sub-components ───────────────────────────────────────────
@@ -493,16 +444,6 @@ function Field({ label, value, full }) {
   );
 }
 
-const REFERRAL_LABELS = {
-  indeed: "Indeed",
-  facebook: "Facebook",
-  instagram: "Instagram",
-  linkedin: "LinkedIn",
-  ai: "AI (ChatGPT, Claude, etc.)",
-  google: "Google",
-  others: "Others",
-};
-
 const IMAGE_EXTS = new Set(["jpg", "jpeg", "png", "gif", "webp", "svg", "bmp"]);
 const DOCUMENT_FIELDS = new Set([
   "profilePhoto",
@@ -519,7 +460,12 @@ function formatChangeValue(value) {
   return String(value);
 }
 
-function ProfileChangeSummary({ changes = [], requestedAt }) {
+function ProfileChangeSummary({ changes = [], requestedAt, country }) {
+  // A state change is shown by name, under the new country when that changed too.
+  const countries = changes.find((c) => c.field === "country");
+  const shown = (change, key) => formatChangeValue(change.field === "state"
+    ? getStateName(change[key], countries?.[key] || country)
+    : change[key]);
   if (!Array.isArray(changes) || changes.length === 0) return null;
   const AVAIL_FIELDS = new Set(["availability", "timezone"]);
   const docChanges = changes.filter((c) => DOCUMENT_FIELDS.has(c.field));
@@ -599,7 +545,7 @@ function ProfileChangeSummary({ changes = [], requestedAt }) {
                     wordBreak: "break-word",
                   }}
                 >
-                  {formatChangeValue(change.previousValue)}
+                  {shown(change, "previousValue")}
                 </div>
               </div>
               <div style={{ padding: "12px 14px", background: "#f0fdf4" }}>
@@ -623,7 +569,7 @@ function ProfileChangeSummary({ changes = [], requestedAt }) {
                     wordBreak: "break-word",
                   }}
                 >
-                  {formatChangeValue(change.newValue)}
+                  {shown(change, "newValue")}
                 </div>
               </div>
             </div>
@@ -850,143 +796,6 @@ function SignedImage({ enrollmentId, field, alt, style, fallback }) {
   );
 }
 
-function DocItem({ label, filename, enrollmentId, field }) {
-  const fileType = filename ? getFileType(filename) : "other";
-  const isImage = fileType === "image";
-  const isPdf = fileType === "pdf";
-  const displayName = filename ? displayFileName(filename) : "";
-  const icon = filename ? (isImage ? "IMG" : isPdf ? "PDF" : "DOC") : "-";
-
-  return (
-    <div
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        gap: 12,
-        padding: "16px 18px",
-        background: filename ? "#f0fdf4" : "#fafafa",
-        border: `1.5px solid ${filename ? "#86efac" : "#e2e8f0"}`,
-        borderRadius: 12,
-      }}
-    >
-      <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
-        <span
-          style={{
-            fontSize: 13,
-            lineHeight: 1,
-            flexShrink: 0,
-            marginTop: 2,
-            fontWeight: 800,
-            color: "#2563eb",
-          }}
-        >
-          {icon}
-        </span>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div
-            style={{
-              fontSize: 11,
-              fontWeight: 700,
-              color: "#64748b",
-              textTransform: "uppercase",
-              letterSpacing: "0.05em",
-              marginBottom: 4,
-            }}
-          >
-            {label}
-          </div>
-          <div
-            style={{
-              fontSize: 13,
-              color: filename ? "#1e293b" : "#94a3b8",
-              fontStyle: filename ? "normal" : "italic",
-              wordBreak: "break-all",
-              lineHeight: 1.5,
-            }}
-          >
-            {filename ? displayName : "Not uploaded"}
-          </div>
-        </div>
-        {filename && (
-          <span
-            style={{
-              fontSize: 11,
-              background: "#dcfce7",
-              color: "#166534",
-              padding: "3px 10px",
-              borderRadius: 50,
-              fontWeight: 700,
-              flexShrink: 0,
-            }}
-          >
-            Submitted
-          </span>
-        )}
-      </div>
-
-      {filename ? (
-        <SignedDocumentButton
-          enrollmentId={enrollmentId}
-          field={field}
-          label={
-            isImage ? "Open Full Image" : isPdf ? "Open PDF" : "View Document"
-          }
-        />
-      ) : (
-        <div
-          style={{
-            fontSize: 12,
-            color: "#94a3b8",
-            padding: "6px 0",
-            textAlign: "center",
-            fontStyle: "italic",
-          }}
-        >
-          no document provided
-        </div>
-      )}
-    </div>
-  );
-}
-function ProgressBar({ progress }) {
-  const color =
-    progress.status === "approved"
-      ? "#16a34a"
-      : progress.status === "rejected"
-        ? "#ef4444"
-        : "#2563eb";
-  return (
-    <div>
-      <div style={{ display: "flex", gap: 4, marginBottom: 6 }}>
-        {STEP_LABELS.map((label, idx) => {
-          const done = idx + 1 <= progress.completedSteps;
-          const active = idx + 1 === progress.currentStep && !done;
-          return (
-            <div
-              key={label}
-              title={`Step ${idx + 1}: ${label}`}
-              style={{
-                flex: 1,
-                height: 7,
-                borderRadius: 4,
-                background: done ? color : active ? "#fbbf24" : "#e2e8f0",
-                transition: "all 0.3s",
-              }}
-            />
-          );
-        })}
-      </div>
-      <div style={{ display: "flex", justifyContent: "space-between" }}>
-        <span style={{ fontSize: 11, fontWeight: 700, color: "#64748b" }}>
-          {progress.completedSteps}/5 STEPS COMPLETED
-        </span>
-        <span style={{ fontSize: 11, color: "#94a3b8" }}>
-          Current: {progress.currentStepLabel}
-        </span>
-      </div>
-    </div>
-  );
-}
 
 // ─── AdminPhotoUpload ─────────────────────────────────────────────────────────
 function AdminPhotoUpload({ currentUrl, onChange, enrollmentId }) {
@@ -1685,7 +1494,7 @@ function AdminEditForm({ enrollment, onSaved, onCancel, showToast }) {
         : [],
     bankName: e.bankName || "",
     // accountHolderName: e.accountHolderName || "",
-    accountNumber: e.accountNumber || "",
+    accountNumber: "", // never pre-filled: the page only knows the last four digits
     ifscCode: e.ifscCode || "",
     paypalId: e.paypalId || "",
     // payoutEmail: e.payoutEmail || "",
@@ -1738,10 +1547,19 @@ function AdminEditForm({ enrollment, onSaved, onCancel, showToast }) {
       );
   });
 
+  // The week below is only a blank starting point when the doctor has no schedule. It is saved
+  // only if the doctor already had one or the admin changes it, never as a made-up all-off week.
+  const hadAvailability =
+    !!e.availability && typeof e.availability === "object" && Object.keys(e.availability).length > 0;
+  const [availTouched, setAvailTouched] = useState(false);
+  const setAvailEdited = (updater) => {
+    setAvailTouched(true);
+    setAvail(updater);
+  };
   const toggleDay = (day) =>
-    setAvail((p) => ({ ...p, [day]: { ...p[day], enabled: !p[day].enabled } }));
+    setAvailEdited((p) => ({ ...p, [day]: { ...p[day], enabled: !p[day].enabled } }));
   const addBlock = (day) =>
-    setAvail((p) => ({
+    setAvailEdited((p) => ({
       ...p,
       [day]: {
         ...p[day],
@@ -1749,7 +1567,7 @@ function AdminEditForm({ enrollment, onSaved, onCancel, showToast }) {
       },
     }));
   const removeBlock = (day, i) =>
-    setAvail((p) => {
+    setAvailEdited((p) => {
       const blocks = p[day].blocks.filter((_, j) => j !== i);
       return {
         ...p,
@@ -1760,7 +1578,7 @@ function AdminEditForm({ enrollment, onSaved, onCancel, showToast }) {
       };
     });
   const updateBlock = (day, i, field, val) =>
-    setAvail((p) => {
+    setAvailEdited((p) => {
       const blocks = [...p[day].blocks];
       blocks[i] = { ...blocks[i], [field]: val };
       return { ...p, [day]: { ...p[day], blocks } };
@@ -1799,9 +1617,12 @@ function AdminEditForm({ enrollment, onSaved, onCancel, showToast }) {
             : [],
         ...urls,
         timezone,
-        availability: avail,
+        ...(hadAvailability || availTouched ? { availability: avail } : {}),
       };
       delete payload.customSpecialty;
+      // A blank account number means "keep the stored one": it is never sent.
+      if (!String(payload.accountNumber || "").trim()) delete payload.accountNumber;
+      else payload.accountNumber = String(payload.accountNumber).trim();
       const res = await api.put(`/api/admin/doctors/${e._id}`, payload);
       onSaved(res.data.enrollment);
       showToast("Doctor profile updated successfully.");
@@ -1953,7 +1774,7 @@ function AdminEditForm({ enrollment, onSaved, onCancel, showToast }) {
           <FG label="Gender">
             <select style={SEL} value={d.gender} onChange={f("gender")}>
               <option value="">Select…</option>
-              {GENDERS.map((g) => (
+              {(d.gender && !GENDERS.includes(d.gender) ? [...GENDERS, d.gender] : GENDERS).map((g) => (
                 <option key={g} value={g}>
                   {g}
                 </option>
@@ -2071,7 +1892,7 @@ function AdminEditForm({ enrollment, onSaved, onCancel, showToast }) {
                 ? State.getStatesOfCountry(d.country)
                 : [];
               return states.length > 0 ? (
-                <select style={SEL} value={d.state} onChange={f("state")}>
+                <select style={SEL} value={stateCode(d.country, d.state)} onChange={f("state")}>
                   <option value="">
                     {d.country ? "Select state…" : "Select country first"}
                   </option>
@@ -2183,18 +2004,19 @@ function AdminEditForm({ enrollment, onSaved, onCancel, showToast }) {
             />
           </FG>
           <FG label="Qualification">
-            <select
-              style={SEL}
+            <input
+              style={INP}
+              list="adp-qualification-options"
               value={d.qualification}
               onChange={f("qualification")}
-            >
-              <option value="">Select…</option>
+              maxLength={100}
+              placeholder="e.g. MBBS, MD"
+            />
+            <datalist id="adp-qualification-options">
               {QUALIFICATIONS.map((q) => (
-                <option key={q} value={q}>
-                  {q}
-                </option>
+                <option key={q} value={q} />
               ))}
-            </select>
+            </datalist>
           </FG>
           <FG label="Years of Experience">
             <input
@@ -2701,7 +2523,8 @@ function AdminEditForm({ enrollment, onSaved, onCancel, showToast }) {
               style={INP}
               value={d.accountNumber}
               onChange={f("accountNumber")}
-              placeholder="Account number"
+              placeholder={e.hasAccountNumber ? `Leave blank to keep •••• ${e.accountNumberLast4 || ""}` : "Account number"}
+              autoComplete="off"
             />
           </FG>
           <FG label="SWIFT / IFSC / BIC Code">
@@ -2815,13 +2638,13 @@ function AdminEditForm({ enrollment, onSaved, onCancel, showToast }) {
 // ═══════════════════════════════════════════════════════════════════════════════
 export default function AdminDoctorProfile() {
   const confirm = useConfirm();
+  const isSuperAdmin = useAdmin()?.admin?.role === "superadmin";
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [enrollment, setEnrollment] = useState(
-    location.state?.enrollment || null,
-  );
+  // Always loaded from the server: the list's copy of the record is never kept.
+  const [enrollment, setEnrollment] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [toast, setToast] = useState(null);
@@ -2852,11 +2675,22 @@ export default function AdminDoctorProfile() {
       .finally(() => setLoading(false));
   }, [id]);
 
+  // A decision or save returns the whole updated record; keep the populated doctor account when it is not repeated.
+  const applyUpdated = (updated) => {
+    if (!updated) return;
+    setEnrollment((prev) => ({
+      ...updated,
+      doctorId: updated.doctorId && typeof updated.doctorId === "object" ? updated.doctorId : prev?.doctorId,
+    }));
+  };
+
   const refresh = useCallback(async () => {
     try {
       const res = await api.get(`/api/admin/doctors/${id}`);
       setEnrollment(res.data);
-    } catch { }
+    } catch {
+      // Refresh is best effort: the page keeps the data it already shows.
+    }
   }, [id]);
 
   const handleApprove = async () => {
@@ -2867,7 +2701,7 @@ export default function AdminDoctorProfile() {
         `/api/admin/doctors/${enrollment._id}/approve`,
         {},
       );
-      setEnrollment(res.data?.enrollment || enrollment);
+      applyUpdated(res.data?.enrollment);
       showToast("Doctor approved successfully.");
     } catch (err) {
       showToast(err?.response?.data?.msg || "Approve failed.", false);
@@ -2883,7 +2717,7 @@ export default function AdminDoctorProfile() {
         `/api/admin/doctors/${enrollment._id}/reject`,
         {},
       );
-      setEnrollment(res.data?.enrollment || enrollment);
+      applyUpdated(res.data?.enrollment);
       showToast("Doctor rejected.");
     } catch (err) {
       showToast(err?.response?.data?.msg || "Reject failed.", false);
@@ -2919,7 +2753,7 @@ export default function AdminDoctorProfile() {
         `/api/admin/doctors/${enrollment._id}/delete/reject`,
         {},
       );
-      setEnrollment(res.data?.enrollment || enrollment);
+      applyUpdated(res.data?.enrollment);
       showToast("Delete request rejected.");
     } catch (err) {
       showToast(err?.response?.data?.msg || "Delete rejection failed.", false);
@@ -2966,1107 +2800,125 @@ export default function AdminDoctorProfile() {
   const e = enrollment;
   const progress = getProgress(e);
   const requestType = getRequestType(e);
-  const statusMeta = STATUS_META[progress.status] || STATUS_META.pending;
-  const requestMeta = REQUEST_META[requestType] || REQUEST_META.none;
   const fullName =
     `Dr. ${e.firstName || ""} ${e.surname || ""}`.trim() ||
     e.doctorId?.name ||
     "Unknown Doctor";
   const initials =
-    `${(e.firstName || e.doctorId?.name || "D")[0]}${(e.surname || " ")[0]}`.toUpperCase();
-  const phone = [e.countryCode, e.phoneNumber].filter(Boolean).join(" ");
-  const location_ = [
-    e.city,
-    getStateName(e.state, e.country),
-    getCountryName(e.country),
-  ]
-    .filter(Boolean)
-    .join(", ");
-  // Older enrollments predate the createdAt field (backfilled separately),
-  // so "Last updated" must stand on its own until that migration runs.
-  const createdLabel = e.createdAt
-    ? `Created ${formatDateTime(e.createdAt)}`
-    : "";
-  const showUpdated =
-    e.updatedAt &&
-    (!e.createdAt || wasUpdatedAfterCreation(e.createdAt, e.updatedAt));
-  const updatedLabel = showUpdated
-    ? `${createdLabel ? "Last updated" : "Updated"} ${formatDateTime(e.updatedAt)}`
-    : "";
-  const timestampLabel = [createdLabel, updatedLabel]
-    .filter(Boolean)
-    .join(" · ");
-  const langs = Array.isArray(e.languagesKnown)
-    ? e.languagesKnown.join(", ")
-    : e.languagesKnown || "";
-  const referralOtherText = String(e.referralSourceOther || "").trim();
-  const referralLabel = !e.referralSource
-    ? ""
-    : e.referralSource === "others" && referralOtherText
-      ? `Others – ${referralOtherText}`
-      : REFERRAL_LABELS[e.referralSource] || String(e.referralSource);
+    `${(e.firstName || e.doctorId?.name || "D")[0]}${(e.surname || " ")[0]}`.trim().toUpperCase();
   const hasPendingProfileUpdate =
     requestType === "profile_update" &&
     (e.profileUpdateRequestStatus || "pending") === "pending";
-  // const canApprove =
-  //   hasPendingProfileUpdate ||
-  //   (e.approvalStatus !== "approved" &&
-  //     (progress.completedSteps >= 4 || e.approvalStatus === "rejected"));
   const canApprove =
     hasPendingProfileUpdate ||
-    (e.approvalStatus !== "approved" && progress.completedSteps >= 5);
+    (e.approvalStatus !== "approved" &&
+      // v2 can be submitted with only the two mandatory steps done.
+      (progress.completedSteps >= 5 || (e.onboardingVersion === 2 && e.formCompleted)));
 
-  return (
-    <div className="adp-dp" style={{ maxWidth: 980, margin: "0 auto", paddingBottom: 40 }}>
-      <style>
-        {`
-          @keyframes pulse {
-            0%, 100% { opacity: 1; }
-            50% { opacity: 0.4; }
-          }
-          .adp-dp-sec-head { padding: 14px 22px; }
-          .adp-dp-sec-head--btn { width: 100%; border: 0; font: inherit; text-align: left; cursor: pointer; }
-          .adp-dp-sec-body { padding: 18px 22px; container-type: inline-size; }
-          .adp-dp-fields { display: grid; gap: 16px 24px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
-          .adp-dp-docs { display: grid; gap: 14px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
-          .adp-dp-days { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 120px), 1fr)); }
-          @container (max-width: 799px) {
-            .adp-dp-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-            .adp-dp-docs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-          }
-          @container (max-width: 519px) {
-            .adp-dp-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; }
-          }
-          @container (max-width: 419px) {
-            .adp-dp-docs { grid-template-columns: minmax(0, 1fr); }
-          }
-          @container (max-width: 279px) {
-            .adp-dp-fields { grid-template-columns: minmax(0, 1fr); }
-          }
-          .adp-dp-badges { display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
-          .adp-dp-bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; padding: 18px 22px; }
-          .adp-dp-bar-actions { display: flex; gap: 10px; flex-wrap: wrap; }
-          .adp-dp-bar-btn { padding: 9px 20px; }
-          @media (max-width: 560px) {
-            .adp-dp-badges { width: 100%; align-items: center; }
-            .adp-dp-bar { padding: 12px; }
-            .adp-dp-bar-btn { padding: 9px 12px; }
-            .adp-dp-bar-actions { gap: 8px; }
-          }
-          .adp-dp-split { grid-template-columns: minmax(0, 1fr) auto; }
-          .adp-dp-diff { display: grid; grid-template-columns: 1fr 1fr; }
-          .adp-dp-diff-before { border-right: 1px solid #f1f5f9; }
-          .adp-dp-diff > div { min-width: 0; padding: 12px 14px; }
-          .adp-dp input:focus-visible,
-          .adp-dp select:focus-visible,
-          .adp-dp textarea:focus-visible {
-            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.35);
-            border-color: #2563eb;
-          }
-          @media (max-width: 700px) {
-            .adp-dp-split { grid-template-columns: minmax(0, 1fr); }
-          }
-          @media (max-width: 520px) {
-            .adp-dp-diff { grid-template-columns: minmax(0, 1fr); }
-            .adp-dp-diff-before { border-right: 0; border-bottom: 1px solid #f1f5f9; }
-          }
-          @media (max-width: 480px) {
-            .adp-dp-sec-head { padding: 12px 14px; }
-            .adp-dp-sec-body { padding: 14px; }
-          }
-          @media (max-width: 768px) {
-            .adp-dp-nav button,
-            .adp-dp-split button { min-height: 40px; }
-          }
-        `}
-      </style>
-      {/* Toast */}
-      {toast && (
-        <div
-          className={`adp-toast ${toast.ok ? "adp-toast--ok" : "adp-toast--err"}`}
-        >
-          <span>{toast.ok ? "✓" : "!"}</span> {toast.msg}
-        </div>
-      )}
-
-      {/* ── Top nav ── */}
-      <div
-        className="adp-dp-nav"
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 14,
-          marginBottom: 24,
-          minWidth: 0,
-        }}
-      >
-        <button
-          onClick={() => navigate(backPath)}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 6,
-            padding: "8px 16px",
-            borderRadius: 8,
-            border: "1.5px solid #e2e8f0",
-            background: "#fff",
-            color: "#334155",
-            fontWeight: 600,
-            fontSize: 13,
-            cursor: "pointer",
-          }}
-        >
-          ← Back
-        </button>
-        <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: 12, color: "#94a3b8", fontWeight: 600 }}>
-            DOCTOR PROFILE{" "}
-            {editMode && <span style={{ color: "#2563eb" }}>· EDIT MODE</span>}
+  /* ── Edit mode ── */
+  if (editMode) {
+    return (
+      <div className="adpv">
+        {toast && (
+          <div className={`adp-toast ${toast.ok ? "adp-toast--ok" : "adp-toast--err"}`}>
+            <span>{toast.ok ? "✓" : "!"}</span> {toast.msg}
           </div>
-          <h1
-            style={{
-              margin: 0,
-              fontSize: 20,
-              fontWeight: 800,
-              color: "#0f172a",
-              overflowWrap: "anywhere",
-            }}
-          >
-            {fullName}
-          </h1>
-        </div>
-      </div>
-
-      {/* ── Hero card ── */}
-      <div
-        style={{
-          background: "linear-gradient(135deg,#1e3a5f 0%,#1d4ed8 100%)",
-          borderRadius: 16,
-          padding: "24px 28px",
-          marginBottom: 24,
-          display: "flex",
-          alignItems: "flex-start",
-          gap: 20,
-          flexWrap: "wrap",
-        }}
-      >
-        <div
-          style={{
-            width: 72,
-            height: 72,
-            borderRadius: "50%",
-            overflow: "hidden",
-            border: "2.5px solid rgba(255,255,255,0.5)",
-            flexShrink: 0,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            background: "rgba(255,255,255,0.18)",
-          }}
-        >
-          {e.profilePhoto ? (
-            <SignedImage
-              enrollmentId={e._id}
-              field="profilePhoto"
-              alt={fullName}
-              style={{ width: "100%", height: "100%", objectFit: "cover" }}
-              fallback={
-                <span style={{ fontSize: 26, fontWeight: 800, color: "#fff" }}>
-                  {initials}
-                </span>
-              }
-            />
-          ) : (
-            <span style={{ fontSize: 26, fontWeight: 800, color: "#fff" }}>
-              {initials}
-            </span>
-          )}
-        </div>
-        <div style={{ flex: 1, minWidth: "min(200px, 100%)", overflowWrap: "anywhere" }}>
-          <div
-            style={{
-              fontSize: 22,
-              fontWeight: 800,
-              color: "#fff",
-              marginBottom: 4,
-            }}
-          >
-            {fullName}
-          </div>
-          {(e.qualification || e.specialization) && (
-            <div
-              style={{
-                fontSize: 14,
-                color: "rgba(255,255,255,0.85)",
-                marginBottom: 4,
-              }}
-            >
-              {[e.qualification, e.specialization].filter(Boolean).join(" · ")}
-            </div>
-          )}
-          {e.experience && (
-            <div
-              style={{
-                fontSize: 13,
-                color: "rgba(255,255,255,0.75)",
-                marginBottom: 2,
-              }}
-            >
-              🏅 {e.experience} years experience
-            </div>
-          )}
-          {location_ && (
-            <div style={{ fontSize: 13, color: "rgba(255,255,255,0.7)" }}>
-              📍 {location_}
-            </div>
-          )}
-          {timestampLabel && (
-            <div
-              style={{
-                fontSize: 12,
-                color: "rgba(255,255,255,0.6)",
-                marginTop: 6,
-              }}
-            >
-              🕒 {timestampLabel}
-            </div>
-          )}
-        </div>
-        <div className="adp-dp-badges">
-          <span
-            style={{
-              background: statusMeta.bg,
-              color: statusMeta.color,
-              padding: "5px 14px",
-              borderRadius: 50,
-              fontSize: 12,
-              fontWeight: 700,
-            }}
-          >
-            {statusMeta.label}
-          </span>
-          <span
-            style={{
-              background: requestMeta.bg,
-              color: requestMeta.color,
-              padding: "5px 14px",
-              borderRadius: 50,
-              fontSize: 12,
-              fontWeight: 700,
-            }}
-          >
-            {requestMeta.label}
-          </span>
-          {e.doctorId?.doctorId && (
-            <span
-              style={{
-                background: "rgba(255,255,255,0.15)",
-                color: "#fff",
-                padding: "5px 14px",
-                borderRadius: 50,
-                fontSize: 12,
-                fontWeight: 700,
-                border: "1px solid rgba(255,255,255,0.3)",
-              }}
-            >
-              ID: {e.doctorId.doctorId}
-            </span>
-          )}
-          <span
-            style={{
-              background: e.isOnline ? "#10b981" : "#6b7280",
-              color: "#fff",
-              padding: "5px 14px",
-              borderRadius: 50,
-              fontSize: 12,
-              fontWeight: 700,
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-            }}
-          >
-            <span
-              style={{
-                display: "inline-block",
-                width: 8,
-                height: 8,
-                borderRadius: "50%",
-                background: "#fff",
-                animation: e.isOnline ? "pulse 2s infinite" : "none",
-              }}
-            />
-            {e.isOnline ? "Online" : "Offline"}
-          </span>
-        </div>
-      </div>
-
-      {/* ── Progress & Actions ── */}
-      <div
-        className="adp-dp-split"
-        style={{
-          display: "grid",
-          gap: 20,
-          marginBottom: 24,
-          alignItems: "start",
-        }}
-      >
-        <div
-          style={{
-            background: "#fff",
-            border: "1px solid #e2e8f0",
-            borderRadius: 14,
-            padding: "18px 22px",
-          }}
-        >
-          <div
-            style={{
-              fontSize: 12,
-              fontWeight: 700,
-              color: "#64748b",
-              marginBottom: 10,
-            }}
-          >
-            ENROLLMENT PROGRESS
-          </div>
-          <ProgressBar progress={progress} />
-        </div>
-        <div
-          style={{
-            background: "#fff",
-            border: "1px solid #e2e8f0",
-            borderRadius: 14,
-            padding: "18px 22px",
-            display: "flex",
-            flexDirection: "column",
-            gap: 10,
-            minWidth: "min(190px, 100%)",
-          }}
-        >
-          <div
-            style={{
-              fontSize: 12,
-              fontWeight: 700,
-              color: "#64748b",
-              marginBottom: 4,
-            }}
-          >
-            ADMIN ACTIONS
-          </div>
-
-          {editMode ? (
-            /* In edit mode — show save/cancel shortcuts */
-            <>
-              <button
-                onClick={() => {
-                  setEditMode(false);
-                  refresh();
-                }}
-                style={{
-                  padding: "9px 16px",
-                  borderRadius: 8,
-                  border: "1.5px solid #e2e8f0",
-                  background: "#fff",
-                  color: "#334155",
-                  fontWeight: 600,
-                  fontSize: 13,
-                  cursor: "pointer",
-                  width: "100%",
-                  textAlign: "center",
-                }}
-              >
-                ✕ Cancel Edit
-              </button>
-            </>
-          ) : (
-            /* Normal mode */
-            <>
-              <button
-                onClick={() => setEditMode(true)}
-                style={{
-                  padding: "9px 16px",
-                  borderRadius: 8,
-                  border: "1.5px solid #2563eb",
-                  background: "#eff6ff",
-                  color: "#1d4ed8",
-                  fontWeight: 700,
-                  fontSize: 13,
-                  cursor: "pointer",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: 7,
-                  width: "100%",
-                }}
-              >
-                ✏️ Edit Profile
-              </button>
-
-              {requestType === "profile_delete" ? (
-                <>
-                  <button
-                    className="adp-btn adp-btn--approve"
-                    style={{ width: "100%", justifyContent: "center" }}
-                    onClick={handleApproveDelete}
-                    disabled={busy}
-                  >
-                    {busy ? "Processing…" : "Approve Delete"}
-                  </button>
-                  <button
-                    className="adp-btn adp-btn--reject"
-                    style={{ width: "100%", justifyContent: "center" }}
-                    onClick={handleRejectDelete}
-                    disabled={busy}
-                  >
-                    {busy ? "Processing…" : "Reject Delete"}
-                  </button>
-                </>
-              ) : (
-                <>
-                  {canApprove && (
-                    <button
-                      className="adp-btn adp-btn--approve"
-                      style={{ width: "100%", justifyContent: "center" }}
-                      onClick={handleApprove}
-                      disabled={busy}
-                    >
-                      {busy ? "Processing…" : "✓ Approve"}
-                    </button>
-                  )}
-                  {e.approvalStatus !== "rejected" && (
-                    <button
-                      className="adp-btn adp-btn--reject"
-                      style={{ width: "100%", justifyContent: "center" }}
-                      onClick={handleReject}
-                      disabled={busy}
-                    >
-                      {busy ? "Processing…" : "✕ Reject"}
-                    </button>
-                  )}
-                  {!canApprove && e.approvalStatus === "approved" && (
-                    <span
-                      style={{
-                        fontSize: 13,
-                        color: "#16a34a",
-                        fontWeight: 600,
-                        textAlign: "center",
-                      }}
-                    >
-                      ✓ Approved
-                    </span>
-                  )}
-                </>
-              )}
-            </>
-          )}
-
+        )}
+        <div className="adpv-editbar" role="status">
+          <span>Editing {fullName}</span>
           <button
-            onClick={refresh}
-            style={{
-              padding: "7px 14px",
-              borderRadius: 8,
-              border: "1.5px solid #e2e8f0",
-              background: "#f8fafc",
-              color: "#64748b",
-              fontWeight: 600,
-              fontSize: 12,
-              cursor: "pointer",
+            type="button"
+            className="adpv-btn"
+            onClick={() => {
+              setEditMode(false);
+              refresh();
             }}
           >
-            ↻ Refresh
+            ✕ Cancel Edit
           </button>
         </div>
-      </div>
-
-      {/* ════════════════════════════════════
-          EDIT MODE — inline form
-      ════════════════════════════════════ */}
-      {editMode ? (
         <AdminEditForm
           enrollment={enrollment}
           onSaved={(updated) => {
-            setEnrollment(updated);
+            applyUpdated(updated);
             setEditMode(false);
           }}
           onCancel={() => setEditMode(false)}
           showToast={showToast}
         />
-      ) : (
-        /* ════════════════════════════════════
-           VIEW MODE — read-only sections
-        ════════════════════════════════════ */
-        <>
-          {requestType === "profile_update" && (
-            <ProfileChangeSummary
-              changes={e.pendingProfileChanges}
-              requestedAt={e.profileUpdateRequestedAt}
-            />
-          )}
+      </div>
+    );
+  }
 
-          {/* ── Personal & Contact ── */}
-          <Section icon="👤" title="Personal & Contact Details">
-            {e.profilePhoto ? (
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 16,
-                  padding: "14px 18px",
-                  background: "#f0fdf4",
-                  border: "1px solid #86efac",
-                  borderRadius: 10,
-                  marginBottom: 18,
-                }}
-              >
-                <SignedImage
-                  enrollmentId={e._id}
-                  field="profilePhoto"
-                  alt={fullName}
-                  style={{
-                    width: 72,
-                    height: 72,
-                    borderRadius: "50%",
-                    objectFit: "cover",
-                    border: "2.5px solid #16a34a",
-                    flexShrink: 0,
-                  }}
-                />
-                <div>
-                  <div
-                    style={{ fontSize: 13, fontWeight: 700, color: "#166534" }}
-                  >
-                    ✅ Profile Photo Uploaded
-                  </div>
-                  <SignedDocumentButton
-                    enrollmentId={e._id}
-                    field="profilePhoto"
-                    label="View full size"
-                    style={{
-                      padding: 0,
-                      border: "none",
-                      background: "transparent",
-                      color: "#2563eb",
-                      fontSize: 12,
-                      fontWeight: 700,
-                      cursor: "pointer",
-                      fontFamily: "inherit",
-                    }}
-                  />
-                </div>
-              </div>
-            ) : (
-              <div
-                style={{
-                  padding: "12px 16px",
-                  background: "#fafafa",
-                  border: "1px dashed #e2e8f0",
-                  borderRadius: 10,
-                  marginBottom: 18,
-                  fontSize: 13,
-                  color: "#94a3b8",
-                  fontStyle: "italic",
-                }}
-              >
-                📷 No profile photo uploaded.
-              </div>
-            )}
-            <div
-              className="adp-dp-fields"
-            >
-              <Field label="First Name" value={e.firstName} />
-              <Field label="Surname" value={e.surname} />
-              <Field label="Email" value={e.email || e.doctorId?.email} />
-              <Field label="Mobile" value={phone} />
-              <Field label="Gender" value={e.gender} />
-              <Field label="Date of Birth" value={e.dob} />
-              <Field
-                label="Languages"
-                value={langs}
-                full={langs?.length > 40}
-              />
-              <Field label="Heard About Us" value={referralLabel} />
-            </div>
-          </Section>
-
-          {/* ── Location ── */}
-          <Section icon="📍" title="Location">
-            <div
-              className="adp-dp-fields"
-            >
-              <Field label="Country" value={getCountryName(e.country)} />
-              <Field label="State" value={getStateName(e.state, e.country)} />
-              <Field label="City" value={e.city} />
-              <Field label="ZIP / Postal" value={e.zip} />
-              <Field label="Street Address" value={e.address} full />
-            </div>
-          </Section>
-
-          {/* ── Professional ── */}
-          <Section collapsible icon="🩺" title="Professional Details">
-            <div
-              className="adp-dp-fields"
-            >
-              <Field label="Specialization" value={e.specialization} />
-              <Field label="Sub-Specialization" value={e.subSpecialization} />
-              <Field label="Qualification" value={e.qualification} />
-              <Field
-                label="Experience"
-                value={e.experience ? `${e.experience} years` : ""}
-              />
-              <Field label="Medical School" value={e.medicalSchool} />
-              <Field label="Graduation Year" value={e.registrationYear} />
-              <Field label="Medical Council" value={e.medicalCouncilName} />
-              <Field label="NPI" value={e.medicalRegistrationNumber} />
-              <Field label="Medical License No." value={e.medicalLicense} />
-              {/* <Field label="ID Proof Type" value={e.idProofType} /> */}
-              {/* <Field label="Consultation Mode" value={e.consultationMode} /> */}
-              <Field
-                label="Consultation Fee"
-                value={
-                  e.consultantFees
-                    ? `${e.feeCurrency || "USD"} ${e.consultantFees}`
-                    : ""
-                }
-              />
-            </div>
-            {(e.clinicName || e.clinicAddress) && (
-              <div
-                style={{
-                  marginTop: 16,
-                  paddingTop: 16,
-                  borderTop: "1px solid #f1f5f9",
-                }}
-              >
-                <div
-                  style={{
-                    fontSize: 12,
-                    fontWeight: 700,
-                    color: "#94a3b8",
-                    textTransform: "uppercase",
-                    letterSpacing: "0.05em",
-                    marginBottom: 10,
-                  }}
-                >
-                  Clinic / Practice
-                </div>
-                <div
-                  className="adp-dp-fields"
-                >
-                  <Field label="Clinic Name" value={e.clinicName} />
-                  <Field label="Clinic Address" value={e.clinicAddress} full />
-                </div>
-              </div>
-            )}
-            {(e.country === "US" || e.country === "CA") &&
-              (Array.isArray(e.licensedStates)
-                ? e.licensedStates
-                : e.state
-                  ? [e.state]
-                  : []
-              ).length > 0 && (
-                <div
-                  style={{
-                    marginTop: 16,
-                    paddingTop: 16,
-                    borderTop: "1px solid #f1f5f9",
-                  }}
-                >
-                  <div
-                    style={{
-                      fontSize: 12,
-                      fontWeight: 700,
-                      color: "#94a3b8",
-                      textTransform: "uppercase",
-                      letterSpacing: "0.05em",
-                      marginBottom: 10,
-                    }}
-                  >
-                    🏛️ State/Territory Licensing
-                  </div>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                    {(Array.isArray(e.licensedStates)
-                      ? e.licensedStates
-                      : e.state
-                        ? [e.state]
-                        : []
-                    ).map((stateName) => (
-                      <span
-                        key={stateName}
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 6,
-                          padding: "4px 12px",
-                          background: "#f8fafc",
-                          border: "1px solid #cbd5e1",
-                          borderRadius: 20,
-                          fontSize: 13,
-                          color: "#334155",
-                          fontWeight: 500,
-                        }}
-                      >
-                        {stateName}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-            {Array.isArray(e.internationalLicenses) &&
-              e.internationalLicenses.length > 0 && (
-                <div
-                  style={{
-                    marginTop: 16,
-                    paddingTop: 16,
-                    borderTop: "1px solid #f1f5f9",
-                  }}
-                >
-                  <div
-                    style={{
-                      fontSize: 12,
-                      fontWeight: 700,
-                      color: "#94a3b8",
-                      textTransform: "uppercase",
-                      letterSpacing: "0.05em",
-                      marginBottom: 10,
-                    }}
-                  >
-                    🌍 International Medical Licenses
-                  </div>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                    {e.internationalLicenses.map((country) => (
-                      <span
-                        key={country}
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 6,
-                          padding: "4px 12px",
-                          background: "#eff6ff",
-                          border: "1px solid #bfdbfe",
-                          borderRadius: 20,
-                          fontSize: 13,
-                          color: "#1d4ed8",
-                          fontWeight: 500,
-                        }}
-                      >
-                        {country}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-            {e.aboutDoctor && (
-              <div
-                style={{
-                  marginTop: 16,
-                  paddingTop: 16,
-                  borderTop: "1px solid #f1f5f9",
-                }}
-              >
-                <div
-                  style={{
-                    fontSize: 11,
-                    fontWeight: 700,
-                    color: "#94a3b8",
-                    textTransform: "uppercase",
-                    letterSpacing: "0.05em",
-                    marginBottom: 8,
-                  }}
-                >
-                  About Doctor
-                </div>
-                <p
-                  style={{
-                    margin: 0,
-                    fontSize: 14,
-                    color: "#334155",
-                    lineHeight: 1.7,
-                  }}
-                >
-                  {e.aboutDoctor}
-                </p>
-              </div>
-            )}
-          </Section>
-
-          {/* ── Documents ── */}
-          <Section collapsible icon="📋" title="Submitted Documents">
-            <div
-              className="adp-dp-docs"
-            >
-              <DocItem
-                label="Government ID / Nationality Proof"
-                filename={e.idProof}
-                enrollmentId={e._id}
-                field="idProof"
-              />
-              <DocItem
-                label="Medical Degree Certificate"
-                filename={e.degreeFile}
-                enrollmentId={e._id}
-                field="degreeFile"
-              />
-              <DocItem
-                label="Medical License Document"
-                filename={e.medicalLicenseFile}
-                enrollmentId={e._id}
-                field="medicalLicenseFile"
-              />
-              <DocItem
-                label="Malpractice Insurance License"
-                filename={e.malpracticeInsuranceFile}
-                enrollmentId={e._id}
-                field="malpracticeInsuranceFile"
-              />
-            </div>
-          </Section>
-
-          {/* ── Availability ── */}
-          <Section collapsible icon="🗓️" title="Availability Schedule">
-            {e.timezone && (
-              <div
-                style={{
-                  marginBottom: 14,
-                  padding: "8px 14px",
-                  background: "#eff6ff",
-                  borderRadius: 8,
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 8,
-                }}
-              >
-                <span style={{ fontSize: 12 }}>🕐</span>
-                <span
-                  style={{ fontSize: 13, fontWeight: 600, color: "#1d4ed8" }}
-                >
-                  Timezone: {e.timezone}
-                </span>
-              </div>
-            )}
-            {e.availability &&
-              typeof e.availability === "object" &&
-              Object.keys(e.availability).length > 0 ? (
-              <div
-                className="adp-dp-days"
-              >
-                {DAYS.map((day) => {
-                  const dayData = e.availability[day];
-                  if (!dayData) return null;
-                  return (
-                    <div
-                      key={day}
-                      style={{
-                        padding: "12px 16px",
-                        borderRadius: 10,
-                        border: `1.5px solid ${dayData.enabled ? "#bfdbfe" : "#e2e8f0"}`,
-                        background: dayData.enabled ? "#eff6ff" : "#f8fafc",
-                      }}
-                    >
-                      <div
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                          flexWrap: "wrap",
-                          gap: 4,
-                          marginBottom: dayData.enabled ? 8 : 0,
-                        }}
-                      >
-                        <span
-                          style={{
-                            fontWeight: 700,
-                            fontSize: 13,
-                            color: dayData.enabled ? "#1d4ed8" : "#94a3b8",
-                          }}
-                        >
-                          {day}
-                        </span>
-                        <span
-                          style={{
-                            fontSize: 11,
-                            fontWeight: 700,
-                            padding: "2px 8px",
-                            borderRadius: 50,
-                            background: dayData.enabled ? "#dcfce7" : "#f1f5f9",
-                            color: dayData.enabled ? "#166534" : "#94a3b8",
-                          }}
-                        >
-                          {dayData.enabled ? "Available" : "Off"}
-                        </span>
-                      </div>
-                      {dayData.enabled &&
-                        Array.isArray(dayData.blocks) &&
-                        dayData.blocks.map((b, i) => (
-                          <div
-                            key={i}
-                            style={{
-                              fontSize: 12,
-                              color: "#334155",
-                              fontWeight: 500,
-                              marginTop: 4,
-                            }}
-                          >
-                            {b.start} – {b.end}
-                          </div>
-                        ))}
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <p
-                style={{ color: "#94a3b8", fontSize: 14, fontStyle: "italic" }}
-              >
-                No availability schedule submitted.
-              </p>
-            )}
-          </Section>
-
-          {/* ── Payout ── */}
-          <Section collapsible icon="💳" title="Payout Information">
-            <div
-              className="adp-dp-fields"
-            >
-              <Field label="Bank Name" value={e.bankName} />
-              {/* <Field label="Account Holder" value={e.accountHolderName} /> */}
-
-              <Field label="Account Number" value={e.accountNumber} />
-
-              {/* <Field
-                label="Account Number"
-                value={
-                  e.accountNumber
-                    ? `****${String(e.accountNumber).slice(-4)}`
-                    : ""
-                }
-              /> */}
-              <Field label="SWIFT / BIC" value={e.ifscCode} />
-              <Field label="PayPal ID" value={e.paypalId} />
-              {/* <Field label="Payout Email" value={e.payoutEmail} /> */}
-              {/* <Field label="Stripe Account" value={e.stripeAccountId} /> */}
-            </div>
-          </Section>
-
-          {/* ── Profile Delete Request ── */}
-          {requestType === "profile_delete" && (
-            <Section icon="🗑️" title="Profile Delete Request">
-              <div
-                style={{
-                  background: "#fff7f7",
-                  border: "1px solid #fecaca",
-                  borderRadius: 10,
-                  padding: "14px 18px",
-                }}
-              >
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 200px), 1fr))",
-                    gap: "12px 24px",
-                  }}
-                >
-                  <Field
-                    label="Requested At"
-                    value={
-                      e.profileDeleteRequestedAt
-                        ? new Date(e.profileDeleteRequestedAt).toLocaleString()
-                        : ""
-                    }
-                  />
-                  <Field label="Reason" value={e.profileDeleteReason} full />
-                </div>
-              </div>
-            </Section>
-          )}
-
-          {/* ── Bottom action bar ── */}
+  /* ── View mode ── */
+  const banners = (
+    <>
+      {requestType === "profile_update" && (
+        <ProfileChangeSummary
+          changes={e.pendingProfileChanges}
+          country={e.country}
+          requestedAt={e.profileUpdateRequestedAt}
+        />
+      )}
+      {requestType === "profile_delete" && (
+        <Section icon="🗑️" title="Profile Delete Request">
           <div
-            className="adp-dp-bar"
             style={{
-              background: "#fff",
-              border: "1px solid #e2e8f0",
-              borderRadius: 14,
+              background: "#fff7f7",
+              border: "1px solid #fecaca",
+              borderRadius: 10,
+              padding: "14px 18px",
             }}
           >
-            <button
-              className="adp-dp-bar-btn"
-              onClick={() => navigate(backPath)}
+            <div
               style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 6,
-                borderRadius: 8,
-                border: "1.5px solid #e2e8f0",
-                background: "#fff",
-                color: "#334155",
-                fontWeight: 600,
-                fontSize: 13,
-                cursor: "pointer",
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 200px), 1fr))",
+                gap: "12px 24px",
               }}
             >
-              ← Back to List
-            </button>
-            <div className="adp-dp-bar-actions">
-              <button
-                className="adp-dp-bar-btn"
-                onClick={() => setEditMode(true)}
-                style={{
-                  borderRadius: 8,
-                  border: "1.5px solid #2563eb",
-                  background: "#eff6ff",
-                  color: "#1d4ed8",
-                  fontWeight: 700,
-                  fontSize: 13,
-                  cursor: "pointer",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 6,
-                }}
-              >
-                ✏️ Edit Profile
-              </button>
-              {requestType === "profile_delete" ? (
-                <>
-                  <button
-                    className="adp-btn adp-btn--approve"
-                    onClick={handleApproveDelete}
-                    disabled={busy}
-                  >
-                    {busy ? "Processing…" : "Approve Delete"}
-                  </button>
-                  <button
-                    className="adp-btn adp-btn--reject"
-                    onClick={handleRejectDelete}
-                    disabled={busy}
-                  >
-                    {busy ? "Processing…" : "Reject Delete"}
-                  </button>
-                </>
-              ) : (
-                <>
-                  {canApprove && (
-                    <button
-                      className="adp-btn adp-btn--approve"
-                      onClick={handleApprove}
-                      disabled={busy}
-                    >
-                      {busy ? "Processing…" : "✓ Approve"}
-                    </button>
-                  )}
-                  {e.approvalStatus !== "rejected" && (
-                    <button
-                      className="adp-btn adp-btn--reject"
-                      onClick={handleReject}
-                      disabled={busy}
-                    >
-                      {busy ? "Processing…" : "✕ Reject"}
-                    </button>
-                  )}
-                </>
-              )}
+              <Field
+                label="Requested At"
+                value={
+                  e.profileDeleteRequestedAt
+                    ? new Date(e.profileDeleteRequestedAt).toLocaleString()
+                    : ""
+                }
+              />
+              <Field label="Reason" value={e.profileDeleteReason} full />
             </div>
           </div>
-        </>
+        </Section>
       )}
-    </div>
+    </>
+  );
+
+  return (
+    <>
+      {toast && (
+        <div className={`adp-toast ${toast.ok ? "adp-toast--ok" : "adp-toast--err"}`}>
+          <span>{toast.ok ? "✓" : "!"}</span> {toast.msg}
+        </div>
+      )}
+      <AdminDoctorProfileView
+        enrollment={e}
+        status={progress.status}
+        requestType={requestType}
+        canApprove={canApprove}
+        busy={busy}
+        isSuperAdmin={isSuperAdmin}
+        fullName={fullName}
+        initials={initials}
+        banners={banners}
+        onBack={() => navigate(backPath)}
+        onEdit={() => setEditMode(true)}
+        onRefresh={refresh}
+        onApprove={handleApprove}
+        onReject={handleReject}
+        onApproveDelete={handleApproveDelete}
+        onRejectDelete={handleRejectDelete}
+        parts={{ SignedImage, SignedDocumentButton, getFileType, displayFileName }}
+      />
+    </>
   );
 }

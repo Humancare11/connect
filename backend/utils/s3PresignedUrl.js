@@ -28,11 +28,15 @@ async function createS3PresignedPutUrl(key, options = {}) {
   const expiresIn = Number(options.expiresIn || DEFAULT_EXPIRY_SECONDS);
   const contentType = options.contentType || "application/octet-stream";
   const metadata = options.metadata || {};
+  // With a length, Content-Length is part of the signature: S3 refuses a body of any other size,
+  // so the size checked before signing is the size that can be stored.
+  const contentLength = Number(options.contentLength);
   const command = new PutObjectCommand({
     Bucket: getBucketName(),
     Key: key,
     ContentType: contentType,
     Metadata: metadata,
+    ...(Number.isInteger(contentLength) && contentLength > 0 ? { ContentLength: contentLength } : {}),
   });
   const url = await getSignedUrl(s3Client, command, { expiresIn });
   return {
