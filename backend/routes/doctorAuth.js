@@ -29,8 +29,9 @@ const { createAndSendOTP, verifyOTPCode, padToMinDuration } = require("../utils/
 const { assertPasswordAllowed, rememberPassword } = require("../utils/passwordPolicy");
 const { isValidSignupEmail, createDoctorAccount } = require("../utils/doctorSignup");
 const { revokeSession, revokeUserSessions } = require("../utils/tokenRevocation");
+const { RESET_MESSAGES, issueResetToken, accountForReset, saveNewPassword } = require("../utils/passwordResetToken");
 const { recordFailedLogin } = require("../utils/securityMonitor");
-const { loginLimiter, otpRequestLimiter, otpVerifyLimiter, contactLimiter, emailChangeRequestLimiter, emailChangeVerifyLimiter } = require("../middleware/rateLimiters");
+const { loginLimiter, otpRequestLimiter, otpVerifyLimiter, passwordResetLimiter, contactLimiter, emailChangeRequestLimiter, emailChangeVerifyLimiter } = require("../middleware/rateLimiters");
 const { requestEmailChange, verifyEmailChange, EmailChangeError } = require("../utils/doctorEmailChange");
 const { keyFromStoredValue } = require("../utils/uploadStorage");
 const { validateEnrollmentFields, isValidName, isValidFee, MESSAGES, PAYOUT_MESSAGES, payoutMissing } = require("../utils/doctorFieldRules");
@@ -391,7 +392,7 @@ router.post("/send-forgot-otp", otpRequestLimiter, async (req, res) => {
     const startedAt = Date.now();
     try {
         const { email } = req.body;
-        if (!email) return res.status(400).json({ message: "Email is required." });
+        if (!email || typeof email !== "string") return res.status(400).json({ message: "Email is required." });
 
         const clean = email.toLowerCase().trim();
         const doctor = await Doctor.findOne({ email: clean });
@@ -426,18 +427,16 @@ router.post("/send-forgot-otp", otpRequestLimiter, async (req, res) => {
 router.post("/verify-forgot-otp", otpVerifyLimiter, async (req, res) => {
     try {
         const { email, otp } = req.body;
-        if (!email || !otp) return res.status(400).json({ message: "Email and OTP are required." });
+        if (!email || !otp || typeof email !== "string") return res.status(400).json({ message: "Email and OTP are required." });
 
         const clean = email.toLowerCase().trim();
         const check = await verifyOTPCode(clean, otp, "forgot", "doctor");
         if (!check.valid) return res.status(400).json({ message: check.msg });
 
-        // Short-lived reset token (15 min)
-        const resetToken = jwt.sign(
-            { email: clean, role: "doctor", purpose: "password-reset" },
-            process.env.JWT_SECRET,
-            { expiresIn: "15m" }
-        );
+        const doctor = await Doctor.findOne({ email: clean });
+        if (!doctor) return res.status(400).json({ message: "OTP not found. Please request a new one." });
+        // Short-lived (15 min) and good for one password change.
+        const resetToken = issueResetToken(doctor, "doctor");
         return res.json({ message: "OTP verified.", resetToken });
     } catch (err) {
         console.error("verifyDoctorForgotOTP error:", err);
@@ -446,23 +445,14 @@ router.post("/verify-forgot-otp", otpVerifyLimiter, async (req, res) => {
 });
 
 // ── POST /api/doctor/reset-password ──────────────────────────────────────────
-router.post("/reset-password", async (req, res) => {
+router.post("/reset-password", passwordResetLimiter, async (req, res) => {
     try {
         const { resetToken, newPassword } = req.body;
-        if (!resetToken || !newPassword)
-            return res.status(400).json({ message: "Reset token and new password are required." });
+        if (!resetToken || !newPassword || typeof newPassword !== "string")
+            return res.status(400).json({ message: RESET_MESSAGES.required });
 
-        let decoded;
-        try {
-            decoded = jwt.verify(resetToken, process.env.JWT_SECRET);
-        } catch {
-            return res.status(401).json({ message: "Reset link expired. Please request a new one." });
-        }
-        if (decoded.purpose !== "password-reset" || decoded.role !== "doctor")
-            return res.status(400).json({ message: "Invalid reset token." });
-
-        const doctor = await Doctor.findOne({ email: decoded.email });
-        if (!doctor) return res.status(404).json({ message: "Doctor account not found." });
+        const { account: doctor, status, message } = await accountForReset(Doctor, resetToken, "doctor");
+        if (!doctor) return res.status(status).json({ message });
 
         const passwordCheck = await assertPasswordAllowed({
             userId: doctor._id,
@@ -474,8 +464,8 @@ router.post("/reset-password", async (req, res) => {
             return res.status(400).json({ message: passwordCheck.errors.join(" ") });
 
         // Pre-save hook in Doctor model handles hashing
-        doctor.password = newPassword;
-        await doctor.save();
+        if (!(await saveNewPassword(doctor, newPassword)))
+            return res.status(401).json({ message: RESET_MESSAGES.used });
         await rememberPassword({ userId: doctor._id, userType: "doctor", passwordHash: doctor.password });
         await revokeUserSessions(doctor._id, "password_reset");
 

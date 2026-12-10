@@ -1,10 +1,12 @@
 const { recordSecurityEvent } = require("../utils/securityMonitor");
+const { readResetToken } = require("../utils/passwordResetToken");
 
 const registrationStore = new Map();
 const contactStore = new Map();
 const loginStore = new Map();
 const otpRequestStore = new Map();
 const otpVerifyStore = new Map();
+const passwordResetStore = new Map();
 const emailChangeRequestStore = new Map();
 const emailChangeVerifyStore = new Map();
 const presignStore = new Map();
@@ -150,6 +152,19 @@ const otpVerifyLimiter = buildEmailLimiter({
 
 // Doctor email-change OTPs: keyed by the authenticated doctor (not the target
 // email) so one account can't be used to email-bomb arbitrary addresses.
+// "Set the new password" step. Counted per account for a genuine reset token (the token is verified first, so
+// nobody can use up someone else's attempts), otherwise per IP.
+const passwordResetLimiter = buildKeyedLimiter({
+  store:    passwordResetStore,
+  windowMs: 15 * 60 * 1000,
+  max:      10,
+  message:  "Too many password reset attempts. Please wait {min} minutes and try again.",
+  keyFn:    (req) => {
+    const id = readResetToken(req.body?.resetToken)?.id;
+    return id ? `account:${id}` : "";
+  },
+});
+
 const emailChangeRequestLimiter = buildUserLimiter({
   store:    emailChangeRequestStore,
   windowMs: 15 * 60 * 1000,
@@ -385,6 +400,7 @@ module.exports = {
   loginLimiter,
   otpRequestLimiter,
   otpVerifyLimiter,
+  passwordResetLimiter,
   emailChangeRequestLimiter,
   emailChangeVerifyLimiter,
   presignLimiter,

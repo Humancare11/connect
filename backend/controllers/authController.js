@@ -23,6 +23,7 @@ const {
 const { recordActivity, getIp }                 = require("../utils/activityLogger");
 const { assertPasswordAllowed, rememberPassword, validatePasswordStrength } = require("../utils/passwordPolicy");
 const { revokeSession, revokeUserSessions } = require("../utils/tokenRevocation");
+const { RESET_MESSAGES, issueResetToken, accountForReset, saveNewPassword } = require("../utils/passwordResetToken");
 const { recordFailedLogin, recordSecurityEvent } = require("../utils/securityMonitor");
 const { validateMobile } = require("../utils/mobileValidation");
 // Note: IP-based location detection (utils/geoIp.js) is intentionally not used
@@ -1071,7 +1072,7 @@ const sendForgotOTP = async (req, res) => {
   const startedAt = Date.now();
   try {
     const { email } = req.body;
-    if (!email) return res.status(400).json({ msg: "Email is required." });
+    if (!email || typeof email !== "string") return res.status(400).json({ msg: "Email is required." });
 
     const clean = email.toLowerCase().trim();
     const user  = await User.findOne({ email: clean });
@@ -1108,18 +1109,16 @@ const sendForgotOTP = async (req, res) => {
 const verifyForgotOTP = async (req, res) => {
   try {
     const { email, otp } = req.body;
-    if (!email || !otp) return res.status(400).json({ msg: "Email and OTP are required." });
+    if (!email || !otp || typeof email !== "string") return res.status(400).json({ msg: "Email and OTP are required." });
 
     const clean = email.toLowerCase().trim();
     const check = await verifyOTPCode(clean, otp, "forgot", "user");
     if (!check.valid) return res.status(400).json({ msg: check.msg });
 
-    // Issue a short-lived reset token (15 min)
-    const resetToken = jwt.sign(
-      { email: clean, role: "user", purpose: "password-reset" },
-      process.env.JWT_SECRET,
-      { expiresIn: "15m" }
-    );
+    const user = await User.findOne({ email: clean });
+    if (!user) return res.status(400).json({ msg: "OTP not found. Please request a new one." });
+    // Short-lived (15 min) and good for one password change.
+    const resetToken = issueResetToken(user, "user");
     return res.json({ msg: "OTP verified.", resetToken });
   } catch (err) {
     console.error("verifyForgotOTP error:", err);
@@ -1133,20 +1132,11 @@ const verifyForgotOTP = async (req, res) => {
 const resetPasswordHandler = async (req, res) => {
   try {
     const { resetToken, newPassword } = req.body;
-    if (!resetToken || !newPassword)
-      return res.status(400).json({ msg: "Reset token and new password are required." });
+    if (!resetToken || !newPassword || typeof newPassword !== "string")
+      return res.status(400).json({ msg: RESET_MESSAGES.required });
 
-    let decoded;
-    try {
-      decoded = jwt.verify(resetToken, process.env.JWT_SECRET);
-    } catch {
-      return res.status(401).json({ msg: "Reset link expired. Please request a new one." });
-    }
-    if (decoded.purpose !== "password-reset" || decoded.role !== "user")
-      return res.status(400).json({ msg: "Invalid reset token." });
-
-    const user = await User.findOne({ email: decoded.email });
-    if (!user) return res.status(404).json({ msg: "Account not found." });
+    const { account: user, status, message } = await accountForReset(User, resetToken, "user");
+    if (!user) return res.status(status).json({ msg: message });
 
     const passwordCheck = await assertPasswordAllowed({
       userId: user._id,
@@ -1156,8 +1146,8 @@ const resetPasswordHandler = async (req, res) => {
     });
     if (!passwordCheck.valid) return passwordError(res, passwordCheck);
 
-    user.password = await bcrypt.hash(newPassword, 10);
-    await user.save();
+    if (!(await saveNewPassword(user, await bcrypt.hash(newPassword, 10))))
+      return res.status(401).json({ msg: RESET_MESSAGES.used });
     await rememberPassword({ userId: user._id, userType: "user", passwordHash: user.password });
     await revokeUserSessions(user._id, "password_reset");
     return res.json({ msg: "Password reset successfully." });

@@ -21,6 +21,7 @@ const {
   loginLimiter,
   otpRequestLimiter,
   otpVerifyLimiter,
+  passwordResetLimiter,
   registerDraftLimiter,
 } = require("../middleware/rateLimiters");
 
@@ -37,7 +38,7 @@ router.get ("/me",                verifyUserToken, me);
 // ── Forgot password ───────────────────────────────────────────────────────────
 router.post("/send-forgot-otp",   otpRequestLimiter, sendForgotOTP);
 router.post("/verify-forgot-otp", otpVerifyLimiter, verifyForgotOTP);
-router.post("/reset-password",    resetPasswordHandler);
+router.post("/reset-password",    passwordResetLimiter, resetPasswordHandler);
 
 // ── Google OAuth ──────────────────────────────────────────────────────────────
 router.post("/google",            requireMinAppVersion, googleAuthUser);
