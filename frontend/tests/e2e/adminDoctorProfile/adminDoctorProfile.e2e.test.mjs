@@ -425,10 +425,18 @@ describe("admin View Profile page in a real browser", { skip: skipReason || fals
   test("Manage Doctors: a pending application opens its profile page to be approved; the list approves nothing", async () => {
     const { enrollmentId } = await api.makeDoctor({ ...MIN_V2, firstName: "Listed", surname: "Pending", profilePhoto: "doctors/c/photo.png" });
     await context.clearCookies();
-    await context.addCookies([{ name: "adminToken", value: api.tokens.admin, url: harnessUrl }]);
-    await page.goto(`${harnessUrl}/tests/e2e/adminDoctorProfile/harness/index.html?role=admin&list=real&start=${encodeURIComponent("/admin-dashboard/manage-doctors")}`);
+    // The superadmin token: an earlier test makes the plain admin call a superadmin-only route, which revokes that session.
+    await context.addCookies([{ name: "adminToken", value: api.tokens.superadmin, url: harnessUrl }]);
+    await page.goto(`${harnessUrl}/tests/e2e/adminDoctorProfile/harness/index.html?role=superadmin&list=real&start=${encodeURIComponent("/admin-dashboard/manage-doctors")}`);
+    // Earlier tests left many doctors in the list: find this one by name.
+    await page.getByPlaceholder("Search by name, email or Doctor ID...").fill("Listed Pending");
     const row = page.locator("tr", { hasText: "Listed Pending" });
-    await row.waitFor();
+    try {
+      await row.waitFor({ timeout: 15000 });
+    } catch (error) {
+      const body = (await page.locator(".adp-doctors-page").innerText().catch(() => "(page missing)")).replace(/\s+/g, " ").slice(0, 700);
+      throw new Error(`row not shown: ${body} | rows=${await page.locator("tbody tr").count()} | ${consoleLog.slice(-3).join(" / ")}`);
+    }
     assert.equal(await row.getByRole("button", { name: "Approve", exact: true }).count(), 0, "no Approve button in the list");
     const link = row.getByRole("link", { name: /Review & Approve/ });
     assert.equal(await link.getAttribute("href"), `/admin-dashboard/doctor-profile/${enrollmentId}`);
