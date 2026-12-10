@@ -5,6 +5,7 @@ import api, { normalizeFileUrl } from "../../api";
 import { useDoctorAuth } from "../../context/DoctorAuthContext";
 import { uploadFileDirectToS3 } from "../../utils/directUpload";
 import { editableSchedule } from "./scheduleForm";
+import { feeText, pendingFee, rejectedFeeText, withPendingChanges } from "./pendingChanges";
 import { cleanSchedule } from "./enrollment/fieldRules";
 import { withUploadTokens } from "../../utils/uploadTokens";
 import { FEE_CURRENCIES, GENDERS as ALLOWED_GENDERS } from "./enrollment/fieldRules";
@@ -1106,7 +1107,7 @@ function EditSection({ icon, title, children }) {
   );
 }
 
-function ReadField({ label, value, full, span2 }) {
+function ReadField({ label, value, note, full, span2 }) {
   return (
     <div
       className="drprofile__read"
@@ -1114,6 +1115,7 @@ function ReadField({ label, value, full, span2 }) {
     >
       <label>{label}</label>
       <span className={value ? "" : "drprofile__empty"}>{value || "—"}</span>
+      {note && <span style={{ display: "block", marginTop: 4, color: "#92400e" }}>{note}</span>}
     </div>
   );
 }
@@ -1345,6 +1347,9 @@ function ProfileUpdateStatus({ enrollment }) {
     >
       <p className="drprofile__notice-title">{meta.label}</p>
       <p className="drprofile__notice-text">{meta.text}</p>
+      {status === "rejected" && rejectedFeeText(enrollment) && (
+        <p className="drprofile__notice-text" style={{ marginTop: 4 }}>{rejectedFeeText(enrollment)}</p>
+      )}
       {enrollment.profileUpdateRequestedAt && (
         <p className="drprofile__notice-text" style={{ marginTop: 4 }}>
           Submitted{" "}
@@ -1477,8 +1482,9 @@ export default function DoctorProfile() {
     if (stored) setSeenStatusKey(stored);
   }, [doctorId]);
 
+  // The form starts from the changes already waiting for approval, so a second edit adds to them.
   const initialForm = useMemo(() => {
-    const e = enrollment || {};
+    const e = withPendingChanges(enrollment || {});
     return {
       firstName: e.firstName || "",
       surname: e.surname || "",
@@ -1617,6 +1623,7 @@ export default function DoctorProfile() {
     try {
       const payload = {
         doctorId,
+        showsPendingChanges: true,
         ...form,
         specialization:
           form.specialization === "Other"
@@ -2537,11 +2544,8 @@ export default function DoctorProfile() {
                 /> */}
                 <ReadField
                   label="Consultation Fee"
-                  value={
-                    e.consultantFees
-                      ? `${e.feeCurrency || "USD"} ${e.consultantFees}`
-                      : ""
-                  }
+                  value={feeText(e)}
+                  note={pendingFee(e) && `${pendingFee(e)} – Pending approval`}
                 />
               </div>
               {(e.country === "US" || e.country === "CA") &&

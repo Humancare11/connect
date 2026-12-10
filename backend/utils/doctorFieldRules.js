@@ -85,6 +85,8 @@ const SPECIALTIES = [
 ];
 const DURATIONS = [15, 20, 30, 45, 60];
 const FEE_CURRENCIES = ["USD", "EUR", "GBP", "INR", "SGD"];
+// Lowest consultation fee, in the doctor's own currency.
+const MIN_FEE = 1;
 // Highest consultation fee per currency. The second line covers currencies older profiles already use.
 const FEE_CAPS = {
   USD: 10000, EUR: 10000, GBP: 10000, SGD: 10000, INR: 500000,
@@ -214,7 +216,7 @@ const isValidFee = (value, currency) => {
   const text = asText(value);
   const amount = text === null || text === "" ? NaN : Number(text);
   const cap = FEE_CAPS[currency] || FEE_CAPS.USD;
-  return Number.isFinite(amount) && amount > 0 && amount <= cap && Math.abs(amount * 100 - Math.round(amount * 100)) < 1e-6;
+  return Number.isFinite(amount) && amount >= MIN_FEE && amount <= cap && Math.abs(amount * 100 - Math.round(amount * 100)) < 1e-6;
 };
 
 const check = (ok, message) => (ok ? "" : message);
@@ -440,7 +442,7 @@ const validateEnrollmentFields = (data, { partial = true, stored = {}, now = new
 // ---- shared rules: end ----
 
 module.exports = {
-  MESSAGES, LIMITS, GENDERS, LEGACY_GENDERS, LANGUAGES, SPECIALTIES, DURATIONS, FEE_CURRENCIES, FEE_CAPS, RULES,
+  MESSAGES, LIMITS, GENDERS, LEGACY_GENDERS, LANGUAGES, SPECIALTIES, DURATIONS, FEE_CURRENCIES, FEE_CAPS, MIN_FEE, RULES,
   isValidName, isValidZip, hasStates, stateCode, stateName, isValidPhone, isAdultDob, ageOn, isFutureDate, isValidTimezone, isValidFee, validateEnrollmentFields,
   PAYOUT_FIELDS, PAYOUT_MESSAGES, payoutStarted, payoutMissing,
   WEEK_DAYS, PAYOUT_METHODS, PAYOUT_METHOD_LABELS, isIban, isDaysText, isHoursText,

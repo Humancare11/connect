@@ -12,8 +12,11 @@ const { recordActivity } = require("../utils/activityLogger");
 const { sendDoctorApprovalEmail } = require("../utils/sendEmail");
 const { notifyAdminDoctorDecision } = require("../utils/adminNotifications");
 const { sendAccountDeletionEmail } = require("../utils/accountDeletionEmail");
-const { PAYOUT_METHODS, MESSAGES, validateEnrollmentFields } = require("../utils/doctorFieldRules");
-const { PROFILE_CHANGE_LABELS, DOCTOR_DOCUMENT_FIELDS, buildPendingProfileChanges } = require("../utils/doctorProfileChanges");
+const { PAYOUT_METHODS, MESSAGES, validateEnrollmentFields, isValidFee } = require("../utils/doctorFieldRules");
+const {
+  PROFILE_CHANGE_LABELS, DOCTOR_DOCUMENT_FIELDS, buildPendingProfileChanges, stableStringify,
+  waitingChanges, setWaitingChanges, withLinkedFields,
+} = require("../utils/doctorProfileChanges");
 const deletionHistory = require("../utils/accountDeletionHistory");
 const { randomInt } = require("crypto");
 const { recordSecurityEvent } = require("../utils/securityMonitor");
@@ -291,6 +294,12 @@ const approveDoctor = async (req, res) => {
       ? emptiedByChanges(reviewed, isProfileUpdateRequest ? reviewed.pendingProfileChanges : [])
       : missingForApproval(reviewed);
     if (missing.length) return res.status(400).json({ msg: `Cannot approve. Missing: ${missing.join(", ")}.`, missing });
+    // A waiting fee goes live now, so it is judged again, in the currency it will have.
+    const requested = Object.fromEntries((isProfileUpdateRequest ? reviewed.pendingProfileChanges : []).map((c) => [c.field, c.newValue]));
+    if ("consultantFees" in requested && requested.consultantFees != null && requested.consultantFees !== ""
+      && !isValidFee(requested.consultantFees, requested.feeCurrency || reviewed.feeCurrency)) {
+      return res.status(400).json({ msg: "Cannot approve: the requested consultation fee is not valid." });
+    }
 
     if (isProfileUpdateRequest) {
       (enrollment.pendingProfileChanges || []).forEach((change) => {
@@ -314,6 +323,7 @@ const approveDoctor = async (req, res) => {
     enrollment.profileUpdateRequestedAt = undefined;
     enrollment.profileUpdateReviewedAt = isProfileUpdateRequest ? new Date() : undefined;
     enrollment.profileUpdateRequestStatus = isProfileUpdateRequest ? "approved" : "none";
+    enrollment.rejectedFee = undefined;
     enrollment.pendingProfileChanges = [];
     enrollment.profileUpdateSnapshot = undefined;
     enrollment.profileDeleteRequestStatus = "none";
@@ -368,10 +378,17 @@ const rejectDoctor = async (req, res) => {
     const wasRejected = enrollment.approvalStatus === "rejected";
     const decidedFrom = enrollment.updatedAt ? new Date(enrollment.updatedAt).getTime() : 0;
     if (isProfileUpdateRequest) {
-      const snapshot = enrollment.profileUpdateSnapshot || {};
-      Object.entries(snapshot).forEach(([field, value]) => {
-        enrollment.set(field, value);
+      // The live profile never had the waiting values, so there is normally nothing to undo. Only a record from before
+      // changes were staged holds one live; a field an admin edited meanwhile keeps the admin's value.
+      const changes = enrollment.toObject().pendingProfileChanges || [];
+      const same = (a, b) => stableStringify(JSON.parse(JSON.stringify(a ?? null))) === stableStringify(JSON.parse(JSON.stringify(b ?? null)));
+      changes.forEach(({ field, previousValue, newValue }) => {
+        if (field && field !== "email" && same(enrollment.get(field), newValue)) enrollment.set(field, previousValue);
       });
+      const fee = changes.find((c) => c.field === "consultantFees")?.newValue;
+      enrollment.rejectedFee = Number(fee) > 0
+        ? { amount: Number(fee), currency: changes.find((c) => c.field === "feeCurrency")?.newValue || enrollment.feeCurrency || "USD" }
+        : undefined;
       enrollment.approvalStatus = "approved";
       enrollment.verified = true;
       enrollment.formCompleted = true;
@@ -1327,6 +1344,11 @@ const updateDoctorByAdmin = async (req, res) => {
 
     updates.updatedAt = new Date();
 
+    // Changes the doctor has waiting for review stay, except those the admin has just settled by editing the field.
+    const settled = withLinkedFields(buildPendingProfileChanges(enrollment, updates).map(({ field }) => field));
+    const stillWaiting = waitingChanges(enrollment).filter(({ field }) => !settled.has(field));
+    const requestedAt = enrollment.profileUpdateRequestedAt;
+
     enrollment.set(updates);
     enrollment.markModified("languagesKnown");
     if (licensedStates !== undefined) enrollment.markModified("licensedStates");
@@ -1341,14 +1363,7 @@ const updateDoctorByAdmin = async (req, res) => {
         enrollment.completedSteps = 5;
         enrollment.currentStep = 5;
         enrollment.currentStepLabel = STEP_LABELS[4];
-        enrollment.pendingRequestType = "none";
-        enrollment.profileUpdateRequestedAt = undefined;
-        enrollment.profileUpdateReviewedAt = undefined;
-        enrollment.profileUpdateRequestStatus = "none";
-        enrollment.pendingProfileChanges = [];
-        enrollment.profileUpdateSnapshot = undefined;
-        enrollment.markModified("pendingProfileChanges");
-        enrollment.markModified("profileUpdateSnapshot");
+        setWaitingChanges(enrollment, stillWaiting, { requestedAt });
       }
     }
     enrollment.applicationStatus = deriveApplicationStatus(enrollment);

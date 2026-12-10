@@ -486,6 +486,40 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
     assert.deepEqual(pageErrors, []);
   });
 
+  test("14. a new fee waits for approval: the old fee stays, the new one is marked, a second edit adds to it, a refusal is explained", async () => {
+    await openProfile({ consultantFees: 50, feeCurrency: "USD" });
+    const fee = () => page.locator(".drprofile__read", { has: page.locator("label", { hasText: "Consultation Fee" }) });
+    await fee().getByText("USD 50").waitFor();
+    assert.equal(await fee().getByText("Pending approval").count(), 0);
+
+    const token = current.token;
+    const put = (consultantFees) => fetch(`${api.url}/api/doctor/enrollment/${current.doctorId}/consultation-fee`, {
+      method: "PATCH", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: JSON.stringify({ consultantFees }) });
+    assert.equal((await put(80)).status, 200);
+    await page.reload();
+    await fee().getByText("USD 50").waitFor();
+    await fee().getByText("USD 80 – Pending approval").waitFor();
+
+    // The edit form starts from the waiting fee, and saving another field keeps it waiting.
+    await page.getByRole("button", { name: "Edit Profile" }).click();
+    const feeBox = page.locator(".drprofile__field", { has: page.locator("label", { hasText: /^Consultation Fee$/ }) }).locator("input");
+    assert.equal(await feeBox.inputValue(), "80");
+    await page.locator(".drprofile__field", { has: page.locator("label", { hasText: /^City$/ }) }).locator("input").fill("Pune");
+    await page.getByRole("button", { name: "Save Changes" }).click();
+    await page.getByText(/pending admin approval/i).first().waitFor();
+    const saved = await stored();
+    const fields = saved.pendingProfileChanges.map((c) => c.field);
+    assert.ok(fields.includes("city") && fields.includes("consultantFees"), `the fee and the city wait together: ${fields}`);
+    assert.equal(saved.pendingProfileChanges.find((c) => c.field === "consultantFees").newValue, 80);
+    assert.equal(saved.consultantFees, 50);
+
+    // Refused by the admin: the old fee stays and the doctor is told.
+    await api.Enrollment.updateOne({ doctorId: current.doctorId }, { profileUpdateRequestStatus: "rejected", pendingRequestType: "none", pendingProfileChanges: [], rejectedFee: { amount: 80, currency: "USD" } });
+    await page.reload();
+    await page.getByText("Your new consultation fee (USD 80) was not approved. Your current fee is still USD 50.").waitFor();
+    await fee().getByText("USD 50").waitFor();
+  });
+
   test("7. the default 15-minute duration is saved on reaching the availability step and on submit", async () => {
     await open(READY);
     await goTo("Availability");

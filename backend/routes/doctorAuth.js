@@ -35,7 +35,9 @@ const { recordFailedLogin } = require("../utils/securityMonitor");
 const { loginLimiter, otpRequestLimiter, otpVerifyLimiter, passwordResetLimiter, contactLimiter, emailChangeRequestLimiter, emailChangeVerifyLimiter } = require("../middleware/rateLimiters");
 const { requestEmailChange, verifyEmailChange, EmailChangeError } = require("../utils/doctorEmailChange");
 const { keyFromStoredValue } = require("../utils/uploadStorage");
-const { DOCTOR_DOCUMENT_FIELDS, buildPendingProfileChanges } = require("../utils/doctorProfileChanges");
+const {
+    DOCTOR_DOCUMENT_FIELDS, buildPendingProfileChanges, waitingChanges, waitingValues, mergeWaitingChanges, sameChanges, setWaitingChanges,
+} = require("../utils/doctorProfileChanges");
 const { validateEnrollmentFields, isValidName, isValidFee, MESSAGES, PAYOUT_MESSAGES, payoutMissing, cleanSchedule } = require("../utils/doctorFieldRules");
 const { resolveDocumentFields, isSignableDoctorDocumentKey, REUPLOAD_MESSAGE } = require("../utils/doctorDocuments");
 const { notifyAdminDoctorRegistered, notifyAdminEnrollmentSubmitted, notifyAdminDoctorProfileUpdated, notifyAdminDoctorDeletionRequested } = require("../utils/adminNotifications");
@@ -507,7 +509,7 @@ router.post("/enrollment", verifyDoctorToken, async (req, res) => {
         const isApproved = enrollment?.approvalStatus === "approved";
         const isV2 = !isApproved && (req.body.onboardingVersion === 2 || enrollment?.onboardingVersion === 2);
         const saved = enrollment ? enrollment.toObject() : {};
-        const documentErrors = resolveDocumentFields(enrollmentData, { doctorId, stored: saved });
+        const documentErrors = resolveDocumentFields(enrollmentData, { doctorId, stored: saved, waiting: isApproved ? waitingValues(enrollment) : {} });
         // Every doctor who is not yet approved needs both mandatory steps, whatever the request says.
         if (!isApproved) {
             const merged = { ...(enrollment ? enrollment.toObject() : {}), ...enrollmentData };
@@ -536,8 +538,11 @@ router.post("/enrollment", verifyDoctorToken, async (req, res) => {
         if (isApproved && "payoutMethod" in toCheck && !("accountNumber" in toCheck)) {
             toCheck.accountNumber = "accountNumber" in enrollmentData ? enrollmentData.accountNumber : saved.accountNumber;
         }
+        const { errors: formatErrors } = validateEnrollmentFields(toCheck, { stored: saved });
+        // An older profile may keep a currency the list no longer offers.
+        if (isApproved && enrollmentData.feeCurrency && enrollmentData.feeCurrency === saved.feeCurrency) delete formatErrors.feeCurrency;
         const invalid = invalidFields(documentErrors, {
-            ...validateEnrollmentFields(toCheck, { stored: saved }).errors,
+            ...formatErrors,
             ...(isApproved ? {} : payoutErrors(saved, enrollmentData)),
         });
         if (invalid) return res.status(400).json(invalid);
@@ -560,19 +565,22 @@ router.post("/enrollment", verifyDoctorToken, async (req, res) => {
         if (enrollment) {
             const wasApproved = enrollment.approvalStatus === "approved";
             const wasRejected = enrollment.approvalStatus === "rejected";
-            const pendingProfileChanges = wasApproved
-                ? buildPendingProfileChanges(enrollment, enrollmentData)
+            // Changes already waiting for review stay, unless this edit changes them again.
+            const changesForReview = wasApproved
+                ? mergeWaitingChanges(enrollment, enrollmentData, { withdraw: req.body.showsPendingChanges === true })
                 : [];
-            const profileUpdateSnapshot = pendingProfileChanges.reduce((snapshot, change) => {
-                snapshot[change.field] = change.previousValue;
-                return snapshot;
-            }, {});
 
-            if (wasApproved && pendingProfileChanges.length === 0) {
+            if (wasApproved && sameChanges(changesForReview, waitingChanges(enrollment))) {
                 return res.status(200).json({
                     message: "No profile changes detected.",
                     enrollment,
                 });
+            }
+            if (wasApproved && changesForReview.length === 0) {
+                setWaitingChanges(enrollment, []);
+                enrollment.updatedAt = new Date();
+                await enrollment.save();
+                return res.status(200).json({ message: "Your pending changes were withdrawn.", enrollment });
             }
 
             // New enrollments and resubmissions after rejection update the live
@@ -600,14 +608,8 @@ router.post("/enrollment", verifyDoctorToken, async (req, res) => {
             if (wasApproved) {
                 enrollment.approvalStatus = "approved";
                 enrollment.verified = true;
-                enrollment.pendingRequestType = "profile_update";
-                enrollment.profileUpdateRequestedAt = new Date();
-                enrollment.profileUpdateReviewedAt = undefined;
-                enrollment.profileUpdateRequestStatus = "pending";
-                enrollment.pendingProfileChanges = pendingProfileChanges;
-                enrollment.profileUpdateSnapshot = profileUpdateSnapshot;
-                enrollment.markModified("pendingProfileChanges");
-                enrollment.markModified("profileUpdateSnapshot");
+                setWaitingChanges(enrollment, changesForReview);
+                enrollment.rejectedFee = undefined;
                 responseMessage = "Update request submitted and pending admin approval.";
                 notifyAsProfileUpdate = true;
             } else if (wasRejected) {
@@ -949,31 +951,55 @@ router.post("/profile-delete-request", verifyDoctorToken, async (req, res) => {
     }
 });
 
+// An approved doctor's new fee waits for an admin like any other profile edit; the live fee (public profile, booking,
+// payments) changes only on approval. Before approval the fee is part of the application and is saved directly.
 router.patch("/enrollment/:doctorId/consultation-fee", verifyDoctorToken, async (req, res) => {
     try {
         if (req.user.id !== req.params.doctorId) {
             return res.status(403).json({ message: "Access denied." });
         }
-        const { consultantFees } = req.body;
-        const fee = Number(consultantFees);
-        if (isNaN(fee) || fee < 0)
-            return res.status(400).json({ message: "Invalid fee amount." });
-        const current = await Enrollment.findOne({ doctorId: req.params.doctorId }).select("feeCurrency").lean();
-        if (fee > 0 && !isValidFee(fee, current?.feeCurrency))
-            return res.status(400).json({ message: MESSAGES.fee });
+        const sent = req.body?.consultantFees;
+        const enrollment = await Enrollment.findOne({ doctorId: req.params.doctorId });
+        if (!enrollment) return res.status(404).json({ message: "Enrollment not found." });
+        const isApproved = enrollment.approvalStatus === "approved";
+        const currency = (isApproved && waitingValues(enrollment).feeCurrency) || enrollment.feeCurrency;
+        if (!isValidFee(sent, currency)) return res.status(400).json({ message: MESSAGES.fee });
+        const fee = Number(sent);
 
-        const enrollment = await Enrollment.findOneAndUpdate(
-            { doctorId: req.params.doctorId },
-            { consultantFees: fee, updatedAt: new Date() },
-            { returnDocument: 'after' }
-        );
-        if (!enrollment)
-            return res.status(404).json({ message: "Enrollment not found." });
+        if (!isApproved) {
+            enrollment.consultantFees = fee;
+            enrollment.updatedAt = new Date();
+            await enrollment.save();
+            return res.json({ message: "Consultation fee updated.", consultantFees: fee });
+        }
 
-        return res.json({ message: "Consultation fee updated.", consultantFees: enrollment.consultantFees });
+        if (enrollment.profileDeleteRequestStatus === "pending") {
+            return res.status(409).json({ message: "You have a profile deletion request waiting for review." });
+        }
+        const before = waitingChanges(enrollment);
+        const changes = mergeWaitingChanges(enrollment, { consultantFees: fee }, { withdraw: true });
+        const reply = (message) => res.json({
+            message,
+            consultantFees: enrollment.consultantFees,
+            feeCurrency: enrollment.feeCurrency,
+            pendingConsultantFees: waitingValues(enrollment).consultantFees ?? null,
+        });
+        if (sameChanges(changes, before)) {
+            return reply(before.some((c) => c.field === "consultantFees") ? "This fee is already waiting for admin approval." : "This is already your current fee.");
+        }
+        setWaitingChanges(enrollment, changes);
+        enrollment.rejectedFee = undefined;
+        enrollment.updatedAt = new Date();
+        await enrollment.save();
+        if (!changes.some((c) => c.field === "consultantFees")) return reply("Your pending fee change was withdrawn.");
+        reply("Your new fee was sent for admin approval. Your current fee stays active until then.");
+        const doctor = await Doctor.findById(req.user.id).select("name").lean();
+        // After the response: never throws, deduplicated per request.
+        void notifyAdminDoctorProfileUpdated({ enrollment, doctor });
+        return;
     } catch (err) {
         console.error("update consultation fee error:", err);
-        return res.status(500).json({ message: "Server error." });
+        if (!res.headersSent) return res.status(500).json({ message: "Server error." });
     }
 });
 

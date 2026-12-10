@@ -129,6 +129,8 @@ const enrollmentSchema = new mongoose.Schema({
     type: mongoose.Schema.Types.Mixed,
     default: undefined,
   },
+  // The fee an admin last refused, so the doctor can be told. Cleared by the next request or approval.
+  rejectedFee: { type: { _id: false, amount: Number, currency: String }, default: undefined },
   profileDeleteReason: String,
   profileDeleteRequestedAt: Date,
   profileDeleteApprovedAt: Date,

@@ -124,4 +124,46 @@ const buildPendingProfileChanges = (enrollment, updates) =>
         : updates[field],
     }));
 
-module.exports = { PROFILE_CHANGE_LABELS, DOCTOR_DOCUMENT_FIELDS, stableStringify, buildPendingProfileChanges };
+// ── Staged changes of an approved doctor ─────────────────────────────────────
+// pendingProfileChanges holds what waits for an admin; the live fields are untouched until then.
+const isWaiting = (enrollment) => enrollment.pendingRequestType === "profile_update" && enrollment.profileUpdateRequestStatus !== "approved"
+  && enrollment.profileUpdateRequestStatus !== "rejected";
+const plainChange = ({ field, label, previousValue, newValue }) => ({ field, label, previousValue, newValue });
+const waitingChanges = (enrollment) => (isWaiting(enrollment) ? (enrollment.pendingProfileChanges || []).map(plainChange) : []);
+const waitingValues = (enrollment) => Object.fromEntries(waitingChanges(enrollment).map(({ field, newValue }) => [field, newValue]));
+
+// The waiting changes after another edit: earlier ones stay unless the same field was changed again. A field sent
+// with its live value takes back the waiting change only when `withdraw` is set, that is when the sender showed
+// the doctor the waiting value; other clients send the live value simply because they do not know about it.
+function mergeWaitingChanges(enrollment, data, { withdraw = false } = {}) {
+  const sent = buildPendingProfileChanges(enrollment, data);
+  const replaced = new Set([...sent.map(({ field }) => field), ...(withdraw ? Object.keys(data) : [])]);
+  return [...waitingChanges(enrollment).filter(({ field }) => !replaced.has(field)), ...sent];
+}
+const sameChanges = (a, b) => {
+  const text = (list) => stableStringify(JSON.parse(JSON.stringify(Object.fromEntries(list.map(({ field, newValue }) => [field, newValue ?? null])))));
+  return text(a) === text(b);
+};
+
+// Writes `changes` as the request that waits for an admin, or clears the request when there are none.
+function setWaitingChanges(enrollment, changes, { requestedAt = new Date() } = {}) {
+  enrollment.pendingProfileChanges = changes;
+  enrollment.profileUpdateSnapshot = changes.length
+    ? Object.fromEntries(changes.map(({ field, previousValue }) => [field, previousValue]))
+    : undefined;
+  enrollment.pendingRequestType = changes.length ? "profile_update" : "none";
+  enrollment.profileUpdateRequestStatus = changes.length ? "pending" : "none";
+  enrollment.profileUpdateRequestedAt = changes.length ? requestedAt : undefined;
+  enrollment.profileUpdateReviewedAt = undefined;
+  enrollment.markModified("pendingProfileChanges");
+  enrollment.markModified("profileUpdateSnapshot");
+}
+
+// Fields that only make sense together: an admin edit of one also settles a waiting change of the other.
+const LINKED_FIELDS = [["consultantFees", "feeCurrency"], ["payoutMethod", "accountNumber"]];
+const withLinkedFields = (fields) => new Set(fields.flatMap((field) => [field, ...LINKED_FIELDS.filter((pair) => pair.includes(field)).flat()]));
+
+module.exports = {
+  PROFILE_CHANGE_LABELS, DOCTOR_DOCUMENT_FIELDS, stableStringify, buildPendingProfileChanges,
+  waitingChanges, waitingValues, mergeWaitingChanges, sameChanges, setWaitingChanges, withLinkedFields,
+};
