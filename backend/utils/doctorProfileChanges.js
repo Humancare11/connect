@@ -89,7 +89,8 @@ const normalizeDocValue = (value) => keyFromStoredValue(value || "");
 // that insertion-order differences don't produce false positives).
 function stableStringify(value) {
   if (value === null || value === undefined) return JSON.stringify(null);
-  if (typeof value !== "object" || Array.isArray(value)) return JSON.stringify(value);
+  if (Array.isArray(value)) return "[" + value.map(stableStringify).join(",") + "]";
+  if (typeof value !== "object") return JSON.stringify(value);
   return "{" + Object.keys(value).sort().map((k) => JSON.stringify(k) + ":" + stableStringify(value[k])).join(",") + "}";
 }
 

@@ -95,6 +95,31 @@ const OLD_STEP_COMPLETE = {
     licence: (r) => isPresent(r?.medicalLicenseFile) && (isPresent(r?.medicalRegistrationNumber) || isPresent(r?.medicalLicense)),
 };
 
+// What an admin approval needs, as labels of the missing fields. Judged from the saved values only, never from
+// step counters. Records of the old form are held to what that form asked for.
+const OLD_REQUIRED = {
+    firstName: "First Name", phoneNumber: "Mobile Number", gender: "Gender", dob: "Date of Birth", country: "Country",
+    medicalLicenseFile: "Registration certificate",
+};
+function missingForApproval(record) {
+    if (record?.onboardingVersion === 2) {
+        return MANDATORY_STEPS.flatMap((step) => missingFields(step, record).map((field) => REQUIRED_FIELDS[step][field]));
+    }
+    const missing = Object.keys(OLD_REQUIRED).filter((field) => !isPresent(record?.[field])).map((field) => OLD_REQUIRED[field]);
+    if (!isPresent(record?.medicalRegistrationNumber) && !isPresent(record?.medicalLicense)) missing.push("Registration number");
+    return missing;
+}
+// Required fields an approved doctor's staged edit would empty.
+const requiredLabel = (field) => REQUIRED_FIELDS.identity[field] || REQUIRED_FIELDS.licence[field];
+const emptiedByChanges = (record, changes) => (changes || [])
+    .filter(({ field, newValue }) => requiredLabel(field) && isPresent(record?.[field]) && !isPresent(newValue)
+        && (field !== "state" || hasStates((changes.find((c) => c.field === "country") || { newValue: record.country }).newValue)))
+    .map(({ field }) => requiredLabel(field));
+
+// Steps of an unsubmitted old-form record that hold data (at most 4: only a submission completes the fifth).
+const oldStepsWithData = (record) =>
+    Math.min(4, computeStepStatus(record).steps.filter((step) => step.status !== "not_filled").length);
+
 function computeStepStatus(record) {
     const version = record?.onboardingVersion === 2 ? 2 : 1;
     const steps = STEP_NAMES.map((key, index) => {
@@ -114,6 +139,9 @@ function computeStepStatus(record) {
 module.exports = {
     STEP_TITLES,
     computeStepStatus,
+    missingForApproval,
+    emptiedByChanges,
+    oldStepsWithData,
     STEP_NAMES,
     STEP_LABELS_V2,
     NAMED_STEP_ALLOWLIST,

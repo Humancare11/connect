@@ -24,7 +24,8 @@ const { toAdminUser } = require("../utils/signupMethod");
 const { usersNeedingCountryReview } = require("../utils/countryChangeLog");
 const { createS3PresignedGetUrl, DEFAULT_EXPIRY_SECONDS } = require("../utils/s3PresignedUrl");
 
-const { countStepsDone, computeStepStatus } = require("../utils/enrollmentSteps");
+const { countStepsDone, computeStepStatus, missingForApproval, emptiedByChanges } = require("../utils/enrollmentSteps");
+const { reviewCode, REVIEW_MESSAGES } = require("../utils/doctorReviewCode");
 const ClinicListing = require("../models/ClinicListing");
 const AdminNotification = require("../models/AdminNotification");
 const STEP_LABELS = ["Identity", "Professional", "Availability", "Payout", "Submitted"];
@@ -169,7 +170,7 @@ const buildAdminDoctorView = async (rawEnrollment) => {
   const normalized = normalizeEnrollmentWorkflow(rawEnrollment);
   const stepStatus = computeStepStatus(rawEnrollment);
   const accountNumber = rawEnrollment.accountNumber;
-  const view = { ...normalized, stepStatus };
+  const view = { ...normalized, stepStatus, reviewCode: reviewCode(rawEnrollment) };
   delete view.accountNumber;
   view.hasAccountNumber = Boolean(String(accountNumber ?? "").trim());
   view.accountNumberLast4 = view.hasAccountNumber ? last4(accountNumber) : "";
@@ -271,9 +272,25 @@ const approveDoctor = async (req, res) => {
       return res.status(400).json({ msg: "This record has a pending delete request. Use delete approval action instead." });
     }
 
+    // The admin approves what the page showed them, nothing newer.
+    const sentCode = req.body?.reviewCode;
+    if (typeof sentCode !== "string" || !sentCode) return res.status(409).json({ msg: REVIEW_MESSAGES.missing, code: "REVIEW_REQUIRED" });
+    const reviewed = enrollment.toObject();
+    if (sentCode !== reviewCode(reviewed)) return res.status(409).json({ msg: REVIEW_MESSAGES.changed, code: "REVIEW_CHANGED" });
+
     const isProfileUpdateRequest = enrollment.pendingRequestType === "profile_update";
     const wasApproved = enrollment.approvalStatus === "approved";
     const decidedFrom = enrollment.updatedAt ? new Date(enrollment.updatedAt).getTime() : 0;
+
+    // ⛔ Guard: an application is approved only when it was submitted and its required fields are there. A doctor who
+    // is already approved is not checked again, but an edit may not empty a required field.
+    if (!wasApproved && !enrollment.formCompleted) {
+      return res.status(400).json({ msg: "Cannot approve: the doctor has not submitted the application yet." });
+    }
+    const missing = wasApproved
+      ? emptiedByChanges(reviewed, isProfileUpdateRequest ? reviewed.pendingProfileChanges : [])
+      : missingForApproval(reviewed);
+    if (missing.length) return res.status(400).json({ msg: `Cannot approve. Missing: ${missing.join(", ")}.`, missing });
 
     if (isProfileUpdateRequest) {
       (enrollment.pendingProfileChanges || []).forEach((change) => {
@@ -284,23 +301,6 @@ const approveDoctor = async (req, res) => {
       enrollment.markModified("licensedStates");
       enrollment.markModified("internationalLicenses");
       enrollment.markModified("availability");
-    }
-
-    // ⛔ Guard: never allow approval of an enrollment that isn't actually complete.
-    // A profile-update request is a different flow (editing an already-approved
-    // doctor), so it's exempt — but a fresh/re-submitted enrollment must have
-    // genuinely finished all 5 steps before it can be approved.
-    if (!isProfileUpdateRequest) {
-      const progress = inferProgressFromFields(enrollment);
-      const completedSteps = Number.isFinite(Number(enrollment.completedSteps))
-        ? Number(enrollment.completedSteps)
-        : progress.completedSteps;
-
-      if (!enrollment.formCompleted && completedSteps < 5) {
-        return res.status(400).json({
-          msg: `Cannot approve: doctor has only completed ${completedSteps}/5 enrollment steps.`,
-        });
-      }
     }
 
     enrollment.approvalStatus = "approved";
@@ -320,7 +320,15 @@ const approveDoctor = async (req, res) => {
     enrollment.updatedAt = new Date();
     enrollment.markModified("pendingProfileChanges");
     enrollment.markModified("profileUpdateSnapshot");
-    await enrollment.save();
+    // Saved only if nothing was written since the check above.
+    enrollment.$where = { updatedAt: reviewed.updatedAt ?? null };
+    try {
+      await enrollment.save();
+    } catch (err) {
+      if (!["DocumentNotFoundError", "VersionError"].includes(err?.name)) throw err;
+      return res.status(409).json({ msg: REVIEW_MESSAGES.changed, code: "REVIEW_CHANGED" });
+    }
+    enrollment.$where = undefined;
 
     if (enrollment.doctorId) {
       await Doctor.findByIdAndUpdate(enrollment.doctorId._id || enrollment.doctorId, { isEnrolled: true });

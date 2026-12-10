@@ -382,7 +382,7 @@ describe("admin View Profile page in a real browser", { skip: skipReason || fals
   });
 
   test("Approve and Reject from the header and the footer", async () => {
-    const a = (await api.makeDoctor(MIN_V2)).enrollmentId;
+    const a = (await api.makeDoctor({ ...MIN_V2, profilePhoto: "doctors/c/photo.png" })).enrollmentId;
     await open(a);
     await page.locator(".adpv-hero-actions").getByRole("button", { name: "Approve", exact: true }).click();
     await until(async () => (await stored(a)).approvalStatus === "approved", "approved");
@@ -397,6 +397,46 @@ describe("admin View Profile page in a real browser", { skip: skipReason || fals
     await until(async () => (await stored(b)).approvalStatus === "rejected", "rejected");
     await until(async () => /Rejected/.test(await text(page.locator(".adpv-hero .adpv-chips"))), "the chip says Rejected");
     assert.equal(await page.locator(".adpv-hero-actions").getByRole("button", { name: "Reject", exact: true }).count(), 0);
+  });
+
+  test("Approve names what is missing, and an application that is incomplete stays pending", async () => {
+    const a = (await api.makeDoctor(MIN_V2)).enrollmentId;
+    await open(a);
+    await page.locator(".adpv-hero-actions").getByRole("button", { name: "Approve", exact: true }).click();
+    await page.getByText("Cannot approve. Missing: Profile Photo.").first().waitFor();
+    assert.equal((await stored(a)).approvalStatus, "pending");
+  });
+
+  test("Approve after the doctor changed something: refused with a message, and the page shows the new details", async () => {
+    const a = (await api.makeDoctor({ ...MIN_V2, profilePhoto: "doctors/c/photo.png" })).enrollmentId;
+    await open(a);
+    await page.getByText("KL-1", { exact: false }).first().waitFor();
+    // The doctor saves a different registration number while the admin has the page open.
+    await api.Enrollment.updateOne({ _id: a }, { medicalRegistrationNumber: "KL-NEW-77" });
+    await page.locator(".adpv-hero-actions").getByRole("button", { name: "Approve", exact: true }).click();
+    await page.getByText("Doctor changed details, please review again.").first().waitFor();
+    assert.equal((await stored(a)).approvalStatus, "pending");
+    await page.getByText("KL-NEW-77").first().waitFor();
+    // Looked at again, it can be approved.
+    await page.locator(".adpv-hero-actions").getByRole("button", { name: "Approve", exact: true }).click();
+    await until(async () => (await stored(a)).approvalStatus === "approved", "approved after the second look");
+  });
+
+  test("Manage Doctors: a pending application opens its profile page to be approved; the list approves nothing", async () => {
+    const { enrollmentId } = await api.makeDoctor({ ...MIN_V2, firstName: "Listed", surname: "Pending", profilePhoto: "doctors/c/photo.png" });
+    await context.clearCookies();
+    await context.addCookies([{ name: "adminToken", value: api.tokens.admin, url: harnessUrl }]);
+    await page.goto(`${harnessUrl}/tests/e2e/adminDoctorProfile/harness/index.html?role=admin&list=real&start=${encodeURIComponent("/admin-dashboard/manage-doctors")}`);
+    const row = page.locator("tr", { hasText: "Listed Pending" });
+    await row.waitFor();
+    assert.equal(await row.getByRole("button", { name: "Approve", exact: true }).count(), 0, "no Approve button in the list");
+    const link = row.getByRole("link", { name: /Review & Approve/ });
+    assert.equal(await link.getAttribute("href"), `/admin-dashboard/doctor-profile/${enrollmentId}`);
+    const puts = [];
+    page.on("request", (req) => { if (req.method() === "PUT") puts.push(req.url()); });
+    await row.getByRole("button", { name: "Reject", exact: true }).waitFor();
+    assert.deepEqual(puts, []);
+    assert.equal((await stored(enrollmentId)).approvalStatus, "pending");
   });
 
   test("Refresh, Back to list (header, breadcrumb and footer)", async () => {

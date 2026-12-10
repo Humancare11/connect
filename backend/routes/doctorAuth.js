@@ -17,6 +17,7 @@ const {
     missingFields,
     isStepDone,
     countStepsDone,
+    oldStepsWithData,
 } = require("../utils/enrollmentSteps");
 const {
     issueAuthCookies,
@@ -106,12 +107,13 @@ const applyProgress = (enrollment, nextCompletedSteps, nextCurrentStep) => {
     // is untouched. Once a doctor has fully submitted at least once, only
     // forward motion is allowed here — a genuine restart always goes through
     // the final-submit endpoint, which sets completedSteps to 5 directly.
+    // Before that, the saved data decides: the request can lower the count, never raise it.
     const completedSteps = enrollment.formCompleted
-        ? Math.max(enrollment.completedSteps || 0, requestedCompleted)
-        : requestedCompleted;
+        ? enrollment.completedSteps || 0
+        : Math.min(requestedCompleted, oldStepsWithData(enrollment.toObject()));
     const currentStep = enrollment.formCompleted
         ? Math.max(enrollment.currentStep || 1, requestedCurrent)
-        : requestedCurrent;
+        : Math.min(requestedCurrent, 4);
 
     enrollment.completedSteps = completedSteps;
     enrollment.currentStep = currentStep;

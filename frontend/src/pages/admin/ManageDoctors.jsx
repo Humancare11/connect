@@ -240,16 +240,6 @@ export default function ManageDoctors() {
     setEnrollments((prev) => prev.map((row) => (row._id === enrollment._id ? enrollment : row)));
   };
 
-  const approveDoctor = async (id) => {
-    try {
-      const res = await api.put(`/api/admin/doctors/${id}/approve`, {});
-      upsertEnrollment(res.data?.enrollment);
-      showToast("Doctor approved successfully.");
-    } catch (err) {
-      showToast(err?.response?.data?.msg || "Approve action failed.", false);
-    }
-  };
-
   const rejectDoctor = async (id) => {
     try {
       const res = await api.put(`/api/admin/doctors/${id}/reject`, {});
@@ -507,7 +497,15 @@ export default function ManageDoctors() {
                           ) : (
                             <>
                               {canApprove && (
-                                <button className="adp-btn adp-btn--approve" onClick={() => approveDoctor(row._id)}>Approve</button>
+                                // Approval happens on the profile page, where the admin sees what is approved.
+                                <a
+                                  className="adp-btn adp-btn--approve"
+                                  href={`/admin-dashboard/doctor-profile/${row._id}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                >
+                                  Review &amp; Approve
+                                </a>
                               )}
                               {(row.approvalStatus !== "rejected" || hasPendingProfileUpdate) && (
                                 <button className="adp-btn adp-btn--reject" onClick={() => rejectDoctor(row._id)}>Reject</button>

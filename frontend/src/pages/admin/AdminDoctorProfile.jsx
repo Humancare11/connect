@@ -2688,11 +2688,13 @@ export default function AdminDoctorProfile() {
     try {
       const res = await api.put(
         `/api/admin/doctors/${enrollment._id}/approve`,
-        {},
+        { reviewCode: enrollment.reviewCode },
       );
       applyUpdated(res.data?.enrollment);
       showToast("Doctor approved successfully.");
     } catch (err) {
+      // The doctor changed something since this page loaded: show the new details with the message.
+      if (err?.response?.status === 409) await refresh();
       showToast(err?.response?.data?.msg || "Approve failed.", false);
     } finally {
       setBusy(false);
