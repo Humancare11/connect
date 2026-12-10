@@ -14,7 +14,7 @@ import { request } from "@playwright/test";
 import { LOCAL_MONGO_URI } from "../helpers/env.js";
 import { createDirectRoom } from "../helpers/directRoomSeed.js";
 import { backendLogMark, backendLogSince, notInRoomLines } from "../helpers/backendLog.js";
-import { expect, newParty, test, waitForVideoFlowing } from "../helpers/harness.js";
+import { expect, newParty, simulateStall, test, waitForRetryButton, waitForVideoFlowing } from "../helpers/harness.js";
 import { dropSocket, ensureBackendUp, sleep, socketState, waitForSocketConnected } from "../helpers/resilience.js";
 
 const RESULTS_DIR = path.resolve("test-results");
@@ -325,15 +325,17 @@ test.describe("direct call - signaling gate", () => {
     const parties = await twoParties(browser, baseURL, room);
     try {
       const mark = backendLogMark();
-      // Break the guest's connection until the Retry button shows, then tap it five times fast.
-      await parties.guest.context.setOffline(true);
-      const retry = parties.guest.page.getByRole("button", { name: /Retry|Reconnecting/ });
-      await expect(retry.first()).toBeVisible({ timeout: 90_000 });
-      await parties.guest.context.setOffline(false);
-      for (let i = 0; i < 5; i += 1) await retry.first().click({ force: true, timeout: 2_000 }).catch(() => {});
+      // Stall the guest's call until the Retry button shows, then tap it five
+      // times fast. (Going offline does not do it: two browsers on one PC keep
+      // their media flowing, so the call never stalls and no Retry appears.)
+      await simulateStall(parties.guest.page);
+      const retry = await waitForRetryButton(parties.guest.page);
+      for (let i = 0; i < 5; i += 1) await retry.click({ force: true, timeout: 2_000 }).catch(() => {});
       const lines = await backendLogSince(mark, { settleMs: 2000 });
       const taps = lines.filter((l) => /manual_retry/.test(l)).length;
-      expect(taps, "manual_retry records in the backend log").toBeLessThanOrEqual(1);
+      expect(taps, "manual_retry records in the backend log").toBe(1);
+      const rebuilds = await parties.guest.logs.count(/requestPcRebuild:START \{"reason":"manual_retry"/);
+      expect(rebuilds, "manual rebuilds on the guest").toBeLessThanOrEqual(1);
     } finally {
       await closeAll(parties.host, parties.guest);
     }
