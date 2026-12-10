@@ -46,6 +46,7 @@ const { validateDob, isValidGender } = require("../utils/patientProfile");
 const { notifyAdminsByEmailUserRegistered } = require("../utils/userRegistrationNotifications");
 const { emitUserRegistered: emitAdminVoiceAlert } = require("../services/admin/adminAlertEvents");
 const pendingRegistration = require("../utils/pendingRegistration");
+const { getGoogleProfile } = require("../utils/googleToken");
 const { isValidSignupEmail, createDoctorAccount } = require("../utils/doctorSignup");
 const { isValidName, validateEnrollmentFields, MESSAGES: DOCTOR_MESSAGES } = require("../utils/doctorFieldRules");
 
@@ -85,38 +86,6 @@ const buildTokenPayload = (user, session) => ({
   accessToken: signAccessToken(user, session._id),
   refreshToken: signRefreshToken(user, session._id),
 });
-
-const getGoogleProfile = async (accessToken) => {
-  const infoRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
-
-  if (!infoRes.ok) {
-    const err = new Error("Invalid Google token. Please try signing in again.");
-    err.statusCode = 401;
-    throw err;
-  }
-
-  const profile = await infoRes.json();
-  const googleId = String(profile.sub || "").trim();
-  const email = String(profile.email || "").trim().toLowerCase();
-  const name = String(profile.name || email.split("@")[0] || "Google User").trim();
-
-  if (!googleId || !email) {
-    const err = new Error("Google account did not return a valid profile.");
-    err.statusCode = 400;
-    throw err;
-  }
-
-  if (profile.email_verified === false || profile.email_verified === "false") {
-    const err = new Error("Please verify your Google email before signing in.");
-    err.statusCode = 403;
-    throw err;
-  }
-
-  // profileName: the name exactly as Google gave it ("" when none), unlike `name`, which falls back.
-  return { googleId, email, name, profileName: String(profile.name || "").trim() };
-};
 
 const STEP_LABELS = ["Identity", "Professional", "Availability", "Payout", "Submitted"];
 
@@ -1017,7 +986,7 @@ const googleAuthUser = async (req, res) => {
     return res.status(201).json({ msg: "Registration successful.", user: safeUser(user), ...tokens });
   } catch (err) {
     console.error("googleAuthUser error:", err);
-    return res.status(err.statusCode || 500).json({ msg: err.message || "Google Sign-In failed. Please try again." });
+    return res.status(err.statusCode || 500).json({ msg: err.statusCode ? err.message : "Google Sign-In failed. Please try again." });
   }
 };
 
@@ -1061,7 +1030,7 @@ const googleAuthDoctor = async (req, res) => {
     });
   } catch (err) {
     console.error("googleAuthDoctor error:", err);
-    return res.status(err.statusCode || 500).json({ msg: err.message || "Google Sign-In failed. Please try again." });
+    return res.status(err.statusCode || 500).json({ msg: err.statusCode ? err.message : "Google Sign-In failed. Please try again." });
   }
 };
 
