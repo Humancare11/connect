@@ -147,6 +147,9 @@ const enrollmentSchema = new mongoose.Schema({
   availableHoursText: String,
   feeInputMode: { type: String, enum: ["patient", "doctor"] },
   payoutCountry: String,
+  // How the doctor is paid: bank, paypal, upi, wise or other (doctorFieldRules PAYOUT_METHODS).
+  // Records saved before it was asked keep a free-text bank / method in bankName only.
+  payoutMethod: String,
   onboardingVersion: { type: Number, default: 1 },
   stepsDone: {
     identity: Boolean,

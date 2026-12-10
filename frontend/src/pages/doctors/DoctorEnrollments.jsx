@@ -11,7 +11,7 @@ import {
   CURRENCIES, DURATIONS, FAQS, GENDERS, LANGUAGES, LEFT_STEPS, NAV_STEPS,
   OLD_REFERRAL_LABELS, REFERRAL_OPTIONS, SPECIALTIES, SUPPORT_STEPS,
 } from "./enrollment/content";
-import { DocumentUpload, Field, Info, MultiSelect, PhotoUpload, Req } from "./enrollment/fields";
+import { DaysPicker, DocumentUpload, Field, HoursPicker, Info, MultiSelect, PhotoUpload, Req } from "./enrollment/fields";
 import {
   STEP_FORM_KEYS, STEP_NAMES, clearDraft, formErrors, formatErrors, isStepComplete, patchData, readDraft, rejectedKeys,
   requiredErrors, stepData, stepErrors, submitData, toForm, writeDraft,
@@ -21,7 +21,7 @@ import {
   ArrowLeftIcon, ArrowRightIcon, CheckIcon, ClockIcon, ClubIcon, InfoIcon, LockIcon, SearchIcon,
 } from "./enrollment/icons";
 import { fetchVisitorCountry } from "../../utils/visitorCountry";
-import { LIMITS, MESSAGES, hasStates, isValidZip, payoutStarted } from "./enrollment/fieldRules";
+import { LIMITS, MESSAGES, PAYOUT_METHODS, PAYOUT_METHOD_LABELS, hasStates, isValidZip, payoutStarted } from "./enrollment/fieldRules";
 import { afterPaste, stripTo } from "./enrollment/inputFilters";
 import { withUploadTokens } from "../../utils/uploadTokens";
 import "./DoctorEnrollments.css";
@@ -32,6 +32,7 @@ const STEP_URL = "/api/doctor/enrollment/step";
 const AT_ONCE = new Set([
   "profilePhoto", "medicalLicenseFile", "degreeFile", "gender", "country", "referralSource", "registrationCountry",
   "specialization", "consultationDuration", "feeInputMode", "feeCurrency", "state",
+  "availableDaysText", "availableHoursText",
 ]);
 const saveDelay = (key) => {
   if (STEP_FORM_KEYS.payout.includes(key)) return null;
@@ -74,6 +75,11 @@ const sendOnClose = (body, mayRetry = true) => {
 };
 
 const STEP_STATUS = { saving: "Saving…", saved: "All changes saved", unsaved: "Changes not saved yet", held: "Some fields need correcting", error: "Not saved –" };
+
+const ACCOUNT_PLACEHOLDERS = {
+  bank: "Account number or IBAN", paypal: "PayPal email address", upi: "UPI ID, e.g. name@okaxis",
+  wise: "Wise email or account number", other: "Account or payout details",
+};
 
 const STATUS_STEP = 6;
 const CLINIC_STEP = 7;
@@ -161,10 +167,13 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
   const [search, setSearch] = useState("");
   const [supportOpen, setSupportOpen] = useState(false);
   const [phoneCountry, setPhoneCountry] = useState(() => dialToIso(initialRecord?.countryCode));
-  // Choosing a Country sets the phone code to match, until the doctor picks a phone code themselves
-  // (or already saved a number with one in an earlier visit).
-  const phoneCodeByHand = useRef(Boolean(initialRecord?.countryCode && initialRecord?.phoneNumber));
+  // Choosing a Country sets the phone code to match (the typed digits stay), until the doctor picks a
+  // phone code themselves during this visit.
+  const phoneCodeByHand = useRef(false);
   const [phoneFollowCountry, setPhoneFollowCountry] = useState("");
+  // The country the phone code was just asked to follow; the number is checked once the code has changed.
+  const phoneFollowAsked = useRef("");
+  const recheckPhone = useRef(false);
   // The country is only looked up for a doctor who has saved neither a number nor a code.
   const [lookupPhoneCountry] = useState(() =>
     (initialRecord?.countryCode || initialRecord?.phoneNumber ? undefined : () => fetchVisitorCountry()));
@@ -307,10 +316,13 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
     const previous = formRef.current.country;
     set("country", country);
     set("state", "");
-    if (country && !phoneCodeByHand.current) setPhoneFollowCountry(country);
+    if (country && !phoneCodeByHand.current) {
+      phoneFollowAsked.current = country;
+      setPhoneFollowCountry(country);
+    }
     // The payout country follows until payout details are started.
     const f = formRef.current;
-    const payoutUntouched = !f.accountHolderName.trim() && !f.bankName.trim() && !f.accountNumber.trim();
+    const payoutUntouched = !f.accountHolderName.trim() && !f.payoutMethod && !f.bankName.trim() && !f.accountNumber.trim();
     if (country && payoutUntouched && (!f.payoutCountry || f.payoutCountry === previous)) apply({ payoutCountry: country });
     if (misfit) {
       set("zip", "");
@@ -494,6 +506,11 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
               limitIndianNumber
               onCountryChange={(meta) => {
                 if (meta.byUser) phoneCodeByHand.current = true;
+                // The code followed the Country: the number is checked against it straight away.
+                if (!meta.byUser && meta.code && meta.code === phoneFollowAsked.current) {
+                  phoneFollowAsked.current = "";
+                  recheckPhone.current = true;
+                }
                 setPhoneCountry(meta.code || "US");
                 apply({ countryCode: meta.dialCode || formRef.current.countryCode });
               }}
@@ -502,6 +519,10 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
                 const dial = String(meta?.dial || "");
                 set("countryCode", dial ? `+${dial}` : "");
                 set("phoneNumber", dial && digits.startsWith(dial) ? digits.slice(dial.length) : digits);
+                if (recheckPhone.current) {
+                  recheckPhone.current = false;
+                  if (formRef.current.phoneNumber) checkField("phoneNumber");
+                }
               }}
             />
           </div>
@@ -533,7 +554,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
           </Field>
         )}
         <Field label="City" error={errors.city}>
-          <input {...bind("city")} maxLength={LIMITS.city} placeholder="City" />
+          <input {...filteredBind("city", "city", LIMITS.city)} placeholder="City" />
         </Field>
         <Field label="ZIP / Postal Code" required error={errors.zip}>
           <input {...bind("zip")} maxLength={LIMITS.zip[1]} placeholder="ZIP or postal code" />
@@ -578,7 +599,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
           <CountrySelect value={form.registrationCountry} onChange={(v) => set("registrationCountry", v)} placeholder="Select country" />
         </Field>
         <Field label="Medical council / authority *" error={errors.medicalCouncilName}>
-          <input {...bind("medicalCouncilName")} placeholder="Regulatory authority" />
+          <input {...filteredBind("medicalCouncilName", "council", LIMITS.medicalCouncilName[1])} placeholder="Regulatory authority" />
         </Field>
         <Field label="Registration number *" error={errors.medicalRegistrationNumber}>
           <input {...bind("medicalRegistrationNumber")} placeholder="Licence / registration number" />
@@ -617,7 +638,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
           <input {...filteredBind("qualification", "qualification", LIMITS.qualification)} placeholder="e.g. MBBS, MD" />
         </Field>
         <Field label="Years of experience" error={errors.experience}>
-          <input {...bind("experience")} type="number" min="0" max={LIMITS.experience[1]} step="1" placeholder="Years" />
+          <input {...filteredBind("experience", "digits", 2)} inputMode="numeric" pattern="[0-9]*" placeholder="Years" />
         </Field>
         <Field label="Professional bio" error={errors.aboutDoctor} wide>
           <input {...bind("aboutDoctor")} placeholder="Short professional introduction" />
@@ -652,11 +673,11 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
               {withCurrent(DURATIONS, form.consultationDuration).map((d) => <option key={d} value={d}>{d} minutes</option>)}
             </select>
           </Field>
-          <Field label="Available days" error={errors.availableDaysText}>
-            <input {...bind("availableDaysText")} placeholder="e.g. Mon–Fri" />
+          <Field label="Available days" error={errors.availableDaysText} wide group>
+            <DaysPicker value={form.availableDaysText} onChange={(v) => set("availableDaysText", v)} />
           </Field>
-          <Field label="Available hours" error={errors.availableHoursText}>
-            <input {...bind("availableHoursText")} placeholder="e.g. 09:00–13:00" />
+          <Field label="Available hours" error={errors.availableHoursText} group>
+            <HoursPicker value={form.availableHoursText} onChange={(v) => set("availableHoursText", v)} />
           </Field>
           <Field label="How would you like to set your consultation price?" wide hint="The agreed fee split is 70% to the doctor and 30% to Humancare Connect.">
             <select {...bind("feeInputMode")}>
@@ -698,6 +719,16 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
   };
 
   const payoutOn = payoutStarted(form);
+  // A bank account is typed without spaces; the other methods take an email or a UPI ID as typed.
+  const accountBind = form.payoutMethod === "bank"
+    ? filteredBind("accountNumber", "noSpaces", LIMITS.accountNumber[1])
+    : { ...bind("accountNumber"), maxLength: LIMITS.email };
+  // Another method judges the details already typed by its own rule: shown at once.
+  const setPayoutMethod = (method) => {
+    set("payoutMethod", method);
+    setErrors((current) => (current.accountNumber ? { ...current, accountNumber: undefined } : current));
+    if (formRef.current.accountNumber.trim()) checkField("accountNumber");
+  };
   const payout = () => (
     <div className="de-formcard">
       <h1>Payout Details</h1>
@@ -707,13 +738,22 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
           <CountrySelect name="hcc-payout-country" autoComplete="off" value={form.payoutCountry} onChange={(v) => set("payoutCountry", v)} onBlur={() => autosave.blur("payoutCountry")} placeholder="Select country" />
         </Field>
         <Field label="Account holder name" required={payoutOn} error={errors.accountHolderName}>
-          <input {...filteredBind("accountHolderName", "letters", LIMITS.accountHolderName[1])} placeholder="Account holder" autoComplete="off" />
+          <input {...filteredBind("accountHolderName", "holder", LIMITS.accountHolderName[1])} placeholder="Account holder" autoComplete="off" />
         </Field>
-        <Field label="Bank / payment method" required={payoutOn} error={errors.bankName}>
-          <input {...bind("bankName")} placeholder="Bank or payout provider" />
+        <Field label="Bank / payment method" required={payoutOn} error={errors.payoutMethod}
+          hint={!form.payoutMethod && form.bankName.trim() ? `Saved earlier: “${form.bankName.trim()}”. Choose a payment method.` : undefined}>
+          <select {...bind("payoutMethod")} onChange={(e) => setPayoutMethod(e.target.value)} autoComplete="off">
+            <option value="">Choose a payment method</option>
+            {PAYOUT_METHODS.map((m) => <option key={m} value={m}>{PAYOUT_METHOD_LABELS[m]}</option>)}
+          </select>
         </Field>
+        {form.payoutMethod === "bank" && (
+          <Field label="Bank name" error={errors.bankName}>
+            <input {...bind("bankName")} maxLength={LIMITS.bankName} placeholder="Bank name (optional)" autoComplete="off" />
+          </Field>
+        )}
         <Field label="Account / payout details" required={payoutOn} error={errors.accountNumber}>
-          <input {...bind("accountNumber")} placeholder="Account or payout details" autoComplete="off" />
+          <input {...accountBind} placeholder={ACCOUNT_PLACEHOLDERS[form.payoutMethod] || "Account or payout details"} autoComplete="off" />
         </Field>
       </div>
       <div className="de-callout">

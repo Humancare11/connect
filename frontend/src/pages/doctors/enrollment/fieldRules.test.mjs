@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { GENDERS, LANGUAGES, SPECIALTIES, DURATIONS, FEE_CURRENCIES, validateEnrollmentFields } from "./fieldRules.js";
+import { GENDERS, LANGUAGES, SPECIALTIES, DURATIONS, FEE_CURRENCIES, PAYOUT_METHODS, PAYOUT_METHOD_LABELS, WEEK_DAYS, validateEnrollmentFields } from "./fieldRules.js";
+import { TIME_OPTIONS, daysText, hoursText } from "./availabilityText.js";
 import * as content from "./content.js";
 
 const NOW = new Date(2026, 11, 8);
@@ -29,5 +30,23 @@ test("the dropdowns only offer values the rules accept", () => {
     [content.DURATIONS.map(Number), DURATIONS], [content.CURRENCIES, FEE_CURRENCIES],
   ]) {
     for (const value of offered) assert.ok(allowed.includes(value), String(value));
+  }
+});
+
+test("the payment method dropdown offers exactly the methods the rule accepts", () => {
+  assert.deepEqual(Object.keys(PAYOUT_METHOD_LABELS), PAYOUT_METHODS);
+  for (const method of PAYOUT_METHODS) assert.equal(errorsFor({ payoutMethod: method }).payoutMethod, undefined, method);
+  assert.deepEqual(Object.values(PAYOUT_METHOD_LABELS), ["Bank transfer", "PayPal", "UPI", "Wise", "Other"]);
+});
+
+test("whatever the availability pickers write passes the server rule", () => {
+  for (let mask = 1; mask < 128; mask += 1) {
+    const days = WEEK_DAYS.filter((_, i) => mask & (1 << i));
+    assert.equal(errorsFor({ availableDaysText: daysText(days) }).availableDaysText, undefined, daysText(days));
+  }
+  for (const start of TIME_OPTIONS) {
+    for (const end of TIME_OPTIONS.filter((t) => t > start)) {
+      assert.equal(errorsFor({ availableHoursText: hoursText(start, end) }).availableHoursText, undefined, `${start}-${end}`);
+    }
   }
 });

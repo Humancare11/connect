@@ -20,7 +20,7 @@ const NAMED_STEP_ALLOWLIST = {
         "timezone", "consultationDuration", "availableDaysText", "availableHoursText",
         "feeInputMode", "consultantFees", "feeCurrency",
     ],
-    payout: ["payoutCountry", "accountHolderName", "bankName", "accountNumber"],
+    payout: ["payoutCountry", "accountHolderName", "payoutMethod", "bankName", "accountNumber"],
 };
 
 // Required fields of the mandatory steps. Optional steps have none.
@@ -40,7 +40,7 @@ const REQUIRED_FIELDS = {
 const OPTIONAL_STEP_FIELDS = {
     professional: ["specialization", "qualification", "experience", "aboutDoctor"],
     availability: ["consultantFees", "availableDaysText", "availableHoursText"],
-    payout: ["accountHolderName", "bankName", "accountNumber"],
+    payout: ["accountHolderName", "payoutMethod", "bankName", "accountNumber"],
 };
 
 const isPresent = (value) => {
@@ -87,7 +87,7 @@ const OLD_STEP_HAS_DATA = {
     licence: (r) => ["registrationCountry", "medicalCouncilName", "medicalRegistrationNumber", "medicalLicense", "medicalLicenseFile", "degreeFile"].some((f) => isPresent(r?.[f])),
     professional: (r) => ["specialization", "qualification", "experience", "aboutDoctor"].some((f) => isPresent(r?.[f])),
     availability: hasAvailabilityData,
-    payout: (r) => ["accountHolderName", "bankName", "accountNumber", "paypalId", "payoutEmail", "ifscCode"].some((f) => isPresent(r?.[f])),
+    payout: (r) => ["accountHolderName", "payoutMethod", "bankName", "accountNumber", "paypalId", "payoutEmail", "ifscCode"].some((f) => isPresent(r?.[f])),
 };
 // What the old form needed for a mandatory step to count as complete.
 const OLD_STEP_COMPLETE = {

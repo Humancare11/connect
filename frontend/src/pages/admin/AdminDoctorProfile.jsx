@@ -4,7 +4,7 @@ import api, { normalizeFileUrl } from "../../api";
 import { uploadFileDirectToS3 } from "../../utils/directUpload";
 
 import { Country, State } from "country-state-city";
-import { stateCode } from "../doctors/enrollment/fieldRules";
+import { PAYOUT_METHODS, PAYOUT_METHOD_LABELS, stateCode } from "../doctors/enrollment/fieldRules";
 import AdminDoctorProfileView from "./AdminDoctorProfileView";
 import { getStateName } from "./doctorProfileViewHelpers";
 import { useConfirm } from "../../components/ui/ConfirmDialog";
@@ -1492,6 +1492,7 @@ function AdminEditForm({ enrollment, onSaved, onCancel, showToast }) {
       : e.internationalLicenses
         ? [e.internationalLicenses]
         : [],
+    payoutMethod: e.payoutMethod || "",
     bankName: e.bankName || "",
     // accountHolderName: e.accountHolderName || "",
     accountNumber: "", // never pre-filled: the page only knows the last four digits
@@ -2502,6 +2503,12 @@ function AdminEditForm({ enrollment, onSaved, onCancel, showToast }) {
       {/* ── 9. Payout ── */}
       <Section icon="💳" title="Payout Information" accent>
         <div style={G2}>
+          <FG label="Payment Method">
+            <select style={INP} value={d.payoutMethod} onChange={f("payoutMethod")}>
+              <option value="">Not chosen</option>
+              {PAYOUT_METHODS.map((m) => <option key={m} value={m}>{PAYOUT_METHOD_LABELS[m]}</option>)}
+            </select>
+          </FG>
           <FG label="Bank Name">
             <input
               style={INP}
@@ -2523,7 +2530,7 @@ function AdminEditForm({ enrollment, onSaved, onCancel, showToast }) {
               style={INP}
               value={d.accountNumber}
               onChange={f("accountNumber")}
-              placeholder={e.hasAccountNumber ? `Leave blank to keep •••• ${e.accountNumberLast4 || ""}` : "Account number"}
+              placeholder={e.hasAccountNumber ? `Leave blank to keep ${String(e.accountNumberMasked || "").includes("@") ? e.accountNumberMasked : `•••• ${e.accountNumberLast4 || ""}`}` : "Account number"}
               autoComplete="off"
             />
           </FG>

@@ -178,3 +178,11 @@
 .de-root .de-textarea{min-height:90px;resize:vertical;line-height:1.45}
 .de-root .de-link-strong{padding:0;font-size:13px;font-weight:700}
 .de-root .de-control[aria-invalid="true"]{border-color:#bd2539}
+/* Availability pickers: day checkboxes and start / end time selects */
+.de-root .de-days{display:flex;flex-wrap:wrap;gap:8px}
+.de-root .de-day{display:flex;align-items:center;gap:6px;padding:7px 12px;border:1px solid #d5e0ef;border-radius:9px;font-size:13px;cursor:pointer;background:#fff;user-select:none}
+.de-root .de-day input{width:16px;height:16px;min-height:0;margin:0;accent-color:#1546b5}
+.de-root .de-day-on{border-color:#1546b5;background:#eef3fd;color:#1546b5;font-weight:600}
+.de-root .de-hours{display:flex;align-items:center;gap:8px}
+.de-root .de-hours .de-control{flex:1;min-width:0}
+.de-root .de-hours-sep{font-size:13px;color:#607393}

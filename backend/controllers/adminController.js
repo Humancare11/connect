@@ -12,6 +12,7 @@ const { recordActivity } = require("../utils/activityLogger");
 const { sendDoctorApprovalEmail } = require("../utils/sendEmail");
 const { notifyAdminDoctorDecision } = require("../utils/adminNotifications");
 const { sendAccountDeletionEmail } = require("../utils/accountDeletionEmail");
+const { PAYOUT_METHODS } = require("../utils/doctorFieldRules");
 const deletionHistory = require("../utils/accountDeletionHistory");
 const { randomInt } = require("crypto");
 const { recordSecurityEvent } = require("../utils/securityMonitor");
@@ -143,8 +144,19 @@ const normalizeEnrollmentWorkflow = (enrollment) => {
 // The View Profile page never receives the full payout account number: only the last four digits.
 // Superadmins can fetch the full number on demand (getDoctorPayoutAccount).
 const last4 = (value) => String(value ?? "").replace(/\s+/g, "").slice(-4);
+// Payout details can be an email (PayPal, Wise) or a UPI ID: those show the first letter and the
+// domain ("j•••@gmail.com", "•••@okaxis"), anything else the last four characters ("•••• 4321").
+const maskAccount = (value, dots = "••••") => {
+  const text = String(value ?? "").replace(/\s+/g, "");
+  const at = text.lastIndexOf("@");
+  if (at > 0) {
+    const domain = text.slice(at + 1);
+    return domain.includes(".") ? `${text[0]}•••@${domain}` : `•••@${domain}`;
+  }
+  return `${dots} ${last4(text)}`;
+};
 const maskedChange = (change) => (change && change.field === "accountNumber"
-  ? { ...change, previousValue: change.previousValue ? `•••• ${last4(change.previousValue)}` : change.previousValue, newValue: change.newValue ? `•••• ${last4(change.newValue)}` : change.newValue }
+  ? { ...change, previousValue: change.previousValue ? maskAccount(change.previousValue) : change.previousValue, newValue: change.newValue ? maskAccount(change.newValue) : change.newValue }
   : change);
 
 // Submission dates for records saved before submittedAt existed: the admin "enrollment submitted"
@@ -167,9 +179,10 @@ const buildAdminDoctorView = async (rawEnrollment) => {
   delete view.accountNumber;
   view.hasAccountNumber = Boolean(String(accountNumber ?? "").trim());
   view.accountNumberLast4 = view.hasAccountNumber ? last4(accountNumber) : "";
+  view.accountNumberMasked = view.hasAccountNumber ? maskAccount(accountNumber, "•••• ••••") : "";
   if (Array.isArray(view.pendingProfileChanges)) view.pendingProfileChanges = view.pendingProfileChanges.map(maskedChange);
   if (view.profileUpdateSnapshot && typeof view.profileUpdateSnapshot === "object" && "accountNumber" in view.profileUpdateSnapshot) {
-    view.profileUpdateSnapshot = { ...view.profileUpdateSnapshot, accountNumber: `•••• ${last4(view.profileUpdateSnapshot.accountNumber)}` };
+    view.profileUpdateSnapshot = { ...view.profileUpdateSnapshot, accountNumber: maskAccount(view.profileUpdateSnapshot.accountNumber) };
   }
 
   // Submission dates: the stored ones, else the notification time, else null.
@@ -1201,12 +1214,15 @@ const updateDoctorByAdmin = async (req, res) => {
       profilePhoto, idProof, degreeFile, medicalLicenseFile, malpracticeInsuranceFile,
       // Payout
       bankName, accountNumber, accountHolderName, ifscCode,
-      paypalId, payoutEmail, stripeAccountId,
+      paypalId, payoutEmail, stripeAccountId, payoutMethod,
       // Availability
       timezone, availability,
     } = req.body;
 
     const updates = {};
+    if (payoutMethod !== undefined && payoutMethod !== "" && !PAYOUT_METHODS.includes(payoutMethod)) {
+      return res.status(400).json({ msg: "Choose a valid payment method." });
+    }
     const normalizedFileFields = {
       profilePhoto: profilePhoto === undefined || profilePhoto === "" ? profilePhoto : keyFromStoredValue(profilePhoto),
       idProof: idProof === undefined || idProof === "" ? idProof : keyFromStoredValue(idProof),
@@ -1225,7 +1241,7 @@ const updateDoctorByAdmin = async (req, res) => {
       consultationMode, feeCurrency,
       clinicName, clinicAddress, aboutDoctor,
       bankName, accountNumber, accountHolderName, ifscCode,
-      paypalId, payoutEmail, stripeAccountId,
+      paypalId, payoutEmail, stripeAccountId, payoutMethod,
       // File URL strings
       ...normalizedFileFields,
       // Availability

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import api from "../../api";
-import { SPECIALTIES } from "../doctors/enrollment/fieldRules";
+import { PAYOUT_METHOD_LABELS, SPECIALTIES } from "../doctors/enrollment/fieldRules";
 import {
   REFERRAL_LABELS, getCountryName, getStateName, isFilled, describeDob, licenceStatus, formatDay,
   describeFee, feeModeLabel, splitRegistration, earlierDetails, stepInfo, headerDates, headerSubtitle,
@@ -161,7 +161,7 @@ function DocCard({ label, filename, enrollmentId, field, parts }) {
 
 // Masked account number with a superadmin-only "Reveal". The full number is fetched on demand,
 // never held in the page data, and hidden again after 30 seconds.
-function AccountNumber({ enrollmentId, hasNumber, last4, canReveal }) {
+function AccountNumber({ enrollmentId, hasNumber, last4, masked, canReveal }) {
   const [full, setFull] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -187,7 +187,7 @@ function AccountNumber({ enrollmentId, hasNumber, last4, canReveal }) {
   if (!hasNumber) return <div className="adpv-val adpv-muted">Not provided</div>;
   return (
     <div className="adpv-account">
-      <span className="adpv-val adpv-mono" aria-live="polite">{full || `•••• •••• ${last4}`}</span>
+      <span className="adpv-val adpv-mono" aria-live="polite">{full || masked || `•••• •••• ${last4}`}</span>
       {canReveal && (full ? (
         <button type="button" className="adpv-btn adpv-btn--small" onClick={hide}>Hide</button>
       ) : (
@@ -391,9 +391,10 @@ export default function AdminDoctorProfileView({
         <div className="adpv-fs">
           <F label="Payout country" value={getCountryName(e.payoutCountry)} optional />
           <F label="Account holder" value={e.accountHolderName} optional />
-          <F label="Bank / payment method" value={e.bankName} optional />
-          <F label="Account number">
-            <AccountNumber key={e._id} enrollmentId={e._id} hasNumber={!!e.hasAccountNumber} last4={e.accountNumberLast4 || ""} canReveal={!!isSuperAdmin} />
+          <F label="Payment method" value={PAYOUT_METHOD_LABELS[e.payoutMethod] || ""} optional />
+          <F label={e.payoutMethod ? "Bank name" : "Bank / payment method"} value={e.bankName} optional />
+          <F label="Account / payout details">
+            <AccountNumber key={e._id} enrollmentId={e._id} hasNumber={!!e.hasAccountNumber} last4={e.accountNumberLast4 || ""} masked={e.accountNumberMasked || ""} canReveal={!!isSuperAdmin} />
           </F>
         </div>
       </StepCard>

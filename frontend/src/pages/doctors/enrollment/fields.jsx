@@ -3,6 +3,8 @@ import api from "../../../api";
 import { uploadFileDirectToS3 } from "../../../utils/directUpload";
 import { CheckIcon, InfoIcon, PersonIcon } from "./icons";
 import { LIST_MAX, listPlacement } from "./listPlacement";
+import { WEEK_DAYS } from "./fieldRules";
+import { TIME_OPTIONS, daysText, hoursText, parseDays, parseHours } from "./availabilityText";
 
 export function Req() {
   return <span className="de-req">*</span>;
@@ -159,6 +161,65 @@ export function PhotoUpload({ doctorId, value, onChange, onBusy, error }) {
         </div>
       </div>
       {(upload.error || error) && <div className="de-error" role="alert">{upload.error || error}</div>}
+    </>
+  );
+}
+
+// Text saved by the old free-text box that the picker cannot show: kept until the doctor picks.
+function SavedEarlier({ text, what }) {
+  return <div className="de-hint" data-testid="saved-earlier">Saved earlier: “{text}”. {what} to replace it.</div>;
+}
+
+// Mon to Sun as checkboxes; the value is the text the server stores ("Mon, Tue, Wed").
+export function DaysPicker({ value, onChange }) {
+  const parsed = parseDays(value);
+  const days = parsed || [];
+  const toggle = (day) => onChange(daysText(days.includes(day) ? days.filter((d) => d !== day) : [...days, day]));
+  return (
+    <>
+      <div className="de-days" role="group" aria-label="Available days">
+        {WEEK_DAYS.map((day) => (
+          <label key={day} className={`de-day${days.includes(day) ? " de-day-on" : ""}`}>
+            <input type="checkbox" checked={days.includes(day)} onChange={() => toggle(day)} />
+            {day}
+          </label>
+        ))}
+      </div>
+      {parsed === null && <SavedEarlier text={value} what="Pick days" />}
+    </>
+  );
+}
+
+// Start and end time selects. Only a complete pair (start before end) is passed on, as "09:00-17:00";
+// clearing both clears it.
+export function HoursPicker({ value, onChange }) {
+  const parsed = parseHours(value);
+  const [times, setTimes] = useState(() => parsed || { start: "", end: "" });
+  const options = (current) => (current && !TIME_OPTIONS.includes(current) ? [...TIME_OPTIONS, current].sort() : TIME_OPTIONS);
+  const choose = (key, time) => {
+    const next = { ...times, [key]: time };
+    setTimes(next);
+    if (next.start && next.end && next.start < next.end) onChange(hoursText(next.start, next.end));
+    else if (!next.start && !next.end) onChange("");
+  };
+  const { start, end } = times;
+  const hint = start && !end ? "Choose an end time" : !start && end ? "Choose a start time"
+    : start && end && start >= end ? "Choose an end time after the start time" : "";
+  return (
+    <>
+      <div className="de-hours">
+        <select className="de-control" aria-label="Start time" value={start} onChange={(e) => choose("start", e.target.value)}>
+          <option value="">From…</option>
+          {options(start).map((t) => <option key={t} value={t}>{t}</option>)}
+        </select>
+        <span className="de-hours-sep">to</span>
+        <select className="de-control" aria-label="End time" value={end} onChange={(e) => choose("end", e.target.value)}>
+          <option value="">To…</option>
+          {options(end).map((t) => <option key={t} value={t} disabled={Boolean(start) && t <= start}>{t}</option>)}
+        </select>
+      </div>
+      {hint && <div className="de-hint" role="status">{hint}</div>}
+      {parsed === null && <SavedEarlier text={value} what="Choose times" />}
     </>
   );
 }

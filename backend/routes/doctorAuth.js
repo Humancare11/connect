@@ -172,6 +172,7 @@ const PROFILE_CHANGE_LABELS = {
     availableHoursText: "Available Hours",
     feeInputMode: "Fee Entry Mode",
     payoutCountry: "Payout Country",
+    payoutMethod: "Payment Method",
 };
 
 const TRACKED_PROFILE_FIELDS = Object.keys(PROFILE_CHANGE_LABELS);
@@ -680,6 +681,10 @@ router.post("/enrollment", verifyDoctorToken, async (req, res) => {
             : enrollmentData;
         // A fee is judged with the currency sent alongside it, even when only the fee changed.
         if (isApproved && "consultantFees" in toCheck && enrollmentData.feeCurrency) toCheck.feeCurrency = enrollmentData.feeCurrency;
+        // A new payment method is judged together with the account details it will be used with.
+        if (isApproved && "payoutMethod" in toCheck && !("accountNumber" in toCheck)) {
+            toCheck.accountNumber = "accountNumber" in enrollmentData ? enrollmentData.accountNumber : saved.accountNumber;
+        }
         const invalid = invalidFields(documentErrors, {
             ...validateEnrollmentFields(toCheck, { stored: saved }).errors,
             ...(isApproved ? {} : payoutErrors(saved, enrollmentData)),
@@ -875,7 +880,7 @@ const STEP_FIELD_ALLOWLIST = {
     3: ["availability", "timezone"],
     4: [
         "accountHolderName", "payoutEmail", "payoutFrequency", "bankName",
-        "accountNumber", "ifscCode", "paypalId",
+        "accountNumber", "ifscCode", "paypalId", "payoutMethod",
     ],
 };
 // Array / Mixed-type schema fields need markModified() after .set(), since
@@ -910,7 +915,7 @@ function applyV2Submission(enrollment) {
     const filled = {
         professional: [enrollment.specialization, enrollment.qualification, enrollment.experience, enrollment.aboutDoctor],
         availability: [enrollment.consultantFees, enrollment.availableDaysText, enrollment.availableHoursText],
-        payout: [enrollment.accountHolderName, enrollment.bankName, enrollment.accountNumber],
+        payout: [enrollment.accountHolderName, enrollment.payoutMethod, enrollment.bankName, enrollment.accountNumber],
     };
     enrollment.stepsDone.identity = true;
     enrollment.stepsDone.licence = true;

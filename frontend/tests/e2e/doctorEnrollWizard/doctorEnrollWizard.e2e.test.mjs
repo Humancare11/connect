@@ -179,6 +179,23 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
 
     await open();
     await until(async () => (await phoneCode()) === "+1", "the US default without a detected country");
+
+    // A number saved in an earlier visit: the code still follows the Country; the digits stay as typed.
+    await open(IDENTITY);
+    const number = field("Mobile Number").locator("input").last();
+    await until(async () => (await phoneCode()) === "+91", "the saved +91");
+    assert.equal(await number.inputValue(), "9876543210");
+    await input("Country").selectOption("GB");
+    await until(async () => (await phoneCode()) === "+44", "+44 after choosing the United Kingdom");
+    assert.equal(await number.inputValue(), "9876543210", "the typed number is not changed");
+    // The number is checked against the new code at once, and the valid saved pair is kept meanwhile.
+    await until(async () => (await field("Mobile Number").innerText()).includes("Enter a valid mobile number"), "the phone error");
+    await sleep(1800);
+    assert.equal((await stored()).countryCode, "+91");
+    await input("Country").selectOption("IN");
+    await until(async () => (await phoneCode()) === "+91", "+91 again");
+    await until(async () => !(await field("Mobile Number").innerText()).includes("Enter a valid mobile number"), "the error cleared");
+    await shot("phone-follows-country");
   });
 
   test("3. document upload box: Choose file, then the name and Remove inside the box; PDF only; autosaved", async () => {
@@ -199,6 +216,15 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
     await until(async () => !(await stored()).medicalLicenseFile, "the removal autosaved");
     await fileInput.setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: Buffer.from("x") });
     assert.ok((await field("Registration certificate").innerText()).includes("Only PDF files are allowed."));
+    // A Word file renamed to .pdf, and an empty file: refused before anything is uploaded.
+    let presigned = 0;
+    page.on("request", (request) => { if (request.url().includes("/api/upload/presign")) presigned += 1; });
+    await fileInput.setInputFiles({ name: "renamed.pdf", mimeType: "application/pdf", buffer: Buffer.from("PK\u0003\u0004 word") });
+    await until(async () => (await field("Registration certificate").innerText()).includes("This file is not a real PDF. Please choose a PDF document."), "the not-a-PDF error");
+    await fileInput.setInputFiles({ name: "empty.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(0) });
+    await until(async () => (await field("Registration certificate").innerText()).includes("The file is empty. Please choose another file."), "the empty-file error");
+    assert.equal(presigned, 0, "nothing was sent for upload");
+    assert.equal((await box.innerText()).trim(), "Choose file");
     const degree = field("Primary qualification certificate");
     await degree.locator('input[type="file"]').setInputFiles({ name: "degree.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4") });
     await until(async () => /degree\.pdf\s*Remove/.test(await degree.locator('[data-testid="file-box"]').innerText()), "the second box");
@@ -259,22 +285,177 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
     assert.equal(await input("Account holder name").inputValue(), "Jane Re");
     assert.equal(await stars(), 4, "all four marked required");
     await continueBtn().click();
-    await until(async () => (await field("Bank / payment method").innerText()).includes("Bank / payment method is required"), "bank error");
+    await until(async () => (await field("Bank / payment method").innerText()).includes("Please choose a payment method"), "method error");
     assert.ok((await page.locator(".de-notice-error").innerText()).includes("Please complete the required fields."));
-    assert.ok((await field("Account / payout details").innerText()).includes("Account number is required"));
+    assert.ok((await field("Account / payout details").innerText()).includes("Account / payout details are required"));
     assert.ok((await page.locator(".de-formcard h1").innerText()).includes("Payout"));
     await shot("payout-errors");
     // The server refuses an incomplete payout on Save / Continue.
     const res = await call("PATCH", "/api/doctor/enrollment/step", { doctorId: current.doctorId, step: "payout", final: true, data: { accountHolderName: "Jane" } });
     assert.equal(res.status, 400);
-    assert.deepEqual(Object.keys(res.body.errors).sort(), ["accountNumber", "bankName"]);
-    await input("Bank / payment method").fill("HDFC");
+    assert.deepEqual(Object.keys(res.body.errors).sort(), ["accountNumber", "payoutMethod"]);
+    await input("Bank / payment method").selectOption("bank");
+    await input("Bank name").fill("HDFC");
     await input("Account / payout details").fill("123456789");
     await continueBtn().click();
     await page.waitForSelector('.de-formcard h1:has-text("Onboarding Status")');
     const saved = await stored();
     assert.equal(saved.payoutCountry, "IN");
+    assert.equal(saved.payoutMethod, "bank");
     assert.equal(saved.bankName, "HDFC");
+    assert.equal(saved.accountNumber, "123456789");
+  });
+
+  test("9. city, medical council and years of experience take only what the server accepts", async () => {
+    await open();
+    const city = input("City");
+    await city.pressSequentially("Pune@#$123");
+    assert.equal(await city.inputValue(), "Pune");
+    await city.fill("");
+    await paste(city, "St. John's 42!");
+    assert.equal(await city.inputValue(), "St. John's ");
+    await city.fill("---");
+    await city.blur();
+    await until(async () => (await field("City").innerText()).includes("Enter a valid city"), "the city error");
+    await city.fill("Chennai");
+    await city.blur();
+    await until(async () => (await stored()).city === "Chennai", "the city autosaved");
+
+    await open({ ...IDENTITY, onboardingVersion: 2, stepsDone: { identity: true } });
+    await goTo("Medical Licence Verification");
+    const council = input("Medical council / authority");
+    await council.pressSequentially("Medical@#$%Council!!123 (UK) & Co's/x");
+    assert.equal(await council.inputValue(), "MedicalCouncil123 (UK) & Co's/x");
+    assert.equal(await council.getAttribute("maxlength"), "100");
+    await council.blur();
+    await until(async () => (await stored()).medicalCouncilName === "MedicalCouncil123 (UK) & Co's/x", "the council autosaved");
+    const refused = await call("PATCH", "/api/doctor/enrollment/step", { doctorId: current.doctorId, step: "licence", data: { medicalCouncilName: "a!@#$%^" } });
+    assert.equal(refused.status, 400);
+
+    await open(READY);
+    await goTo("Professional Profile");
+    const years = input("Years of experience");
+    assert.equal(await years.getAttribute("type"), null, "a text box, not a number box");
+    assert.equal(await years.getAttribute("inputmode"), "numeric");
+    assert.equal(await years.getAttribute("maxlength"), "2");
+    await years.pressSequentially("1e1+-.abc");
+    assert.equal(await years.inputValue(), "11");
+    await years.fill("");
+    await paste(years, "12 years");
+    assert.equal(await years.inputValue(), "12");
+    await years.blur();
+    await until(async () => (await stored()).experience === 12, "the experience autosaved");
+  });
+
+  test("10. available days and hours: day checkboxes and time selects; old free text kept until replaced", async () => {
+    await open(READY);
+    await goTo("Availability");
+    const days = field("Available days");
+    for (const day of ["Fri", "Mon", "Wed"]) await days.getByLabel(day, { exact: true }).check();
+    await until(async () => (await stored()).availableDaysText === "Mon, Wed, Fri", "the days saved in week order");
+    await days.getByLabel("Wed", { exact: true }).uncheck();
+    await until(async () => (await stored()).availableDaysText === "Mon, Fri", "an unticked day saved");
+
+    const start = page.getByLabel("Start time");
+    const end = page.getByLabel("End time");
+    await start.selectOption("09:00");
+    await until(async () => (await field("Available hours").innerText()).includes("Choose an end time"), "the end-time hint");
+    assert.equal((await stored()).availableHoursText ?? "", "", "nothing saved with only a start");
+    assert.equal(await end.locator('option[value="08:30"]').isDisabled(), true, "times before the start are disabled");
+    assert.equal(await end.locator('option[value="09:00"]').isDisabled(), true);
+    await end.selectOption("13:30");
+    await until(async () => (await stored()).availableHoursText === "09:00-13:30", "the hours saved");
+    await shot("availability-pickers");
+
+    // Old free text: a readable one ticks the boxes; an unreadable one is shown and kept until replaced.
+    await open({ ...READY, availableDaysText: "Mon–Fri", availableHoursText: "9am-5pm" });
+    await goTo("Availability");
+    for (const day of ["Mon", "Tue", "Wed", "Thu", "Fri"]) assert.equal(await field("Available days").getByLabel(day, { exact: true }).isChecked(), true, day);
+    assert.equal(await field("Available days").getByLabel("Sat", { exact: true }).isChecked(), false);
+    assert.ok((await field("Available hours").innerText()).includes("Saved earlier: “9am-5pm”. Choose times to replace it."));
+    // Continue with the old values untouched: accepted.
+    await continueBtn().click();
+    await page.waitForSelector('.de-formcard h1:has-text("Payout")');
+    const kept = await stored();
+    assert.equal(kept.availableDaysText, "Mon–Fri");
+    assert.equal(kept.availableHoursText, "9am-5pm");
+  });
+
+  test("11. payment method: a dropdown; the account details rule follows it; O'Brien can be typed", async () => {
+    await open(READY);
+    await goTo("Payout Details");
+    const holder = input("Account holder name");
+    await holder.pressSequentially("Mary O'Brien-Smith 2");
+    assert.equal(await holder.inputValue(), "Mary O'Brien-Smith ");
+    const method = input("Bank / payment method");
+    const options = await method.locator("option").allInnerTexts();
+    assert.deepEqual(options, ["Choose a payment method", "Bank transfer", "PayPal", "UPI", "Wise", "Other"]);
+    const account = input("Account / payout details");
+
+    await method.selectOption("paypal");
+    assert.equal(await account.getAttribute("placeholder"), "PayPal email address");
+    assert.equal(await field("Bank name").count(), 0, "no bank name for PayPal");
+    await account.fill("12345678");
+    await account.blur();
+    await until(async () => (await field("Account / payout details").innerText()).includes("Enter the email address of your PayPal account"), "the PayPal error");
+    // Another method re-judges the details at once.
+    await method.selectOption("bank");
+    await until(async () => !(await field("Account / payout details").innerText()).includes("PayPal"), "the PayPal error cleared");
+    assert.equal(await field("Bank name").count(), 1, "bank name for a bank transfer");
+    await account.fill("");
+    await account.pressSequentially("GB82 WEST 1234 5698 7654 31");
+    assert.equal(await account.inputValue(), "GB82WEST12345698765431", "spaces are not typed");
+    await account.blur();
+    await until(async () => (await field("Account / payout details").innerText()).includes("This IBAN is not valid. Please check it"), "the IBAN error");
+    await method.selectOption("upi");
+    await until(async () => (await field("Account / payout details").innerText()).includes("Enter a valid UPI ID, for example name@okaxis"), "the UPI error");
+    await account.fill("mary@okaxis");
+    await account.blur();
+    await continueBtn().click();
+    await page.waitForSelector('.de-formcard h1:has-text("Onboarding Status")');
+    const saved = await stored();
+    assert.equal(saved.payoutMethod, "upi");
+    assert.equal(saved.accountNumber, "mary@okaxis");
+    assert.equal(saved.accountHolderName, "Mary O'Brien-Smith");
+    await shot("payout-method");
+
+    // An older record with a free-text bank / method: shown, and it does not block Continue.
+    await open({ ...READY, payoutCountry: "IN", accountHolderName: "Jane Roe", bankName: "HDFC Bank", accountNumber: "1234567890" });
+    await goTo("Payout Details");
+    assert.equal(await input("Bank / payment method").inputValue(), "");
+    assert.ok((await field("Bank / payment method").innerText()).includes("Saved earlier: “HDFC Bank”. Choose a payment method."));
+    await continueBtn().click();
+    await page.waitForSelector('.de-formcard h1:has-text("Onboarding Status")');
+  });
+
+  test("12. dashboard profile page: the phone code follows the Country until picked by hand", async () => {
+    current = await api.makeDoctor({ ...READY, city: "Chennai", approvalStatus: "approved", formCompleted: true });
+    await page?.close();
+    page = await context.newPage();
+    page.on("pageerror", (error) => pageErrors.push(String(error)));
+    await context.clearCookies();
+    await context.addCookies([{ name: "doctorToken", value: current.token, url: harnessUrl }]);
+    await page.goto(`${harnessUrl}/tests/e2e/doctorEnrollWizard/harness/profile.html?doctorId=${current.doctorId}`);
+    await page.getByRole("button", { name: "Edit Profile" }).click();
+    const phone = page.locator(".de-phone-input");
+    const code = async () => `+${(await phone.locator(".pif-country-trigger").innerText()).replace(/\D/g, "")}`;
+    const number = phone.locator("input").last();
+    const country = page.locator(".drprofile__field", { has: page.locator("label", { hasText: /^Country$/ }) }).locator("select");
+    await until(async () => (await code()) === "+91", "the saved +91");
+    await country.selectOption("GB");
+    await until(async () => (await code()) === "+44", "+44 after choosing the United Kingdom");
+    assert.equal(await number.inputValue(), "9876543210", "the typed number is not changed");
+    // Picked by hand: later Country changes leave the code alone.
+    await phone.locator(".pif-country-trigger").click();
+    await page.locator('[role="option"]', { hasText: "Singapore" }).first().click();
+    await until(async () => (await code()) === "+65", "+65 picked by hand");
+    await country.selectOption("FR");
+    await sleep(500);
+    assert.equal(await code(), "+65");
+    // The payment method is offered here too.
+    const methods = await page.locator(".drprofile__field", { has: page.locator("label", { hasText: "Payment Method" }) }).locator("option").allInnerTexts();
+    assert.deepEqual(methods, ["Select...", "Bank transfer", "PayPal", "UPI", "Wise", "Other"]);
+    await shot("dashboard-phone");
   });
 
   test("7. the default 15-minute duration is saved on reaching the availability step and on submit", async () => {

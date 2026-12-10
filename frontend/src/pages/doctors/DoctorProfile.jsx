@@ -7,7 +7,7 @@ import { uploadFileDirectToS3 } from "../../utils/directUpload";
 import { withUploadTokens } from "../../utils/uploadTokens";
 import { FEE_CURRENCIES, GENDERS as ALLOWED_GENDERS } from "./enrollment/fieldRules";
 import { Country, State } from "country-state-city";
-import { stateCode, stateName } from "./enrollment/fieldRules";
+import { PAYOUT_METHODS, PAYOUT_METHOD_LABELS, stateCode, stateName } from "./enrollment/fieldRules";
 import "./DoctorProfile.css";
 import ChangeEmailPanel from "../../components/ChangeEmailPanel";
 import SignaturePanel from "../../components/SignaturePanel";
@@ -1458,6 +1458,10 @@ export default function DoctorProfile() {
   //         user has already seen (for approved / rejected only).
   const [seenStatusKey, setSeenStatusKey] = useState(null);
   const [phoneCountryCode, setPhoneCountryCode] = useState("auto");
+  // Choosing a Country sets the phone code to match (the typed digits stay), until the doctor picks a
+  // phone code themselves during this visit.
+  const [phoneFollowCountry, setPhoneFollowCountry] = useState("");
+  const phoneCodeByHand = useRef(false);
 
   const doctorId = doctor?._id || doctor?.id;
 
@@ -1536,6 +1540,7 @@ export default function DoctorProfile() {
       degreeFile: e.degreeFile || "",
       medicalLicenseFile: e.medicalLicenseFile || "",
       malpracticeInsuranceFile: e.malpracticeInsuranceFile || "",
+      payoutMethod: e.payoutMethod || "",
       bankName: e.bankName || "",
       // accountHolderName: e.accountHolderName || "",
       accountNumber: e.accountNumber || "",
@@ -1555,6 +1560,8 @@ export default function DoctorProfile() {
     if (initialForm.countryCode) {
       setPhoneCountryCode(getCountryCodeFromDialCode(initialForm.countryCode));
     }
+    // A fresh phone box must not take a code asked for in an earlier edit.
+    setPhoneFollowCountry("");
     setToast(null);
     setEditMode(true);
   };
@@ -2026,6 +2033,7 @@ export default function DoctorProfile() {
                         update("phoneNumber", next.phone);
                       }}
                       onCountryChange={(countryMeta) => {
+                        if (countryMeta.byUser) phoneCodeByHand.current = true;
                         setPhoneCountryCode(countryMeta.code || "auto");
                         update(
                           "countryCode",
@@ -2033,6 +2041,7 @@ export default function DoctorProfile() {
                         );
                       }}
                       defaultCountry={phoneCountryCode}
+                      forceCountryCode={phoneFollowCountry || undefined}
                       placeholder="Mobile number"
                       showCountryNameInDropdown={true}
                     />
@@ -2058,6 +2067,7 @@ export default function DoctorProfile() {
                       update("country", e.target.value);
                       update("state", "");
                       update("licensedStates", []);
+                      if (e.target.value && !phoneCodeByHand.current) setPhoneFollowCountry(e.target.value);
                     }}
                   >
                     <option value="">Select country...</option>
@@ -2337,6 +2347,19 @@ export default function DoctorProfile() {
 
             <EditSection icon="�💳" title="Payout Information">
               <div className="drprofile__grid-wide">
+                <InputField label="Payment Method">
+                  <select
+                    value={form.payoutMethod || ""}
+                    onChange={(e) => update("payoutMethod", e.target.value)}
+                  >
+                    <option value="">Select...</option>
+                    {PAYOUT_METHODS.map((m) => (
+                      <option key={m} value={m}>
+                        {PAYOUT_METHOD_LABELS[m]}
+                      </option>
+                    ))}
+                  </select>
+                </InputField>
                 <InputField label="Bank Name">
                   {inp("bankName", "Bank name")}
                 </InputField>
@@ -2755,6 +2778,7 @@ export default function DoctorProfile() {
             {/* Payout Information */}
             <Section icon="💳" title="Payout Information">
               <div className="drprofile__grid-read">
+                <ReadField label="Payment Method" value={PAYOUT_METHOD_LABELS[e.payoutMethod] || ""} />
                 <ReadField label="Bank Name" value={e.bankName} />
                 {/* <ReadField label="Account Holder" value={e.accountHolderName} /> */}
 

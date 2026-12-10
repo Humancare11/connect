@@ -17,7 +17,7 @@ const stubs = {
     export const AdminProvider = ({ children }) => children;
   `,
   "DoctorAuthContext.jsx": `
-    export const useDoctorAuth = () => ({ doctor: { _id: "d1", name: "Dr. Asha Rao", email: "asha@example.test", isEnrolled: true }, loading: false, logout: async () => {} });
+    export const useDoctorAuth = () => ({ doctor: { _id: window.__HARNESS_DOCTOR_ID || "d1", name: "Dr. Asha Rao", email: "asha@example.test", isEnrolled: true }, loading: false, logout: async () => {} });
     export const DoctorAuthProvider = ({ children }) => children;
   `,
   "AuthContext.jsx": `
