@@ -47,8 +47,6 @@ const { notifyAdminsByEmailUserRegistered } = require("../utils/userRegistration
 const { emitUserRegistered: emitAdminVoiceAlert } = require("../services/admin/adminAlertEvents");
 const pendingRegistration = require("../utils/pendingRegistration");
 const { getGoogleProfile } = require("../utils/googleToken");
-const { isValidSignupEmail, createDoctorAccount } = require("../utils/doctorSignup");
-const { isValidName, validateEnrollmentFields, MESSAGES: DOCTOR_MESSAGES } = require("../utils/doctorFieldRules");
 
 // ── helpers ───────────────────────────────────────────
 
@@ -364,101 +362,6 @@ const login = async (req, res) => {
     return res.json({ msg: "Login successful.", user: safeUser(user), ...tokens });
   } catch (err) {
     console.error("login error:", err);
-    return res.status(500).json({ msg: "Server error. Please try again." });
-  }
-};
-
-// ════════════════════════════════════════════
-//  4. DOCTOR REGISTER (legacy — kept for old clients)
-// ════════════════════════════════════════════
-const VERIFY_EMAIL_FIRST = "Please verify your email first. Request a verification code and try again.";
-// What the old form collected, as enrollment fields. Values the current rules refuse are left for the wizard.
-const legacyDoctorProfile = ({ specialty, degree, licenseNumber, bio }) => {
-  const fields = { specialization: specialty, qualification: degree, medicalRegistrationNumber: licenseNumber, aboutDoctor: bio };
-  const given = Object.fromEntries(Object.entries(fields).filter(([, value]) => typeof value === "string" && value.trim()));
-  const { errors } = validateEnrollmentFields(given);
-  return Object.fromEntries(Object.entries(given).filter(([field]) => !errors[field]).map(([field, value]) => [field, value.trim()]));
-};
-
-const doctorRegister = async (req, res) => {
-  try {
-    const { name, email, password, otp, specialty, degree, licenseNumber } = req.body || {};
-
-    if (![name, email, password].every((value) => typeof value === "string" && value.trim()))
-      return res.status(400).json({ msg: "Name, email and password are required." });
-    if (!specialty)     return res.status(400).json({ msg: "Specialization is required." });
-    if (!degree)        return res.status(400).json({ msg: "Degree / qualification is required." });
-    if (!licenseNumber) return res.status(400).json({ msg: "Medical license number is required." });
-    if (!isValidSignupEmail(email)) return res.status(400).json({ msg: "Enter a valid email." });
-    if (!isValidName(name)) return res.status(400).json({ msg: DOCTOR_MESSAGES.name });
-    const passwordCheck = await assertPasswordAllowed({ userType: "doctor", password });
-    if (!passwordCheck.valid) return passwordError(res, passwordCheck);
-    // The same code as the current signup: POST /api/doctor/send-register-otp.
-    if (!["string", "number"].includes(typeof otp) || !String(otp).trim())
-      return res.status(400).json({ msg: VERIFY_EMAIL_FIRST });
-
-    const clean = email.toLowerCase().trim();
-    const taken = (await User.exists({ email: clean })) || (await Doctor.exists({ email: clean }));
-    if (taken) return res.status(400).json({ msg: "Email already registered." });
-
-    const check = await verifyOTPCode(clean, otp, "register", "doctor");
-    if (!check.valid) return res.status(400).json({ msg: check.msg });
-
-    const { doctor, enrollment } = await createDoctorAccount({ name, email: clean, password, profile: legacyDoctorProfile(req.body) });
-    res.status(201).json({ msg: "Doctor registration successful. Please login.", user: legacyDoctorUser(doctor) });
-    // After the response: never throws, deduplicated per doctor.
-    void adminNotifications.notifyAdminDoctorRegistered({ doctor, enrollment });
-    return;
-  } catch (err) {
-    if (err?.code === 11000) return res.status(400).json({ msg: "Email already registered." });
-    console.error("doctorRegister error:", err);
-    return res.status(500).json({ msg: "Server error. Please try again." });
-  }
-};
-
-// ════════════════════════════════════════════
-//  5. DOCTOR LOGIN (legacy)
-// ════════════════════════════════════════════
-const legacyDoctorUser = (doctor) => safeUser({ ...doctor.toObject(), role: "doctor" });
-
-const doctorLogin = async (req, res) => {
-  try {
-    const { email, password } = req.body || {};
-    // Text only: an object here would reach the database as a query operator.
-    if (typeof email !== "string" || typeof password !== "string" || !email || !password)
-      return res.status(400).json({ msg: "Email and password are required." });
-
-    const doctor = await User.findOne({ email });
-    if (!doctor) {
-      // Accounts made by the current signup (and by doctor-register above) are in the doctors collection.
-      const account = await Doctor.findOne({ email: email.toLowerCase().trim() });
-      if (account?.password && await account.comparePassword(password)) {
-        if (account.accountDisabled) return res.status(403).json({ msg: "This account is disabled. Contact support." });
-        await ensureDoctorEnrollment(account);
-        await issueAuthCookies(res, { ...account.toObject(), role: "doctor" });
-        return res.json({ msg: "Login successful.", user: legacyDoctorUser(account) });
-      }
-      await recordFailedLogin(req, { email, portal: "legacy-doctor" });
-      return res.status(400).json({ msg: "Invalid email or password." });
-    }
-
-    if (doctor.role !== "doctor")
-      return res.status(403).json({ msg: "This account is not registered as a doctor." });
-
-    const match = await bcrypt.compare(password, doctor.password);
-    if (!match) {
-      await recordFailedLogin(req, { email, userId: doctor._id, userRole: doctor.role, portal: "legacy-doctor" });
-      return res.status(400).json({ msg: "Invalid email or password." });
-    }
-
-    await issueAuthCookies(res, doctor);
-
-    return res.json({
-      msg: "Login successful.",
-      user: safeUser(doctor),
-    });
-  } catch (err) {
-    console.error("doctorLogin error:", err);
     return res.status(500).json({ msg: "Server error. Please try again." });
   }
 };
@@ -1638,7 +1541,7 @@ const partnerLogout = async (req, res) => {
 
 module.exports = {
   savePatientDetails,
-  register, login, doctorRegister, doctorLogin, adminLogin, paymentAdminLogin,
+  register, login, adminLogin, paymentAdminLogin,
   updateProfile, googleAuthUser, googleAuthDoctor,
   sendRegisterOTP, sendForgotOTP, verifyForgotOTP, resetPasswordHandler,
   changePassword, me, adminMe, refresh, logout, adminLogout,

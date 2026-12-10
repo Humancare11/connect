@@ -1,5 +1,5 @@
-// Creates a doctor account with its minimal enrollment. Used by the signup (routes/doctorAuth.js) and by
-// the older /api/auth/doctor-register route, after the email code has been verified.
+// Creates a doctor account with its minimal enrollment, after the email code has been verified
+// (used by the signup in routes/doctorAuth.js).
 const Doctor = require("../models/Doctor");
 const Enrollment = require("../models/Enrollment");
 const { rememberPassword } = require("./passwordPolicy");
