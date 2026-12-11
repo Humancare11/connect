@@ -1,11 +1,24 @@
 # White label: the new "Virtual visit" UI
 
-Design reference: `docs/design/white-label-embedded-prototype.html` (the phone screen). The white label pages replace the
-earlier sidebar/dashboard look. The normal patient dashboard is unchanged.
+Design references: `docs/design/white-label-embedded-prototype.html` (the phone screen) and
+`docs/design/White label UI - desktop view (Acko theme).html` (the desktop layout; not committed). The white label pages
+replace the earlier sidebar/dashboard look. The normal patient dashboard is unchanged.
+
+## In short
+- **Home has three tiles**: Virtual visit (always), House call and Clinic visit (only when switched on for the partner in
+  Super Admin, White Label settings, Services). The tile tapped decides the type of the whole booking.
+- **Location is asked, never filled in**: country, state or region, and city are all required on step 1. The `state` (and
+  `country`, `city`) in the partner's sign-in token is saved with the customer but not used by the booking, because the
+  customer may be somewhere else right now.
+- **Clinic visits**: the patient does not pick a clinic. The admin picks it on the assign screen (Clinic field); the patient
+  sees it after the doctor confirms.
+- **Two layouts**: the phone layout, and from 900 pixels wide in a browser (never in an app WebView) the desktop layout with
+  a top menu.
 
 ## Look
 - The page is the phone screen itself: no phone frame, no fake status bar. Full width on a phone or in a WebView;
-  on a desktop browser or iframe it is a centred column about 420px wide on a light background.
+  in a browser window or iframe narrower than 900px it is a centred column about 420px wide on a light background.
+  From 900px the desktop layout is shown instead (see "Desktop layout").
 - Fonts Figtree + Sora, self-hosted (`frontend/src/assets/fonts`). CSS: `pages/whiteLabel/design.css` (rules copied from the
   prototype, scoped under `.wlx`) and `wlx.css` (page layout, extra pieces, the look of the reused record pages).
 - Brand colours come from the partner (Super Admin, partner White Label settings): main `--b` (default `#12467A`), dark `--bd`
@@ -13,27 +26,32 @@ earlier sidebar/dashboard look. The normal patient dashboard is unchanged.
   (`brandColours` in `partnerConfig.js`). Only 6-digit hex values are accepted, on the server and in the page (`utils/whiteLabel/brand.js`).
 
 ## Desktop layout
-Design reference: `docs/design/White label UI - desktop view (Acko theme).html` (not committed).
-- Used only in a browser window at least 900px wide and never in an app WebView (React Native, Flutter, iOS); a website
-  iframe that wide gets it too (`isDesktopLayout` in `utils/whiteLabel/desktopLayout.js`, `useDesktop` in `wlShared.js`).
-  Below 900px, and in every WebView, the phone screen above is shown unchanged. The page follows the window as it is resized;
-  a booking in progress is kept.
-- The same routes and screens: each screen renders its desktop layout when `useDesktop()` is true. Shared pieces in
-  `WlDesk.jsx` (top menu that replaces the tab bar, page container, visits table); CSS in `wlx-desk.css`, every rule under
-  `.wlx.wlx-desk`. Manrope (self-hosted, `assets/fonts/manrope-latin.woff2`, OFL) is used only by the desktop layout.
-- Colours come only from `--b`, `--bd`, `--bs`; the policy card gradient and the light tints are `color-mix()` shades of them.
-- Home: greeting, policy card (number, valid till, You pay ₹0), the active visit beside it, Get care tiles (as on the phone,
-  gated by `services`), Recent visits (two rows) with All visits. Booking: step bar (finished steps are clickable), the step in
-  a form card with Back / Continue, and a live summary (Patient, Location, Care, When, Address for a house call, Your cost;
-  an empty value reads "Not yet"). On the Need step a tile is chosen and Continue moves on. Status: timeline left, doctor,
-  When, Cost and buttons right. Visit complete: a card per document. Visits: a table. Records and Notes: the reused pages
-  with chips and table rows.
+**When:** in a browser window or iframe at least 900 pixels wide. Never inside a partner's app WebView (React Native,
+Flutter, iOS): those always get the phone layout. Narrowing or widening the window switches layout on the spot, and a
+booking in progress is kept.
+
+**What the patient sees:**
+- A white menu at the top: the partner's name, Home, Visits, Records, Notes, the bell and the patient's name. It replaces the
+  bottom tab bar.
+- Home: a greeting with the patient's first name, the policy card, the visit in progress beside it, the Get care tiles and
+  the two most recent visits with an "All visits" button.
+- Booking: a step bar (Location, Need, When, Symptoms, Review; finished steps can be clicked to go back), the step in a large
+  card with Back and Continue, and on the right a summary that fills in as the patient goes (Patient, Location, Care, When,
+  Address for a house call, Your cost). On the Need step the patient picks a tile and then presses Continue.
+- Visit status: the timeline on the left; doctor, time, cost and buttons on the right.
+- Visit complete: one card per document (prescription, certificate, visit note).
+- Visits: a table. Records and Notes: the same pages as on the phone (same viewers and PDFs), shown as chips and rows.
+
+**How it is built:** the same routes and data. Each screen checks `useDesktop()` (`wlShared.js`, rule in
+`utils/whiteLabel/desktopLayout.js`) and shows its desktop version. Shared parts are in `WlDesk.jsx`; all styles are in
+`wlx-desk.css`, under `.wlx.wlx-desk`. Colours come only from the partner's three brand colours. The font is Manrope
+(self-hosted, `assets/fonts/manrope-latin.woff2`), used only on desktop; the phone layout keeps Sora and Figtree.
 
 ## Screens and addresses (`/white-label/:slug/...`)
 | Address | Screen |
 |---|---|
 | (boot) | Opening: spinner + checklist (hand-off, coverage check, coverage confirmed), driven by the real sign-in |
-| `/` | Home: policy card, active visit card (pending / confirmed), Get care tiles (Virtual visit; House call and Clinic visit only when the partner has them in `services`), tab bar |
+| `/` | Home: policy card, active visit card (pending / confirmed), Get care tiles (Virtual visit always; House call and Clinic visit only when the partner has them in `services`), tab bar (top menu on desktop) |
 | `/visit/new?type=` | Steps 1-5 for the tile tapped (`video` default, `house-call`, `in-clinic`): Location, Need, Where and when, Patient, Review. The top bar shows the type; a type the partner has off goes back to Home |
 | `/visit/:id` | My visit: timeline, doctor card, Join video visit (or the confirmed address / clinic) |
 | `/call/:id` | The video visit (`pages/VideoCall.jsx`, `exitMode="white-label"`, unchanged); leaving opens `/complete/:id` |
@@ -75,7 +93,8 @@ view show city, state and country, and an ASAP badge for "as soon as possible" b
 ## Toast and bell
 The page checks the bell feed (`/api/white-label/notifications`) every 30 seconds. A new `assigned`, `confirmed`, `documents`,
 `rescheduled` or `completed` item that arrives while the page is open shows the design's push card at the top (tap opens the
-visit). The first load only remembers what already exists. The bell panel is in the top bar of Home and the tab pages.
+visit). The first load only remembers what already exists. The bell panel is in the top bar of Home and the tab pages, and
+in the top menu of the desktop layout (a drop-down, new items highlighted).
 
 ## Not built (by decision)
 Phone visit and secure chat. Pharmacy chips. A patient "Cancel request": no patient cancel exists for covered (Rs 0,

@@ -27,9 +27,9 @@ Header: `{ "alg": "RS256", "kid": "<your key id>" }`
 | `sub` | yes | Your stable id for the customer |
 | `name` | yes | Full name |
 | `email` | yes | Customer's real email (used for contact and the consultation, not for login) |
-| `phone`, `dob`, `gender`, `country`, `city` | no | Pre-fills the booking form |
-| `state` | no | The Indian state the customer is in right now (e.g. `Karnataka`; spelled as in the list of states and union territories). The Location step offers it first as "Current location"; the customer can pick another |
-| `address` | no | Home address (up to 300 characters). Pre-fills the address of a house call request; the customer can change it |
+| `phone`, `dob`, `gender`, `country`, `city` | no | Saved with the customer's details for our care team. They do not fill in the booking (see `state`) |
+| `state` | no | Accepted and saved, but **not used by the booking**. The customer may be travelling, so the Location step always starts empty and asks where they are right now: country, state or region, and city |
+| `address` | no | Home address (up to 300 characters). Fills in the address of a house call; the customer can change it. A house call cannot be sent without an address |
 | `policy` | depends | `{ number, status, validFrom, validTo }`. Required if eligibility is by token |
 
 Create a new token every time the customer taps the button. Do not cache or reuse tokens.
@@ -211,3 +211,30 @@ app.post("/humancare/webhooks", express.raw({ type: "application/json" }), (req,
 - Keep tokens for 5 minutes or less, and one per tap.
 - Tell us at once if a private key may have leaked; we will disable it immediately.
 - Keep the webhook secret on your server only. Check every webhook's signature and timestamp before trusting it.
+
+## 11. What your customer sees
+
+### Home
+Home shows the customer's name, their policy card and any visit in progress. Under "Get care" there are up to three tiles:
+
+- **Virtual visit**: a video call with a doctor. Always shown.
+- **House call**: a doctor visits the customer at home. Shown only if house calls are switched on for you.
+- **Clinic visit**: we book a clinic near the customer. Shown only if clinic visits are switched on for you.
+
+Which services you offer is set by us (Super Admin, your White Label settings). Tell us which ones you want.
+
+### Booking
+The tile the customer taps decides the type of visit; they are not asked again. The steps are: Location, Need, When,
+Symptoms, Review. Every visit is covered: the customer pays ₹0.
+
+- **Location**: country, state or region, and city, all required. Nothing is filled in from your token.
+- **When**: as soon as possible, or a time they pick. For a house call this step also asks for the home address.
+- **Clinic visit**: the customer does not choose a clinic. Our care team picks one near the city they gave and adds it when
+  a doctor is assigned. The customer sees the clinic's name and address once the doctor has confirmed the visit.
+
+### Phone and desktop layout
+- In your app's WebView (React Native, Flutter or iOS) the customer always sees the phone layout, whatever the screen size.
+- In a web browser or an iframe the page follows the width of the window: below 900 pixels it shows the phone layout; at
+  900 pixels or wider it shows a desktop layout with a menu at the top (Home, Visits, Records, Notes, notifications) and
+  wider screens. Resizing the window switches between them without losing a booking in progress.
+- Both layouts use your three brand colours, send the same messages to your app (section 5) and show the same data.
