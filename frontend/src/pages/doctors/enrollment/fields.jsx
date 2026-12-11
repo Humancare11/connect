@@ -112,6 +112,7 @@ export function PhotoUpload({ doctorId, value, onChange, onBusy, error }) {
   const upload = useUpload(onChange, onBusy, "profilePhoto");
   const [preview, setPreview] = useState("");
   const [signed, setSigned] = useState({ key: "", url: "" });
+  const [brokenSrc, setBrokenSrc] = useState("");
 
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
 
@@ -145,7 +146,7 @@ export function PhotoUpload({ doctorId, value, onChange, onBusy, error }) {
   return (
     <>
       <div className={`de-photo${error ? " de-has-error" : ""}`}>
-        <div className="de-avatar">{src ? <img src={src} alt="Profile preview" /> : <PersonIcon />}</div>
+        <div className="de-avatar">{src && src !== brokenSrc ? <img src={src} alt="Profile preview" onError={() => setBrokenSrc(src)} /> : <PersonIcon />}</div>
         <div>
           <b>{title}</b>
           <p>A professional headshot helps patients identify you.<br />Accepted: JPG, PNG, WebP · Max 5 MB</p>

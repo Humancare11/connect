@@ -206,7 +206,15 @@
 @media(max-width:980px){
   .de-root .de-step{flex-wrap:wrap;gap:8px 10px;padding:10px}
   .de-root .de-step .de-circle{width:30px;height:30px}
-  .de-steptext{flex:1 1 0;min-width:0}
+  .de-columns{grid-template-columns:minmax(0,1fr)}
+  .de-right{grid-column:auto}
+  .de-root .de-explore{display:flex;align-items:center;justify-content:space-between;min-height:44px;margin:14px 0 0;padding:0 14px;border:1px solid #d5e0ef;border-radius:11px;background:#f8fafd;cursor:pointer;text-align:left}
+  .de-explore-chevron{display:block;width:8px;height:8px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);margin-top:-4px;transition:transform .15s}
+  .de-explore[aria-expanded="true"] .de-explore-chevron{transform:rotate(225deg);margin-top:4px}
+  .de-steplist{display:none;margin-top:10px}
+  .de-steplist.de-open{display:block}
+  .de-steptext{flex:1 1 calc(100% - 44px);min-width:0}
+  .de-steptext small{display:none}
   .de-step .de-badge{margin-left:40px;flex:0 0 auto}
   .de-footbuttons{flex-wrap:nowrap;justify-content:stretch;gap:8px}
   .de-footbuttons .de-button{flex:1 1 0;min-width:0;min-height:44px;display:flex;align-items:center;justify-content:center;gap:4px;padding:0 6px;white-space:nowrap;font-size:13px;text-align:center}
@@ -224,12 +232,6 @@
   .de-center{padding:12px 14px 18px}
   .de-formcard{padding:16px 14px}
   /* Step list: collapsed behind "Explore your steps" */
-  .de-root .de-explore{display:flex;align-items:center;justify-content:space-between;min-height:44px;margin:14px 0 0;padding:0 14px;border:1px solid #d5e0ef;border-radius:11px;background:#f8fafd;cursor:pointer;text-align:left}
-  .de-explore-chevron{display:block;width:8px;height:8px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);margin-top:-4px;transition:transform .15s}
-  .de-explore[aria-expanded="true"] .de-explore-chevron{transform:rotate(225deg);margin-top:4px}
-  .de-steplist{display:none;margin-top:10px}
-  .de-steplist.de-open{display:block}
-  .de-steptext small{display:none}
   .de-navsteps{gap:8px 10px}
   .de-root .de-navstep{min-width:48px;font-size:11px}
   .de-navstep .de-n{width:32px;height:32px}

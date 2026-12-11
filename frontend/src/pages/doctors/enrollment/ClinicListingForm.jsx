@@ -242,7 +242,7 @@ export default function ClinicListingForm({ doctorId, onBack }) {
             ))}
             <input
               aria-label="Add a service" value={serviceText} maxLength={CLINIC_LIMITS.service[1]}
-              placeholder={form.serviceList.length ? "Add another" : "Type and press Enter (e.g. ENT, imaging)"}
+              placeholder={form.serviceList.length ? "Add another" : "Type a service, press Enter"}
               onChange={(e) => setServiceText(e.target.value)} onKeyDown={onServiceKey} onBlur={addService}
             />
           </div>
