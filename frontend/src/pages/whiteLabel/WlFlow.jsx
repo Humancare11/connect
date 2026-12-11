@@ -9,6 +9,7 @@ import { getNames } from "country-list";
 import { postToHost } from "../../utils/whiteLabel/hostBridge";
 import { INDIAN_STATES, knownState } from "../../utils/whiteLabel/indianStates";
 import { searchCare } from "../../utils/whiteLabel/careSearch";
+import { categories as indexCategories, conditions as indexConditions, specialties as indexSpecialties } from "../../data/searchIndex.js";
 import { initials } from "../../utils/whiteLabel/brand";
 import { BACK, NEXT, STEPS, SYMPTOMS_MAX, SYMPTOMS_MIN, VISIT_LABEL, buildBookingBody, canContinue, careTiles, dayChips, emptyDraft, hasStateList, modeText, reviewRows, stepNumber, typeOffered, visitTypeFrom, whenLabel } from "../../utils/whiteLabel/visitFlow";
 import { DESK_STEP_LABEL, careText, summaryRows } from "../../utils/whiteLabel/desktopLayout";
@@ -140,21 +141,17 @@ function LocationStep({ draft, set, next, desk }) {
   );
 }
 
-// The search covers every specialty, category and condition of the main site. The index is large, so it is loaded the
-// first time something is typed. While the box is empty the partner's own tiles show.
+// The search covers every specialty, category and condition of the main site. While the box is empty the partner's own
+// tiles show. The index is imported statically, by name: the main site already loads it on every page, and a dynamic
+// import() of it made the bundler put a helper in the white label chunk, which then loaded (with MyRecords and the
+// socket) on every main-site page and broke the server-side prerender ("window is not defined").
+const SEARCH_DATA = { categories: indexCategories, specialties: indexSpecialties, conditions: indexConditions };
+
 function NeedStep({ draft, set, specialties, pick, desk }) {
   const tiles = careTiles(specialties);
-  const [data, setData] = useState(null);
+  const data = SEARCH_DATA;
   const typed = draft.query.trim().length > 0;
-  useEffect(() => {
-    if (!typed || data) return undefined;
-    let live = true;
-    import("../../data/searchIndex.js").then((m) => live && setData(m));
-    return () => {
-      live = false;
-    };
-  }, [typed, data]);
-  const groups = useMemo(() => (typed && data ? searchCare(data, draft.query) : []), [typed, data, draft.query]);
+  const groups = useMemo(() => (typed ? searchCare(data, draft.query) : []), [typed, data, draft.query]);
   // On the desktop a tile is chosen (and lit) and Continue moves on, as in the design; the phone moves on at the tap.
   const lit = (specialty, reason) => (desk ? draft.specialty === specialty && (draft.reason || "") === (reason || "") : undefined);
   return (
@@ -174,8 +171,6 @@ function NeedStep({ draft, set, specialties, pick, desk }) {
             </button>
           ))}
         </div>
-      ) : !data ? (
-        <p className="sub">Searching…</p>
       ) : groups.length === 0 ? (
         <p className="sub">No match. Try a different word.</p>
       ) : (
