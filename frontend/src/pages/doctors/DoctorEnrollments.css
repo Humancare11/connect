@@ -186,3 +186,12 @@
 .de-root .de-hours{display:flex;align-items:center;gap:8px}
 .de-root .de-hours .de-control{flex:1;min-width:0}
 .de-root .de-hours-sep{font-size:13px;color:#607393}
+/* Availability step: one rhythm for rows, equal control heights, hints and boxes aligned */
+.de-root .de-availability .de-fields{gap:18px 20px;align-items:start}
+.de-root .de-availability .de-control,.de-root .de-availability .tzs-input{min-height:44px;box-sizing:border-box;font-size:14px;line-height:normal}
+.de-root .de-availability .de-day{min-height:44px;box-sizing:border-box}
+.de-root .de-availability .de-hours-sep{flex:none}
+.de-root .de-availability .de-hint{margin:6px 0 0;line-height:1.4}
+.de-root .de-availability .de-error{margin:6px 0 0}
+.de-root .de-availability .de-callout{margin-top:20px}
+.de-root .de-availability .de-callout.de-flush{margin-top:2px}

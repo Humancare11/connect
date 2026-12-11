@@ -489,14 +489,14 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
     <div className="de-formcard">
       <h1>Personal &amp; Contact Details</h1>
       <div className="de-sub">Enter your details exactly as they appear on your official documents.</div>
-      <div className="de-sectionlabel">Profile Photo <Req /> <Info title="A professional photo helps patients identify you" /></div>
+      <div className="de-sectionlabel">Profile Photo <Info title="A professional photo helps patients identify you" /></div>
       <PhotoUpload doctorId={doctorId} value={form.profilePhoto} onChange={(v) => set("profilePhoto", v)} onBusy={onBusy} error={errors.profilePhoto} />
       <div className="de-sectionlabel">Name</div>
       <div className="de-fields">
         <Field label="First Name" required info="Use the name on your official documents" error={errors.firstName} group>
           <input {...filteredBind("firstName", "letters", LIMITS.firstName[1])} aria-label="First Name" placeholder="First name" autoComplete="given-name" />
         </Field>
-        <Field label="Last Name" error={errors.surname}>
+        <Field label="Last Name" required error={errors.surname}>
           <input {...filteredBind("surname", "letters", LIMITS.surname[1])} placeholder="Last name" autoComplete="family-name" />
         </Field>
 
@@ -539,7 +539,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
         <Field label="Email Address" required hint={<><LockIcon /> Verified via OTP — this is your login email.</>}>
           <input className="de-control" type="email" value={email} disabled readOnly />
         </Field>
-        <Field label="Gender" required error={errors.gender}>
+        <Field label="Gender" error={errors.gender}>
           <select {...bind("gender")}>
             <option value="">Select…</option>
             {withCurrent(GENDERS, form.gender).map((g) => <option key={g}>{g}</option>)}
@@ -562,10 +562,10 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
             </select>
           </Field>
         )}
-        <Field label="City" error={errors.city}>
+        <Field label="City" required error={errors.city}>
           <input {...filteredBind("city", "city", LIMITS.city)} placeholder="City" />
         </Field>
-        <Field label="ZIP / Postal Code" required error={errors.zip}>
+        <Field label="ZIP / Postal Code" error={errors.zip}>
           <input {...bind("zip")} maxLength={LIMITS.zip[1]} placeholder="ZIP or postal code" />
         </Field>
         <Field label="Street Address" info="Your residential or contact address" error={errors.address} wide group>
@@ -573,7 +573,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
         </Field>
 
         <div className="de-wide de-sectionlabel">Languages</div>
-        <Field label="Languages Known" required error={errors.languagesKnown} group>
+        <Field label="Languages Known" error={errors.languagesKnown} group>
           <MultiSelect options={LANGUAGES} value={form.languagesKnown} onChange={(v) => set("languagesKnown", v)} placeholder="Select languages you speak…" />
         </Field>
         <Field label="How did you hear about us?" required error={errors.referralSource}>
@@ -698,12 +698,12 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
     const breakdown = feeBreakdown(form.feeInputMode, form.feeAmount);
     const currency = form.feeCurrency ? `${form.feeCurrency} ` : "";
     return (
-      <div className="de-formcard">
+      <div className="de-formcard de-availability">
         <h1>Availability &amp; Consultation Fees</h1>
         <div className="de-sub">Set the schedule and fee preferences you wish to offer.</div>
         <div className="de-fields">
           <Field label="Timezone" error={errors.timezone}>
-            <TimezoneSelect id="de-timezone" value={form.timezone} onChange={(v) => set("timezone", v)} onBlur={() => autosave.blur("timezone")} />
+            <TimezoneSelect id="de-timezone" className="de-control" value={form.timezone} onChange={(v) => set("timezone", v)} onBlur={() => autosave.blur("timezone")} />
           </Field>
           <Field label="Consultation duration" error={errors.consultationDuration}>
             <select {...bind("consultationDuration")}>

@@ -296,7 +296,7 @@ describe("admin doctor profile: API (real routes, in-memory MongoDB)", () => {
   describe("submission dates are written by POST /api/doctor/enrollment", () => {
     const IDENTITY = {
       profilePhoto: "doctors/jane/photo.png", firstName: "Jane", surname: "Roe", countryCode: "+91",
-      phoneNumber: "9876543210", gender: "Female", dob: "1985-04-02", country: "IN", state: "TN",
+      phoneNumber: "9876543210", gender: "Female", dob: "1985-04-02", country: "IN", state: "TN", city: "Chennai",
       zip: "600001", languagesKnown: ["English"], referralSource: "online_search",
     };
     const LICENCE = {

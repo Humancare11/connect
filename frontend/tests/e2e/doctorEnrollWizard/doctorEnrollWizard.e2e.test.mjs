@@ -35,7 +35,7 @@ try {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const IDENTITY = {
   profilePhoto: "doctors/seed/photo.png", firstName: "Jane", surname: "Roe", countryCode: "+91", phoneNumber: "9876543210",
-  gender: "Female", dob: "1985-04-02", country: "IN", state: "TN", zip: "600001", languagesKnown: ["English"], referralSource: "online_search",
+  gender: "Female", dob: "1985-04-02", country: "IN", state: "TN", city: "Chennai", zip: "600001", languagesKnown: ["English"], referralSource: "online_search",
 };
 const LICENCE = {
   registrationCountry: "IN", medicalCouncilName: "TN Medical Council", medicalRegistrationNumber: "TN-123", medicalLicense: "TN-123",

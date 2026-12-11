@@ -40,3 +40,14 @@ test("an old US record shows its NPI from the registration number", () => {
   assert.equal(toForm({ registrationCountry: "US", medicalRegistrationNumber: "1234567893", medicalLicense: "LIC-9" }).npiNumber, "1234567893");
   assert.equal(toForm({ registrationCountry: "US", medicalRegistrationNumber: "A-1", medicalLicense: "A-1" }).npiNumber, "");
 });
+
+test("identity step: last name and city are required; photo, gender, ZIP and languages are optional", () => {
+  const form = { ...toForm({ country: "IN" }), country: "IN", firstName: "Jane", phoneNumber: "9876543210", dob: "1985-04-02", state: "TN", referralSource: "google" };
+  const errors = stepErrors("identity", form, {});
+  assert.ok(errors.surname);
+  assert.ok(errors.city);
+  for (const field of ["profilePhoto", "gender", "zip", "languagesKnown"]) assert.equal(errors[field], undefined, field);
+  assert.deepEqual(Object.keys(stepErrors("identity", { ...form, surname: "Roe", city: "Chennai" }, {})), []);
+  // A ZIP that is filled still has to fit its country.
+  assert.ok(stepErrors("identity", { ...form, surname: "Roe", city: "Chennai", zip: "!!" }, {}).zip);
+});

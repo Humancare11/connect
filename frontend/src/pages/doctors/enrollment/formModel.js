@@ -118,9 +118,9 @@ export const submitData = (form) => Object.assign({}, ...STEP_NAMES.map((step) =
 // Required fields of the two mandatory steps (the server checks the same list).
 const REQUIRED = {
   identity: {
-    profilePhoto: "Profile photo is required", firstName: "First name is required", phoneNumber: "Mobile number is required",
-    gender: "Please select your gender", dob: "Date of birth is required", country: "Please select your country",
-    state: "Please select your state / province", zip: "ZIP / Postal code is required", languagesKnown: "Select at least one language", referralSource: "Please select how you heard about us",
+    firstName: "First name is required", surname: "Last name is required", phoneNumber: "Mobile number is required",
+    dob: "Date of birth is required", country: "Please select your country",
+    state: "Please select your state / province", city: "City is required", referralSource: "Please select how you heard about us",
   },
   licence: {
     registrationCountry: "Please select the country of registration", medicalCouncilName: "Medical council / authority is required",

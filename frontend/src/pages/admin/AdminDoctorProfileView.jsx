@@ -267,7 +267,7 @@ export default function AdminDoctorProfileView({
             {e.profilePhoto ? (
               <SignedImage enrollmentId={e._id} field="profilePhoto" alt={`${fullName} profile photo`} fallback={<span>Photo</span>} />
             ) : (
-              <span>No photo</span>
+              <span>{initialsText}</span>
             )}
           </div>
           <div>
@@ -285,7 +285,7 @@ export default function AdminDoctorProfileView({
             <F label="Last name" value={e.surname} />
             <F label="Email (login, verified)" value={e.email || e.doctorId?.email} />
             <F label="Mobile" value={phone} />
-            <F label="Gender" value={e.gender === "Others" ? "Other" : e.gender} />
+            <F label="Gender" value={e.gender === "Others" ? "Other" : e.gender} optional />
             <F label="Date of birth">
               {dob.text ? <div className="adpv-val">{dob.text}{dob.age !== null && <span className="adpv-muted"> · {dob.age} yrs</span>}</div> : <Val value="" />}
             </F>
@@ -297,8 +297,8 @@ export default function AdminDoctorProfileView({
           <div className="adpv-fs">
             <F label="Country" value={getCountryName(e.country)} />
             <F label="State / Province" value={getStateName(e.state, e.country)} />
-            <F label="City" value={e.city} optional />
-            <F label="ZIP / Postal code" value={e.zip} />
+            <F label="City" value={e.city} />
+            <F label="ZIP / Postal code" value={e.zip} optional />
             <F label="Street address" value={e.address} optional full />
           </div>
         </div>
@@ -306,8 +306,8 @@ export default function AdminDoctorProfileView({
         <div className="adpv-block">
           <h3 className="adpv-sub">Languages &amp; source</h3>
           <div className="adpv-fs">
-            <F label="Languages known">
-              {langs.length ? <div className="adpv-langs">{langs.map((l) => <span key={l} className="adpv-chip adpv-chip--lang">{l}</span>)}</div> : <Val value="" />}
+            <F label="Languages known" optional>
+              {langs.length ? <div className="adpv-langs">{langs.map((l) => <span key={l} className="adpv-chip adpv-chip--lang">{l}</span>)}</div> : <Val value="" optional />}
             </F>
             <F label="How did you hear about us?">
               {referral ? <div className="adpv-val">{referral}{e.referralSource === "others" && otherText ? <span className="adpv-muted"> · {otherText}</span> : null}</div> : <Val value="" />}
