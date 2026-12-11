@@ -40,6 +40,29 @@ export function parseDays(text) {
 export const TIME_OPTIONS = Array.from({ length: 48 }, (_, i) =>
   `${String(Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`);
 
+// "09:00" -> "09:00 AM", "17:30" -> "05:30 PM"; anything that is not a clock time comes back as it was.
+export function time12(time) {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(String(time ?? ""));
+  if (!match) return String(time ?? "");
+  const hour = Number(match[1]);
+  return `${String(hour % 12 || 12).padStart(2, "0")}:${match[2]} ${hour < 12 ? "AM" : "PM"}`;
+}
+
+// "8 hours a day" for a start and end ("08:00 PM to 02:00 AM" counts across midnight); "" until both are chosen.
+export function hoursSummary(start, end) {
+  const minutes = (t) => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(t ?? "")); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+  const a = minutes(start);
+  const b = minutes(end);
+  if (a === null || b === null || a === b) return "";
+  const total = (b - a + 1440) % 1440;
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  const parts = [];
+  if (h) parts.push(`${h} ${h === 1 ? "hour" : "hours"}`);
+  if (m) parts.push(`${m} minutes`);
+  return `${parts.join(" ")} a day`;
+}
+
 export const hoursText = (start, end) => (start && end ? `${start}-${end}` : "");
 
 // { start, end } of a saved text, or null when it cannot be read. Reads "09:00-17:00", "9:00 – 13:30"
