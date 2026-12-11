@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Country } from "country-state-city";
 import api from "../../api";
-import useDoctorFilters from "../../hooks/useDoctorFilters";
+import useDoctorFilters, { normalizeName, stripDrPrefix } from "../../hooks/useDoctorFilters";
 import DoctorFilters from "../../components/admin/DoctorFilters";
 import "./AdminDashboard.css";
 
@@ -11,23 +11,11 @@ function getCountryName(isoCode) {
   return country?.name || isoCode;
 }
 
-function slugifyDoctorName(name) {
-  return (
-    (name || "")
-      .replace(/^Dr\.?\s*/i, "")
-      .toLowerCase()
-      .trim()
-      .replace(/[^a-z0-9\s-]/g, "")
-      .replace(/\s+/g, "-")
-      .replace(/-+/g, "-")
-      .replace(/^-|-$/g, "") || "doctor"
-  );
-}
-
 /* ── Main Page ──────────────────────────────────────────────────────────────── */
 export default function OurDoctors() {
   const [doctors, setDoctors] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
   const doctorFilters = useDoctorFilters(doctors);
@@ -35,13 +23,18 @@ export default function OurDoctors() {
     api
       .get("/api/admin/approved-doctors")
       .then((res) => setDoctors(res.data || []))
-      .catch(console.error)
+      .catch((err) => {
+        console.error(err);
+        setError(true);
+      })
       .finally(() => setLoading(false));
   }, []);
 
-  const specializations = [
-    ...new Set(doctors.map((d) => d.specialization).filter(Boolean)),
-  ].sort();
+  const specCounts = doctors.reduce((counts, d) => {
+    if (d.specialization) counts[d.specialization] = (counts[d.specialization] || 0) + 1;
+    return counts;
+  }, {});
+  const specializations = Object.keys(specCounts).sort();
 
   const displayed = doctorFilters.applyFilters(doctors).filter((d) => {
     const name =
@@ -53,7 +46,7 @@ export default function OurDoctors() {
     const q = search.trim().toLowerCase();
     const matchSearch =
       !q ||
-      name.toLowerCase().includes(q) ||
+      normalizeName(name).includes(normalizeName(q)) ||
       email.toLowerCase().includes(q) ||
       id.includes(q);
     const matchFilter = filter === "all" || d.specialization === filter;
@@ -73,24 +66,20 @@ export default function OurDoctors() {
 
       <div className="adp-card">
         <div className="adp-card-header">
-          {/* Specialization tabs */}
-          <div className="adp-tabs">
-            <button
-              className={`adp-tab ${filter === "all" ? "active" : ""}`}
-              onClick={() => setFilter("all")}
-            >
-              All <span className="adp-tab-count">{doctors.length}</span>
-            </button>
-            {specializations.slice(0, 5).map((sp) => (
-              <button
-                key={sp}
-                className={`adp-tab ${filter === sp ? "active" : ""}`}
-                onClick={() => setFilter(sp)}
-              >
-                {sp}
-              </button>
+          {/* Specialization */}
+          <select
+            className="adp-filter-input"
+            aria-label="Specialization"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+          >
+            <option value="all">All specializations ({doctors.length})</option>
+            {specializations.map((sp) => (
+              <option key={sp} value={sp}>
+                {sp} ({specCounts[sp]})
+              </option>
             ))}
-          </div>
+          </select>
 
           {/* Search */}
           <div className="adp-search">
@@ -114,12 +103,31 @@ export default function OurDoctors() {
           </div>
         </div>
 
-        <DoctorFilters {...doctorFilters} />
+        <DoctorFilters
+          {...doctorFilters}
+          active={doctorFilters.active || search !== "" || filter !== "all"}
+          reset={() => {
+            doctorFilters.reset();
+            setSearch("");
+            setFilter("all");
+          }}
+        />
+
+        {!loading && !error && (
+          <p className="adp-sub" aria-live="polite" style={{ padding: "10px 22px 0" }}>
+            Showing {displayed.length} of {doctors.length} doctors
+          </p>
+        )}
 
         {loading ? (
           <div className="adp-loading">
             <div className="adp-spinner" />
             <p>Loading doctors…</p>
+          </div>
+        ) : error ? (
+          <div className="adp-empty" role="alert">
+            <h3>Could not load doctors</h3>
+            <p>Please refresh the page and try again.</p>
           </div>
         ) : displayed.length === 0 ? (
           <div className="adp-empty">
@@ -149,10 +157,11 @@ export default function OurDoctors() {
               </thead>
               <tbody>
                 {displayed.map((d, idx) => {
-                  const name =
+                  const name = stripDrPrefix(
                     `${d.firstName || ""} ${d.surname || ""}`.trim() ||
                     d.doctorId?.name ||
-                    "—";
+                    "—",
+                  ).replace(/\s+/g, " ");
                   const email = d.email || d.doctorId?.email || "";
                   const phone = [d.countryCode, d.phoneNumber]
                     .filter(Boolean)
