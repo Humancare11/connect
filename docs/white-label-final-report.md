@@ -192,6 +192,11 @@ cd frontend && npm run build:local
 # All e2e incl. video call (Playwright)
 cd e2e && npx playwright test
 
-# White label: patient stays in a video call for 20 minutes while the token renews
+# White label: patient stays in a REAL two-party video call (a doctor joins from a second browser) for 20 minutes
+# while the access token renews. Production access token lifetime is 15 minutes; the call page renews the white label
+# session every 4 minutes once a peer is connected ("inCall"), and also on any 401 and before a socket reconnect.
+# (The first version of this script never joined a doctor, so the heartbeat never started and it counted 0 renewals.)
+# Quick version, 2-minute token lifetime for this test only (start the backend with ACCESS_TOKEN_TTL=2m, never in production):
+#   node "D:/Humancare connect/wl-tools/wl-long-call.js" 9     -> PASS 2026-12-11: 3 renewals (200), still in the call
 node "D:/Humancare connect/wl-tools/wl-long-call.js" 20
 ```
