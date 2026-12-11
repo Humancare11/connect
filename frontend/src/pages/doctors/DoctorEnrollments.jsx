@@ -118,6 +118,12 @@ const COUNTRY_NAMES = codeNames(Country.getAllCountries());
 const namesToCodes = (names, rows) => names.map((n) => rows.find((r) => r.name === n)?.isoCode || n);
 const codesToNames = (codes, table) => codes.map((c) => table[c] || c);
 
+// Today as YYYY-MM-DD in the doctor's own calendar: the earliest licence expiry date the picker offers.
+const todayLocal = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
 const withCurrent = (options, current) => (current && !options.includes(current) ? [...options, current] : options);
 
 function CountrySelect({ value, onChange, onBlur, placeholder, autoComplete, name }) {
@@ -184,6 +190,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
   const phoneFollowAsked = useRef("");
   const recheckPhone = useRef(false);
   // The country is only looked up for a doctor who has saved neither a number nor a code.
+  const [stepsOpen, setStepsOpen] = useState(false);
   const [lookupPhoneCountry] = useState(() =>
     (initialRecord?.countryCode || initialRecord?.phoneNumber ? undefined : () => fetchVisitorCountry()));
 
@@ -591,7 +598,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
           </Field>
         )}
       </div>
-      {footer(1, { saveLabel: "Save", continueLabel: <>Continue to Professional Info <ArrowRightIcon /></> })}
+      {footer(1, { saveLabel: "Save", continueLabel: <>Continue<span className="de-long"> to Professional Info</span> <ArrowRightIcon /></> })}
     </div>
   );
 
@@ -614,7 +621,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
           <input {...bind("medicalRegistrationNumber")} placeholder="Licence / registration number" />
         </Field>
         <Field label="Expiry date (if applicable)" error={errors.licenseExpiryDate}>
-          <input {...bind("licenseExpiryDate")} type="date" />
+          <input {...bind("licenseExpiryDate")} type="date" min={todayLocal()} />
         </Field>
         {isUsCountry(form.registrationCountry) && (
           <Field label="NPI number *" error={errors.npiNumber} hint="Your 10-digit US National Provider Identifier.">
@@ -718,8 +725,8 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
           </Field>
           <Field label="How would you like to set your consultation price?" wide hint="The agreed fee split is 70% to the doctor and 30% to Humancare Connect.">
             <select {...bind("feeInputMode")}>
-              <option value="patient">Enter the total price the patient will see</option>
-              <option value="doctor">Enter the amount you want to receive (your 70%)</option>
+              <option value="patient">Total price (patient pays)</option>
+              <option value="doctor">My payout (my 70%)</option>
             </select>
           </Field>
           <Field label={form.feeInputMode === "patient" ? "Patient-facing consultation price" : "Desired doctor payout (your 70%)"} error={errors.feeAmount}>
@@ -859,10 +866,10 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
   return (
     <div className="de-root">
       <header className="de-top">
-        <div className="de-brand">HumancareConnect</div>
+        <div className="de-brand">Humancare Connect</div>
         <div className="de-topright">
           <span aria-hidden="true"><ClubIcon /></span>
-          <span className="de-doctor">{initials}&nbsp; {doctorName}</span>
+          <span className="de-doctor" title={doctorName}>{initials}&nbsp; {doctorName}</span>
           <span className="de-statuspill"><span className="de-dot" />{status === "Not submitted" ? "In Progress" : status}</span>
         </div>
       </header>
@@ -876,7 +883,10 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
               <span>{doneCount ? `${doneCount} of 5 completed` : "Account started"}</span>
             </div>
             <div className="de-progress"><span style={{ width: `${doneCount * 20}%` }} /></div>
-            <div className="de-explore">Explore your steps</div>
+            <button type="button" className="de-explore" aria-expanded={stepsOpen} aria-controls="de-steplist" onClick={() => setStepsOpen((v) => !v)}>
+              Explore your steps<span className="de-explore-chevron" aria-hidden="true" />
+            </button>
+            <div id="de-steplist" className={`de-steplist${stepsOpen ? " de-open" : ""}`}>
             {LEFT_STEPS.map((item, i) => (
               <button
                 type="button"
@@ -901,6 +911,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
             <div className="de-callout">
               <b><InfoIcon /> Can I complete everything later?</b><br />
               <small>You can explore and complete optional sections when convenient. Medical registration verification is the required step for activation. Availability and payout details can be added when needed for bookings and payments.</small>
+            </div>
             </div>
           </aside>
 

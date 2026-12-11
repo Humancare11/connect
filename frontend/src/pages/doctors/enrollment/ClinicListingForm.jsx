@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Country, State } from "country-state-city";
 import api from "../../../api";
+import { fetchVisitorCountry } from "../../../utils/visitorCountry";
 import { COUNTRIES as PHONE_COUNTRIES } from "../../../components/PhoneInputField";
 import { CLINIC_FAQS } from "./content";
 import { CLINIC_LIMITS, CLINIC_TYPES, validateClinicListing } from "./clinicRules";
@@ -8,7 +9,7 @@ import { Field, Req } from "./fields";
 import { hasStates } from "./fieldRules";
 import { ArrowLeftIcon, ArrowRightIcon, InfoIcon } from "./icons";
 import { stripTo } from "./inputFilters";
-import { emptyClinicForm, formFromListing, payloadFromForm, phoneOptions, phoneOptionValue } from "./clinicFormModel";
+import { countryAndCodeAfterCodePick, countryAndCodeAfterCountryPick, defaultCountryAndCode, emptyClinicForm, formFromListing, payloadFromForm, phoneOptions, phoneOptionValue } from "./clinicFormModel";
 
 const ALL_COUNTRIES = Country.getAllCountries();
 const PHONE_OPTIONS = phoneOptions(PHONE_COUNTRIES);
@@ -37,7 +38,8 @@ export default function ClinicListingForm({ doctorId, onBack }) {
   const [kept, setKept] = useState(false);
   const [serviceText, setServiceText] = useState("");
   const sending = useRef(false);
-  const phoneByHand = useRef(Boolean(initial?.form?.phone));
+  const phoneByHand = useRef(Boolean(initial?.form?.phone || initial?.form?.phoneIso));
+  const countryByHand = useRef(Boolean(initial?.form?.countryIso));
 
   // Opens the doctor's latest listing for editing, unless there is a local draft.
   useEffect(() => {
@@ -51,10 +53,25 @@ export default function ClinicListingForm({ doctorId, onBack }) {
         setForm((current) => (current.clinicName || current.contactPerson ? current : formFromListing(listing, PHONE_OPTIONS)));
         setEditingId((current) => current || String(listing._id));
         phoneByHand.current = true;
+        countryByHand.current = true;
       })
       .catch(() => {});
     return () => { active = false; };
   }, [initial]);
+
+  // A form with no saved Country or code starts on the visitor's own country (the lookup the wizard uses).
+  // Anything saved, loaded or chosen by hand in the meantime wins.
+  useEffect(() => {
+    let active = true;
+    fetchVisitorCountry().then((iso) => {
+      if (!active || !iso) return;
+      setForm((current) => {
+        const next = defaultCountryAndCode(current, iso, ALL_COUNTRIES, PHONE_OPTIONS, { countryByHand: countryByHand.current, phoneByHand: phoneByHand.current });
+        return next ? { ...current, ...next } : current;
+      });
+    });
+    return () => { active = false; };
+  }, []);
 
   const keep = (nextForm, nextId = editingId) => {
     try {
@@ -86,13 +103,8 @@ export default function ClinicListingForm({ doctorId, onBack }) {
   };
 
   const setCountry = (e) => {
-    const countryIso = e.target.value;
-    const changes = { countryIso, state: "" };
-    if (!phoneByHand.current) {
-      const option = PHONE_OPTIONS.find((o) => o.code === countryIso);
-      if (option) changes.phoneIso = option.code;
-    }
-    update(changes);
+    countryByHand.current = true;
+    update(countryAndCodeAfterCountryPick(form, e.target.value, PHONE_OPTIONS, { phoneByHand: phoneByHand.current }));
   };
 
   const addService = () => {
@@ -125,6 +137,7 @@ export default function ClinicListingForm({ doctorId, onBack }) {
     setDuplicateOf("");
     setMessage(null);
     phoneByHand.current = false;
+    countryByHand.current = false;
     keep(next, "");
   };
 
@@ -137,6 +150,7 @@ export default function ClinicListingForm({ doctorId, onBack }) {
       setErrors({});
       setDuplicateOf("");
       phoneByHand.current = true;
+      countryByHand.current = true;
       keep(next, String(id));
       setMessage({ ok: true, text: "Your existing listing is open. Make your changes and save them." });
     } catch {
@@ -244,7 +258,7 @@ export default function ClinicListingForm({ doctorId, onBack }) {
           <div className="de-phone-row">
             <select
               className="de-control de-phone-code" aria-label="Country code" value={form.phoneIso}
-              onChange={(e) => { phoneByHand.current = true; update({ phoneIso: e.target.value }); }}
+              onChange={(e) => { phoneByHand.current = true; update(countryAndCodeAfterCodePick(form, e.target.value, ALL_COUNTRIES, { countryByHand: countryByHand.current })); }}
             >
               <option value="">Code</option>
               {PHONE_OPTIONS.map((o) => <option key={o.code} value={o.code}>{phoneOptionValue(o)}</option>)}
@@ -298,10 +312,10 @@ export default function ClinicListingForm({ doctorId, onBack }) {
       )}
       <div className="de-hint" aria-live="polite">{kept ? "Draft saved on this device." : ""}</div>
       <div className="de-footbuttons">
-        <button type="button" className="de-button" onClick={onBack}><ArrowLeftIcon /> Back to doctor registration</button>
+        <button type="button" className="de-button" onClick={onBack}><ArrowLeftIcon /> Back<span className="de-long"> to doctor registration</span></button>
         <button type="button" className="de-button" onClick={saveDraft}>Save draft</button>
         <button type="button" className="de-button de-blue" onClick={submit} disabled={busy} aria-busy={busy}>
-          {busy ? "Sending…" : editingId ? <>Save changes <ArrowRightIcon /></> : <>Submit clinic listing <ArrowRightIcon /></>}
+          {busy ? "Sending…" : editingId ? <>Save<span className="de-long"> changes</span> <ArrowRightIcon /></> : <>Submit<span className="de-long"> clinic listing</span> <ArrowRightIcon /></>}
         </button>
       </div>
 

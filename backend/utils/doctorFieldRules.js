@@ -18,7 +18,7 @@ const MESSAGES = {
   languages: "Please choose languages from the list",
   council: "Use letters, digits, spaces and . , ( ) & ' / - only (2–100 characters)",
   registrationNumber: "Enter a valid registration number",
-  expired: "Your licence has expired",
+  expired: "Expiry date cannot be in the past",
   specialty: "Please choose a specialty",
   tooLong: "Too long",
   experience: "Enter years of experience between 0 and 99, and no more than your age minus 18",
@@ -171,6 +171,14 @@ const isFutureDate = (value, now = new Date()) => {
   if (!parts) return false;
   const [y, m, d] = todayParts(now);
   return Date.UTC(parts[0], parts[1] - 1, parts[2]) > Date.UTC(y, m - 1, d);
+};
+
+// Today still counts: a licence that runs out today has not expired yet.
+const isTodayOrLater = (value, now = new Date()) => {
+  const parts = dateParts((asText(value) || "").replace(/T.*$/, ""));
+  if (!parts) return false;
+  const [y, m, d] = todayParts(now);
+  return Date.UTC(parts[0], parts[1] - 1, parts[2]) >= Date.UTC(y, m - 1, d);
 };
 
 let countryCodes;
@@ -374,7 +382,7 @@ const RULES = {
     within(asText(v), LIMITS.medicalCouncilName) && HAS_LETTER.test(asText(v)) && COUNCIL_CHARS.test(asText(v)), MESSAGES.council),
   medicalRegistrationNumber: (v) => check(
     within(asText(v), LIMITS.medicalRegistrationNumber) && /^[A-Za-z0-9 ./-]+$/.test(asText(v)), MESSAGES.registrationNumber),
-  licenseExpiryDate: (v, { now }) => check(isFutureDate(v, now), MESSAGES.expired),
+  licenseExpiryDate: (v, { now }) => check(isTodayOrLater(v, now), MESSAGES.expired),
   specialization: (v) => check(
     SPECIALTIES.includes(v) || (within(asText(v), LIMITS.specialtyText) && /^[\p{L}\p{M} ]+$/u.test(asText(v))), MESSAGES.specialty),
   qualification: (v) => {
@@ -431,7 +439,7 @@ const KEPT_AS_STORED = [
   "medicalCouncilName", "availableDaysText", "availableHoursText", "bankName", "accountNumber",
   "countryCode", "subSpecialization", "timezone", "npiNumber", "medicalSchool", "registrationYear", "medicalLicense", "consultationMode",
   "clinicName", "clinicAddress", "idProofType", "licensedStates", "internationalLicenses", "ifscCode", "paypalId",
-  "payoutEmail", "stripeAccountId", "availability",
+  "payoutEmail", "stripeAccountId", "availability", "licenseExpiryDate",
 ];
 // Lists and schedules are compared by content, whatever the order of their keys.
 const contentOf = (value) => JSON.stringify(value, (key, item) =>
@@ -476,7 +484,7 @@ const validateEnrollmentFields = (data, { partial = true, stored = {}, now = new
 
 module.exports = {
   MESSAGES, LIMITS, GENDERS, LEGACY_GENDERS, LANGUAGES, SPECIALTIES, DURATIONS, FEE_CURRENCIES, FEE_CAPS, MIN_FEE, RULES,
-  isUsCountry, isValidNpi, isValidName, isValidZip, hasStates, stateCode, stateName, isValidPhone, isAdultDob, ageOn, isFutureDate, isValidTimezone, isValidFee, validateEnrollmentFields,
+  isUsCountry, isValidNpi, isValidName, isValidZip, hasStates, stateCode, stateName, isValidPhone, isAdultDob, ageOn, isFutureDate, isTodayOrLater, isValidTimezone, isValidFee, validateEnrollmentFields,
   PAYOUT_FIELDS, PAYOUT_MESSAGES, payoutStarted, payoutMissing,
   WEEK_DAYS, PAYOUT_METHODS, PAYOUT_METHOD_LABELS, isIban, isDaysText, isHoursText,
   SCHEDULE_DAYS, CONSULTATION_MODES, isSchedule, cleanSchedule,

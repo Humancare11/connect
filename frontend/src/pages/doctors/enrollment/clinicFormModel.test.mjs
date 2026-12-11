@@ -59,3 +59,21 @@ test("an older listing (country name, one address line, text services, typed pho
   assert.ok(validateClinicListing(payloadFromForm(junk, OPTIONS)).errors.clinicName);
   assert.deepEqual(formFromListing(null, OPTIONS), emptyClinicForm());
 });
+
+test("country and phone code follow each other until one is chosen by hand", async () => {
+  const { countryAndCodeAfterCountryPick: byCountry, countryAndCodeAfterCodePick: byCode, defaultCountryAndCode: byDefault } = await import("./clinicFormModel.js");
+  const countries = [{ isoCode: "IN" }, { isoCode: "US" }, { isoCode: "GB" }];
+  const form = { ...emptyClinicForm() };
+  // Country -> code, unless the code was picked by hand.
+  assert.deepEqual(byCountry(form, "IN", OPTIONS, { phoneByHand: false }), { countryIso: "IN", state: "", phoneIso: "IN" });
+  assert.deepEqual(byCountry(form, "IN", OPTIONS, { phoneByHand: true }), { countryIso: "IN", state: "" });
+  // Code -> country, unless the country was picked by hand.
+  assert.deepEqual(byCode(form, "GB", countries, { countryByHand: false }), { phoneIso: "GB", countryIso: "GB", state: "" });
+  assert.deepEqual(byCode(form, "GB", countries, { countryByHand: true }), { phoneIso: "GB" });
+  // The visitor's country fills only an empty form; a saved or hand-picked value wins.
+  assert.deepEqual(byDefault(form, "IN", countries, OPTIONS, { countryByHand: false, phoneByHand: false }), { countryIso: "IN", phoneIso: "IN" });
+  assert.equal(byDefault({ ...form, countryIso: "US" }, "IN", countries, OPTIONS, { countryByHand: false, phoneByHand: false }), null);
+  assert.equal(byDefault({ ...form, phoneIso: "US" }, "IN", countries, OPTIONS, { countryByHand: false, phoneByHand: false }), null);
+  assert.equal(byDefault(form, "IN", countries, OPTIONS, { countryByHand: true, phoneByHand: false }), null);
+  assert.equal(byDefault(form, "ZZ", countries, OPTIONS, { countryByHand: false, phoneByHand: false }), null);
+});

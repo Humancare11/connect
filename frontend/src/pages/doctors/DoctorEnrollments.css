@@ -32,7 +32,8 @@
 .de-progressrow{display:flex;justify-content:space-between;gap:8px;font-weight:700;margin:20px 0 7px}
 .de-progress{height:10px;background:#e4ebf6;border-radius:20px;overflow:hidden}
 .de-progress span{display:block;height:100%;background:#1546b5;border-radius:20px}
-.de-explore{text-align:right;font-weight:700;margin:5px 0 14px}
+.de-root .de-explore{display:block;width:100%;min-height:0;background:none;border:0;border-radius:0;box-shadow:none;padding:0;text-align:right;font:inherit;font-weight:700;color:inherit;margin:5px 0 14px;cursor:default}
+.de-explore-chevron{display:none}
 
 .de-root .de-step{display:flex;width:100%;gap:10px;padding:12px 10px;border-radius:12px;margin:8px 0;align-items:flex-start;border:1px solid #e3ebf6;background:#f8fafd;color:inherit;font-size:14px;font-weight:400;text-align:left;cursor:pointer;min-height:0;box-shadow:none;transform:none}
 .de-root .de-step.de-complete{background:#f1fbf6;border-color:#d6eee2}
@@ -52,6 +53,7 @@
 .de-callout.de-mint{background:#eef8f2}
 .de-callout.de-green{background:#f0f8f4}
 .de-callout.de-flush{margin-top:0}
+.de-callout+.de-fields{margin-top:20px}
 
 .de-center{padding:12px 22px 20px}
 .de-navsteps{display:flex;justify-content:center;gap:24px;margin:0 0 14px;padding:0;flex-wrap:wrap}
@@ -83,7 +85,7 @@
 .de-root .de-control:disabled{background-color:#f4f6fa}
 .de-root select.de-control{appearance:auto;padding-right:8px}
 .de-root .de-has-error .de-control,.de-root .de-has-error .pif-control{border-color:#bd2539}
-.de-root .de-hint{font-size:11px;color:#607393;margin:5px 0}
+.de-root .de-hint{font-size:11px;color:#607393;margin:5px 0;overflow-wrap:anywhere}
 .de-error{font-size:12px;color:#bd2539;margin:5px 0}
 .de-wide{grid-column:1/-1}
 .de-root .de-info{display:inline;width:auto;min-width:0;height:auto;min-height:0;margin:0;border:0;background:none;color:#52719e;cursor:pointer;font-weight:700;font-size:12px;padding:0 4px;box-shadow:none;line-height:normal}
@@ -117,10 +119,10 @@
 .de-root .de-tab.de-active{color:#1246b5;border-bottom-color:#1246b5}
 .de-root .de-search{display:block;width:100%;height:auto;min-height:0;border:1px solid #d5e0ef;border-radius:10px;padding:12px 12px 12px 32px;margin:0 0 12px;background:#fff;font-size:13.333px;box-shadow:none}
 .de-faq{border:1px solid #dfe8f4;border-radius:11px;margin:8px 0;overflow:hidden}
-.de-faq summary{padding:12px;font-weight:750;cursor:pointer;list-style:none;line-height:1.35}
+.de-faq summary{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px;font-weight:750;cursor:pointer;list-style:none;line-height:1.35;overflow-wrap:anywhere}
 .de-faq summary::-webkit-details-marker{display:none}
-.de-faq summary::after{content:'';float:right;width:6px;height:6px;margin:4px 3px 0 6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
-.de-faq[open] summary::after{margin-top:7px;transform:rotate(225deg)}
+.de-faq summary::after{content:'';flex:0 0 auto;width:6px;height:6px;margin:-3px 3px 0 6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+.de-faq[open] summary::after{margin-top:3px;transform:rotate(225deg)}
 .de-answer{padding:0 12px 12px;color:#516686;line-height:1.5;overflow-wrap:anywhere}
 .de-icon{display:inline-block;width:1em;height:1em;vertical-align:-.125em;flex-shrink:0}
 .de-dot{display:inline-block;width:.6em;height:.6em;border-radius:50%;background:currentColor;margin-right:.35em}
@@ -195,3 +197,59 @@
 .de-root .de-availability .de-error{margin:6px 0 0}
 .de-root .de-availability .de-callout{margin-top:20px}
 .de-root .de-availability .de-callout.de-flush{margin-top:2px}
+
+/* ── Phone fields: the code stays small, the number gets the room ── */
+.de-root .pif-country-trigger{flex:0 0 auto}
+.de-root .pif-input{flex:1 1 0;min-width:0}
+
+/* ── Tablet and phone: narrow step cards, one row of equal action buttons ── */
+@media(max-width:980px){
+  .de-root .de-step{flex-wrap:wrap;gap:8px 10px;padding:10px}
+  .de-root .de-step .de-circle{width:30px;height:30px}
+  .de-steptext{flex:1 1 0;min-width:0}
+  .de-step .de-badge{margin-left:40px;flex:0 0 auto}
+  .de-footbuttons{flex-wrap:nowrap;justify-content:stretch;gap:8px}
+  .de-footbuttons .de-button{flex:1 1 0;min-width:0;min-height:44px;display:flex;align-items:center;justify-content:center;gap:4px;padding:0 6px;white-space:nowrap;font-size:13px;text-align:center}
+  .de-footbuttons .de-button svg{flex:0 0 auto}
+  .de-long{display:none}
+}
+/* ── Small screens (wizard + clinic listing) ── */
+@media(max-width:760px){
+  .de-root .de-doctor,.de-topright>span[aria-hidden="true"]{display:none}
+  .de-top{gap:8px}
+  .de-brand{white-space:nowrap;font-size:15px;min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .de-topright{flex:0 0 auto}
+  .de-statuspill{padding:6px 12px;font-size:12px}
+  .de-panel{padding:16px}
+  .de-center{padding:12px 14px 18px}
+  .de-formcard{padding:16px 14px}
+  /* Step list: collapsed behind "Explore your steps" */
+  .de-root .de-explore{display:flex;align-items:center;justify-content:space-between;min-height:44px;margin:14px 0 0;padding:0 14px;border:1px solid #d5e0ef;border-radius:11px;background:#f8fafd;cursor:pointer;text-align:left}
+  .de-explore-chevron{display:block;width:8px;height:8px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);margin-top:-4px;transition:transform .15s}
+  .de-explore[aria-expanded="true"] .de-explore-chevron{transform:rotate(225deg);margin-top:4px}
+  .de-steplist{display:none;margin-top:10px}
+  .de-steplist.de-open{display:block}
+  .de-steptext small{display:none}
+  .de-navsteps{gap:8px 10px}
+  .de-root .de-navstep{min-width:48px;font-size:11px}
+  .de-navstep .de-n{width:32px;height:32px}
+  /* Profile photo: circle on top, text and button centred below it */
+  .de-photo{flex-direction:column;text-align:center;gap:10px}
+  .de-photo>div:last-child{display:flex;flex-direction:column;align-items:center}
+  .de-root .de-photo .de-button.de-gap-left{margin:8px 0 0}
+  .de-root .de-control,.de-root .pif-control{min-height:44px;height:44px}
+  .de-root textarea.de-control,.de-root .de-control.de-chipbox{height:auto}
+  .de-root .de-control{font-size:16px}
+  .de-root .pif-control input{font-size:16px}
+  /* Clinic phone: code about 30%, number about 70% on one line */
+  .de-phone-row{flex-wrap:nowrap}
+  .de-root .de-phone-row .de-phone-code{flex:0 0 30%;width:30%;min-width:88px;padding-left:8px}
+  .de-root .de-phone-row input{flex:1 1 70%}
+  .de-clinic-editing{align-items:flex-start}
+}
+/* Labels that would not fit three to a row at 320px: the long clinic buttons shorten */
+@media(max-width:400px){
+  .de-wrap{padding:8px}
+  .de-brand{font-size:14px}
+  .de-footbuttons .de-button{font-size:12px;padding:0 4px;gap:2px}
+}
