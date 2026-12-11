@@ -257,13 +257,13 @@ describe("doctor onboarding v2 (real routes, in-memory MongoDB)", () => {
 
   test("old numeric steps 1-4 still save, without turning the record into v2", async () => {
     const d = await newDoctor();
-    const cases = [[1, { city: "Austin" }], [2, { medicalSchool: "AIIMS" }], [3, { timezone: "Asia/Kolkata" }], [4, { ifscCode: "SWIFT1" }]];
+    const cases = [[1, { city: "Austin" }], [2, { medicalSchool: "AIIMS" }], [3, { timezone: "Asia/Kolkata" }], [4, { ifscCode: "SWIFT123" }]];
     for (const [step, data] of cases) assert.equal((await save(d, step, data)).status, 200, `step ${step}`);
     const doc = await stored(d);
     assert.equal(doc.city, "Austin");
     assert.equal(doc.medicalSchool, "AIIMS");
     assert.equal(doc.timezone, "Asia/Kolkata");
-    assert.equal(doc.ifscCode, "SWIFT1");
+    assert.equal(doc.ifscCode, "SWIFT123");
     assert.equal(doc.onboardingVersion, 1);
   });
 

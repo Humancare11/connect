@@ -102,4 +102,15 @@ describe("upload size limits: photo 5 MB, documents 10 MB", () => {
     assert.equal(doc.status, 400);
     assert.match(doc.body.msg, /too large/i);
   });
+
+  test("an empty (0-byte) file gets its own message on both paths, not \"too large\"", async () => {
+    const signed = await presign({ originalName: "licence.pdf", contentType: "application/pdf", size: 0, purpose: "document" });
+    assert.equal(signed.status, 400);
+    assert.equal(signed.body.msg, "The file is empty. Please choose another file.");
+    const uploaded = await direct("licence.pdf", "application/pdf", Buffer.alloc(0), "document");
+    assert.equal(uploaded.status, 400);
+    assert.equal(uploaded.body.msg, "The file is empty. Please choose another file.");
+    // A missing size is still refused as before.
+    assert.equal((await presign({ originalName: "licence.pdf", contentType: "application/pdf", purpose: "document" })).status, 400);
+  });
 });

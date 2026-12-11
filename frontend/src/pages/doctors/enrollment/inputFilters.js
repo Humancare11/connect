@@ -1,8 +1,13 @@
 // Typing filters for the enrollment form: characters the server would refuse never reach the box.
 // They mirror the rules in fieldRules.js (letters include combining marks, so Indic scripts work).
 const STRIP = {
-  letters: /[^\p{L}\p{M} ]/gu, // first and last name, account holder: letters and spaces only
+  letters: /[^\p{L}\p{M} ]/gu, // first and last name: letters and spaces only
+  holder: /[^\p{L}\p{M} .'’-]/gu, // account holder: letters, spaces and . ' - (as in "O'Brien-Smith")
+  city: /[^\p{L}\p{M} .'’-]/gu, // city: letters, spaces and . ' -
+  council: /[^\p{L}\p{M}0-9 .,()&'’/-]/gu, // medical council: letters, digits, spaces and . , ( ) & ' / -
   qualification: /[^\p{L}\p{M} .,()/&-]/gu, // letters, spaces and . , ( ) - / &
+  digits: /[^0-9]/g, // years of experience
+  noSpaces: /\s/g, // bank account numbers and IBANs are typed without spaces
 };
 
 export const stripTo = (kind, value) => String(value ?? "").replace(STRIP[kind], "");

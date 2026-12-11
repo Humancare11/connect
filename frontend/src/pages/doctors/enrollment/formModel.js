@@ -12,7 +12,7 @@ export const STEP_FORM_KEYS = {
   licence: ["registrationCountry", "medicalCouncilName", "medicalRegistrationNumber", "licenseExpiryDate", "medicalLicenseFile", "degreeFile"],
   professional: ["specialization", "specializationOther", "qualification", "experience", "aboutDoctor"],
   availability: ["timezone", "consultationDuration", "availableDaysText", "availableHoursText", "feeInputMode", "feeAmount", "feeCurrency"],
-  payout: ["payoutCountry", "accountHolderName", "bankName", "accountNumber"],
+  payout: ["payoutCountry", "accountHolderName", "payoutMethod", "bankName", "accountNumber"],
 };
 
 const text = (value) => (value === undefined || value === null ? "" : String(value));
@@ -69,6 +69,7 @@ export function toForm(record) {
     feeCurrency: currencyChosen ? text(r.feeCurrency) : "",
     payoutCountry: text(r.payoutCountry),
     accountHolderName: text(r.accountHolderName),
+    payoutMethod: text(r.payoutMethod),
     bankName: text(r.bankName),
     accountNumber: text(r.accountNumber),
   };
@@ -153,6 +154,8 @@ const LINKS = [
   ["feeAmount", "feeInputMode", "feeCurrency"],
   ["specialization", "specializationOther"],
   ["referralSource", "referralSourceOther"],
+  // The account details are judged by the payment method they belong to.
+  ["payoutMethod", "accountNumber"],
 ];
 const linked = (key) => LINKS.find((group) => group.includes(key)) || [key];
 // The names stepData() uses for a form field, where they differ.
@@ -191,7 +194,7 @@ export function isStepComplete(step, record) {
   const keys = {
     professional: ["specialization", "qualification", "experience", "aboutDoctor"],
     availability: ["consultantFees", "availableDaysText", "availableHoursText"],
-    payout: ["accountHolderName", "bankName", "accountNumber"],
+    payout: ["accountHolderName", "payoutMethod", "bankName", "accountNumber"],
   }[step];
   return keys.some((k) => String(record[k] ?? "").trim() !== "");
 }

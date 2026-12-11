@@ -146,6 +146,40 @@ describe("admin doctor profile: API (real routes, in-memory MongoDB)", () => {
     assert.ok(!res.text.includes("123456784821"));
   });
 
+  test("email and UPI payout details are masked by type, never in full; the method is shown", async () => {
+    const admin = await tokenFor("admin");
+    const cases = [
+      ["paypal", "jane.doe@example.com", "j•••@example.com"],
+      ["upi", "janedoe@okaxis", "•••@okaxis"],
+      ["bank", FULL_NUMBER, "•••• •••• 4821"],
+    ];
+    for (const [payoutMethod, accountNumber, masked] of cases) {
+      const { enrollment } = await makeDoctor({
+        payoutMethod, accountNumber,
+        pendingRequestType: "profile_update", profileUpdateRequestStatus: "pending",
+        pendingProfileChanges: [{ field: "accountNumber", label: "Account Number", previousValue: accountNumber, newValue: accountNumber }],
+      });
+      const res = await call("GET", `/api/admin/doctors/${enrollment._id}`, { token: admin });
+      assert.equal(res.status, 200);
+      assert.equal(res.body.payoutMethod, payoutMethod);
+      assert.equal(res.body.accountNumberMasked, masked);
+      assert.ok(!res.text.includes(accountNumber), `${payoutMethod} details leaked`);
+      assert.equal(res.body.pendingProfileChanges[0].previousValue, masked.replace("•••• •••• ", "•••• "));
+    }
+  });
+
+  test("admin Save: the payment method must be one of the five; a blank clears it", async () => {
+    const { enrollment } = await makeDoctor();
+    const admin = await tokenFor("admin");
+    const refused = await call("PUT", `/api/admin/doctors/${enrollment._id}`, { token: admin, body: { payoutMethod: "cash" } });
+    assert.equal(refused.status, 400);
+    assert.equal(refused.body.msg, "Choose a valid payment method.");
+    assert.equal((await call("PUT", `/api/admin/doctors/${enrollment._id}`, { token: admin, body: { payoutMethod: "upi" } })).status, 200);
+    assert.equal((await Enrollment.findById(enrollment._id).lean()).payoutMethod, "upi");
+    assert.equal((await call("PUT", `/api/admin/doctors/${enrollment._id}`, { token: admin, body: { payoutMethod: "" } })).status, 200);
+    assert.equal((await Enrollment.findById(enrollment._id).lean()).payoutMethod, "");
+  });
+
   test("a doctor without an account number reports none", async () => {
     const { enrollment } = await makeDoctor({ accountNumber: undefined });
     const res = await call("GET", `/api/admin/doctors/${enrollment._id}`, { token: await tokenFor("admin") });

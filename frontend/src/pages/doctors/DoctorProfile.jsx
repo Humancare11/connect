@@ -4,10 +4,13 @@ import { useNavigate } from "react-router-dom";
 import api, { normalizeFileUrl } from "../../api";
 import { useDoctorAuth } from "../../context/DoctorAuthContext";
 import { uploadFileDirectToS3 } from "../../utils/directUpload";
+import { editableSchedule } from "./scheduleForm";
+import { feeText, pendingFee, rejectedFeeText, withPendingChanges } from "./pendingChanges";
+import { cleanSchedule } from "./enrollment/fieldRules";
 import { withUploadTokens } from "../../utils/uploadTokens";
 import { FEE_CURRENCIES, GENDERS as ALLOWED_GENDERS } from "./enrollment/fieldRules";
 import { Country, State } from "country-state-city";
-import { stateCode, stateName } from "./enrollment/fieldRules";
+import { PAYOUT_METHODS, PAYOUT_METHOD_LABELS, stateCode, stateName } from "./enrollment/fieldRules";
 import "./DoctorProfile.css";
 import ChangeEmailPanel from "../../components/ChangeEmailPanel";
 import SignaturePanel from "../../components/SignaturePanel";
@@ -207,17 +210,6 @@ const DEFAULT_DAY_BLOCK = {
   enabled: false,
   blocks: [{ start: "09:00", end: "17:00" }],
 };
-const buildDefaultAvailability = (existing = {}) =>
-  Object.fromEntries(
-    DAYS.map((d) => [
-      d,
-      existing[d] ?? {
-        ...DEFAULT_DAY_BLOCK,
-        blocks: [{ start: "09:00", end: "17:00" }],
-      },
-    ]),
-  );
-
 const STATUS_META = {
   pending: { label: "Pending", bg: "#fef3c7", color: "#92400e" },
   approved: { label: "Approved", bg: "#dcfce7", color: "#166534" },
@@ -1115,7 +1107,7 @@ function EditSection({ icon, title, children }) {
   );
 }
 
-function ReadField({ label, value, full, span2 }) {
+function ReadField({ label, value, note, full, span2 }) {
   return (
     <div
       className="drprofile__read"
@@ -1123,6 +1115,7 @@ function ReadField({ label, value, full, span2 }) {
     >
       <label>{label}</label>
       <span className={value ? "" : "drprofile__empty"}>{value || "—"}</span>
+      {note && <span style={{ display: "block", marginTop: 4, color: "#92400e" }}>{note}</span>}
     </div>
   );
 }
@@ -1354,6 +1347,9 @@ function ProfileUpdateStatus({ enrollment }) {
     >
       <p className="drprofile__notice-title">{meta.label}</p>
       <p className="drprofile__notice-text">{meta.text}</p>
+      {status === "rejected" && rejectedFeeText(enrollment) && (
+        <p className="drprofile__notice-text" style={{ marginTop: 4 }}>{rejectedFeeText(enrollment)}</p>
+      )}
       {enrollment.profileUpdateRequestedAt && (
         <p className="drprofile__notice-text" style={{ marginTop: 4 }}>
           Submitted{" "}
@@ -1458,6 +1454,10 @@ export default function DoctorProfile() {
   //         user has already seen (for approved / rejected only).
   const [seenStatusKey, setSeenStatusKey] = useState(null);
   const [phoneCountryCode, setPhoneCountryCode] = useState("auto");
+  // Choosing a Country sets the phone code to match (the typed digits stay), until the doctor picks a
+  // phone code themselves during this visit.
+  const [phoneFollowCountry, setPhoneFollowCountry] = useState("");
+  const phoneCodeByHand = useRef(false);
 
   const doctorId = doctor?._id || doctor?.id;
 
@@ -1482,8 +1482,9 @@ export default function DoctorProfile() {
     if (stored) setSeenStatusKey(stored);
   }, [doctorId]);
 
+  // The form starts from the changes already waiting for approval, so a second edit adds to them.
   const initialForm = useMemo(() => {
-    const e = enrollment || {};
+    const e = withPendingChanges(enrollment || {});
     return {
       firstName: e.firstName || "",
       surname: e.surname || "",
@@ -1536,6 +1537,7 @@ export default function DoctorProfile() {
       degreeFile: e.degreeFile || "",
       medicalLicenseFile: e.medicalLicenseFile || "",
       malpracticeInsuranceFile: e.malpracticeInsuranceFile || "",
+      payoutMethod: e.payoutMethod || "",
       bankName: e.bankName || "",
       // accountHolderName: e.accountHolderName || "",
       accountNumber: e.accountNumber || "",
@@ -1550,11 +1552,13 @@ export default function DoctorProfile() {
   const beginEdit = () => {
     setForm({
       ...initialForm,
-      availability: buildDefaultAvailability(initialForm.availability),
+      availability: editableSchedule(initialForm.availability),
     });
     if (initialForm.countryCode) {
       setPhoneCountryCode(getCountryCodeFromDialCode(initialForm.countryCode));
     }
+    // A fresh phone box must not take a code asked for in an earlier edit.
+    setPhoneFollowCountry("");
     setToast(null);
     setEditMode(true);
   };
@@ -1619,6 +1623,7 @@ export default function DoctorProfile() {
     try {
       const payload = {
         doctorId,
+        showsPendingChanges: true,
         ...form,
         specialization:
           form.specialization === "Other"
@@ -1757,6 +1762,7 @@ export default function DoctorProfile() {
   const publicSlug = doctor?.doctorId
     ? `${doctor.doctorId}-${slugifyDoctorName(fullName)}`
     : "";
+  const savedSchedule = cleanSchedule(e.availability);
   const languages = Array.isArray(e.languagesKnown)
     ? e.languagesKnown.join(", ")
     : e.languagesKnown;
@@ -2026,6 +2032,7 @@ export default function DoctorProfile() {
                         update("phoneNumber", next.phone);
                       }}
                       onCountryChange={(countryMeta) => {
+                        if (countryMeta.byUser) phoneCodeByHand.current = true;
                         setPhoneCountryCode(countryMeta.code || "auto");
                         update(
                           "countryCode",
@@ -2033,6 +2040,7 @@ export default function DoctorProfile() {
                         );
                       }}
                       defaultCountry={phoneCountryCode}
+                      forceCountryCode={phoneFollowCountry || undefined}
                       placeholder="Mobile number"
                       showCountryNameInDropdown={true}
                     />
@@ -2058,6 +2066,7 @@ export default function DoctorProfile() {
                       update("country", e.target.value);
                       update("state", "");
                       update("licensedStates", []);
+                      if (e.target.value && !phoneCodeByHand.current) setPhoneFollowCountry(e.target.value);
                     }}
                   >
                     <option value="">Select country...</option>
@@ -2337,6 +2346,19 @@ export default function DoctorProfile() {
 
             <EditSection icon="�💳" title="Payout Information">
               <div className="drprofile__grid-wide">
+                <InputField label="Payment Method">
+                  <select
+                    value={form.payoutMethod || ""}
+                    onChange={(e) => update("payoutMethod", e.target.value)}
+                  >
+                    <option value="">Select...</option>
+                    {PAYOUT_METHODS.map((m) => (
+                      <option key={m} value={m}>
+                        {PAYOUT_METHOD_LABELS[m]}
+                      </option>
+                    ))}
+                  </select>
+                </InputField>
                 <InputField label="Bank Name">
                   {inp("bankName", "Bank name")}
                 </InputField>
@@ -2522,11 +2544,8 @@ export default function DoctorProfile() {
                 /> */}
                 <ReadField
                   label="Consultation Fee"
-                  value={
-                    e.consultantFees
-                      ? `${e.feeCurrency || "USD"} ${e.consultantFees}`
-                      : ""
-                  }
+                  value={feeText(e)}
+                  note={pendingFee(e) && `${pendingFee(e)} – Pending approval`}
                 />
               </div>
               {(e.country === "US" || e.country === "CA") &&
@@ -2694,12 +2713,10 @@ export default function DoctorProfile() {
                   Timezone: {e.timezone}
                 </div>
               )}
-              {e.availability &&
-                typeof e.availability === "object" &&
-                Object.keys(e.availability).length > 0 ? (
+              {savedSchedule ? (
                 <div className="drprofile__grid">
                   {DAYS.map((day) => {
-                    const d = e.availability?.[day];
+                    const d = savedSchedule[day];
                     if (!d) return null;
                     return (
                       <div
@@ -2755,6 +2772,7 @@ export default function DoctorProfile() {
             {/* Payout Information */}
             <Section icon="💳" title="Payout Information">
               <div className="drprofile__grid-read">
+                <ReadField label="Payment Method" value={PAYOUT_METHOD_LABELS[e.payoutMethod] || ""} />
                 <ReadField label="Bank Name" value={e.bankName} />
                 {/* <ReadField label="Account Holder" value={e.accountHolderName} /> */}
 

@@ -60,7 +60,12 @@ describe("signup handlers and pending registrations", () => {
     mongod = await MongoMemoryServer.create();
     await mongoose.connect(mongod.getUri());
     await Promise.all([User.init(), PendingRegistration.init()]);
-    global.fetch = async () => ({ ok: true, json: async () => googleProfile });
+    // Google answers twice: whose token it is (tokeninfo, must be one of ours) and the profile (userinfo).
+    process.env.GOOGLE_CLIENT_ID = "test-client.apps.googleusercontent.com";
+    global.fetch = async (url) => ({
+      ok: true,
+      json: async () => (String(url).includes("/tokeninfo") ? { aud: process.env.GOOGLE_CLIENT_ID, sub: googleProfile?.sub } : googleProfile),
+    });
   });
 
   after(async () => {

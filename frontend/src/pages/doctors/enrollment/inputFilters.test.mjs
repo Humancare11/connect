@@ -34,3 +34,43 @@ test("paste: filtered, inserted at the selection, cut to the limit", () => {
   assert.equal(afterPaste("letters", "", "12345" + "a".repeat(30), 0, 0, 25), "a".repeat(25));
   assert.equal(afterPaste("letters", "ab", "!!", undefined, undefined, 25), "ab");
 });
+
+test("account holder keeps letters, spaces and . ' - (as the server rule allows)", () => {
+  assert.equal(stripTo("holder", "O'Brien-Smith"), "O'Brien-Smith");
+  assert.equal(stripTo("holder", "Mary J. O’Neil"), "Mary J. O’Neil");
+  assert.equal(stripTo("holder", "John123 @#"), "John ");
+  for (const raw of ["O'Brien-Smith", "Dr. A. Kumar", "प्रिया शर्मा", "Jo3hn!"]) {
+    assert.equal(errors({ accountHolderName: stripTo("holder", raw) }).accountHolderName, undefined, raw);
+  }
+});
+
+test("city keeps letters, spaces and . ' -", () => {
+  assert.equal(stripTo("city", "St. John's"), "St. John's");
+  assert.equal(stripTo("city", "Winston-Salem 27"), "Winston-Salem ");
+  assert.equal(stripTo("city", "Pune@#$123"), "Pune");
+  assert.equal(stripTo("city", "சென்னை"), "சென்னை");
+  for (const raw of ["Pune123", "St. Louis", "N'Djamena!"]) assert.equal(errors({ city: stripTo("city", raw) }).city, undefined, raw);
+  // Punctuation alone gets through the filter but not the rule: shown when the field is left.
+  assert.ok(errors({ city: stripTo("city", "---") }).city);
+});
+
+test("medical council keeps letters, digits, spaces and . , ( ) & ' / -", () => {
+  assert.equal(stripTo("council", "GMC (UK) - 2019 & Co's/x"), "GMC (UK) - 2019 & Co's/x");
+  assert.equal(stripTo("council", "Medical@#$%Council!!123"), "MedicalCouncil123");
+  assert.equal(stripTo("council", "MCI 😀_#"), "MCI ");
+  for (const raw of ["Medical@#$%Council!!123", "Ordre des médecins", "TN Medical Council"]) {
+    assert.equal(errors({ medicalCouncilName: stripTo("council", raw) }).medicalCouncilName, undefined, raw);
+  }
+});
+
+test("years of experience keep digits only; pasted text is cut to two", () => {
+  assert.equal(stripTo("digits", "1e1"), "11");
+  assert.equal(stripTo("digits", "abc"), "");
+  assert.equal(stripTo("digits", "-5.5"), "55");
+  assert.equal(afterPaste("digits", "", "12 years", 0, 0, 2), "12");
+});
+
+test("bank account numbers lose their spaces", () => {
+  assert.equal(stripTo("noSpaces", "GB82 WEST 1234 5698 7654 32"), "GB82WEST12345698765432");
+  assert.equal(errors({ payoutMethod: "bank", accountNumber: stripTo("noSpaces", "GB82 WEST 1234 5698 7654 32") }).accountNumber, undefined);
+});

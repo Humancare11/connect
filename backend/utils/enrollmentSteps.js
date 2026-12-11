@@ -20,7 +20,7 @@ const NAMED_STEP_ALLOWLIST = {
         "timezone", "consultationDuration", "availableDaysText", "availableHoursText",
         "feeInputMode", "consultantFees", "feeCurrency",
     ],
-    payout: ["payoutCountry", "accountHolderName", "bankName", "accountNumber"],
+    payout: ["payoutCountry", "accountHolderName", "payoutMethod", "bankName", "accountNumber"],
 };
 
 // Required fields of the mandatory steps. Optional steps have none.
@@ -40,7 +40,7 @@ const REQUIRED_FIELDS = {
 const OPTIONAL_STEP_FIELDS = {
     professional: ["specialization", "qualification", "experience", "aboutDoctor"],
     availability: ["consultantFees", "availableDaysText", "availableHoursText"],
-    payout: ["accountHolderName", "bankName", "accountNumber"],
+    payout: ["accountHolderName", "payoutMethod", "bankName", "accountNumber"],
 };
 
 const isPresent = (value) => {
@@ -87,13 +87,38 @@ const OLD_STEP_HAS_DATA = {
     licence: (r) => ["registrationCountry", "medicalCouncilName", "medicalRegistrationNumber", "medicalLicense", "medicalLicenseFile", "degreeFile"].some((f) => isPresent(r?.[f])),
     professional: (r) => ["specialization", "qualification", "experience", "aboutDoctor"].some((f) => isPresent(r?.[f])),
     availability: hasAvailabilityData,
-    payout: (r) => ["accountHolderName", "bankName", "accountNumber", "paypalId", "payoutEmail", "ifscCode"].some((f) => isPresent(r?.[f])),
+    payout: (r) => ["accountHolderName", "payoutMethod", "bankName", "accountNumber", "paypalId", "payoutEmail", "ifscCode"].some((f) => isPresent(r?.[f])),
 };
 // What the old form needed for a mandatory step to count as complete.
 const OLD_STEP_COMPLETE = {
     identity: (r) => ["firstName", "phoneNumber", "gender", "dob", "country"].every((f) => isPresent(r?.[f])),
     licence: (r) => isPresent(r?.medicalLicenseFile) && (isPresent(r?.medicalRegistrationNumber) || isPresent(r?.medicalLicense)),
 };
+
+// What an admin approval needs, as labels of the missing fields. Judged from the saved values only, never from
+// step counters. Records of the old form are held to what that form asked for.
+const OLD_REQUIRED = {
+    firstName: "First Name", phoneNumber: "Mobile Number", gender: "Gender", dob: "Date of Birth", country: "Country",
+    medicalLicenseFile: "Registration certificate",
+};
+function missingForApproval(record) {
+    if (record?.onboardingVersion === 2) {
+        return MANDATORY_STEPS.flatMap((step) => missingFields(step, record).map((field) => REQUIRED_FIELDS[step][field]));
+    }
+    const missing = Object.keys(OLD_REQUIRED).filter((field) => !isPresent(record?.[field])).map((field) => OLD_REQUIRED[field]);
+    if (!isPresent(record?.medicalRegistrationNumber) && !isPresent(record?.medicalLicense)) missing.push("Registration number");
+    return missing;
+}
+// Required fields an approved doctor's staged edit would empty.
+const requiredLabel = (field) => REQUIRED_FIELDS.identity[field] || REQUIRED_FIELDS.licence[field];
+const emptiedByChanges = (record, changes) => (changes || [])
+    .filter(({ field, newValue }) => requiredLabel(field) && isPresent(record?.[field]) && !isPresent(newValue)
+        && (field !== "state" || hasStates((changes.find((c) => c.field === "country") || { newValue: record.country }).newValue)))
+    .map(({ field }) => requiredLabel(field));
+
+// Steps of an unsubmitted old-form record that hold data (at most 4: only a submission completes the fifth).
+const oldStepsWithData = (record) =>
+    Math.min(4, computeStepStatus(record).steps.filter((step) => step.status !== "not_filled").length);
 
 function computeStepStatus(record) {
     const version = record?.onboardingVersion === 2 ? 2 : 1;
@@ -114,6 +139,9 @@ function computeStepStatus(record) {
 module.exports = {
     STEP_TITLES,
     computeStepStatus,
+    missingForApproval,
+    emptiedByChanges,
+    oldStepsWithData,
     STEP_NAMES,
     STEP_LABELS_V2,
     NAMED_STEP_ALLOWLIST,

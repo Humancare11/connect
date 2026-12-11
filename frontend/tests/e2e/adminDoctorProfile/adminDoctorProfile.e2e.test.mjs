@@ -382,7 +382,7 @@ describe("admin View Profile page in a real browser", { skip: skipReason || fals
   });
 
   test("Approve and Reject from the header and the footer", async () => {
-    const a = (await api.makeDoctor(MIN_V2)).enrollmentId;
+    const a = (await api.makeDoctor({ ...MIN_V2, profilePhoto: "doctors/c/photo.png" })).enrollmentId;
     await open(a);
     await page.locator(".adpv-hero-actions").getByRole("button", { name: "Approve", exact: true }).click();
     await until(async () => (await stored(a)).approvalStatus === "approved", "approved");
@@ -397,6 +397,54 @@ describe("admin View Profile page in a real browser", { skip: skipReason || fals
     await until(async () => (await stored(b)).approvalStatus === "rejected", "rejected");
     await until(async () => /Rejected/.test(await text(page.locator(".adpv-hero .adpv-chips"))), "the chip says Rejected");
     assert.equal(await page.locator(".adpv-hero-actions").getByRole("button", { name: "Reject", exact: true }).count(), 0);
+  });
+
+  test("Approve names what is missing, and an application that is incomplete stays pending", async () => {
+    const a = (await api.makeDoctor(MIN_V2)).enrollmentId;
+    await open(a);
+    await page.locator(".adpv-hero-actions").getByRole("button", { name: "Approve", exact: true }).click();
+    await page.getByText("Cannot approve. Missing: Profile Photo.").first().waitFor();
+    assert.equal((await stored(a)).approvalStatus, "pending");
+  });
+
+  test("Approve after the doctor changed something: refused with a message, and the page shows the new details", async () => {
+    const a = (await api.makeDoctor({ ...MIN_V2, profilePhoto: "doctors/c/photo.png" })).enrollmentId;
+    await open(a);
+    await page.getByText("KL-1", { exact: false }).first().waitFor();
+    // The doctor saves a different registration number while the admin has the page open.
+    await api.Enrollment.updateOne({ _id: a }, { medicalRegistrationNumber: "KL-NEW-77" });
+    await page.locator(".adpv-hero-actions").getByRole("button", { name: "Approve", exact: true }).click();
+    await page.getByText("Doctor changed details, please review again.").first().waitFor();
+    assert.equal((await stored(a)).approvalStatus, "pending");
+    await page.getByText("KL-NEW-77").first().waitFor();
+    // Looked at again, it can be approved.
+    await page.locator(".adpv-hero-actions").getByRole("button", { name: "Approve", exact: true }).click();
+    await until(async () => (await stored(a)).approvalStatus === "approved", "approved after the second look");
+  });
+
+  test("Manage Doctors: a pending application opens its profile page to be approved; the list approves nothing", async () => {
+    const { enrollmentId } = await api.makeDoctor({ ...MIN_V2, firstName: "Listed", surname: "Pending", profilePhoto: "doctors/c/photo.png" });
+    await context.clearCookies();
+    // The superadmin token: an earlier test makes the plain admin call a superadmin-only route, which revokes that session.
+    await context.addCookies([{ name: "adminToken", value: api.tokens.superadmin, url: harnessUrl }]);
+    await page.goto(`${harnessUrl}/tests/e2e/adminDoctorProfile/harness/index.html?role=superadmin&list=real&start=${encodeURIComponent("/admin-dashboard/manage-doctors")}`);
+    // Earlier tests left many doctors in the list: find this one by name.
+    await page.getByPlaceholder("Search by name, email or Doctor ID...").fill("Listed Pending");
+    const row = page.locator("tr", { hasText: "Listed Pending" });
+    try {
+      await row.waitFor({ timeout: 15000 });
+    } catch (error) {
+      const body = (await page.locator(".adp-doctors-page").innerText().catch(() => "(page missing)")).replace(/\s+/g, " ").slice(0, 700);
+      throw new Error(`row not shown: ${body} | rows=${await page.locator("tbody tr").count()} | ${consoleLog.slice(-3).join(" / ")}`);
+    }
+    assert.equal(await row.getByRole("button", { name: "Approve", exact: true }).count(), 0, "no Approve button in the list");
+    const link = row.getByRole("link", { name: /Review & Approve/ });
+    assert.equal(await link.getAttribute("href"), `/admin-dashboard/doctor-profile/${enrollmentId}`);
+    const puts = [];
+    page.on("request", (req) => { if (req.method() === "PUT") puts.push(req.url()); });
+    await row.getByRole("button", { name: "Reject", exact: true }).waitFor();
+    assert.deepEqual(puts, []);
+    assert.equal((await stored(enrollmentId)).approvalStatus, "pending");
   });
 
   test("Refresh, Back to list (header, breadcrumb and footer)", async () => {
@@ -454,9 +502,51 @@ describe("admin View Profile page in a real browser", { skip: skipReason || fals
     await page.getByRole("button", { name: /Save/ }).first().click();
     await until(async () => (await stored(ids.old)).accountNumber === "555566667777", "the new number saved");
     assert.equal(puts[0].accountNumber, "555566667777");
-    assert.equal(puts[0].availability.Monday.enabled, true);
+    assert.equal(puts[0].availability, undefined, "an untouched schedule is not sent");
+    assert.equal((await stored(ids.old)).availability.Monday.enabled, true);
     await until(async () => (await text(card("Step 5"))).includes("•••• •••• 7777"), "masked again");
     assert.ok(!(await page.content()).includes("555566667777"));
+  });
+
+  test("edit form: a broken saved schedule opens as a blank week, is left alone, and can be replaced (night shift too)", async () => {
+    const { enrollmentId } = await api.makeDoctor({ ...OLD_FORM, firstName: "Bad", surname: "Week" });
+    const save = async () => {
+      await page.getByRole("button", { name: /Save/ }).first().click();
+      await page.waitForSelector(".adpv-hero");
+    };
+    const edit = async () => {
+      await page.locator(".adpv-hero-actions").getByRole("button", { name: "Edit profile" }).click();
+      await page.waitForSelector(".adpv-editbar");
+    };
+    for (const broken of ["junk", { Monday: { enabled: true, blocks: { not: "array" } }, Tuesday: null, Wednesday: { enabled: true, blocks: [null] } }]) {
+      await api.Enrollment.collection.updateOne({ _id: (await stored(enrollmentId))._id }, { $set: { availability: broken } });
+      await open(enrollmentId);
+      await edit();
+      assert.equal(await page.getByText("Wednesday", { exact: true }).count() > 0, true);
+      await page.getByPlaceholder(/Leave blank to keep/).fill("555566667777");
+      await save();
+      assert.deepEqual((await stored(enrollmentId)).availability, broken);
+    }
+    await edit();
+    const monday = page.getByText("Monday", { exact: true }).last().locator("xpath=../..");
+    assert.equal(await monday.locator('input[type="time"]').count(), 2);
+    await monday.locator('input[type="time"]').nth(0).fill("20:00");
+    await monday.locator('input[type="time"]').nth(1).fill("02:00");
+    await save();
+    const week = (await stored(enrollmentId)).availability;
+    assert.deepEqual(week.Monday, { enabled: true, blocks: [{ start: "20:00", end: "02:00" }] });
+  });
+
+  test("edit form: a value the server refuses is named, and the form stays open", async () => {
+    await open(ids.old);
+    await page.locator(".adpv-hero-actions").getByRole("button", { name: "Edit profile" }).click();
+    await page.waitForSelector(".adpv-editbar");
+    const school = page.locator('input[value="Grant Medical College"]');
+    await school.fill("x".repeat(151));
+    await page.getByRole("button", { name: /Save/ }).first().click();
+    await page.getByText("Please correct: Medical School (Too long or has invalid characters)").first().waitFor();
+    assert.equal(await page.locator(".adpv-editbar").count(), 1);
+    assert.equal((await stored(ids.old)).medicalSchool, "Grant Medical College");
   });
 
   for (const width of [375, 320]) {
