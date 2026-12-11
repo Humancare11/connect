@@ -74,13 +74,19 @@ export default function WhiteLabelSettingsForm({ settings, options, onSaved }) {
             <option value="live">Live</option>
           </select>
         </div>
-        <div className="sa-field">
-          <label htmlFor="wl-primary">Partner colour (host bar, "Covered by" strip)</label>
-          <div style={{ display: "flex", gap: 8 }}>
-            <input type="color" aria-label="Pick colour" value={/^#[0-9a-fA-F]{6}$/.test(form.primary) ? form.primary : "#2B3FA3"} onChange={set("primary")} style={{ width: 44, padding: 2 }} />
-            <input id="wl-primary" value={form.primary} onChange={set("primary")} />
+        {[
+          ["primary", "Main colour (buttons, top bar, policy card)", "#12467A"],
+          ["primaryDark", "Dark colour (card gradient, text on soft)", "#0A2A4D"],
+          ["primarySoft", "Soft colour (selected cards, chips)", "#E8F0FA"],
+        ].map(([field, label, fallback]) => (
+          <div className="sa-field" key={field}>
+            <label htmlFor={`wl-${field}`}>{label}</label>
+            <div style={{ display: "flex", gap: 8 }}>
+              <input type="color" aria-label={`Pick ${field}`} value={/^#[0-9a-fA-F]{6}$/.test(form[field]) ? form[field] : fallback} onChange={set(field)} style={{ width: 44, padding: 2 }} />
+              <input id={`wl-${field}`} value={form[field]} onChange={set(field)} />
+            </div>
           </div>
-        </div>
+        ))}
         <div className="sa-field">
           <label htmlFor="wl-logo">Logo file key</label>
           <input id="wl-logo" value={form.logoKey} onChange={set("logoKey")} placeholder="uploaded file key" />

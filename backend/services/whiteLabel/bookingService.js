@@ -3,8 +3,8 @@
 // A white label booking is a normal Appointment that the partner pays for: consultationPrice 0, no payment, status
 // "pending" with no doctor, and billing { type: "partner", partner, partnerCase }. It is created together with a linked
 // PartnerCase (source "white-label") in one transaction, so Admin sees it both in Appointments and in Partner Cases.
-// The patient does not pick a category or specialty: they type what the consultation is for (stored as `condition`)
-// and the admin picks the specialty when assigning a doctor.
+// The patient picks a care tile from the partner's enabled specialties (stored as `specialty`, and as `condition` unless
+// they typed their own reason); the admin can still change the specialty when assigning a doctor.
 //
 // Slots (approved answer Q4): the date and time are a request. The partner's daily window (default 08:00-22:00 in the
 // patient's own timezone) in slotMinutes steps; a slot is full when this partner already has maxPerSlot open requests
@@ -20,6 +20,7 @@ const { checkBookingReports } = require("../../utils/bookingReports");
 const { snapshotForBooking } = require("../../utils/patientProfile");
 const { bookingSourceFor } = require("../../utils/bookingSource");
 const { WhiteLabelError } = require("./errors");
+const { knownState } = require("./indianStates");
 
 // An expected failure the page shows as is: (HTTP status, stable code, plain message).
 const bad = (status, code, msg) => new WhiteLabelError(code, msg, status);
@@ -28,6 +29,9 @@ const bad = (status, code, msg) => new WhiteLabelError(code, msg, status);
 const CONSENT_VERSION = "wl-booking-consent-2026-12";
 const REASON_MAX = 120;
 const PROBLEM_MAX = 1000;
+const PROBLEM_MIN = 3;
+const OTHER_NAME_MAX = 100;
+const OTHER_RELATION_MAX = 50;
 const MAX_DAYS_AHEAD = 60;
 // The statuses that hold a slot: everything still open.
 const OPEN_STATUSES = ["upcoming", "requested", "pending", "assigned", "confirmed"];
@@ -150,17 +154,38 @@ function splitName(name) {
 
 // Checks the request body. Returns the clean fields or throws WhiteLabelError(400) with a message for the patient.
 function readBookingInput(body = {}, config) {
-  const reason = cleanText(body.reason, REASON_MAX);
+  // The chosen care tile is the specialty; it must be one of this partner's. The reason defaults to it.
+  const specialty = cleanText(body.specialty, 120);
+  if (specialty && !config.specialties.includes(specialty)) throw bad(400, "invalid_specialty", "Choose one of the care types shown.");
+  const reason = cleanText(body.reason, REASON_MAX) || specialty;
   if (!reason) throw bad(400, "invalid_reason", "Tell us what the consultation is for.");
   if (reason.length > REASON_MAX) throw bad(400, "invalid_reason", `Keep "Consultation for" to ${REASON_MAX} characters.`);
   const problem = String(body.problem == null ? "" : body.problem).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "").trim();
-  if (!problem) throw bad(400, "invalid_problem", "Please describe your problem.");
+  if (problem.length < PROBLEM_MIN) throw bad(400, "invalid_problem", `Please describe your symptoms (at least ${PROBLEM_MIN} characters).`);
   if (problem.length > PROBLEM_MAX) throw bad(400, "invalid_problem", `Keep the description to ${PROBLEM_MAX} characters.`);
   const timezone = validZone(body.patientTimezone);
   if (!timezone) throw bad(400, "invalid_timezone", "Your timezone could not be read. Please reload the page.");
-  const date = String(body.date || "");
-  const time = String(body.time || "");
-  if (!slotTimes(config).includes(time)) throw bad(400, "invalid_time", "Choose one of the time slots.");
+  // "As soon as possible": the earliest free slot is picked when the booking is made (see pickAsapSlot).
+  const asap = body.asap === true;
+  const date = asap ? "" : String(body.date || "");
+  const time = asap ? "" : String(body.time || "");
+  if (!asap && !slotTimes(config).includes(time)) throw bad(400, "invalid_time", "Choose one of the time slots.");
+  let locationState = "";
+  if (body.locationState != null && String(body.locationState).trim() !== "") {
+    locationState = knownState(body.locationState);
+    if (!locationState) throw bad(400, "invalid_state", "Choose the state you are in from the list.");
+  }
+  let bookedFor = null;
+  if (body.forSomeone != null && body.forSomeone !== false) {
+    const other = typeof body.forSomeone === "object" ? body.forSomeone : {};
+    const name = cleanText(other.name, OTHER_NAME_MAX);
+    const relation = cleanText(other.relation, OTHER_RELATION_MAX);
+    const age = Number(other.age);
+    if (!name || name.length > OTHER_NAME_MAX) throw bad(400, "invalid_patient", "Enter the name of the person the visit is for.");
+    if (!Number.isInteger(age) || age < 0 || age > 120) throw bad(400, "invalid_patient", "Enter the age of the person the visit is for (0 to 120).");
+    if (!relation || relation.length > OTHER_RELATION_MAX) throw bad(400, "invalid_patient", "Tell us how they are related to you.");
+    bookedFor = { name, age, relation };
+  }
   const consent = body.consent || {};
   if (consent.telehealth !== true || consent.adult !== true) {
     throw bad(400, "consent_required", "Please tick both consent boxes.");
@@ -178,7 +203,7 @@ function readBookingInput(body = {}, config) {
     clinicId = String(body.clinicId || "");
     if (!mongoose.isValidObjectId(clinicId)) throw bad(400, "invalid_clinic", "Choose a clinic.");
   }
-  return { reason, problem, timezone, date, time, medicalReports: body.medicalReports, consultationType, address, clinicId };
+  return { reason, specialty, problem, timezone, asap, date, time, locationState, bookedFor, medicalReports: body.medicalReports, consultationType, address, clinicId };
 }
 
 // The types this partner offers, video first.
@@ -210,9 +235,31 @@ async function visitFor(input) {
   return { clinicId: clinic._id, clinicName: clinic.clinicName || "", clinicAddress: clinic.address || "", city: clinic.city || "" };
 }
 
+// The earliest slot that is free right now: today's, else tomorrow's. { date, time } or throws.
+async function pickAsapSlot({ partner, config, timezone, now }) {
+  const today = dayIn(timezone, now);
+  for (const date of [today, addDays(today, 1)]) {
+    const { slots } = await getSlots({ partner, config, date, timezone, now });
+    const free = slots.find((s) => s.available);
+    if (free) return { date, time: free.time };
+  }
+  throw bad(409, "slot_unavailable", "No time is free right now. Please pick a time instead.");
+}
+
+// The first note on the partner case: where the request came from, and the details an admin needs to match a doctor.
+function bookingNote(input) {
+  const parts = ["Booking request from the white label page."];
+  if (input.specialty) parts.push(`Care type: ${input.specialty}.`);
+  if (input.locationState) parts.push(`Patient is in ${input.locationState}.`);
+  if (input.asap) parts.push("Asked for the earliest time (as soon as possible).");
+  if (input.bookedFor) parts.push(`Visit is for someone else on the policy: ${input.bookedFor.relation}, age ${input.bookedFor.age}.`);
+  return parts.join(" ");
+}
+
 // Creates the booking. Returns { appointment, partnerCase, warning }. `req` is only read for the booking source.
 async function createBooking({ req, partner, config, user, body, now = Date.now() }) {
   const input = readBookingInput(body, config);
+  if (input.asap) Object.assign(input, await pickAsapSlot({ partner, config, timezone: input.timezone, now }));
   checkDate(input.date, input.timezone, now);
   const at = buildUtcDateTime(input.date, input.time, input.timezone);
   if (!at || at.getTime() <= now) throw bad(409, "slot_unavailable", "That time has passed. Choose another slot.");
@@ -248,19 +295,24 @@ async function createBooking({ req, partner, config, user, body, now = Date.now(
             patientTimezone: input.timezone,
             problem: input.problem,
             category: "",
-            specialty: "",
+            specialty: input.specialty,
             condition: input.reason,
             consultationType: input.consultationType,
             ...(visit ? { visit } : {}),
             consultationPrice: 0,
+            patientState: input.locationState,
+            asap: input.asap,
+            ...(input.bookedFor ? { bookedFor: input.bookedFor } : {}),
             patientDetails: {
-              ...names,
+              ...(input.bookedFor ? splitName(input.bookedFor.name) : names),
               email: user.contactEmail || "",
               phone: user.mobile || "",
-              dob: user.dob || "",
-              gender: user.gender || "",
+              dob: input.bookedFor ? "" : user.dob || "",
+              gender: input.bookedFor ? "" : user.gender || "",
             },
             ...snapshotForBooking(user, { kind: "white-label booking", patientId: user._id, at: bookedAt }),
+            // The member's age and sex are not the patient's when the visit is for someone else.
+            ...(input.bookedFor ? { patientAgeAtBooking: input.bookedFor.age, patientSexAtBooking: "" } : {}),
             medicalReports: checkedReports.kept,
             reportsUnverified: checkedReports.unverified,
             reportsUnverifiedAt: checkedReports.unverified.length ? bookedAt : null,
@@ -291,15 +343,16 @@ async function createBooking({ req, partner, config, user, body, now = Date.now(
             preferredDate: input.date,
             preferredTime: input.time,
             patient: {
-              name: user.name || "Patient",
-              dob: user.dob || "",
-              gender: user.gender || "",
+              name: input.bookedFor ? input.bookedFor.name : user.name || "Patient",
+              dob: input.bookedFor ? "" : user.dob || "",
+              gender: input.bookedFor ? "" : user.gender || "",
               phone: user.mobile || "",
               policyId: policyNumber,
               complaint: input.reason,
             },
             location: {
               country: user.country || "",
+              state: input.locationState,
               clinicName: visit?.clinicName || "",
               address: visit ? visit.address || visit.clinicAddress || "" : user.city || "",
             },
@@ -307,7 +360,7 @@ async function createBooking({ req, partner, config, user, body, now = Date.now(
             status: "submitted",
             linkedAppointment: appointmentId,
             statusHistory: [{ status: "submitted", at: bookedAt, byId: user._id, byName: user.name || "", byRole: "white-label" }],
-            messages: [{ body: "Booking request from the white label page.", authorRole: "system", createdAt: bookedAt }],
+            messages: [{ body: bookingNote(input), authorRole: "system", createdAt: bookedAt }],
           },
         ],
         { session }
@@ -324,6 +377,7 @@ module.exports = {
   CONSENT_VERSION,
   REASON_MAX,
   PROBLEM_MAX,
+  PROBLEM_MIN,
   OPEN_STATUSES,
   slotTimes,
   listPrice,

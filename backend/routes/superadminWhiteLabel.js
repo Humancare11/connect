@@ -32,7 +32,8 @@ function view(partner) {
     slug: partner.slug,
     enabled: c.enabled,
     status: c.status,
-    theme: c.theme,
+    // The colours as the page uses them (a missing dark/soft colour is shown as worked out from the main one).
+    theme: { primary: c.brand.main, primaryDark: c.brand.dark, primarySoft: c.brand.soft, logoKey: c.theme.logoKey || "" },
     allowedOrigins: c.allowedOrigins,
     keys: c.keys.map((k) => ({ kid: k.kid, publicKey: k.publicKey, active: !!k.active, createdAt: k.createdAt, retiredAt: k.retiredAt || null })),
     testKey: c.testKeyPair ? { kid: c.testKeyPair.kid, publicKey: c.testKeyPair.publicKey, createdAt: c.testKeyPair.createdAt } : null,

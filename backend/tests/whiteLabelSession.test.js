@@ -258,7 +258,7 @@ describe("GET /api/white-label/partners/:slug/public", () => {
     const { partner } = await kit.makePartner({ whiteLabel: { theme: { primary: "#112233" } } });
     const ok = await kit.call(env.base, "GET", `/api/white-label/partners/${partner.slug}/public`);
     assert.equal(ok.status, 200);
-    assert.deepEqual(Object.keys(ok.body).sort(), ["logoKey", "name", "primaryColor", "services", "slug", "specialties"]);
+    assert.deepEqual(Object.keys(ok.body).sort(), ["brand", "logoKey", "name", "primaryColor", "services", "slug", "specialties"]);
     assert.equal(ok.body.primaryColor, "#112233");
     assert.equal((await kit.call(env.base, "GET", "/api/white-label/partners/nope/public")).status, 404);
     assert.equal((await kit.call(env.base, "GET", "/api/white-label/partners/..%2F..%2Fx/public")).status, 404);
@@ -426,7 +426,7 @@ describe("GET /api/white-label/appointments/upcoming", () => {
     assert.equal(res.status, 200);
     assert.equal(res.body.items.length, 1);
     const card = res.body.items[0];
-    assert.deepEqual(Object.keys(card).sort(), ["bookedAt", "consultationType", "date", "doctorName", "id", "problem", "reason", "specialty", "stage", "startsAt", "step", "time", "timezone", "visit"]);
+    assert.deepEqual(Object.keys(card).sort(), ["asap", "bookedAt", "consultationType", "date", "doctorName", "forSomeone", "id", "locationState", "problem", "reason", "specialty", "stage", "startsAt", "step", "time", "timezone", "visit"]);
     assert.equal(card.stage, "pending");
     assert.equal(card.step, 0);
     assert.equal(card.doctorName, "");

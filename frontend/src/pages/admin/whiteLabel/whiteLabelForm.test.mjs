@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { toForm, toPayload, toggleInList, firstProblem } from "./whiteLabelForm.js";
 
 const server = {
-  enabled: true, status: "test", theme: { primary: "#0A7D5A", logoKey: "logos/a.png" },
+  enabled: true, status: "test", theme: { primary: "#0A7D5A", primaryDark: "#064A36", primarySoft: "#E3F4EE", logoKey: "logos/a.png" },
   allowedOrigins: ["https://a.example.com", "https://b.example.com"],
   services: ["video"], specialties: ["Dermatology"], sharedDocuments: ["prescription"],
   eligibility: { mode: "verifyUrl", verifyUrl: "https://p.example.com/v" },
@@ -18,6 +18,8 @@ test("settings survive a round trip through the form", () => {
   assert.deepEqual(payload.booking, server.booking);
   assert.deepEqual(payload.priceDisplay, server.priceDisplay);
   assert.equal(payload.theme.primary, "#0A7D5A");
+  assert.equal(payload.theme.primaryDark, "#064A36");
+  assert.equal(payload.theme.primarySoft, "#E3F4EE");
   assert.equal(payload.eligibility.mode, "verifyUrl");
 });
 
@@ -46,6 +48,9 @@ test("firstProblem names the first thing wrong", () => {
   assert.match(firstProblem({ ...ok, services: [] }), /service/);
   assert.match(firstProblem({ ...ok, specialties: [] }), /specialty/);
   assert.match(firstProblem({ ...ok, primary: "blue" }), /colour/);
+  assert.match(firstProblem({ ...ok, primaryDark: "#123" }), /Dark colour/);
+  assert.match(firstProblem({ ...ok, primarySoft: "" }), /Soft colour/);
+  assert.deepEqual([toForm(undefined).primary, toForm(undefined).primaryDark, toForm(undefined).primarySoft], ["#12467A", "#0A2A4D", "#E8F0FA"]);
   assert.match(firstProblem({ ...ok, windowStart: "22:00", windowEnd: "08:00" }), /window/);
   assert.match(firstProblem({ ...ok, verifyUrl: "http://x" }), /https/);
   assert.match(firstProblem({ ...ok, priceAmount: "abc" }), /Price/);

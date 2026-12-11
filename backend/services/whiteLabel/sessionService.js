@@ -61,6 +61,7 @@ async function upsertPatient({ partner, claims }) {
         gender: claims.gender,
         country: claims.country,
         city: claims.city,
+        state: claims.state,
         signupMethod: "",
         registrationSubType: "white-label",
         whiteLabel: policyFacts,
@@ -82,6 +83,8 @@ async function upsertPatient({ partner, claims }) {
   if (claims.gender) user.gender = claims.gender;
   if (!user.country && claims.country) user.country = claims.country;
   if (!user.city && claims.city) user.city = claims.city;
+  // The state means "where I am now", so a new session with a state replaces the old one.
+  if (claims.state) user.state = claims.state;
   user.whiteLabel = policyFacts;
   await user.save();
   return user;

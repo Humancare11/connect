@@ -149,7 +149,7 @@ router.get(
 // ── Booking ──────────────────────────────────────────────────────────────────
 
 const signedIn = [verifyUserToken, whiteLabelOnly, whiteLabelReadLimiter];
-const CARD_FIELDS = "doctorId specialty category condition problem consultationType visit date time status appointmentDateTimeUtc patientTimezone bookedAt createdAt";
+const CARD_FIELDS = "doctorId specialty category condition problem consultationType visit date time status appointmentDateTimeUtc patientTimezone bookedAt createdAt patientState asap bookedFor";
 // Only this patient's covered bookings with this partner.
 const ownBookings = (req) => ({
   patientId: req.whiteLabel.user._id,
@@ -167,6 +167,7 @@ router.get(
       consentVersion: booking.CONSENT_VERSION,
       reasonMax: booking.REASON_MAX,
       problemMax: booking.PROBLEM_MAX,
+      problemMin: booking.PROBLEM_MIN,
       slotMinutes: config.booking.slotMinutes,
       consultationTypes: booking.offeredTypes(config),
       addressMax: booking.ADDRESS_MAX,

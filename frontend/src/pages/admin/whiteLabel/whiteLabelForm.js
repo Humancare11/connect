@@ -15,7 +15,9 @@ export function toForm(settings) {
   return {
     enabled: !!s.enabled,
     status: s.status || "draft",
-    primary: s.theme?.primary || "#2B3FA3",
+    primary: s.theme?.primary || "#12467A",
+    primaryDark: s.theme?.primaryDark || "#0A2A4D",
+    primarySoft: s.theme?.primarySoft || "#E8F0FA",
     logoKey: s.theme?.logoKey || "",
     allowedOrigins: (s.allowedOrigins || []).join("\n"),
     services: s.services || [],
@@ -43,7 +45,7 @@ export function toPayload(form) {
   return {
     enabled: form.enabled,
     status: form.status,
-    theme: { primary: form.primary.trim(), logoKey: form.logoKey.trim() },
+    theme: { primary: form.primary.trim(), primaryDark: form.primaryDark.trim(), primarySoft: form.primarySoft.trim(), logoKey: form.logoKey.trim() },
     allowedOrigins: form.allowedOrigins.split(/\r?\n|,/).map((x) => x.trim()).filter(Boolean),
     services: form.services,
     specialties: form.specialties,
@@ -75,7 +77,9 @@ export function toggleInList(list, value) {
 export function firstProblem(form) {
   if (form.services.length === 0) return "Enable at least one service.";
   if (form.specialties.length === 0) return "Choose at least one specialty.";
-  if (!/^#[0-9a-fA-F]{6}$/.test(form.primary.trim())) return "Primary colour must look like #2B3FA3.";
+  if (!/^#[0-9a-fA-F]{6}$/.test(form.primary.trim())) return "Main colour must look like #12467A.";
+  if (!/^#[0-9a-fA-F]{6}$/.test(form.primaryDark.trim())) return "Dark colour must look like #0A2A4D.";
+  if (!/^#[0-9a-fA-F]{6}$/.test(form.primarySoft.trim())) return "Soft colour must look like #E8F0FA.";
   if (form.windowStart >= form.windowEnd) return "The booking window must end after it starts.";
   if (form.eligibilityMode === "verifyUrl" && !/^https:\/\//i.test(form.verifyUrl.trim())) return "The verify URL must start with https://.";
   const amount = form.priceAmount.trim();

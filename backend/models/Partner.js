@@ -26,7 +26,10 @@ const whiteLabelSchema = new mongoose.Schema(
     // draft: refused everywhere. test: staging only (WHITE_LABEL_ENV=staging). live: anywhere.
     status: { type: String, enum: ["draft", "test", "live"], default: "draft" },
     theme: {
-      primary: { type: String, default: "#2B3FA3" },
+      primary: { type: String, default: "#12467A" },
+      // Brand colours of the white label page: dark (gradients) and soft (tints). Empty = worked out from `primary`.
+      primaryDark: { type: String, default: "" },
+      primarySoft: { type: String, default: "" },
       logoKey: { type: String, default: "" },
     },
     allowedOrigins: { type: [String], default: [] },

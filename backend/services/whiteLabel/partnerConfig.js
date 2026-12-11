@@ -26,7 +26,7 @@ const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DEFAULTS = Object.freeze({
   enabled: false,
   status: "draft",
-  theme: { primary: "#2B3FA3", logoKey: "" },
+  theme: { primary: "#12467A", primaryDark: "#0A2A4D", primarySoft: "#E8F0FA", logoKey: "" },
   allowedOrigins: [],
   keys: [],
   webhook: { url: "", events: [] },
@@ -44,7 +44,38 @@ const DEFAULTS = Object.freeze({
 // never open a session on production just because someone forgot a variable.
 const isStaging = () => String(process.env.WHITE_LABEL_ENV || "").trim().toLowerCase() === "staging";
 
+// The first default colour (before the brand set existed). A partner still on it, with no dark/soft colour saved,
+// gets the new default blue set instead of an indigo main colour next to a blue dark/soft pair.
+const LEGACY_PRIMARY = "#2B3FA3";
+
 const toPlain = (value) => (value && typeof value.toObject === "function" ? value.toObject() : value || {});
+
+// The three brand colours of the page (the design's --b, --bd, --bs): main, dark (gradients, headings on soft) and soft
+// (tinted backgrounds). Missing dark/soft colours of a custom main colour are worked out from it so the page stays
+// readable; the default blue keeps the design's exact values.
+function brandColours(theme = {}) {
+  const saved = (v) => (HEX_COLOUR.test(String(v || "")) ? String(v).toUpperCase() : "");
+  let main = saved(theme.primary);
+  let dark = saved(theme.primaryDark);
+  let soft = saved(theme.primarySoft);
+  if (!main || (main === LEGACY_PRIMARY && !dark && !soft)) {
+    main = DEFAULTS.theme.primary;
+    dark = dark || DEFAULTS.theme.primaryDark;
+    soft = soft || DEFAULTS.theme.primarySoft;
+  }
+  return {
+    main,
+    dark: dark || mixHex(main, "#000000", 0.55),
+    soft: soft || mixHex(main, "#FFFFFF", 0.9),
+  };
+}
+
+// `amount` of `towards` mixed into `hex` (0 = hex, 1 = towards), as "#RRGGBB".
+function mixHex(hex, towards, amount) {
+  const read = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const [a, b] = [read(hex), read(towards)];
+  return `#${a.map((v, i) => Math.round(v + (b[i] - v) * amount).toString(16).padStart(2, "0")).join("").toUpperCase()}`;
+}
 
 // The partner's white label settings with every default filled in. Never returns the Mongoose subdocument itself.
 function getConfig(partner) {
@@ -54,6 +85,7 @@ function getConfig(partner) {
     enabled: wl.enabled === true,
     status: STATUSES.includes(wl.status) ? wl.status : DEFAULTS.status,
     theme: pick("theme"),
+    brand: brandColours(toPlain(wl.theme)),
     allowedOrigins: Array.isArray(wl.allowedOrigins) ? wl.allowedOrigins : [],
     keys: Array.isArray(wl.keys) ? wl.keys : [],
     testKeyPair: wl.testKeyPair || null,
@@ -130,6 +162,13 @@ function sanitizeSettings(body, { production = process.env.NODE_ENV === "product
     if (has(t, "primary")) {
       if (HEX_COLOUR.test(String(t.primary))) patch["theme.primary"] = String(t.primary).toUpperCase();
       else errors.push("Primary colour must look like #2B3FA3.");
+    }
+    for (const [field, label] of [["primaryDark", "Dark colour"], ["primarySoft", "Soft colour"]]) {
+      if (!has(t, field)) continue;
+      // Empty means "work it out from the main colour".
+      if (t[field] === "" || t[field] === null) patch[`theme.${field}`] = "";
+      else if (HEX_COLOUR.test(String(t[field]))) patch[`theme.${field}`] = String(t[field]).toUpperCase();
+      else errors.push(`${label} must look like #0A2A4D.`);
     }
     if (has(t, "logoKey")) patch["theme.logoKey"] = text(t.logoKey, 500);
   }
@@ -266,6 +305,7 @@ module.exports = {
   DEFAULTS,
   DEFAULT_SPECIALTIES,
   getConfig,
+  brandColours,
   assertPartnerOpen,
   sanitizeSettings,
   cleanOrigin,

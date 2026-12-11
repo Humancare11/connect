@@ -52,6 +52,8 @@ function normalizeClaims(payload) {
     gender: normalizeGender(payload.gender),
     country: str(payload.country, 100),
     city: str(payload.city, 100),
+    // Optional: the state the customer is in right now (the Location step offers it first).
+    state: str(payload.state, 100),
     address: str(payload.address, 300),
     policy: {
       number: str(policy.number, 100),
@@ -64,7 +66,7 @@ function normalizeClaims(payload) {
 
 // Which fields the partner actually sent, so the page can show them read-only ("Shared by <Partner>").
 function sentFields(claims) {
-  const map = { name: "name", email: "email", phone: "phone", dob: "dob", gender: "gender", country: "country", city: "city" };
+  const map = { name: "name", email: "email", phone: "phone", dob: "dob", gender: "gender", country: "country", city: "city", state: "state" };
   return Object.entries(map).filter(([k]) => claims[k]).map(([, v]) => v);
 }
 

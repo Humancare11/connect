@@ -9,7 +9,9 @@ function serializePartnerPublic(partner) {
     slug: partner.slug,
     name: partner.companyName,
     logoKey: c.theme.logoKey || "",
-    primaryColor: c.theme.primary,
+    primaryColor: c.brand.main,
+    // The design's --b / --bd / --bs.
+    brand: { main: c.brand.main, dark: c.brand.dark, soft: c.brand.soft },
     services: c.services,
     specialties: c.specialties,
   };
@@ -35,6 +37,7 @@ function serializeUser(user) {
     gender: user.gender || "",
     country: user.country || "",
     city: user.city || "",
+    state: user.state || "",
     address: user.whiteLabel?.address || "",
   };
 }
@@ -74,6 +77,11 @@ function serializeAppointmentCard(appt) {
     visit: appt.visit
       ? { address: appt.visit.address || "", clinicName: appt.visit.clinicName || "", clinicAddress: appt.visit.clinicAddress || "" }
       : null,
+    // The state the patient said they are in, and whether they asked for the earliest time.
+    locationState: appt.patientState || "",
+    asap: appt.asap === true,
+    // Who the visit is for when it is not the member: name and relation only.
+    forSomeone: appt.bookedFor?.name ? { name: appt.bookedFor.name, relation: appt.bookedFor.relation || "" } : null,
     date: appt.date || "",
     time: appt.time || "",
     // The exact instant and the patient's zone, so the page shows the time as the patient sees it.
