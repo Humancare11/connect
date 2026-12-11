@@ -189,17 +189,14 @@ function readBookingInput(body = {}, config) {
   const consultationType = body.consultationType == null || body.consultationType === "" ? "video" : String(body.consultationType);
   if (!offeredTypes(config).includes(consultationType)) throw bad(400, "invalid_consultation_type", "That consultation type is not available.");
   let address = "";
-  let clinicId = "";
   if (consultationType === "house-call") {
     address = cleanText(body.address, ADDRESS_MAX);
     if (!address) throw bad(400, "invalid_address", "Enter the address for the house call.");
     if (address.length > ADDRESS_MAX) throw bad(400, "invalid_address", `Keep the address to ${ADDRESS_MAX} characters.`);
   }
-  if (consultationType === "in-clinic") {
-    clinicId = String(body.clinicId || "");
-    if (!mongoose.isValidObjectId(clinicId)) throw bad(400, "invalid_clinic", "Choose a clinic.");
-  }
-  return { reason, specialty, problem, timezone, asap, date, time, locationCountry, locationState, locationCity, consultationType, address, clinicId };
+  // A clinic visit: the patient does not pick the clinic. The care team chooses one near the patient's city on the
+  // admin assign screen, so any clinicId sent here is ignored.
+  return { reason, specialty, problem, timezone, asap, date, time, locationCountry, locationState, locationCity, consultationType, address };
 }
 
 // The types this partner offers, video first.
@@ -209,8 +206,8 @@ function offeredTypes(config) {
 }
 
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-// Clinics a patient may pick: listed clinics in one city (case-insensitive, exact), not closed. Only the name, city
-// and address leave the server; the contact person, email and phone of the listing stay internal.
+// Listed clinics in one city (case-insensitive, exact), not closed, for the admin assign screen of a clinic visit.
+// Only the name, city and address are returned; the listing's contact person, email and phone stay internal.
 async function clinicsIn(city) {
   const name = cleanText(city, 100);
   if (!name) return [];
@@ -222,13 +219,12 @@ async function clinicsIn(city) {
   return rows.map((c) => ({ id: String(c._id), name: c.clinicName || "", city: c.city || "", address: c.address || "" }));
 }
 
-// The visit details stored on the appointment, or undefined for video. Throws when the clinic does not exist.
-async function visitFor(input) {
+// The visit details stored on the appointment, or undefined for video. A clinic visit starts with no clinic: only the
+// city it should be near (the patient's). The admin fills clinicName / clinicAddress when assigning the doctor.
+function visitFor(input) {
   if (input.consultationType === "house-call") return { address: input.address };
   if (input.consultationType !== "in-clinic") return undefined;
-  const clinic = await ClinicListing.findOne({ _id: input.clinicId, status: { $ne: "closed" } }).select("clinicName city address").lean();
-  if (!clinic) throw bad(400, "invalid_clinic", "That clinic is not available. Choose another one.");
-  return { clinicId: clinic._id, clinicName: clinic.clinicName || "", clinicAddress: clinic.address || "", city: clinic.city || "" };
+  return { clinicId: null, clinicName: "", clinicAddress: "", city: input.locationCity };
 }
 
 // The earliest slot that is free right now: today's, else tomorrow's. { date, time } or throws.
@@ -259,7 +255,7 @@ async function createBooking({ req, partner, config, user, body, now = Date.now(
   const at = buildUtcDateTime(input.date, input.time, input.timezone);
   if (!at || at.getTime() <= now) throw bad(409, "slot_unavailable", "That time has passed. Choose another slot.");
 
-  const visit = await visitFor(input);
+  const visit = visitFor(input);
   const caseNumber = await generatePartnerCaseNumber();
   const appointmentId = new mongoose.Types.ObjectId();
   const caseId = new mongoose.Types.ObjectId();

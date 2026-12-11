@@ -73,9 +73,15 @@ function serializeAppointmentCard(appt) {
     reason: appt.condition || "",
     problem: appt.problem || "",
     consultationType: appt.consultationType || "video",
-    // Where a house call or clinic visit happens; empty for video.
+    // Where a house call or clinic visit happens; empty for video. The clinic is chosen by the care team and only shown
+    // once the doctor has confirmed the visit; until then the patient sees just the city it will be near.
     visit: appt.visit
-      ? { address: appt.visit.address || "", clinicName: appt.visit.clinicName || "", clinicAddress: appt.visit.clinicAddress || "" }
+      ? {
+          address: appt.visit.address || "",
+          clinicName: stage === "confirmed" || stage === "completed" ? appt.visit.clinicName || "" : "",
+          clinicAddress: stage === "confirmed" || stage === "completed" ? appt.visit.clinicAddress || "" : "",
+          city: appt.visit.city || "",
+        }
       : null,
     // Where the patient said they are, and whether they asked for the earliest time.
     locationCountry: appt.patientCountry || "",

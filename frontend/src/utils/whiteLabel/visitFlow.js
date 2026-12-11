@@ -12,15 +12,25 @@ export const NEXT = { location: "need", need: "mode", mode: "who", who: "review"
 
 export const SYMPTOMS_MIN = 3;
 export const SYMPTOMS_MAX = 1000;
-export const VISIT_LABEL = { video: "Video visit", "house-call": "House call", "in-clinic": "Clinic visit" };
-export const VISIT_HINT = {
-  video: "Face to face with the doctor",
-  "house-call": "A doctor visits you at home",
-  "in-clinic": "Visit a clinic near you",
-};
+export const VISIT_LABEL = { video: "Virtual visit", "house-call": "House call", "in-clinic": "Clinic visit" };
+export const VISIT_TYPES = ["video", "house-call", "in-clinic"];
 
-// Nothing is filled in: the patient chooses country, state and city themselves (the link's state is ignored).
-export function emptyDraft() {
+// The visit type the patient chose on Home (the ?type= of /visit/new); video when missing or unknown.
+export const visitTypeFrom = (value) => (VISIT_TYPES.includes(value) ? value : "video");
+
+// Is this type on for the partner? Video always is; house calls and clinic visits only when listed in its services.
+export const typeOffered = (type, services) => type === "video" || (Array.isArray(services) && services.includes(type));
+
+// Step 3's heading and the middle part of its subtitle, per type. `city` is where the patient said they are.
+export function modeText(type, city = "") {
+  if (type === "house-call") return { heading: "Where should the doctor come?", sub: "The doctor visits you at home" };
+  if (type === "in-clinic") return { heading: "When would you like to visit?", sub: `Clinic near ${city || "you"}` };
+  return { heading: "When would you like to meet?", sub: "Video call with the doctor" };
+}
+
+// Nothing is filled in but the visit type chosen on Home: the patient chooses country, state and city themselves (the
+// link's state is ignored).
+export function emptyDraft(consultationType = "video") {
   return {
     locationCountry: "",
     locationState: "",
@@ -28,10 +38,8 @@ export function emptyDraft() {
     specialty: "",
     reason: "",
     query: "",
-    consultationType: "video",
+    consultationType: visitTypeFrom(consultationType),
     address: "",
-    clinicCity: "",
-    clinicId: "",
     when: "asap",
     date: "",
     time: "",
@@ -58,10 +66,8 @@ export function canContinue(step, draft) {
     case "need":
       return Boolean(draft.specialty);
     case "mode": {
-      const typeOk =
-        draft.consultationType === "video" ||
-        (draft.consultationType === "house-call" && draft.address.trim().length > 0) ||
-        (draft.consultationType === "in-clinic" && Boolean(draft.clinicId));
+      // A clinic visit needs nothing more: the care team picks the clinic.
+      const typeOk = draft.consultationType !== "house-call" || draft.address.trim().length > 0;
       return typeOk && (draft.when === "asap" || (Boolean(draft.date) && Boolean(draft.time)));
     }
     case "who":
@@ -90,12 +96,11 @@ export function buildBookingBody(draft, { timezone, consentVersion }) {
     consent: { telehealth: true, version: consentVersion },
     consultationType: draft.consultationType,
     ...(draft.consultationType === "house-call" ? { address: draft.address.trim() } : {}),
-    ...(draft.consultationType === "in-clinic" ? { clinicId: draft.clinicId } : {}),
   };
 }
 
-// The Review step's rows: [label, value]. `clinicName` is the picked clinic's name; `whenLabel` the readable date+time.
-export function reviewRows(draft, { memberName, partnerName, whenLabel = "", clinicName = "" }) {
+// The Review step's rows: [label, value]. `whenLabel` is the readable date+time.
+export function reviewRows(draft, { memberName, partnerName, whenLabel = "" }) {
   const rows = [
     ["Patient", memberName || "You"],
     ["Care", draft.specialty],
@@ -105,7 +110,7 @@ export function reviewRows(draft, { memberName, partnerName, whenLabel = "", cli
     ["Your location", [draft.locationCity.trim(), draft.locationState.trim(), draft.locationCountry].filter(Boolean).join(", ")],
   ];
   if (draft.consultationType === "house-call") rows.push(["Address", draft.address.trim()]);
-  if (draft.consultationType === "in-clinic") rows.push(["Clinic", clinicName]);
+  if (draft.consultationType === "in-clinic") rows.push(["Clinic", `Near ${draft.locationCity.trim()} · our care team confirms it with you`]);
   rows.push(["Your cost", `₹0 · Covered by ${partnerName || "your plan"}`]);
   return rows;
 }

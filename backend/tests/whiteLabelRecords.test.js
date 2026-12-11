@@ -256,34 +256,99 @@ describe("consultation type (Q7)", () => {
     assert.equal(odd.body.code, "invalid_consultation_type");
   });
 
-  test("clinics are the patient's city, without the listing's contact details", async () => {
+  test("a clinic visit is booked without a clinic: the patient never picks one", async () => {
+    const me = await open(partner, key, { sub: "rec-clinic", city: "PUNE" });
+    const res = await book(me.token, valid({ consultationType: "in-clinic", clinicId: String(new mongoose.Types.ObjectId()), time: "12:00 PM" }));
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    assert.equal(res.body.appointment.consultationType, "in-clinic");
+    assert.deepEqual(res.body.appointment.visit, { address: "", clinicName: "", clinicAddress: "", city: "Pune" });
+    const appt = await Appointment.findById(res.body.appointment.id).lean();
+    assert.equal(appt.visit.clinicId, null, "a clinicId sent by the page is ignored");
+    const pc = await PartnerCase.findOne({ caseNumber: res.body.caseNumber }).lean();
+    assert.equal(pc.serviceType, "in-clinic");
+    assert.equal(pc.location.clinicName, "");
+
+    const old = await kit.call(env.base, "GET", "/api/white-label/clinics", { token: me.token });
+    assert.notEqual(old.status, 200, "the patient clinic list is gone");
+  });
+});
+
+describe("the admin picks the clinic of a clinic visit", () => {
+  const actions = require("../utils/adminBookingActions");
+  const Doctor = require("../models/Doctor");
+  const Enrollment = require("../models/Enrollment");
+  const { getConfig } = require("../services/whiteLabel/partnerConfig");
+  const app = { get: () => null };
+  const actor = { id: "000000000000000000000001", name: "Admin", role: "admin" };
+  let me, apptId, pune, enrollment, specialty;
+
+  before(async () => {
     const doc = new mongoose.Types.ObjectId();
     const base = { contactPerson: "Owner", email: "c@example.com", phone: "+91 98765 43210", country: "India", services: "GP", submittedByDoctorId: doc };
-    const [pune] = await ClinicListing.create([
+    [pune] = await ClinicListing.create([
       { ...base, clinicName: "Pune Care", city: "Pune", address: "1 FC Road" },
       { ...base, clinicName: "Closed Pune", city: "pune", address: "2 FC Road", status: "closed" },
       { ...base, clinicName: "Mumbai Care", city: "Mumbai", address: "3 Link Road" },
     ]);
-    const me = await open(partner, key, { sub: "rec-clinic", city: "PUNE" });
-    const res = await kit.call(env.base, "GET", "/api/white-label/clinics", { token: me.token });
-    assert.equal(res.status, 200);
-    assert.deepEqual(res.body.items, [{ id: String(pune._id), name: "Pune Care", city: "Pune", address: "1 FC Road" }]);
-
-    const pick = await book(me.token, valid({ consultationType: "in-clinic", clinicId: String(pune._id), time: "12:00 PM" }));
-    assert.equal(pick.status, 201, JSON.stringify(pick.body));
-    assert.equal(pick.body.appointment.visit.clinicName, "Pune Care");
-    const pc = await PartnerCase.findOne({ caseNumber: pick.body.caseNumber }).lean();
-    assert.equal(pc.serviceType, "in-clinic");
-    assert.equal(pc.location.clinicName, "Pune Care");
-
-    const bogus = await book(me.token, valid({ consultationType: "in-clinic", clinicId: String(new mongoose.Types.ObjectId()), time: "12:30 PM" }));
-    assert.equal(bogus.body.code, "invalid_clinic");
+    me = await open(partner, key, { sub: "rec-admin-clinic" });
+    const res = await book(me.token, valid({ consultationType: "in-clinic", time: "1:00 PM" }));
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    apptId = res.body.appointment.id;
+    await Appointment.updateOne({ _id: apptId }, { $set: { isTesting: true } });
+    specialty = getConfig(partner).specialties[0];
+    const doctor = await Doctor.create({ name: "Dr Clinic Rao", email: `clinic${Date.now()}@x.co`, password: "SecretPw1!" });
+    enrollment = await Enrollment.create({
+      firstName: "Clinic", surname: "Rao", doctorId: doctor._id, email: `clinic${Date.now()}@enroll.co`, approvalStatus: "approved", timezone: TZ,
+    });
   });
 
-  test("a partner without clinics lists none", async () => {
-    const me = await open(videoOnly, videoKey, { sub: "rec-clinic-off", city: "Pune" });
-    const res = await kit.call(env.base, "GET", "/api/white-label/clinics", { token: me.token });
-    assert.deepEqual(res.body.items, []);
+  test("the admin list is the patient's city, open clinics only, without the listing's contact details", async () => {
+    const res = await actions.clinicsForBooking(apptId, "");
+    assert.equal(res.city, "Pune");
+    assert.deepEqual(res.items, [{ id: String(pune._id), name: "Pune Care", city: "Pune", address: "1 FC Road" }]);
+    assert.equal((await actions.clinicsForBooking(apptId, "mumbai")).items[0].name, "Mumbai Care");
+    const video = await book(me.token, valid({ time: "1:30 PM" }));
+    await assert.rejects(actions.clinicsForBooking(video.body.appointment.id, ""), (e) => e.code === "not_clinic_visit");
+  });
+
+  test("assigning needs a clinic: a listed one, or a typed name and address", async () => {
+    const doctorId = String(enrollment._id);
+    await assert.rejects(actions.assignDoctor(app, apptId, { doctorId, specialty }, actor), (e) => e.code === "clinic_required");
+    await assert.rejects(actions.assignDoctor(app, apptId, { doctorId, specialty, clinic: { clinicName: "City Clinic" } }, actor), (e) => e.code === "clinic_invalid");
+    await assert.rejects(actions.assignDoctor(app, apptId, { doctorId, specialty, clinic: { clinicId: "nope" } }, actor), (e) => e.code === "clinic_invalid");
+    const closed = await ClinicListing.findOne({ clinicName: "Closed Pune" }).lean();
+    await assert.rejects(actions.assignDoctor(app, apptId, { doctorId, specialty, clinic: { clinicId: String(closed._id) } }, actor), (e) => e.code === "clinic_invalid");
+    assert.equal((await Appointment.findById(apptId).lean()).status, "pending");
+  });
+
+  test("the picked clinic is saved on the appointment and the case; the patient sees it once the doctor confirms", async () => {
+    await actions.assignDoctor(app, apptId, { doctorId: String(enrollment._id), specialty, clinic: { clinicId: String(pune._id) } }, actor);
+    const appt = await Appointment.findById(apptId).lean();
+    assert.equal(appt.status, "assigned");
+    assert.equal(appt.visit.clinicName, "Pune Care");
+    assert.equal(appt.visit.clinicAddress, "1 FC Road");
+    assert.equal(String(appt.visit.clinicId), String(pune._id));
+    const kase = await eventually(() => PartnerCase.findOne({ _id: appt.billing.partnerCase, "location.clinicName": "Pune Care" }).lean());
+    assert.ok(kase, "case carries the clinic");
+    assert.equal(kase.location.address, "1 FC Road");
+
+    const card = async () => (await kit.call(env.base, "GET", "/api/white-label/appointments", { token: me.token })).body.items.find((i) => i.id === apptId);
+    assert.equal((await card()).visit.clinicName, "", "hidden until the doctor confirms");
+    await Appointment.updateOne({ _id: apptId }, { $set: { status: "confirmed" } });
+    const shown = await card();
+    assert.equal(shown.visit.clinicName, "Pune Care");
+    assert.equal(shown.visit.clinicAddress, "1 FC Road");
+  });
+
+  test("a typed clinic replaces it when the doctor is changed", async () => {
+    const other = await Enrollment.create({
+      firstName: "Other", surname: "Rao", doctorId: (await Doctor.create({ name: "Dr Other", email: `other${Date.now()}@x.co`, password: "SecretPw1!" }))._id,
+      email: `other${Date.now()}@enroll.co`, approvalStatus: "approved", timezone: TZ,
+    });
+    await actions.alternateDoctor(app, apptId, { doctorId: String(other._id), clinic: { clinicName: " City  Clinic ", clinicAddress: "2 MG Road, Pune" } }, actor);
+    const appt = await Appointment.findById(apptId).lean();
+    assert.deepEqual([appt.visit.clinicName, appt.visit.clinicAddress, appt.visit.clinicId], ["City Clinic", "2 MG Road, Pune", null]);
+    assert.ok(await eventually(() => PartnerCase.findOne({ _id: appt.billing.partnerCase, "location.clinicName": "City Clinic" }).lean()));
   });
 });
 

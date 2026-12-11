@@ -200,6 +200,9 @@ export function buildView(row, appointment, detail) {
     // A white label booking has no specialty until the admin picks one here.
     covered: row.covered || null,
     needsSpecialty: Boolean(row.covered && !row.covered.specialty && !hasDoctor),
+    // A covered clinic visit: the admin picks the clinic here (the patient does not). Required when assigning.
+    isClinicVisit: row.covered?.consultationType === "in-clinic",
+    needsClinic: Boolean(row.covered?.consultationType === "in-clinic" && !row.covered?.visit?.clinicName && !hasDoctor),
     condition: a.condition || "",
     date: a.date || "",
     time: a.time || "",
@@ -225,3 +228,16 @@ export const savedMessage = (action, originalDoctorName) =>
     alternate: "Doctor changed. The new doctor needs to confirm the booking.",
     revert: `The booking is back with ${originalDoctorName || "the original doctor"}. They need to confirm it.`,
   })[action];
+
+// The clinic part of an assign / alternate request for a covered clinic visit, from the page's clinic field:
+// { mode: "list" | "typed", clinicId, name, address }. Returns { clinic } to send, {} when nothing is chosen, or
+// { error } when the choice is incomplete.
+export function clinicChoice(field) {
+  if (!field) return {};
+  if (field.mode === "list") return field.clinicId ? { clinic: { clinicId: field.clinicId } } : {};
+  const name = String(field.name || "").trim();
+  const address = String(field.address || "").trim();
+  if (!name && !address) return {};
+  if (!name || !address) return { error: "Enter both the clinic name and its address." };
+  return { clinic: { clinicName: name, clinicAddress: address } };
+}

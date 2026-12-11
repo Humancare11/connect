@@ -289,7 +289,7 @@ function coveredRowFields(a) {
       // Where the patient said they are, and whether they asked for the earliest time.
       location: { country: a.patientCountry || "", state: a.patientState || "", city: a.patientCity || "" },
       asap: a.asap === true,
-      visit: a.visit ? { address: a.visit.address || "", clinicName: a.visit.clinicName || "", clinicAddress: a.visit.clinicAddress || "" } : null,
+      visit: a.visit ? { address: a.visit.address || "", clinicId: a.visit.clinicId ? String(a.visit.clinicId) : "", clinicName: a.visit.clinicName || "", clinicAddress: a.visit.clinicAddress || "", city: a.visit.city || "" } : null,
     },
   };
 }

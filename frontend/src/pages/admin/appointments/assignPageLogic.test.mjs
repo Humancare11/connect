@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  assignUrl, buildView, matchesDoctorSearch, normalizeSearch, doctorDisplayName, isCurrentDoctor, listUrl, rankDoctors, safeListQuery, savedMessage, scoreDoctor,
+  assignUrl, buildView, matchesDoctorSearch, normalizeSearch, doctorDisplayName, isCurrentDoctor, listUrl, rankDoctors, safeListQuery, savedMessage, scoreDoctor, clinicChoice,
 } from "./assignPageLogic.js";
 
 test("the list's tab, Hide testing and page travel to the assign page and back; nothing else does", () => {
@@ -139,4 +139,28 @@ test("search matches phone numbers by digits only, whatever the typing", () => {
   assert.deepEqual(found("0000000"), []);
   assert.equal(matchesDoctorSearch({ name: "No Phone" }, "98765"), false, "no phone and no crash");
   assert.deepEqual(found("10010"), ["s1"], "a doctor ID still matches");
+});
+
+test("a covered clinic visit needs a clinic from the admin: a listed one or a typed name and address", () => {
+  const row = (visit, doctor = null) => ({
+    kind: "appointment",
+    id: "a1",
+    status: "Pending",
+    doctorName: doctor || "",
+    covered: { partnerName: "Acko", specialty: "GP", specialties: ["GP"], consultationType: "in-clinic", location: { city: "Pune" }, visit },
+  });
+  const appt = { _id: "a1", patientId: { name: "R" }, specialty: "GP" };
+  const fresh = buildView(row({ clinicName: "", clinicAddress: "", city: "Pune" }), appt, null);
+  assert.equal(fresh.isClinicVisit, true);
+  assert.equal(fresh.needsClinic, true);
+  assert.equal(buildView(row({ clinicName: "Pune Care", clinicAddress: "1 FC Road" }), appt, null).needsClinic, false);
+  const video = buildView({ ...row(null), covered: { ...row(null).covered, consultationType: "video" } }, appt, null);
+  assert.equal(video.isClinicVisit, false);
+  assert.equal(video.needsClinic, false);
+
+  assert.deepEqual(clinicChoice({ mode: "list", clinicId: "c1" }), { clinic: { clinicId: "c1" } });
+  assert.deepEqual(clinicChoice({ mode: "list", clinicId: "" }), {});
+  assert.deepEqual(clinicChoice({ mode: "typed", name: " City Clinic ", address: " 2 MG Road " }), { clinic: { clinicName: "City Clinic", clinicAddress: "2 MG Road" } });
+  assert.ok(clinicChoice({ mode: "typed", name: "City Clinic", address: "" }).error);
+  assert.deepEqual(clinicChoice({ mode: "typed", name: "", address: "" }), {});
 });

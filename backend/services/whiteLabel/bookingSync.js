@@ -74,6 +74,11 @@ async function syncCase(appointment, event, actor) {
   const set = {};
   const next = CASE_STATUS[event];
   if (event === "assigned" && appointment.doctorId) set.assignedDoctor = appointment.doctorId._id || appointment.doctorId;
+  // A clinic visit: the clinic the admin picked when assigning goes on the case too.
+  if (event === "assigned" && appointment.consultationType === "in-clinic" && appointment.visit?.clinicName) {
+    set["location.clinicName"] = appointment.visit.clinicName;
+    set["location.address"] = appointment.visit.clinicAddress || "";
+  }
   if (event === "rescheduled") {
     set.preferredDate = appointment.date || "";
     set.preferredTime = appointment.time || "";

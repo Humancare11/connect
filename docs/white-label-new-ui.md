@@ -16,8 +16,8 @@ earlier sidebar/dashboard look. The normal patient dashboard is unchanged.
 | Address | Screen |
 |---|---|
 | (boot) | Opening: spinner + checklist (hand-off, coverage check, coverage confirmed), driven by the real sign-in |
-| `/` | Home: policy card, active visit card (pending / confirmed), Get care tiles, tab bar |
-| `/visit/new` | Steps 1-5: Location, Need, Visit type + timing, Patient, Review |
+| `/` | Home: policy card, active visit card (pending / confirmed), Get care tiles (Virtual visit; House call and Clinic visit only when the partner has them in `services`), tab bar |
+| `/visit/new?type=` | Steps 1-5 for the tile tapped (`video` default, `house-call`, `in-clinic`): Location, Need, Where and when, Patient, Review. The top bar shows the type; a type the partner has off goes back to Home |
 | `/visit/:id` | My visit: timeline, doctor card, Join video visit (or the confirmed address / clinic) |
 | `/call/:id` | The video visit (`pages/VideoCall.jsx`, `exitMode="white-label"`, unchanged); leaving opens `/complete/:id` |
 | `/complete/:id` | Visit complete: doctor, care, links to prescription, certificate, visit note (view + PDF) |
@@ -38,6 +38,19 @@ Old addresses `/appointments`, `/book`, `/documents` redirect.
 - `problem`: symptoms, at least 3 characters. `consent`: `{ telehealth: true, version }` only.
 - Removed: `forSomeone` (a visit is always for the signed-in member), `medicalReports` (no upload at booking) and the 18+ consent.
   "Files from your visits" lists only files shared in a video call.
+
+Visit type (set by the Home tile, no choice on step 3):
+- Virtual visit: step 3 asks only when.
+- House call: step 3 asks for the home address (required, prefilled from the token's `address` claim) and when.
+- Clinic visit: step 3 asks only when, with "Our care team picks a clinic near <city> and confirms it with you." The patient
+  never picks a clinic; any `clinicId` sent is ignored and the old `GET /api/white-label/clinics` is gone. The appointment
+  starts with `visit: { clinicName: "", clinicAddress: "", city: <patient city> }`.
+- The admin assign screen of a covered clinic visit has a Clinic field: a listed clinic (ClinicListing in the patient's city,
+  or another city searched; `GET /api/admin/bookings/:id/clinics`) or a typed name and address. It is required when
+  assigning (`clinic_required`) and can be changed with Alternate doctor. It is saved on `Appointment.visit` and copied to
+  the Partner Case (`location.clinicName`, `location.address`).
+- The patient sees the clinic name and address (status screen and Visits list) only once the doctor has confirmed. Only a
+  Virtual visit has "Join video visit"; a house call shows the address, a clinic visit the clinic.
 
 Admin: the Appointments list, appointment details, assign screen, Partner Cases (list and detail) and the doctor's appointment
 view show city, state and country, and an ASAP badge for "as soon as possible" bookings.

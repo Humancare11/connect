@@ -6,7 +6,8 @@ import { useToast } from "../../components/ui/Toast";
 import "./AdminAssignDoctor.css";
 import { alternateDoctor, assignDoctor, revertDoctor } from "./appointments/bookingApi";
 import { toTime12, toTime24 } from "./appointments/bookingFormat";
-import { buildView, doctorDisplayName, isCurrentDoctor, listUrl, rankDoctors, savedMessage } from "./appointments/assignPageLogic";
+import { buildView, clinicChoice, doctorDisplayName, isCurrentDoctor, listUrl, rankDoctors, savedMessage } from "./appointments/assignPageLogic";
+import AssignClinicField from "./appointments/AssignClinicField";
 import { consultationTypeLabel, coveredPlace, visitLine } from "../../utils/whiteLabel/consultationType";
 
 function getCountryName(isoCode) {
@@ -68,6 +69,8 @@ export default function AdminAssignDoctor() {
   const [appointmentTime, setAppointmentTime] = useState("");
   // Only for a white label booking with no specialty yet.
   const [specialty, setSpecialty] = useState("");
+  // Only for a covered clinic visit: the clinic the admin picks (see AssignClinicField).
+  const [clinic, setClinic] = useState({ mode: "list", clinicId: "", name: "", address: "" });
 
   useEffect(() => {
     let alive = true;
@@ -128,13 +131,23 @@ export default function AdminAssignDoctor() {
       setError("Choose the specialty for this covered booking before selecting a doctor.");
       return;
     }
+    const picked = view.isClinicVisit ? clinicChoice(clinic) : {};
+    if (picked.error) {
+      setError(picked.error);
+      return;
+    }
+    if (view.needsClinic && !picked.clinic) {
+      setError("Choose the clinic for this clinic visit before selecting a doctor.");
+      return;
+    }
     setAssigningDoctorId(String(doctor.id));
     const ok = await (view.hasDoctor
-      ? save("alternate", () => alternateDoctor(id, { doctorId: doctor.id }))
+      ? save("alternate", () => alternateDoctor(id, { doctorId: doctor.id, clinic: picked.clinic }))
       : save("assign", () => assignDoctor(id, {
             doctorId: doctor.id,
             ...(view.needsTime ? { appointmentTime: appointmentTime.trim() } : {}),
             ...(view.needsSpecialty ? { specialty } : {}),
+            clinic: picked.clinic,
           })));
     if (!ok) setAssigningDoctorId("");
   };
@@ -334,6 +347,22 @@ export default function AdminAssignDoctor() {
             {reverting ? "Going back…" : `Go back to ${view.originalDoctorName}`}
           </button>
         </div>
+      )}
+
+      {/* ── Clinic of a covered clinic visit ── */}
+      {view.isClinicVisit && !view.closed && (
+        <AssignClinicField
+          bookingId={id}
+          patientCity={view.covered.visit?.city || view.covered.location?.city || ""}
+          current={view.covered.visit}
+          required={view.needsClinic}
+          value={clinic}
+          onChange={(next) => {
+            setClinic(next);
+            setError("");
+          }}
+          disabled={busy}
+        />
       )}
 
       {/* ── Banner ── */}

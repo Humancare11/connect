@@ -1,8 +1,10 @@
-// Home: greeting, the policy card, the active visit (when there is one) and the "Get care" tiles.
+// Home: greeting, the policy card, the active visit (when there is one) and the "Get care" tiles. The tile tapped sets
+// the visit type for the whole booking (/visit/new?type=...).
 import { Link } from "react-router-dom";
 import { useWhiteLabel } from "../../context/WhiteLabelContext";
 import { greeting, formatPolicyDate } from "../../utils/whiteLabel/dashboardFormat";
 import { activeVisit, visitCardText } from "../../utils/whiteLabel/visitStatus";
+import { typeOffered } from "../../utils/whiteLabel/visitFlow";
 import Icon from "./WlIcons";
 import { Bar, Footer, Tabs } from "./WlParts";
 import { useBase, whenText } from "./wlShared";
@@ -17,6 +19,8 @@ export default function WlHome() {
   const active = activeVisit(items);
   const [vcTitle, vcSub] = active ? visitCardText(active, whenText(active)) : ["", ""];
   const valid = formatPolicyDate(session?.policy?.validTo);
+  // House call and Clinic visit tiles show only when the partner has them switched on.
+  const services = session?.partner?.services;
 
   return (
     <>
@@ -60,27 +64,29 @@ export default function WlHome() {
 
           <h3 className="sec">Get care</h3>
           <div className="grid2">
-            <Link className="tile hero" to={`${base}/visit/new`}>
+            <Link className="tile hero" style={{ gridColumn: "1 / -1", minHeight: 96 }} to={`${base}/visit/new`}>
               <span className="newb">New</span>
               <span className="ic"><Icon name="vid" /></span>
               Virtual visit
-              <small>See a doctor from home</small>
+              <small>Video call with a doctor from home</small>
+              <span className="cost">₹0 · Covered</span>
             </Link>
-            <Link className="tile" to={`${base}/visits`}>
-              <span className="ic"><Icon name="cal" /></span>
-              My visits
-              <small>Upcoming and past</small>
-            </Link>
-            <Link className="tile" to={`${base}/records`}>
-              <span className="ic"><Icon name="file" /></span>
-              Health records
-              <small>Prescriptions, certificates</small>
-            </Link>
-            <Link className="tile" to={`${base}/visit-notes`}>
-              <span className="ic"><Icon name="note" /></span>
-              Visit notes
-              <small>From your doctor</small>
-            </Link>
+            {typeOffered("house-call", services) && (
+              <Link className="tile" to={`${base}/visit/new?type=house-call`}>
+                <span className="ic"><Icon name="home" /></span>
+                House call
+                <small>A doctor visits you at home</small>
+                <span className="cost">₹0 · Covered</span>
+              </Link>
+            )}
+            {typeOffered("in-clinic", services) && (
+              <Link className="tile" to={`${base}/visit/new?type=in-clinic`}>
+                <span className="ic"><Icon name="pin" /></span>
+                Clinic visit
+                <small>Visit a clinic near you</small>
+                <span className="cost">₹0 · Covered</span>
+              </Link>
+            )}
           </div>
           <Footer />
         </div>

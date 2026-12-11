@@ -83,11 +83,11 @@ function create({ guard = [verifyAdminToken, adminOnly], superGuard = [verifyAdm
     },
   ];
 
-  // body: { doctorId: <Enrollment _id>, appointmentTime?: "05:30 PM" }
+  // body: { doctorId: <Enrollment _id>, appointmentTime?: "05:30 PM", specialty?, clinic?: { clinicId } | { clinicName, clinicAddress } }
   router.post("/:id/assign-doctor", ...action("ADMIN_ASSIGN_DOCTOR", "Doctor assigned.",
     (req, actor) => actions.assignDoctor(req.app, req.params.id, req.body, actor)));
 
-  // body: { doctorId: <Enrollment _id> }
+  // body: { doctorId: <Enrollment _id>, clinic? (covered clinic visit: change the clinic) }
   router.post("/:id/alternate-doctor", ...action("ADMIN_ALTERNATE_DOCTOR", "Doctor changed.",
     (req, actor) => actions.alternateDoctor(req.app, req.params.id, req.body, actor)));
 
@@ -116,6 +116,9 @@ function create({ guard = [verifyAdminToken, adminOnly], superGuard = [verifyAdm
       }
     },
   ];
+
+  // Listed clinics for a covered clinic visit (assign page): ?city= or the patient's city.
+  router.get("/:id/clinics", ...readEndpoint("ADMIN_BOOKING_CLINICS", (req) => actions.clinicsForBooking(req.params.id, typeof req.query.city === "string" ? req.query.city : "")));
 
   // The slot grid for ?date=YYYY-MM-DD (booked / past / current marked), or just the booking's state without a date.
   router.get("/:id/reschedule-slots", ...readEndpoint("reschedule-slots", (req) => reschedule.getSlots(req.params.id, req.query.date)));

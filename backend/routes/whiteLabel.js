@@ -13,7 +13,6 @@
 //             GET  /appointments              all of the patient's bookings with counts (?stage=pending|confirmed|completed)
 //             GET  /notifications             the bell: latest items and the unread count
 //             POST /notifications/read        mark them all read
-//             GET  /clinics                   clinics in the patient's city, for the "Clinic" consultation type
 //             GET  /documents/uploads         files from the booking and the call chat of the patient's own bookings
 //             GET  /documents/uploads/:appointmentId/:fileId/url   short-lived link to one of those files
 //
@@ -180,18 +179,6 @@ router.get(
   wrap(async (req, res) => {
     const { partner, config } = req.whiteLabel;
     return res.json(await booking.getSlots({ partner, config, date: String(req.query.date || ""), timezone: String(req.query.tz || "") }));
-  })
-);
-
-// Clinics for the "Clinic" consultation type: the patient's own city unless they search another (?city=).
-router.get(
-  "/clinics",
-  ...signedIn,
-  wrap(async (req, res) => {
-    const { user, config } = req.whiteLabel;
-    if (!booking.offeredTypes(config).includes("in-clinic")) return res.json({ city: "", items: [] });
-    const city = typeof req.query.city === "string" && req.query.city.trim() ? req.query.city : user.city || "";
-    return res.json({ city: String(city).trim().slice(0, 100), items: await booking.clinicsIn(city) });
   })
 );
 

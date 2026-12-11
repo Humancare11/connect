@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BACK, STEPS, canContinue, emptyDraft, buildBookingBody, reviewRows, careTiles, dayChips, whenLabel, stepNumber } from "./visitFlow.js";
+import { BACK, STEPS, canContinue, emptyDraft, buildBookingBody, reviewRows, careTiles, dayChips, whenLabel, stepNumber, visitTypeFrom, typeOffered, modeText } from "./visitFlow.js";
 import { searchCare, mappedSpecialty } from "./careSearch.js";
 import { brandStyle, normalizeBrand, initials, DEFAULT_BRAND } from "./brand.js";
 import { timelineFor, visitPhase, activeVisit, visitCardText, doctorLabel } from "./visitStatus.js";
@@ -51,8 +51,22 @@ test("each step asks for what it needs", () => {
   assert.equal(canContinue("mode", { ...d, when: "later", date: "2026-12-12", time: "10:00 AM" }), true);
   assert.equal(canContinue("mode", { ...d, consultationType: "house-call" }), false);
   assert.equal(canContinue("mode", { ...d, consultationType: "house-call", address: " 12 MG Road " }), true);
-  assert.equal(canContinue("mode", { ...d, consultationType: "in-clinic" }), false);
-  assert.equal(canContinue("mode", { ...d, consultationType: "in-clinic", clinicId: "abc" }), true);
+  assert.equal(canContinue("mode", { ...d, consultationType: "in-clinic" }), true, "the care team picks the clinic");
+});
+
+test("the Home tile sets the visit type; house calls and clinic visits only when the partner offers them", () => {
+  assert.equal(emptyDraft("house-call").consultationType, "house-call");
+  assert.equal(emptyDraft("in-clinic").consultationType, "in-clinic");
+  assert.equal(emptyDraft("teleport").consultationType, "video");
+  assert.equal(emptyDraft().consultationType, "video");
+  assert.equal(visitTypeFrom(null), "video");
+  assert.equal(typeOffered("video", []), true);
+  assert.equal(typeOffered("house-call", ["teleconsultation"]), false);
+  assert.equal(typeOffered("house-call", ["house-call"]), true);
+  assert.equal(typeOffered("in-clinic", undefined), false);
+  assert.deepEqual(modeText("video", "Pune"), { heading: "When would you like to meet?", sub: "Video call with the doctor" });
+  assert.equal(modeText("house-call").heading, "Where should the doctor come?");
+  assert.deepEqual(modeText("in-clinic", "Pune"), { heading: "When would you like to visit?", sub: "Clinic near Pune" });
 });
 
 test("the patient step needs 3+ characters of symptoms and the consent", () => {
@@ -88,12 +102,14 @@ test("the review shows the cost as covered by the partner, never a dollar copay"
   assert.deepEqual(rows.map((r) => r[0]), ["Patient", "Care", "Visit", "When", "Your location", "Your cost"]);
   assert.equal(rows.at(-1)[1], "₹0 · Covered by Acko");
   assert.equal(rows[0][1], "Rahul Mehta");
-  assert.equal(rows[2][1], "Video visit");
+  assert.equal(rows[2][1], "Virtual visit");
   assert.equal(rows[3][1], "As soon as possible");
   assert.ok(!JSON.stringify(rows).includes("$"));
   assert.equal(rows[4][1], "Bengaluru, Karnataka, India");
-  const clinic = reviewRows({ ...filled(), reason: "Acne", consultationType: "in-clinic" }, { memberName: "R", partnerName: "Acko", clinicName: "City Clinic" });
-  assert.ok(clinic.some((r) => r[0] === "Clinic" && r[1] === "City Clinic"));
+  const clinic = reviewRows({ ...filled(), reason: "Acne", consultationType: "in-clinic" }, { memberName: "R", partnerName: "Acko" });
+  assert.ok(clinic.some((r) => r[0] === "Clinic" && r[1] === "Near Bengaluru · our care team confirms it with you"));
+  const body = buildBookingBody({ ...filled(), consultationType: "in-clinic", clinicId: "abc" }, { timezone: "Asia/Kolkata", consentVersion: "v1" });
+  assert.ok(!("clinicId" in body), "the patient never sends a clinic");
   assert.ok(clinic.some((r) => r[0] === "Consultation for" && r[1] === "Acne"));
 });
 
@@ -134,7 +150,7 @@ test("the status timeline follows the request: matching, assigned, confirmed", (
   const m = timelineFor(card());
   assert.equal(m.title, "Request received");
   assert.deepEqual(m.steps.map((s) => s.state), ["done", "now", ""]);
-  assert.equal(m.steps[0].sub, "Pediatrics · Video visit");
+  assert.equal(m.steps[0].sub, "Pediatrics · Virtual visit");
 
   const a = card({ step: 1, doctorName: "Priya Raman" });
   assert.equal(visitPhase(a), "assigned");

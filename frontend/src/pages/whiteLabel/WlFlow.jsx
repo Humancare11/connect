@@ -1,23 +1,22 @@
-// The "Virtual visit" steps: Location, Need, Visit type and timing, Patient, Review. One draft is kept while the patient
-// moves back and forth; "Request visit" creates the same Appointment + PartnerCase as before (POST /api/white-label/
+// The booking steps for the type tapped on Home (Virtual visit, House call or Clinic visit): Location, Need, Where and
+// when, Patient, Review. One draft is kept while the patient moves back and forth; "Request visit" creates the same Appointment + PartnerCase as before (POST /api/white-label/
 // appointments, ₹0, the partner covers it) and opens the visit's Status screen.
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { createBooking, fetchBookingOptions, fetchClinics, fetchSlots } from "../../api/whiteLabelApi";
+import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
+import { createBooking, fetchSlots } from "../../api/whiteLabelApi";
 import { useWhiteLabel } from "../../context/WhiteLabelContext";
 import { getNames } from "country-list";
 import { postToHost } from "../../utils/whiteLabel/hostBridge";
 import { INDIAN_STATES, knownState } from "../../utils/whiteLabel/indianStates";
 import { searchCare } from "../../utils/whiteLabel/careSearch";
 import { initials } from "../../utils/whiteLabel/brand";
-import { BACK, NEXT, SYMPTOMS_MAX, SYMPTOMS_MIN, VISIT_HINT, VISIT_LABEL, buildBookingBody, canContinue, careTiles, dayChips, emptyDraft, hasStateList, reviewRows, stepNumber, whenLabel } from "../../utils/whiteLabel/visitFlow";
+import { BACK, NEXT, SYMPTOMS_MAX, SYMPTOMS_MIN, VISIT_LABEL, buildBookingBody, canContinue, careTiles, dayChips, emptyDraft, hasStateList, modeText, reviewRows, stepNumber, typeOffered, visitTypeFrom, whenLabel } from "../../utils/whiteLabel/visitFlow";
 import Icon from "./WlIcons";
 import { Bar, Footer, Progress } from "./WlParts";
 import { useBase } from "./wlShared";
 
 // Must match CONSENT_VERSION in backend/services/whiteLabel/bookingService.js when this wording changes.
 const CONSENT_VERSION = "wl-booking-consent-2026-12b";
-const TYPE_ICON = { video: "vid", "house-call": "home", "in-clinic": "pin" };
 
 const browserZone = () => {
   try {
@@ -165,11 +164,12 @@ function NeedStep({ draft, set, specialties, pick }) {
   );
 }
 
-function ModeStep({ draft, set, options, partnerName, timezone, userAddress, next }) {
-  const types = options?.consultationTypes?.length ? options.consultationTypes : ["video"];
+// Step 3. The visit type was chosen on Home, so this step only asks where (a house call's address) and when.
+function ModeStep({ draft, set, partnerName, timezone, next }) {
+  const type = draft.consultationType;
+  const text = modeText(type, draft.locationCity.trim());
   const days = useMemo(() => dayChips(timezone), [timezone]);
   const [slots, setSlots] = useState({ key: "", items: [], error: "" });
-  const [clinics, setClinics] = useState({ key: "", items: [], error: "" });
   const [reload, setReload] = useState(0);
 
   // Slots of the chosen day. Keyed so a late answer for another day never shows.
@@ -187,75 +187,25 @@ function ModeStep({ draft, set, options, partnerName, timezone, userAddress, nex
   }, [slotKey, draft.date, timezone]);
   const slotsReady = slots.key === slotKey;
 
-  // Clinics, only once "Clinic visit" is picked. Keyed by city.
-  const clinicKey = draft.consultationType === "in-clinic" ? draft.clinicCity.trim().toLowerCase() || "(own city)" : "";
-  useEffect(() => {
-    if (!clinicKey) return undefined;
-    let live = true;
-    fetchClinics(draft.clinicCity.trim()).then(
-      (d) => live && setClinics({ key: clinicKey, items: d.items || [], error: "" }),
-      (e) => live && setClinics({ key: clinicKey, items: [], error: e?.response?.data?.msg || "Could not load clinics. Please try again." })
-    );
-    return () => {
-      live = false;
-    };
-    // the city is part of the key
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clinicKey]);
-  const clinicList = clinics.key === clinicKey ? clinics.items : [];
-
-  const chooseType = (type) =>
-    set({ consultationType: type, clinicId: "", address: type === "house-call" && !draft.address ? userAddress : draft.address });
   const chooseWhen = (when) => set(when === "asap" ? { when, date: "", time: "" } : { when });
 
   return (
     <div className="pad">
       <Progress n={3} />
-      <h2>How would you like to meet?</h2>
-      <p className="sub">{draft.specialty} · ₹0 · Covered by {partnerName}</p>
-      {types.map((type) => (
-        <button key={type} type="button" className="opt" aria-pressed={draft.consultationType === type} onClick={() => chooseType(type)}>
-          <span className="ic"><Icon name={TYPE_ICON[type] || "vid"} /></span>
-          <span>
-            <b>{VISIT_LABEL[type]}</b>
-            <small>{VISIT_HINT[type]}</small>
-          </span>
-        </button>
-      ))}
+      <h2>{text.heading}</h2>
+      <p className="sub">{draft.specialty} · {text.sub} · ₹0 · Covered by {partnerName}</p>
 
-      {draft.consultationType === "house-call" && (
+      {type === "house-call" && (
         <>
-          <label className="lab" htmlFor="wl-address">Address for the visit</label>
-          <textarea id="wl-address" className="field" rows={2} maxLength={300} value={draft.address} placeholder="House / flat, street, area, city, PIN" onChange={(e) => set({ address: e.target.value })} />
+          <label className="lab" htmlFor="wl-address">Home address <span aria-hidden="true">*</span></label>
+          <textarea id="wl-address" className="field" rows={3} maxLength={300} value={draft.address} placeholder="Flat, building, street, area, PIN" aria-required="true" onChange={(e) => set({ address: e.target.value })} />
         </>
       )}
-      {draft.consultationType === "in-clinic" && (
-        <>
-          <label className="lab" htmlFor="wl-city">City</label>
-          <input id="wl-city" className="field" maxLength={100} value={draft.clinicCity} placeholder="Your city" onChange={(e) => set({ clinicCity: e.target.value, clinicId: "" })} />
-          {clinics.key !== clinicKey ? (
-            <p className="sub" style={{ marginTop: 10 }}>Loading clinics…</p>
-          ) : clinics.error ? (
-            <p className="err" role="alert">{clinics.error}</p>
-          ) : clinicList.length === 0 ? (
-            <p className="sub" style={{ marginTop: 10 }}>{draft.clinicCity.trim() ? `No clinics listed in ${draft.clinicCity.trim()} yet. Try another city or choose a video visit.` : "Enter your city to see clinics."}</p>
-          ) : (
-            <div style={{ marginTop: 10 }}>
-              {clinicList.map((c) => (
-                <button key={c.id} type="button" className="opt" aria-pressed={draft.clinicId === c.id} onClick={() => set({ clinicId: c.id, clinicName: c.name })}>
-                  <span className="ic"><Icon name="pin" /></span>
-                  <span>
-                    <b>{c.name}</b>
-                    <small>{c.address}</small>
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
-        </>
+      {type === "in-clinic" && (
+        <p className="note" style={{ marginTop: 0 }}>Our care team picks a clinic near {draft.locationCity.trim() || "you"} and confirms it with you.</p>
       )}
 
-      <h3 style={{ fontSize: 16, margin: "16px 0 10px" }}>When?</h3>
+      <h3 className="sec" style={{ marginTop: 16 }}>When?</h3>
       <div className="chips">
         <button type="button" className="chip" aria-pressed={draft.when === "asap"} onClick={() => chooseWhen("asap")}>As soon as possible</button>
         <button type="button" className="chip" aria-pressed={draft.when === "later"} onClick={() => chooseWhen("later")}>Pick a time</button>
@@ -282,7 +232,7 @@ function ModeStep({ draft, set, options, partnerName, timezone, userAddress, nex
           )}
         </>
       ) : (
-        <p className="note">A care coordinator matches you with a licensed doctor and confirms the time. We&apos;ll notify you here.</p>
+        <p className="note">A care coordinator matches you with a doctor and confirms the time. We&apos;ll notify you here.</p>
       )}
       <button type="button" className="btn" disabled={!canContinue("mode", draft)} onClick={next}>Continue</button>
       <Footer />
@@ -344,7 +294,6 @@ function ReviewStep({ draft, session, partnerName, sending, error, submit }) {
     memberName: session?.user?.name,
     partnerName,
     whenLabel: whenLabel(draft.date, draft.time),
-    clinicName: draft.clinicName || "",
   });
   return (
     <div className="pad">
@@ -372,23 +321,14 @@ export default function WlFlow() {
   const partnerName = session?.partner?.name || "your plan";
   const timezone = useMemo(browserZone, []);
   const specialties = session?.partner?.specialties || [];
+  // The Home tile sets the type for the whole booking; the address of a house call starts from the token's address.
+  const [params] = useSearchParams();
+  const type = visitTypeFrom(params.get("type"));
 
   const [step, setStep] = useState("location");
-  const [draft, setDraft] = useState(() => ({ ...emptyDraft(), clinicCity: session?.user?.city || "", clinicName: "" }));
-  const [options, setOptions] = useState(null);
+  const [draft, setDraft] = useState(() => ({ ...emptyDraft(type), address: type === "house-call" ? session?.user?.address || "" : "" }));
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    let live = true;
-    fetchBookingOptions().then(
-      (o) => live && setOptions(o),
-      () => live && setOptions({ consultationTypes: ["video"] })
-    );
-    return () => {
-      live = false;
-    };
-  }, []);
 
   const set = (patch) => setDraft((d) => ({ ...d, ...patch }));
   const go = (to) => {
@@ -413,22 +353,24 @@ export default function WlFlow() {
       setError(err?.response?.data?.msg || err?.message || "Could not send your request. Please try again.");
       // The slot filled up or passed, or the clinic went away: send the patient back to choose again.
       if (code === "slot_unavailable" || code === "invalid_time") setDraft((d) => ({ ...d, time: "" }));
-      if (code === "invalid_clinic") setDraft((d) => ({ ...d, clinicId: "" }));
-      if (["slot_unavailable", "invalid_time", "invalid_clinic", "invalid_address", "invalid_consultation_type"].includes(code)) setStep("mode");
+      if (["slot_unavailable", "invalid_time", "invalid_address"].includes(code)) setStep("mode");
       if (["invalid_country", "invalid_state", "invalid_city"].includes(code)) setStep("location");
     } finally {
       setSending(false);
     }
   };
 
+  // A type the partner has switched off (an old link or a typed URL) goes back to Home, where its tile is hidden.
+  if (!typeOffered(type, session?.partner?.services)) return <Navigate to={base} replace />;
+
   return (
     <>
-      <Bar variant="step" title="Virtual visit" onBack={() => go(BACK[step])} />
+      <Bar variant="step" title={VISIT_LABEL[type]} onBack={() => go(BACK[step])} />
       <div className="view" data-step={stepNumber(step)}>
         {step === "location" && <LocationStep draft={draft} set={set} next={() => go(NEXT.location)} />}
         {step === "need" && <NeedStep draft={draft} set={set} specialties={specialties} pick={(choice) => { set({ ...choice, query: "" }); go(NEXT.need); }} />}
         {step === "mode" && (
-          <ModeStep draft={draft} set={set} options={options} partnerName={partnerName} timezone={timezone} userAddress={session?.user?.address || ""} next={() => go(NEXT.mode)} />
+          <ModeStep draft={draft} set={set} partnerName={partnerName} timezone={timezone} next={() => go(NEXT.mode)} />
         )}
         {step === "who" && <WhoStep draft={draft} set={set} memberName={session?.user?.name || ""} next={() => go(NEXT.who)} />}
         {step === "review" && <ReviewStep draft={draft} session={session} partnerName={partnerName} sending={sending} error={error} submit={submit} />}
