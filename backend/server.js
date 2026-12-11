@@ -44,6 +44,7 @@ const { describeCallClient } = require("./utils/callClientInfo");
 const { verifyToken, verifyAdminToken, adminOnly } = require("./middleware/verifyToken");
 const { recordActivity } = require("./utils/activityLogger");
 const { findUploadInS3, streamUploadFromS3, keyFromStoredValue } = require("./utils/uploadStorage");
+const { warnIfGoogleNotConfigured } = require("./utils/googleToken");
 const { ensureBucketCors } = require("./config/s3");
 const { encryptChatText, decryptChatText } = require("./utils/chatCrypto");
 const { recordSecurityEvent } = require("./utils/securityMonitor");
@@ -256,6 +257,9 @@ function validateRuntimeConfig() {
     console.error("[config] FATAL: JWT_SECRET is a well-known weak/default value. Generate a strong secret with: openssl rand -base64 64");
     process.exit(1);
   }
+
+  // Not fatal: everything except Google sign-in works without it.
+  warnIfGoogleNotConfigured();
 
   // TURN is required (not just STUN) because STUN alone cannot relay media
   // for peers behind symmetric/restrictive NAT — see backend/routes/rtc.js

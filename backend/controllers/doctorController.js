@@ -28,7 +28,7 @@ const STEP_FIELD_ALLOWLIST = {
     3: ["availability", "timezone"],
     4: [
         "accountHolderName", "payoutEmail", "payoutFrequency", "bankName",
-        "accountNumber", "ifscCode", "paypalId",
+        "accountNumber", "ifscCode", "paypalId", "payoutMethod",
     ],
 };
 

@@ -7,6 +7,7 @@ const {
 } = require("@aws-sdk/client-s3");
 const { Readable } = require("stream");
 const { s3Client, getBucketName } = require("../config/s3");
+const { servedFileType } = require("./servedFileType");
 
 const UPLOAD_PREFIX = (process.env.AWS_S3_UPLOAD_PREFIX || process.env.S3_UPLOAD_PREFIX || "uploads").replace(/^\/+|\/+$/g, "");
 
@@ -138,7 +139,10 @@ async function streamUploadFromS3(filename, res) {
       Key: key,
     }));
 
-    if (object.ContentType) res.setHeader("Content-Type", object.ContentType);
+    const { contentType, disposition } = servedFileType(key);
+    res.setHeader("Content-Type", contentType);
+    res.setHeader("Content-Disposition", disposition);
+    res.setHeader("X-Content-Type-Options", "nosniff");
     if (object.ContentLength) res.setHeader("Content-Length", object.ContentLength);
     res.setHeader("Cache-Control", "private, no-store");
 

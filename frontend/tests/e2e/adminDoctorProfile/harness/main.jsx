@@ -2,6 +2,7 @@
 // the API is the backend's own admin router over the local MongoDB (apiServer.mjs).
 //   ?role=admin|superadmin   who is signed in (the menu and the Reveal button follow the role)
 //   &start=/admin-dashboard/doctor-profile/<id>   the first URL
+//   &list=real   the real Manage Doctors page at /admin-dashboard/manage-doctors (otherwise a placeholder)
 /* eslint-disable react-refresh/only-export-components -- a test entry point, not an app module */
 import React, { useEffect } from "react";
 import { createRoot } from "react-dom/client";
@@ -23,9 +24,10 @@ function TrackLocation() {
 }
 
 async function main() {
-  const [{ default: Layout }, { default: Page }, { ToastProvider }, { ConfirmProvider }] = await Promise.all([
+  const [{ default: Layout }, { default: Page }, { default: ManageDoctors }, { ToastProvider }, { ConfirmProvider }] = await Promise.all([
     import("../../../../src/pages/admin/AdminLayout.jsx"),
     import("../../../../src/pages/admin/AdminDoctorProfile.jsx"),
+    import("../../../../src/pages/admin/ManageDoctors.jsx"),
     import("../../../../src/components/ui/Toast.jsx"),
     import("../../../../src/components/ui/ConfirmDialog.jsx"),
   ]);
@@ -36,6 +38,7 @@ async function main() {
           <TrackLocation />
           <Routes>
             <Route path="/admin-dashboard/doctor-profile/:id" element={<Layout><Page /></Layout>} />
+            {params.get("list") === "real" && <Route path="/admin-dashboard/manage-doctors" element={<Layout><ManageDoctors /></Layout>} />}
             <Route path="*" element={<Layout><div id="list-page">Doctor list page</div></Layout>} />
           </Routes>
         </MemoryRouter>

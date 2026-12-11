@@ -31,8 +31,8 @@ const sameDocument = (stored, sent) => {
 
 // Rewrites the document fields of `data` in place to plain stored values and returns
 // { field: message } for the ones refused. Accepted: empty, the value already stored,
-// or { key, uploadToken } issued to this doctor with the right file type.
-function resolveDocumentFields(data, { doctorId, stored }) {
+// the value already waiting for approval (`waiting`), or { key, uploadToken } issued to this doctor with the right file type.
+function resolveDocumentFields(data, { doctorId, stored, waiting }) {
   const errors = {};
   for (const field of DOCUMENT_FIELDS) {
     if (!Object.prototype.hasOwnProperty.call(data, field)) continue;
@@ -46,6 +46,8 @@ function resolveDocumentFields(data, { doctorId, stored }) {
       errors[field] = REUPLOAD_MESSAGE;
     } else if (current && sameDocument(current, value)) {
       data[field] = current;
+    } else if (waiting?.[field] && sameDocument(waiting[field], value)) {
+      data[field] = waiting[field];
     } else {
       const key = keyFromStoredValue(value);
       const rightType = (field === "profilePhoto" ? PHOTO_EXTENSIONS : PDF_EXTENSION).test(key);

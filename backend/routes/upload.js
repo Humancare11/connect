@@ -16,6 +16,7 @@ const { assertReportsBookable, BookingReportError } = require("../utils/bookingR
 const { uploadToken } = require("../utils/doctorDocuments");
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
+const EMPTY_FILE_MESSAGE = "The file is empty. Please choose another file.";
 const BLOCKED_EXTENSIONS = new Set([
   ".exe", ".dll", ".bat", ".cmd", ".com", ".scr", ".msi", ".ps1", ".sh", ".jar", ".js", ".vbs", ".php", ".py", ".rb",
   ".html", ".htm", ".svg", ".xml", ".ts", ".tsx", ".jsx",
@@ -174,6 +175,7 @@ function mimeAllowedForExtension(ext, detectedMime, declaredMime) {
 
 async function validateUploadedFile(file) {
   if (!file) throw new Error("No file uploaded.");
+  if (!file.size || !file.buffer?.length) throw new Error(EMPTY_FILE_MESSAGE);
 
   const ext = path.extname(file.originalname).toLowerCase();
   const allowed = ALLOWED_TYPES[ext];
@@ -209,7 +211,8 @@ function validateUploadMetadata({ originalName, contentType, size }) {
   if (!originalName || !allowed || BLOCKED_EXTENSIONS.has(ext)) {
     throw new Error("File type not allowed. Accepted: images, PDF, Word, Excel, TXT.");
   }
-  if (!Number.isFinite(fileSize) || fileSize <= 0 || fileSize > MAX_FILE_SIZE) {
+  if (fileSize === 0) throw new Error(EMPTY_FILE_MESSAGE);
+  if (!Number.isFinite(fileSize) || fileSize < 0 || fileSize > MAX_FILE_SIZE) {
     throw new Error("File is too large. Maximum allowed size is 10 MB.");
   }
   if (BLOCKED_MIME_PREFIXES.some((prefix) => String(contentType || "").startsWith(prefix))) {
@@ -266,7 +269,7 @@ router.post("/presign", verifyToken, presignLimiter, async (req, res) => {
     });
   } catch (err) {
     console.error("upload presign error:", err);
-    const status = /not allowed|too large|Executable|content type/i.test(err.message) ? 400 : 500;
+    const status = /not allowed|too large|Executable|content type|empty/i.test(err.message) ? 400 : 500;
     return res.status(status).json({ msg: status === 400 ? err.message : "Could not prepare direct upload." });
   }
 });
@@ -308,7 +311,7 @@ router.post("/", verifyToken, uploadLimiter, upload.single("file"), async (req, 
     });
   } catch (err) {
     console.error("upload validation/storage error:", err);
-    const status = /not allowed|Executable|does not match|plain text/i.test(err.message) ? 400 : 500;
+    const status = /not allowed|Executable|does not match|plain text|empty/i.test(err.message) ? 400 : 500;
     return res.status(status).json({ msg: status === 400 ? err.message : "File could not be stored for shared access." });
   }
 });

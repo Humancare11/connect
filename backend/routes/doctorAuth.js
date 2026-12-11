@@ -17,6 +17,7 @@ const {
     missingFields,
     isStepDone,
     countStepsDone,
+    oldStepsWithData,
 } = require("../utils/enrollmentSteps");
 const {
     issueAuthCookies,
@@ -27,12 +28,17 @@ const {
 } = require("../middleware/verifyToken");
 const { createAndSendOTP, verifyOTPCode, padToMinDuration } = require("../utils/otpUtils");
 const { assertPasswordAllowed, rememberPassword } = require("../utils/passwordPolicy");
+const { isValidSignupEmail, createDoctorAccount } = require("../utils/doctorSignup");
 const { revokeSession, revokeUserSessions } = require("../utils/tokenRevocation");
+const { RESET_MESSAGES, issueResetToken, accountForReset, saveNewPassword } = require("../utils/passwordResetToken");
 const { recordFailedLogin } = require("../utils/securityMonitor");
-const { loginLimiter, otpRequestLimiter, otpVerifyLimiter, contactLimiter, emailChangeRequestLimiter, emailChangeVerifyLimiter } = require("../middleware/rateLimiters");
+const { loginLimiter, otpRequestLimiter, otpVerifyLimiter, passwordResetLimiter, contactLimiter, emailChangeRequestLimiter, emailChangeVerifyLimiter } = require("../middleware/rateLimiters");
 const { requestEmailChange, verifyEmailChange, EmailChangeError } = require("../utils/doctorEmailChange");
 const { keyFromStoredValue } = require("../utils/uploadStorage");
-const { validateEnrollmentFields, isValidName, isValidFee, MESSAGES, PAYOUT_MESSAGES, payoutMissing } = require("../utils/doctorFieldRules");
+const {
+    DOCTOR_DOCUMENT_FIELDS, buildPendingProfileChanges, waitingChanges, waitingValues, mergeWaitingChanges, sameChanges, setWaitingChanges,
+} = require("../utils/doctorProfileChanges");
+const { validateEnrollmentFields, isValidName, isValidFee, MESSAGES, PAYOUT_MESSAGES, payoutMissing, cleanSchedule } = require("../utils/doctorFieldRules");
 const { resolveDocumentFields, isSignableDoctorDocumentKey, REUPLOAD_MESSAGE } = require("../utils/doctorDocuments");
 const { notifyAdminDoctorRegistered, notifyAdminEnrollmentSubmitted, notifyAdminDoctorProfileUpdated, notifyAdminDoctorDeletionRequested } = require("../utils/adminNotifications");
 const { createS3PresignedGetUrl, DEFAULT_EXPIRY_SECONDS } = require("../utils/s3PresignedUrl");
@@ -103,12 +109,13 @@ const applyProgress = (enrollment, nextCompletedSteps, nextCurrentStep) => {
     // is untouched. Once a doctor has fully submitted at least once, only
     // forward motion is allowed here — a genuine restart always goes through
     // the final-submit endpoint, which sets completedSteps to 5 directly.
+    // Before that, the saved data decides: the request can lower the count, never raise it.
     const completedSteps = enrollment.formCompleted
-        ? Math.max(enrollment.completedSteps || 0, requestedCompleted)
-        : requestedCompleted;
+        ? enrollment.completedSteps || 0
+        : Math.min(requestedCompleted, oldStepsWithData(enrollment.toObject()));
     const currentStep = enrollment.formCompleted
         ? Math.max(enrollment.currentStep || 1, requestedCurrent)
-        : requestedCurrent;
+        : Math.min(requestedCurrent, 4);
 
     enrollment.completedSteps = completedSteps;
     enrollment.currentStep = currentStep;
@@ -120,130 +127,6 @@ const applyProgress = (enrollment, nextCompletedSteps, nextCurrentStep) => {
     }
     enrollment.applicationStatus = deriveApplicationStatus(enrollment);
 };
-
-const PROFILE_CHANGE_LABELS = {
-    firstName: "First Name",
-    surname: "Surname",
-    email: "Email",
-    countryCode: "Country Code",
-    phoneNumber: "Phone Number",
-    gender: "Gender",
-    dob: "Date of Birth",
-    country: "Country",
-    state: "State / Province",
-    city: "City",
-    zip: "ZIP / Postal Code",
-    address: "Address",
-    languagesKnown: "Languages Known",
-    licensedStates: "State/Territory Licensing",
-    internationalLicenses: "International Medical Licenses",
-    specialization: "Specialization",
-    subSpecialization: "Sub-Specialization",
-    qualification: "Qualification",
-    experience: "Years of Experience",
-    medicalSchool: "Medical School",
-    registrationYear: "Graduation Year",
-    medicalCouncilName: "Medical Council",
-    medicalRegistrationNumber: "Medical Registration Number",
-    medicalLicense: "Medical License Number",
-    consultationMode: "Consultation Mode",
-    consultantFees: "Consultation Fee",
-    feeCurrency: "Fee Currency",
-    aboutDoctor: "Professional Bio",
-    clinicName: "Clinic Name",
-    clinicAddress: "Clinic Address",
-    profilePhoto: "Profile Photo",
-    idProof: "Government ID / Nationality Proof",
-    degreeFile: "Medical Degree Certificate",
-    medicalLicenseFile: "Medical License Document",
-    malpracticeInsuranceFile: "Malpractice Insurance License",
-    bankName: "Bank Name",
-    accountHolderName: "Account Holder Name",
-    accountNumber: "Account Number",
-    ifscCode: "SWIFT / BIC Code",
-    payoutEmail: "Payout Email",
-    paypalId: "PayPal ID",
-    timezone: "Timezone",
-    availability: "Availability Schedule",
-    registrationCountry: "Country of Registration",
-    licenseExpiryDate: "Licence Expiry Date",
-    consultationDuration: "Consultation Duration (minutes)",
-    availableDaysText: "Available Days",
-    availableHoursText: "Available Hours",
-    feeInputMode: "Fee Entry Mode",
-    payoutCountry: "Payout Country",
-};
-
-const TRACKED_PROFILE_FIELDS = Object.keys(PROFILE_CHANGE_LABELS);
-const DOCTOR_DOCUMENT_FIELDS = new Set(["profilePhoto", "idProof", "degreeFile", "medicalLicenseFile", "malpracticeInsuranceFile"]);
-// Fields whose values are complex objects — compare with stable JSON (sorted keys).
-const DOCTOR_OBJECT_FIELDS = new Set(["availability"]);
-
-// Date fields arrive as "YYYY-MM-DD" and are stored as Date: compare the day only.
-const DOCTOR_DATE_FIELDS = new Set(["licenseExpiryDate"]);
-const toDay = (value) => {
-    const date = value ? new Date(value) : null;
-    return date && !Number.isNaN(date.getTime()) ? date.toISOString().slice(0, 10) : "";
-};
-
-const normalizeComparableValue = (value) => {
-    if (value === undefined || value === null) return "";
-    if (Array.isArray(value)) return value.map((item) => String(item).trim()).filter(Boolean);
-    if (value instanceof Date) return value.toISOString();
-    if (typeof value === "number") return Number.isFinite(value) ? value : "";
-    if (typeof value === "string") return value.trim();
-    return value;
-};
-
-const valuesEqual = (left, right) =>
-    JSON.stringify(normalizeComparableValue(left)) === JSON.stringify(normalizeComparableValue(right));
-
-// For document fields the frontend may send a normalised URL (e.g.
-// "/api/uploads/uploads/doctors/…") instead of the bare S3 key stored in the
-// database. Reduce both sides to their S3 key before comparing.
-const normalizeDocValue = (value) => keyFromStoredValue(value || "");
-
-// Stable JSON serialisation for complex objects (sorts keys recursively so
-// that insertion-order differences don't produce false positives).
-function stableStringify(value) {
-    if (value === null || value === undefined) return JSON.stringify(null);
-    if (typeof value !== "object" || Array.isArray(value)) return JSON.stringify(value);
-    return "{" + Object.keys(value).sort().map((k) => JSON.stringify(k) + ":" + stableStringify(value[k])).join(",") + "}";
-}
-
-const buildPendingProfileChanges = (enrollment, updates) =>
-    TRACKED_PROFILE_FIELDS
-        .filter((field) => Object.prototype.hasOwnProperty.call(updates, field))
-        .filter((field) => {
-            const stored = enrollment.get(field);
-            const submitted = updates[field];
-            if (DOCTOR_DOCUMENT_FIELDS.has(field)) {
-                return normalizeDocValue(stored) !== normalizeDocValue(submitted);
-            }
-            if (DOCTOR_DATE_FIELDS.has(field)) {
-                return toDay(stored) !== toDay(submitted);
-            }
-            if (DOCTOR_OBJECT_FIELDS.has(field)) {
-                return stableStringify(stored) !== stableStringify(submitted);
-            }
-            return !valuesEqual(stored, submitted);
-        })
-        .map((field) => ({
-            field,
-            label: PROFILE_CHANGE_LABELS[field],
-            // Always store the bare S3 key for document fields so comparisons
-            // remain stable regardless of how the frontend serialises the URL.
-            previousValue: DOCTOR_DOCUMENT_FIELDS.has(field)
-                ? normalizeDocValue(enrollment.get(field))
-                : enrollment.get(field),
-            newValue: DOCTOR_DOCUMENT_FIELDS.has(field)
-                ? normalizeDocValue(updates[field])
-                : updates[field],
-        }));
-
-const SIGNUP_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-const isValidSignupEmail = (email) =>
-    typeof email === "string" && email.trim().length <= 254 && SIGNUP_EMAIL_RE.test(email.trim());
 
 // Payout stays optional, but a started payout needs all four fields. Judged on the saved record with the
 // new values over it. Returns { field: message } or {}.
@@ -312,25 +195,7 @@ router.post("/register", otpVerifyLimiter, async (req, res) => {
         const check = await verifyOTPCode(cleanEmail, otp, "register", "doctor");
         if (!check.valid) return res.status(400).json({ message: check.msg });
 
-        const doctor = await Doctor.create({ name, email: cleanEmail, password });
-        await rememberPassword({ userId: doctor._id, userType: "doctor", passwordHash: doctor.password });
-
-        // Auto-create a minimal enrollment so the doctor can be tracked immediately
-        const nameParts = name.trim().split(/\s+/);
-        const minimalEnrollment = await Enrollment.create({
-            doctorId: doctor._id,
-            firstName: nameParts[0] || "",
-            surname: nameParts.slice(1).join(" ") || "",
-            email: cleanEmail,
-            approvalStatus: "pending",
-            formCompleted: false,
-            completedSteps: 0,
-            currentStep: 1,
-            currentStepLabel: STEP_LABELS[0],
-            applicationStatus: "Pending",
-            pendingRequestType: "new_enrollment",
-            profileDeleteRequestStatus: "none",
-        });
+        const { doctor, enrollment: minimalEnrollment } = await createDoctorAccount({ name, email: cleanEmail, password });
 
         const session = await issueAuthCookies(res, withDoctorRole(doctor));
         const tokens = buildTokenPayload(doctor, session);
@@ -411,7 +276,7 @@ router.post("/send-forgot-otp", otpRequestLimiter, async (req, res) => {
     const startedAt = Date.now();
     try {
         const { email } = req.body;
-        if (!email) return res.status(400).json({ message: "Email is required." });
+        if (!email || typeof email !== "string") return res.status(400).json({ message: "Email is required." });
 
         const clean = email.toLowerCase().trim();
         const doctor = await Doctor.findOne({ email: clean });
@@ -446,18 +311,16 @@ router.post("/send-forgot-otp", otpRequestLimiter, async (req, res) => {
 router.post("/verify-forgot-otp", otpVerifyLimiter, async (req, res) => {
     try {
         const { email, otp } = req.body;
-        if (!email || !otp) return res.status(400).json({ message: "Email and OTP are required." });
+        if (!email || !otp || typeof email !== "string") return res.status(400).json({ message: "Email and OTP are required." });
 
         const clean = email.toLowerCase().trim();
         const check = await verifyOTPCode(clean, otp, "forgot", "doctor");
         if (!check.valid) return res.status(400).json({ message: check.msg });
 
-        // Short-lived reset token (15 min)
-        const resetToken = jwt.sign(
-            { email: clean, role: "doctor", purpose: "password-reset" },
-            process.env.JWT_SECRET,
-            { expiresIn: "15m" }
-        );
+        const doctor = await Doctor.findOne({ email: clean });
+        if (!doctor) return res.status(400).json({ message: "OTP not found. Please request a new one." });
+        // Short-lived (15 min) and good for one password change.
+        const resetToken = issueResetToken(doctor, "doctor");
         return res.json({ message: "OTP verified.", resetToken });
     } catch (err) {
         console.error("verifyDoctorForgotOTP error:", err);
@@ -466,23 +329,14 @@ router.post("/verify-forgot-otp", otpVerifyLimiter, async (req, res) => {
 });
 
 // ── POST /api/doctor/reset-password ──────────────────────────────────────────
-router.post("/reset-password", async (req, res) => {
+router.post("/reset-password", passwordResetLimiter, async (req, res) => {
     try {
         const { resetToken, newPassword } = req.body;
-        if (!resetToken || !newPassword)
-            return res.status(400).json({ message: "Reset token and new password are required." });
+        if (!resetToken || !newPassword || typeof newPassword !== "string")
+            return res.status(400).json({ message: RESET_MESSAGES.required });
 
-        let decoded;
-        try {
-            decoded = jwt.verify(resetToken, process.env.JWT_SECRET);
-        } catch {
-            return res.status(401).json({ message: "Reset link expired. Please request a new one." });
-        }
-        if (decoded.purpose !== "password-reset" || decoded.role !== "doctor")
-            return res.status(400).json({ message: "Invalid reset token." });
-
-        const doctor = await Doctor.findOne({ email: decoded.email });
-        if (!doctor) return res.status(404).json({ message: "Doctor account not found." });
+        const { account: doctor, status, message } = await accountForReset(Doctor, resetToken, "doctor");
+        if (!doctor) return res.status(status).json({ message });
 
         const passwordCheck = await assertPasswordAllowed({
             userId: doctor._id,
@@ -494,8 +348,8 @@ router.post("/reset-password", async (req, res) => {
             return res.status(400).json({ message: passwordCheck.errors.join(" ") });
 
         // Pre-save hook in Doctor model handles hashing
-        doctor.password = newPassword;
-        await doctor.save();
+        if (!(await saveNewPassword(doctor, newPassword)))
+            return res.status(401).json({ message: RESET_MESSAGES.used });
         await rememberPassword({ userId: doctor._id, userType: "doctor", passwordHash: doctor.password });
         await revokeUserSessions(doctor._id, "password_reset");
 
@@ -655,7 +509,7 @@ router.post("/enrollment", verifyDoctorToken, async (req, res) => {
         const isApproved = enrollment?.approvalStatus === "approved";
         const isV2 = !isApproved && (req.body.onboardingVersion === 2 || enrollment?.onboardingVersion === 2);
         const saved = enrollment ? enrollment.toObject() : {};
-        const documentErrors = resolveDocumentFields(enrollmentData, { doctorId, stored: saved });
+        const documentErrors = resolveDocumentFields(enrollmentData, { doctorId, stored: saved, waiting: isApproved ? waitingValues(enrollment) : {} });
         // Every doctor who is not yet approved needs both mandatory steps, whatever the request says.
         if (!isApproved) {
             const merged = { ...(enrollment ? enrollment.toObject() : {}), ...enrollmentData };
@@ -680,8 +534,15 @@ router.post("/enrollment", verifyDoctorToken, async (req, res) => {
             : enrollmentData;
         // A fee is judged with the currency sent alongside it, even when only the fee changed.
         if (isApproved && "consultantFees" in toCheck && enrollmentData.feeCurrency) toCheck.feeCurrency = enrollmentData.feeCurrency;
+        // A new payment method is judged together with the account details it will be used with.
+        if (isApproved && "payoutMethod" in toCheck && !("accountNumber" in toCheck)) {
+            toCheck.accountNumber = "accountNumber" in enrollmentData ? enrollmentData.accountNumber : saved.accountNumber;
+        }
+        const { errors: formatErrors } = validateEnrollmentFields(toCheck, { stored: saved });
+        // An older profile may keep a currency the list no longer offers.
+        if (isApproved && enrollmentData.feeCurrency && enrollmentData.feeCurrency === saved.feeCurrency) delete formatErrors.feeCurrency;
         const invalid = invalidFields(documentErrors, {
-            ...validateEnrollmentFields(toCheck, { stored: saved }).errors,
+            ...formatErrors,
             ...(isApproved ? {} : payoutErrors(saved, enrollmentData)),
         });
         if (invalid) return res.status(400).json(invalid);
@@ -704,19 +565,22 @@ router.post("/enrollment", verifyDoctorToken, async (req, res) => {
         if (enrollment) {
             const wasApproved = enrollment.approvalStatus === "approved";
             const wasRejected = enrollment.approvalStatus === "rejected";
-            const pendingProfileChanges = wasApproved
-                ? buildPendingProfileChanges(enrollment, enrollmentData)
+            // Changes already waiting for review stay, unless this edit changes them again.
+            const changesForReview = wasApproved
+                ? mergeWaitingChanges(enrollment, enrollmentData, { withdraw: req.body.showsPendingChanges === true })
                 : [];
-            const profileUpdateSnapshot = pendingProfileChanges.reduce((snapshot, change) => {
-                snapshot[change.field] = change.previousValue;
-                return snapshot;
-            }, {});
 
-            if (wasApproved && pendingProfileChanges.length === 0) {
+            if (wasApproved && sameChanges(changesForReview, waitingChanges(enrollment))) {
                 return res.status(200).json({
                     message: "No profile changes detected.",
                     enrollment,
                 });
+            }
+            if (wasApproved && changesForReview.length === 0) {
+                setWaitingChanges(enrollment, []);
+                enrollment.updatedAt = new Date();
+                await enrollment.save();
+                return res.status(200).json({ message: "Your pending changes were withdrawn.", enrollment });
             }
 
             // New enrollments and resubmissions after rejection update the live
@@ -744,14 +608,8 @@ router.post("/enrollment", verifyDoctorToken, async (req, res) => {
             if (wasApproved) {
                 enrollment.approvalStatus = "approved";
                 enrollment.verified = true;
-                enrollment.pendingRequestType = "profile_update";
-                enrollment.profileUpdateRequestedAt = new Date();
-                enrollment.profileUpdateReviewedAt = undefined;
-                enrollment.profileUpdateRequestStatus = "pending";
-                enrollment.pendingProfileChanges = pendingProfileChanges;
-                enrollment.profileUpdateSnapshot = profileUpdateSnapshot;
-                enrollment.markModified("pendingProfileChanges");
-                enrollment.markModified("profileUpdateSnapshot");
+                setWaitingChanges(enrollment, changesForReview);
+                enrollment.rejectedFee = undefined;
                 responseMessage = "Update request submitted and pending admin approval.";
                 notifyAsProfileUpdate = true;
             } else if (wasRejected) {
@@ -875,7 +733,7 @@ const STEP_FIELD_ALLOWLIST = {
     3: ["availability", "timezone"],
     4: [
         "accountHolderName", "payoutEmail", "payoutFrequency", "bankName",
-        "accountNumber", "ifscCode", "paypalId",
+        "accountNumber", "ifscCode", "paypalId", "payoutMethod",
     ],
 };
 // Array / Mixed-type schema fields need markModified() after .set(), since
@@ -910,7 +768,7 @@ function applyV2Submission(enrollment) {
     const filled = {
         professional: [enrollment.specialization, enrollment.qualification, enrollment.experience, enrollment.aboutDoctor],
         availability: [enrollment.consultantFees, enrollment.availableDaysText, enrollment.availableHoursText],
-        payout: [enrollment.accountHolderName, enrollment.bankName, enrollment.accountNumber],
+        payout: [enrollment.accountHolderName, enrollment.payoutMethod, enrollment.bankName, enrollment.accountNumber],
     };
     enrollment.stepsDone.identity = true;
     enrollment.stepsDone.licence = true;
@@ -1093,31 +951,55 @@ router.post("/profile-delete-request", verifyDoctorToken, async (req, res) => {
     }
 });
 
+// An approved doctor's new fee waits for an admin like any other profile edit; the live fee (public profile, booking,
+// payments) changes only on approval. Before approval the fee is part of the application and is saved directly.
 router.patch("/enrollment/:doctorId/consultation-fee", verifyDoctorToken, async (req, res) => {
     try {
         if (req.user.id !== req.params.doctorId) {
             return res.status(403).json({ message: "Access denied." });
         }
-        const { consultantFees } = req.body;
-        const fee = Number(consultantFees);
-        if (isNaN(fee) || fee < 0)
-            return res.status(400).json({ message: "Invalid fee amount." });
-        const current = await Enrollment.findOne({ doctorId: req.params.doctorId }).select("feeCurrency").lean();
-        if (fee > 0 && !isValidFee(fee, current?.feeCurrency))
-            return res.status(400).json({ message: MESSAGES.fee });
+        const sent = req.body?.consultantFees;
+        const enrollment = await Enrollment.findOne({ doctorId: req.params.doctorId });
+        if (!enrollment) return res.status(404).json({ message: "Enrollment not found." });
+        const isApproved = enrollment.approvalStatus === "approved";
+        const currency = (isApproved && waitingValues(enrollment).feeCurrency) || enrollment.feeCurrency;
+        if (!isValidFee(sent, currency)) return res.status(400).json({ message: MESSAGES.fee });
+        const fee = Number(sent);
 
-        const enrollment = await Enrollment.findOneAndUpdate(
-            { doctorId: req.params.doctorId },
-            { consultantFees: fee, updatedAt: new Date() },
-            { returnDocument: 'after' }
-        );
-        if (!enrollment)
-            return res.status(404).json({ message: "Enrollment not found." });
+        if (!isApproved) {
+            enrollment.consultantFees = fee;
+            enrollment.updatedAt = new Date();
+            await enrollment.save();
+            return res.json({ message: "Consultation fee updated.", consultantFees: fee });
+        }
 
-        return res.json({ message: "Consultation fee updated.", consultantFees: enrollment.consultantFees });
+        if (enrollment.profileDeleteRequestStatus === "pending") {
+            return res.status(409).json({ message: "You have a profile deletion request waiting for review." });
+        }
+        const before = waitingChanges(enrollment);
+        const changes = mergeWaitingChanges(enrollment, { consultantFees: fee }, { withdraw: true });
+        const reply = (message) => res.json({
+            message,
+            consultantFees: enrollment.consultantFees,
+            feeCurrency: enrollment.feeCurrency,
+            pendingConsultantFees: waitingValues(enrollment).consultantFees ?? null,
+        });
+        if (sameChanges(changes, before)) {
+            return reply(before.some((c) => c.field === "consultantFees") ? "This fee is already waiting for admin approval." : "This is already your current fee.");
+        }
+        setWaitingChanges(enrollment, changes);
+        enrollment.rejectedFee = undefined;
+        enrollment.updatedAt = new Date();
+        await enrollment.save();
+        if (!changes.some((c) => c.field === "consultantFees")) return reply("Your pending fee change was withdrawn.");
+        reply("Your new fee was sent for admin approval. Your current fee stays active until then.");
+        const doctor = await Doctor.findById(req.user.id).select("name").lean();
+        // After the response: never throws, deduplicated per request.
+        void notifyAdminDoctorProfileUpdated({ enrollment, doctor });
+        return;
     } catch (err) {
         console.error("update consultation fee error:", err);
-        return res.status(500).json({ message: "Server error." });
+        if (!res.headersSent) return res.status(500).json({ message: "Server error." });
     }
 });
 
@@ -1171,7 +1053,7 @@ router.get("/profile/:doctorId", async (req, res) => {
             consultationMode: e.consultationMode || "",
             medicalRegistrationNumber: e.medicalRegistrationNumber || "",
             medicalCouncilName: e.medicalCouncilName || "",
-            availability: e.availability || null,
+            availability: cleanSchedule(e.availability),
             timezone: e.timezone || "",
         };
 
@@ -1359,7 +1241,7 @@ router.get("/:id", async (req, res) => {
             consultationMode: e.consultationMode || "",
             medicalRegistrationNumber: e.medicalRegistrationNumber || "",
             medicalCouncilName: e.medicalCouncilName || "",
-            availability: e.availability || null,
+            availability: cleanSchedule(e.availability),
             timezone: e.timezone || "",
         };
 

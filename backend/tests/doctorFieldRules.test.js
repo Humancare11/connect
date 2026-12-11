@@ -69,23 +69,95 @@ test("choices", () => {
 
 test("free text", () => {
   assertValid("city", ["St. Louis", "Winston-Salem", "N'Djamena", "Zürich", "சென்னை", long(25)]);
-  assertInvalid("city", ["@@@", "Area 51", long(26)]);
+  // A city needs a letter: punctuation alone is refused.
+  assertInvalid("city", ["@@@", "Area 51", "Pune123", "---", "...", "' - .", long(26)]);
   assertValid("zip", ["600001", "SW1A 1AA", "12345-678"]);
   assertInvalid("zip", ["!!!!", "12", long(11, "1")]);
   assertValid("address", [long(200)]);
   assertInvalid("address", [long(201), "<x>"]);
-  assertValid("medicalCouncilName", ["TN Medical Council"]);
-  assertInvalid("medicalCouncilName", ["123", "a", long(101), "<a>"]);
+  assertValid("medicalCouncilName", ["TN Medical Council", "GMC (UK) - 2019", "Medical Council of India / MCI", "Doctors' & Dentists' Board", "Ordre des médecins", "मेडिकल काउंसिल"]);
+  assertInvalid("medicalCouncilName", ["123", "a", long(101), "<a>", "Medical@#$%Council!!123", "a!@#$%^", "MCI 😀", "Council_1", "Council#2"]);
   assertValid("medicalRegistrationNumber", ["TN-123/4.A"]);
   assertInvalid("medicalRegistrationNumber", ["$$$", "12", long(31, "1")]);
-  for (const [field, max] of [["qualification", 100], ["aboutDoctor", 1000], ["availableDaysText", 100], ["availableHoursText", 100], ["bankName", 100]]) {
+  for (const [field, max] of [["qualification", 100], ["aboutDoctor", 1000], ["bankName", 100]]) {
     assertValid(field, [long(max)]);
     assertInvalid(field, [long(max + 1), "<x>"]);
   }
   assertValid("referralSourceOther", [long(100)]);
   assertInvalid("referralSourceOther", [long(101)]);
-  assertValid("accountNumber", ["123456", "GB82WEST12345698765432"]);
-  assertInvalid("accountNumber", ["12345", long(35, "1"), "1234 5678"]);
+  // Without a payment method (records saved before it was asked, and "Other"): the old rule.
+  assertValid("accountNumber", ["123456", "GB82WEST12345698765432", "abcdef"]);
+  assertInvalid("accountNumber", ["12345", long(35, "1"), "1234 5678", "me@paypal.com"]);
+});
+
+test("available days and hours: the pickers' text only", () => {
+  assertValid("availableDaysText", ["Mon", "Mon, Tue, Wed", "Sat,Sun", "Mon, Tue, Wed, Thu, Fri, Sat, Sun"]);
+  assertInvalid("availableDaysText", ["blah blah 123 !!!", "Mon-Fri", "Monday", "Mon, Mon", "mon", "Mon, Funday", long(101)]);
+  assertValid("availableHoursText", ["09:00-17:00", "00:00-23:59", "09:00–13:30", "09:00 - 13:00"]);
+  assertInvalid("availableHoursText", ["99:99 to abc!!", "25:00-26:00", "17:00-09:00", "09:00-09:00", "9:00-17:00", "09:00", "morning"]);
+  assert.equal(rules.MESSAGES.days, "Choose the days you are available");
+  assert.equal(errorsFor({ availableHoursText: "17:00-09:00" }).availableHoursText, "Choose a valid start and end time (start before end)");
+});
+
+test("payment method and the account details rule that goes with it", () => {
+  assertValid("payoutMethod", rules.PAYOUT_METHODS);
+  assertInvalid("payoutMethod", ["cash", "Bank transfer", "PAYPAL"]);
+  assert.deepEqual(Object.keys(rules.PAYOUT_METHOD_LABELS), rules.PAYOUT_METHODS);
+  const account = (payoutMethod, accountNumber, stored = {}) => errorsFor({ payoutMethod, accountNumber }, stored).accountNumber;
+
+  // Bank transfer: letters and digits, 6-34; starting with two letters means an IBAN, checksum included.
+  for (const ok of ["12345678", "000123456789", "GB82WEST12345698765432", "gb82west12345698765432", "DE89370400440532013000"]) {
+    assert.equal(account("bank", ok), undefined, ok);
+  }
+  assert.equal(account("bank", "GB82WEST12345698765431"), rules.MESSAGES.iban);
+  assert.equal(account("bank", "AB12345678"), rules.MESSAGES.iban);
+  for (const bad of ["12345", "1234 5678", "1234-5678", long(35, "1"), "me@bank.com"]) assert.equal(account("bank", bad), rules.MESSAGES.accountBank, bad);
+  assert.ok(rules.isIban("GB82 WEST 1234 5698 7654 32".replace(/ /g, "")) && !rules.isIban("GB00WEST12345698765432"));
+
+  // PayPal: an email address.
+  assert.equal(account("paypal", "doctor@example.com"), undefined);
+  for (const bad of ["12345678", "doctor@example", "doctor example@x.com", `${long(250)}@x.com`]) assert.equal(account("paypal", bad), rules.MESSAGES.accountPaypal, bad);
+
+  // UPI: handle@bank.
+  for (const ok of ["name@okaxis", "9876543210@ybl", "dr.priya-1@oksbi"]) assert.equal(account("upi", ok), undefined, ok);
+  for (const bad of ["name@ok.axis", "name", "@okaxis", "n@okaxis", "name@1bank", "name@@okaxis"]) assert.equal(account("upi", bad), rules.MESSAGES.accountUpi, bad);
+
+  // Wise: an email address or an account number.
+  for (const ok of ["me@wise.com", "12345678", "GB82WEST12345698765432"]) assert.equal(account("wise", ok), undefined, ok);
+  for (const bad of ["abc", "GB82WEST12345698765431", "12 34"]) assert.equal(account("wise", bad), rules.MESSAGES.accountWise, bad);
+
+  // Other: the old rule.
+  assert.equal(account("other", "abcdef"), undefined);
+  assert.equal(account("other", "me@x.com"), rules.MESSAGES.accountNumber);
+
+  // The method can come from the saved record.
+  assert.equal(errorsFor({ accountNumber: "me@paypal.com" }, { payoutMethod: "paypal" }).accountNumber, undefined);
+  assert.equal(errorsFor({ accountNumber: "12345678" }, { payoutMethod: "paypal" }).accountNumber, rules.MESSAGES.accountPaypal);
+});
+
+test("payout started: the method replaces the bank name; an old free-text bank / method still counts", () => {
+  assert.deepEqual(rules.PAYOUT_FIELDS, ["payoutCountry", "accountHolderName", "payoutMethod", "accountNumber"]);
+  assert.deepEqual(rules.payoutMissing({ payoutMethod: "paypal" }), ["payoutCountry", "accountHolderName", "accountNumber"]);
+  // An old record: bankName holds "HDFC Bank" and there is no method.
+  assert.deepEqual(rules.payoutMissing({ payoutCountry: "IN", accountHolderName: "A B", bankName: "HDFC Bank", accountNumber: "123456" }), []);
+  assert.deepEqual(rules.payoutMissing({}), []);
+});
+
+test("saved values sent back unchanged still pass; a new method re-checks the saved account", () => {
+  const stored = {
+    medicalCouncilName: "hjfh!!", availableDaysText: "Mon–Fri mornings", availableHoursText: "9am-5pm",
+    bankName: "<HDFC>", accountNumber: "1234 5678", city: "Area 51",
+  };
+  assert.deepEqual(errorsFor({ ...stored }, stored), {});
+  // An edited value is judged by the new rule.
+  assert.ok(errorsFor({ medicalCouncilName: "hjfh!!?" }, stored).medicalCouncilName);
+  assert.ok(errorsFor({ availableDaysText: "Mon–Fri" }, stored).availableDaysText);
+  // The account details are only unchanged while the method is.
+  const saved = { accountNumber: "12345678", payoutMethod: "bank" };
+  assert.equal(errorsFor({ accountNumber: "12345678", payoutMethod: "bank" }, saved).accountNumber, undefined);
+  assert.equal(errorsFor({ accountNumber: "12345678", payoutMethod: "paypal" }, saved).accountNumber, rules.MESSAGES.accountPaypal);
+  assert.equal(errorsFor({ accountNumber: "1234 5678" }, { accountNumber: "1234 5678" }).accountNumber, undefined);
+  assert.ok(errorsFor({ accountNumber: "1234 5678", payoutMethod: "bank" }, { accountNumber: "1234 5678" }).accountNumber);
 });
 
 test("licence expiry and experience", () => {

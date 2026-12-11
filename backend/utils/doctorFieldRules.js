@@ -16,7 +16,7 @@ const MESSAGES = {
   zip: "Enter a valid ZIP / postal code",
   address: "Address is too long or has invalid characters",
   languages: "Please choose languages from the list",
-  council: "Enter a valid medical council / authority",
+  council: "Use letters, digits, spaces and . , ( ) & ' / - only (2–100 characters)",
   registrationNumber: "Enter a valid registration number",
   expired: "Your licence has expired",
   specialty: "Please choose a specialty",
@@ -32,7 +32,21 @@ const MESSAGES = {
   qualification: "Letters, spaces and . , ( ) - / & only, up to 100 characters",
   accountHolder: "Enter a valid account holder name",
   accountNumber: "Enter a valid account number",
+  days: "Choose the days you are available",
+  hours: "Choose a valid start and end time (start before end)",
+  payoutMethod: "Please choose a payment method",
+  accountBank: "Enter a valid account number or IBAN (6–34 letters and digits, no spaces)",
+  iban: "This IBAN is not valid. Please check it",
+  accountPaypal: "Enter the email address of your PayPal account",
+  accountUpi: "Enter a valid UPI ID, for example name@okaxis",
+  accountWise: "Enter the email or account number of your Wise account",
   required: "This field is required",
+  plainText: "Too long or has invalid characters",
+  year: "Enter a valid year",
+  choice: "Please choose from the list",
+  swift: "Enter a valid SWIFT / BIC or IFSC code (8–11 letters and digits)",
+  email: "Enter a valid email address",
+  availability: "Availability is not valid. Please check the days and times.",
 };
 
 const LIMITS = {
@@ -42,7 +56,18 @@ const LIMITS = {
   medicalCouncilName: [2, 100], medicalRegistrationNumber: [3, 30],
   qualification: 100, specialtyText: [2, 60], experience: [0, 99], aboutDoctor: 1000,
   availabilityText: 100, bankName: 100, accountNumber: [6, 34], referralSourceOther: 100,
+  email: 254, upiHandle: [2, 256], upiBank: [2, 64],
+  shortText: 100, medicalSchool: 150, clinicAddress: 300, listItems: 100, firstYear: 1940, dayBlocks: 10,
 };
+
+// Availability is stored as text the pickers write: "Mon, Tue, Wed" and "09:00-17:00".
+const WEEK_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+// The older weekly schedule: { Monday: { enabled, blocks: [{ start: "09:00", end: "17:00" }] }, ... }.
+const SCHEDULE_DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const CONSULTATION_MODES = ["Video Call", "In-Person", "Both", "Phone Call"];
+// Payment methods, as stored in payoutMethod, with the labels the dropdowns show.
+const PAYOUT_METHODS = ["bank", "paypal", "upi", "wise", "other"];
+const PAYOUT_METHOD_LABELS = { bank: "Bank transfer", paypal: "PayPal", upi: "UPI", wise: "Wise", other: "Other" };
 
 const GENDERS = ["Female", "Male", "Other", "Prefer not to say"];
 const LEGACY_GENDERS = ["Others", "Non-binary"];
@@ -60,6 +85,8 @@ const SPECIALTIES = [
 ];
 const DURATIONS = [15, 20, 30, 45, 60];
 const FEE_CURRENCIES = ["USD", "EUR", "GBP", "INR", "SGD"];
+// Lowest consultation fee, in the doctor's own currency.
+const MIN_FEE = 1;
 // Highest consultation fee per currency. The second line covers currencies older profiles already use.
 const FEE_CAPS = {
   USD: 10000, EUR: 10000, GBP: 10000, SGD: 10000, INR: 500000,
@@ -74,6 +101,11 @@ const PERSON_CHARS = /^[\p{L}\p{M} ]+$/u;
 const NO_ANGLES = /^[^<>]*$/;
 // Qualification such as "MBBS, MD" or "M.D. (Cardiology)": letters, spaces and . , ( ) - / & only.
 const QUALIFICATION_CHARS = /^[\p{L}\p{M} .,()/&-]+$/u;
+// Medical council such as "Medical Council of India" or "GMC (UK) - 2019": also digits and & ' /.
+const COUNCIL_CHARS = /^[\p{L}\p{M}0-9 .,()&'’/-]+$/u;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const UPI_ID = /^([A-Za-z0-9._-]+)@([A-Za-z][A-Za-z0-9]*)$/;
+const HOURS = /^([01]\d|2[0-3]):([0-5]\d)\s*[-–]\s*([01]\d|2[0-3]):([0-5]\d)$/;
 
 const isBlank = (value) => value === undefined || value === null || (typeof value === "string" && value.trim() === "");
 const asText = (value) => (typeof value === "string" || typeof value === "number" ? String(value).trim() : null);
@@ -184,25 +216,105 @@ const isValidFee = (value, currency) => {
   const text = asText(value);
   const amount = text === null || text === "" ? NaN : Number(text);
   const cap = FEE_CAPS[currency] || FEE_CAPS.USD;
-  return Number.isFinite(amount) && amount > 0 && amount <= cap && Math.abs(amount * 100 - Math.round(amount * 100)) < 1e-6;
+  return Number.isFinite(amount) && amount >= MIN_FEE && amount <= cap && Math.abs(amount * 100 - Math.round(amount * 100)) < 1e-6;
 };
 
 const check = (ok, message) => (ok ? "" : message);
 
+// "Mon, Tue, Wed": days of the week, each once.
+const isDaysText = (value) => {
+  const parts = (asText(value) || "").split(/\s*,\s*/);
+  return parts.every((day) => WEEK_DAYS.includes(day)) && new Set(parts).size === parts.length;
+};
+// "09:00-17:00": two real times, the start before the end.
+const isHoursText = (value) => {
+  const match = HOURS.exec(asText(value) || "");
+  if (!match) return false;
+  const [, h1, m1, h2, m2] = match.map(Number);
+  return h1 * 60 + m1 < h2 * 60 + m2;
+};
+
+const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+const onlyKeys = (value, keys) => Object.keys(value).every((key) => keys.includes(key));
+const CLOCK_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+// A block may run past midnight (20:00 to 02:00), so the end can be before the start but not equal to it.
+const isTimeBlock = (block) => isRecord(block) && CLOCK_TIME.test(block.start) && CLOCK_TIME.test(block.end) && block.start !== block.end;
+// A day that is off may keep unfinished times; a day that is on needs at least one complete block.
+const isScheduleDay = (day) => {
+  if (!isRecord(day) || !onlyKeys(day, ["enabled", "blocks"]) || typeof day.enabled !== "boolean") return false;
+  const blocks = day.blocks === undefined ? [] : day.blocks;
+  if (!Array.isArray(blocks) || blocks.length > LIMITS.dayBlocks) return false;
+  const shaped = blocks.every((b) => isRecord(b) && onlyKeys(b, ["start", "end"])
+    && [b.start, b.end].every((time) => time === undefined || time === "" || (typeof time === "string" && CLOCK_TIME.test(time))));
+  return shaped && (!day.enabled || (blocks.length > 0 && blocks.every(isTimeBlock)));
+};
+const isSchedule = (value) => isRecord(value) && onlyKeys(value, SCHEDULE_DAYS) && Object.values(value).every(isScheduleDay);
+// What can safely be shown of a stored schedule, whatever is in it: known days with complete blocks, or null.
+const cleanSchedule = (value) => {
+  if (!isRecord(value)) return null;
+  const days = SCHEDULE_DAYS.filter((day) => isRecord(value[day])).map((day) => [day, {
+    enabled: value[day].enabled === true,
+    blocks: (Array.isArray(value[day].blocks) ? value[day].blocks : []).filter(isTimeBlock)
+      .slice(0, LIMITS.dayBlocks).map(({ start, end }) => ({ start, end })),
+  }]);
+  return days.length ? Object.fromEntries(days) : null;
+};
+const isTextList = (value) =>
+  Array.isArray(value) && value.length <= LIMITS.listItems && value.every((item) => typeof item === "string" && plainText(item, LIMITS.shortText));
+
+const isEmail = (text) => text.length <= LIMITS.email && EMAIL.test(text);
+// An IBAN: country, check digits and account; the ISO 13616 mod-97 check must give 1.
+const isIban = (value) => {
+  const text = String(value || "").toUpperCase();
+  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(text)) return false;
+  let rest = 0;
+  for (const char of text.slice(4) + text.slice(0, 4)) {
+    const digits = /[A-Z]/.test(char) ? String(char.charCodeAt(0) - 55) : char;
+    for (const digit of digits) rest = (rest * 10 + Number(digit)) % 97;
+  }
+  return rest === 1;
+};
+// Bank account: 6-34 letters and digits; one that starts with two letters is an IBAN and must be valid.
+const bankAccountError = (text) => {
+  if (!within(text, LIMITS.accountNumber) || !/^[A-Za-z0-9]+$/.test(text)) return MESSAGES.accountBank;
+  return /^[A-Za-z]{2}/.test(text) && !isIban(text) ? MESSAGES.iban : "";
+};
+const isUpiId = (text) => {
+  const match = UPI_ID.exec(text);
+  return Boolean(match) && within(match[1], LIMITS.upiHandle) && within(match[2], LIMITS.upiBank);
+};
+// The method the account details belong to: the one sent with them, otherwise the saved one.
+const methodOf = ({ data, stored }) =>
+  (Object.prototype.hasOwnProperty.call(data, "payoutMethod") ? data.payoutMethod : stored.payoutMethod);
+const accountError = (value, context) => {
+  const text = asText(value) || "";
+  switch (methodOf(context)) {
+    case "bank": return bankAccountError(text);
+    case "paypal": return check(isEmail(text), MESSAGES.accountPaypal);
+    case "upi": return check(isUpiId(text), MESSAGES.accountUpi);
+    case "wise": return check(isEmail(text) || !bankAccountError(text), MESSAGES.accountWise);
+    // "Other", and records saved before the method was asked.
+    default: return check(within(text, LIMITS.accountNumber) && /^[A-Za-z0-9]+$/.test(text), MESSAGES.accountNumber);
+  }
+};
+
 // Payout is optional, but once any of it is filled all four fields are needed. A country alone that is
 // just the doctor's own country counts as the pre-filled suggestion, not as a started payout.
-const PAYOUT_FIELDS = ["payoutCountry", "accountHolderName", "bankName", "accountNumber"];
+const PAYOUT_FIELDS = ["payoutCountry", "accountHolderName", "payoutMethod", "accountNumber"];
 const PAYOUT_MESSAGES = {
   payoutCountry: "Please select the payout country", accountHolderName: "Account holder name is required",
-  bankName: "Bank / payment method is required", accountNumber: "Account number is required",
+  payoutMethod: "Please choose a payment method", accountNumber: "Account / payout details are required",
 };
 const payoutStarted = (values) => {
   const filled = (field) => !isBlank(values?.[field]);
-  const details = ["accountHolderName", "bankName", "accountNumber"].some(filled);
+  const details = ["accountHolderName", "payoutMethod", "bankName", "accountNumber"].some(filled);
   return details || (filled("payoutCountry") && values.payoutCountry !== values.country);
 };
+// A record saved before the method was asked has a free-text bank / method instead: that counts as chosen.
+const payoutFieldEmpty = (values, field) =>
+  isBlank(values?.[field]) && !(field === "payoutMethod" && !isBlank(values?.bankName));
 // The payout fields still empty, when the payout has been started; otherwise none.
-const payoutMissing = (values) => (payoutStarted(values) ? PAYOUT_FIELDS.filter((field) => isBlank(values?.[field])) : []);
+const payoutMissing = (values) => (payoutStarted(values) ? PAYOUT_FIELDS.filter((field) => payoutFieldEmpty(values, field)) : []);
 const countryOf = ({ data, stored }) => (isBlank(data.country) ? stored.country : data.country);
 
 // field -> (value, context) => message, or "" when valid. context: { data, stored, now }.
@@ -219,7 +331,8 @@ const RULES = {
   country: (v) => check(isCountryCode(v), MESSAGES.country),
   registrationCountry: (v) => check(isCountryCode(v), MESSAGES.country),
   payoutCountry: (v) => check(isCountryCode(v), MESSAGES.country),
-  city: (v) => check(typeof v === "string" && v.trim().length <= LIMITS.city && NAME_CHARS.test(v.trim()), MESSAGES.city),
+  city: (v) => check(
+    typeof v === "string" && v.trim().length <= LIMITS.city && NAME_CHARS.test(v.trim()) && HAS_LETTER.test(v), MESSAGES.city),
   zip: (v, context) => check(isValidZip(v, countryOf(context)), MESSAGES.zip),
   address: (v) => check(plainText(v, LIMITS.address), MESSAGES.address),
   languagesKnown: (v, { stored }) => {
@@ -229,7 +342,7 @@ const RULES = {
     return check(ok, MESSAGES.languages);
   },
   medicalCouncilName: (v) => check(
-    within(asText(v), LIMITS.medicalCouncilName) && HAS_LETTER.test(asText(v)) && NO_ANGLES.test(asText(v)), MESSAGES.council),
+    within(asText(v), LIMITS.medicalCouncilName) && HAS_LETTER.test(asText(v)) && COUNCIL_CHARS.test(asText(v)), MESSAGES.council),
   medicalRegistrationNumber: (v) => check(
     within(asText(v), LIMITS.medicalRegistrationNumber) && /^[A-Za-z0-9 ./-]+$/.test(asText(v)), MESSAGES.registrationNumber),
   licenseExpiryDate: (v, { now }) => check(isFutureDate(v, now), MESSAGES.expired),
@@ -251,21 +364,54 @@ const RULES = {
   feeInputMode: (v) => check(v === "patient" || v === "doctor", MESSAGES.feeMode),
   consultantFees: (v, { data, stored }) => check(isValidFee(v, data.feeCurrency || stored.feeCurrency || "USD"), MESSAGES.fee),
   feeCurrency: (v) => check(FEE_CURRENCIES.includes(v), MESSAGES.currency),
-  availableDaysText: (v) => check(plainText(v, LIMITS.availabilityText), MESSAGES.tooLong),
-  availableHoursText: (v) => check(plainText(v, LIMITS.availabilityText), MESSAGES.tooLong),
+  availableDaysText: (v) => check(isDaysText(v), MESSAGES.days),
+  availableHoursText: (v) => check(isHoursText(v), MESSAGES.hours),
   accountHolderName: (v) => check(isValidName(v, LIMITS.accountHolderName), MESSAGES.accountHolder),
+  payoutMethod: (v) => check(PAYOUT_METHODS.includes(v), MESSAGES.payoutMethod),
   bankName: (v) => check(plainText(v, LIMITS.bankName), MESSAGES.tooLong),
-  accountNumber: (v) => check(within(asText(v), LIMITS.accountNumber) && /^[A-Za-z0-9]+$/.test(asText(v)), MESSAGES.accountNumber),
+  accountNumber: accountError,
+  // Fields of the older form, the profile page and the admin edit page.
+  countryCode: (v) => check(/^\+?\d{1,4}$/.test(asText(v) || ""), MESSAGES.phone),
+  subSpecialization: (v) => check(plainText(v, LIMITS.shortText), MESSAGES.plainText),
+  medicalSchool: (v) => check(plainText(v, LIMITS.medicalSchool), MESSAGES.plainText),
+  registrationYear: (v, { now }) => check(
+    /^\d{4}$/.test(asText(v) || "") && Number(v) >= LIMITS.firstYear && Number(v) <= now.getFullYear(), MESSAGES.year),
+  medicalLicense: (v) => check(
+    within(asText(v), LIMITS.medicalRegistrationNumber) && /^[A-Za-z0-9 ./-]+$/.test(asText(v)), MESSAGES.registrationNumber),
+  consultationMode: (v) => check(CONSULTATION_MODES.includes(v), MESSAGES.choice),
+  clinicName: (v) => check(plainText(v, LIMITS.shortText), MESSAGES.plainText),
+  clinicAddress: (v) => check(plainText(v, LIMITS.clinicAddress), MESSAGES.plainText),
+  idProofType: (v) => check(plainText(v, LIMITS.shortText), MESSAGES.plainText),
+  licensedStates: (v) => check(isTextList(v), MESSAGES.plainText),
+  internationalLicenses: (v) => check(isTextList(v), MESSAGES.plainText),
+  ifscCode: (v) => check(/^[A-Za-z0-9]{8,11}$/.test(asText(v) || ""), MESSAGES.swift),
+  paypalId: (v) => check(plainText(v, LIMITS.email), MESSAGES.plainText),
+  payoutEmail: (v) => check(isEmail(asText(v) || ""), MESSAGES.email),
+  stripeAccountId: (v) => check(plainText(v, LIMITS.shortText), MESSAGES.plainText),
+  availability: (v) => check(isSchedule(v), MESSAGES.availability),
   referralSourceOther: (v) => check(typeof v === "string" && v.trim().length <= LIMITS.referralSourceOther, MESSAGES.tooLong),
 };
 
 // A saved value that is sent back unchanged always passes: the rules judge new and edited values.
-const KEPT_AS_STORED = ["firstName", "surname", "city", "zip", "address", "state", "experience", "qualification"];
-// These are only unchanged while the country is.
-const COUNTRY_BOUND = ["zip", "state"];
-const isUnchanged = (field, value, { data, stored }) =>
-  KEPT_AS_STORED.includes(field) && !isBlank(stored[field]) && asText(value) === asText(stored[field])
-  && (!COUNTRY_BOUND.includes(field) || isBlank(data.country) || data.country === stored.country);
+const KEPT_AS_STORED = [
+  "firstName", "surname", "city", "zip", "address", "state", "experience", "qualification",
+  "medicalCouncilName", "availableDaysText", "availableHoursText", "bankName", "accountNumber",
+  "countryCode", "subSpecialization", "medicalSchool", "registrationYear", "medicalLicense", "consultationMode",
+  "clinicName", "clinicAddress", "idProofType", "licensedStates", "internationalLicenses", "ifscCode", "paypalId",
+  "payoutEmail", "stripeAccountId", "availability",
+];
+// Lists and schedules are compared by content, whatever the order of their keys.
+const contentOf = (value) => JSON.stringify(value, (key, item) =>
+  (isRecord(item) ? Object.fromEntries(Object.keys(item).sort().map((k) => [k, item[k]])) : item));
+const sameValue = (a, b) => ([a, b].some((v) => v && typeof v === "object") ? contentOf(a) === contentOf(b) : asText(a) === asText(b));
+// These are only unchanged while the field they depend on is: ZIP and state on the country, the
+// account details on the payment method.
+const BOUND_TO = { zip: "country", state: "country", accountNumber: "payoutMethod" };
+const isUnchanged = (field, value, { data, stored }) => {
+  const bound = BOUND_TO[field];
+  return KEPT_AS_STORED.includes(field) && !isBlank(stored[field]) && sameValue(value, stored[field])
+    && (!bound || isBlank(data[bound]) || data[bound] === stored[bound]);
+};
 
 // Format errors for the fields present in `data`. Empty values are always allowed here:
 // required-ness is decided elsewhere. `stored` is the saved record, for values a rule reads
@@ -296,7 +442,9 @@ const validateEnrollmentFields = (data, { partial = true, stored = {}, now = new
 // ---- shared rules: end ----
 
 module.exports = {
-  MESSAGES, LIMITS, GENDERS, LEGACY_GENDERS, LANGUAGES, SPECIALTIES, DURATIONS, FEE_CURRENCIES, FEE_CAPS, RULES,
+  MESSAGES, LIMITS, GENDERS, LEGACY_GENDERS, LANGUAGES, SPECIALTIES, DURATIONS, FEE_CURRENCIES, FEE_CAPS, MIN_FEE, RULES,
   isValidName, isValidZip, hasStates, stateCode, stateName, isValidPhone, isAdultDob, ageOn, isFutureDate, isValidTimezone, isValidFee, validateEnrollmentFields,
   PAYOUT_FIELDS, PAYOUT_MESSAGES, payoutStarted, payoutMissing,
+  WEEK_DAYS, PAYOUT_METHODS, PAYOUT_METHOD_LABELS, isIban, isDaysText, isHoursText,
+  SCHEDULE_DAYS, CONSULTATION_MODES, isSchedule, cleanSchedule,
 };

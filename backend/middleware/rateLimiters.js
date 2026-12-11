@@ -1,16 +1,19 @@
 const { recordSecurityEvent } = require("../utils/securityMonitor");
+const { readResetToken } = require("../utils/passwordResetToken");
 
 const registrationStore = new Map();
 const contactStore = new Map();
 const loginStore = new Map();
 const otpRequestStore = new Map();
 const otpVerifyStore = new Map();
+const passwordResetStore = new Map();
 const emailChangeRequestStore = new Map();
 const emailChangeVerifyStore = new Map();
 const presignStore = new Map();
 const uploadStore = new Map();
 const directVideoRoomPublicStore = new Map();
 const registerDraftStore = new Map();
+const ticketCreateStore = new Map();
 const doctorSignatureStore = new Map();
 
 function getEntry(store, key) {
@@ -28,7 +31,7 @@ function pruneExpired(store, windowMs) {
 // Retry-After + recordSecurityEvent response. keyFn derives the bucket key
 // from the request (e.g. email or authenticated user id), falling back to IP.
 function buildKeyedLimiter({ windowMs, max, message, store, keyFn, describeKey }) {
-  return (req, res, next) => {
+  const limiter = (req, res, next) => {
     pruneExpired(store, windowMs);
 
     const key = keyFn(req) || req.ip;
@@ -65,6 +68,9 @@ function buildKeyedLimiter({ windowMs, max, message, store, keyFn, describeKey }
     store.set(key, entry);
     next();
   };
+  // Forgets every count (tests that reuse one account).
+  limiter.reset = () => store.clear();
+  return limiter;
 }
 
 function buildEmailLimiter({ windowMs, max, message, store }) {
@@ -96,6 +102,15 @@ const doctorSignatureLimiter = buildUserLimiter({
   windowMs: 10 * 60 * 1000,
   max:      20,
   message:  "Too many signature uploads. Please wait {min} minutes and try again.",
+});
+
+// New support tickets, per doctor or patient: each one emails every admin. Runs after the ticket is checked,
+// so a refused ticket is not counted. Replies to an open ticket are not limited here.
+const ticketCreateLimiter = buildUserLimiter({
+  store:    ticketCreateStore,
+  windowMs: 60 * 60 * 1000,
+  max:      5,
+  message:  "You have raised too many tickets. Please wait {min} minutes, or reply to an existing ticket.",
 });
 
 const registrationLimiter = buildEmailLimiter({
@@ -150,6 +165,19 @@ const otpVerifyLimiter = buildEmailLimiter({
 
 // Doctor email-change OTPs: keyed by the authenticated doctor (not the target
 // email) so one account can't be used to email-bomb arbitrary addresses.
+// "Set the new password" step. Counted per account for a genuine reset token (the token is verified first, so
+// nobody can use up someone else's attempts), otherwise per IP.
+const passwordResetLimiter = buildKeyedLimiter({
+  store:    passwordResetStore,
+  windowMs: 15 * 60 * 1000,
+  max:      10,
+  message:  "Too many password reset attempts. Please wait {min} minutes and try again.",
+  keyFn:    (req) => {
+    const id = readResetToken(req.body?.resetToken)?.id;
+    return id ? `account:${id}` : "";
+  },
+});
+
 const emailChangeRequestLimiter = buildUserLimiter({
   store:    emailChangeRequestStore,
   windowMs: 15 * 60 * 1000,
@@ -385,6 +413,8 @@ module.exports = {
   loginLimiter,
   otpRequestLimiter,
   otpVerifyLimiter,
+  passwordResetLimiter,
+  ticketCreateLimiter,
   emailChangeRequestLimiter,
   emailChangeVerifyLimiter,
   presignLimiter,

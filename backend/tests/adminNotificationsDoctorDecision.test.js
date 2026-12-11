@@ -17,6 +17,7 @@ const Doctor = require("../models/Doctor");
 const Enrollment = require("../models/Enrollment");
 const AdminNotification = require("../models/AdminNotification");
 const { approveDoctor, rejectDoctor } = require("../controllers/adminController");
+const { reviewCode } = require("../utils/doctorReviewCode");
 const { adminOnly } = require("../middleware/verifyToken");
 
 // The REAL controllers behind the real adminOnly guard; only token parsing is a header
@@ -31,8 +32,12 @@ describe("admin notifications for doctor approval / rejection (real controllers,
     req.user = { id: String(new mongoose.Types.ObjectId()), role };
     next();
   };
+  // Approving needs the review code of what the admin was shown: the code of the record as it is when the page loads.
   const put = async (path, role = "admin") => {
-    const res = await fetch(`${base}${path}`, { method: "PUT", headers: { "content-type": "application/json", ...(role ? { "x-test-role": role } : {}) }, body: "{}" });
+    const id = /^\/([0-9a-f]{24})\/approve$/.exec(path)?.[1];
+    const record = id ? await Enrollment.findById(id).lean() : null;
+    const body = JSON.stringify(record ? { reviewCode: reviewCode(record) } : {});
+    const res = await fetch(`${base}${path}`, { method: "PUT", headers: { "content-type": "application/json", ...(role ? { "x-test-role": role } : {}) }, body });
     return { status: res.status, body: await res.json() };
   };
   const settle = () => new Promise((r) => setTimeout(r, 150));
@@ -43,6 +48,8 @@ describe("admin notifications for doctor approval / rejection (real controllers,
     Enrollment.create({
       doctorId: n++ === 0 ? doctor._id : (await Doctor.create({ name: `Extra ${n}`, email: `extra${n}@example.com`, password: "SecretPw1!" }))._id,
       firstName: "Jane", surname: "Roe", email: SECRET, approvalStatus: "pending",
+      // What approval needs of an application from the old form.
+      gender: "Female", dob: "1985-04-02", country: "IN", phoneNumber: "9876543210", medicalLicense: "TN-1", medicalLicenseFile: "doctors/x/reg.pdf",
       formCompleted: true, completedSteps: 5, ...extra,
     });
 

@@ -23,6 +23,7 @@ const {
 const { recordActivity, getIp }                 = require("../utils/activityLogger");
 const { assertPasswordAllowed, rememberPassword, validatePasswordStrength } = require("../utils/passwordPolicy");
 const { revokeSession, revokeUserSessions } = require("../utils/tokenRevocation");
+const { RESET_MESSAGES, issueResetToken, accountForReset, saveNewPassword } = require("../utils/passwordResetToken");
 const { recordFailedLogin, recordSecurityEvent } = require("../utils/securityMonitor");
 const { validateMobile } = require("../utils/mobileValidation");
 // Note: IP-based location detection (utils/geoIp.js) is intentionally not used
@@ -45,6 +46,7 @@ const { validateDob, isValidGender } = require("../utils/patientProfile");
 const { notifyAdminsByEmailUserRegistered } = require("../utils/userRegistrationNotifications");
 const { emitUserRegistered: emitAdminVoiceAlert } = require("../services/admin/adminAlertEvents");
 const pendingRegistration = require("../utils/pendingRegistration");
+const { getGoogleProfile } = require("../utils/googleToken");
 
 // ── helpers ───────────────────────────────────────────
 
@@ -82,38 +84,6 @@ const buildTokenPayload = (user, session) => ({
   accessToken: signAccessToken(user, session._id),
   refreshToken: signRefreshToken(user, session._id),
 });
-
-const getGoogleProfile = async (accessToken) => {
-  const infoRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
-
-  if (!infoRes.ok) {
-    const err = new Error("Invalid Google token. Please try signing in again.");
-    err.statusCode = 401;
-    throw err;
-  }
-
-  const profile = await infoRes.json();
-  const googleId = String(profile.sub || "").trim();
-  const email = String(profile.email || "").trim().toLowerCase();
-  const name = String(profile.name || email.split("@")[0] || "Google User").trim();
-
-  if (!googleId || !email) {
-    const err = new Error("Google account did not return a valid profile.");
-    err.statusCode = 400;
-    throw err;
-  }
-
-  if (profile.email_verified === false || profile.email_verified === "false") {
-    const err = new Error("Please verify your Google email before signing in.");
-    err.statusCode = 403;
-    throw err;
-  }
-
-  // profileName: the name exactly as Google gave it ("" when none), unlike `name`, which falls back.
-  return { googleId, email, name, profileName: String(profile.name || "").trim() };
-};
 
 const STEP_LABELS = ["Identity", "Professional", "Availability", "Payout", "Submitted"];
 
@@ -392,80 +362,6 @@ const login = async (req, res) => {
     return res.json({ msg: "Login successful.", user: safeUser(user), ...tokens });
   } catch (err) {
     console.error("login error:", err);
-    return res.status(500).json({ msg: "Server error. Please try again." });
-  }
-};
-
-// ════════════════════════════════════════════
-//  4. DOCTOR REGISTER (legacy — kept for old clients)
-// ════════════════════════════════════════════
-const doctorRegister = async (req, res) => {
-  try {
-    const { name, email, password, phone, gender, specialty, degree, experience, licenseNumber, hospital, consultationFee, bio } = req.body;
-
-    if (!name || !email || !password) return res.status(400).json({ msg: "Name, email and password are required." });
-    if (!specialty)     return res.status(400).json({ msg: "Specialization is required." });
-    if (!degree)        return res.status(400).json({ msg: "Degree / qualification is required." });
-    if (!licenseNumber) return res.status(400).json({ msg: "Medical license number is required." });
-    const passwordCheck = await assertPasswordAllowed({ userType: "user", password });
-    if (!passwordCheck.valid) return passwordError(res, passwordCheck);
-
-    const clean = email.toLowerCase().trim();
-    const exists = await User.findOne({ email: clean });
-    if (exists) return res.status(400).json({ msg: "Email already registered." });
-
-    const hashed = await bcrypt.hash(password, 10);
-    const doctor = await User.create({
-      name, email: clean, password: hashed, role: "doctor",
-      phone: phone || "", gender: gender || "", specialty: specialty || "",
-      degree: degree || "", experience: experience || "",
-      licenseNumber: licenseNumber || "", hospital: hospital || "",
-      consultationFee: consultationFee ? Number(consultationFee) : 0,
-      bio: bio || "", isVerified: false,
-    });
-    await rememberPassword({ userId: doctor._id, userType: "user", passwordHash: hashed });
-
-    return res.status(201).json({ msg: "Doctor registration successful. Please login.", user: safeUser(doctor) });
-  } catch (err) {
-    console.error("doctorRegister error:", err);
-    return res.status(500).json({ msg: "Server error. Please try again." });
-  }
-};
-
-// ════════════════════════════════════════════
-//  5. DOCTOR LOGIN (legacy)
-// ════════════════════════════════════════════
-const doctorLogin = async (req, res) => {
-  try {
-    const { email, password } = req.body;
-    if (!email || !password) return res.status(400).json({ msg: "Email and password are required." });
-
-    if (!email || !password)
-      return res.status(400).json({ msg: "Email and password are required." });
-
-    const doctor = await User.findOne({ email });
-    if (!doctor) {
-      await recordFailedLogin(req, { email, portal: "legacy-doctor" });
-      return res.status(400).json({ msg: "Invalid email or password." });
-    }
-
-    if (doctor.role !== "doctor")
-      return res.status(403).json({ msg: "This account is not registered as a doctor." });
-
-    const match = await bcrypt.compare(password, doctor.password);
-    if (!match) {
-      await recordFailedLogin(req, { email, userId: doctor._id, userRole: doctor.role, portal: "legacy-doctor" });
-      return res.status(400).json({ msg: "Invalid email or password." });
-    }
-
-    await issueAuthCookies(res, doctor);
-
-    return res.json({
-      msg: "Login successful.",
-      user: safeUser(doctor),
-    });
-  } catch (err) {
-    console.error("doctorLogin error:", err);
     return res.status(500).json({ msg: "Server error. Please try again." });
   }
 };
@@ -993,7 +889,7 @@ const googleAuthUser = async (req, res) => {
     return res.status(201).json({ msg: "Registration successful.", user: safeUser(user), ...tokens });
   } catch (err) {
     console.error("googleAuthUser error:", err);
-    return res.status(err.statusCode || 500).json({ msg: err.message || "Google Sign-In failed. Please try again." });
+    return res.status(err.statusCode || 500).json({ msg: err.statusCode ? err.message : "Google Sign-In failed. Please try again." });
   }
 };
 
@@ -1037,7 +933,7 @@ const googleAuthDoctor = async (req, res) => {
     });
   } catch (err) {
     console.error("googleAuthDoctor error:", err);
-    return res.status(err.statusCode || 500).json({ msg: err.message || "Google Sign-In failed. Please try again." });
+    return res.status(err.statusCode || 500).json({ msg: err.statusCode ? err.message : "Google Sign-In failed. Please try again." });
   }
 };
 
@@ -1048,7 +944,7 @@ const sendForgotOTP = async (req, res) => {
   const startedAt = Date.now();
   try {
     const { email } = req.body;
-    if (!email) return res.status(400).json({ msg: "Email is required." });
+    if (!email || typeof email !== "string") return res.status(400).json({ msg: "Email is required." });
 
     const clean = email.toLowerCase().trim();
     const user  = await User.findOne({ email: clean });
@@ -1085,18 +981,16 @@ const sendForgotOTP = async (req, res) => {
 const verifyForgotOTP = async (req, res) => {
   try {
     const { email, otp } = req.body;
-    if (!email || !otp) return res.status(400).json({ msg: "Email and OTP are required." });
+    if (!email || !otp || typeof email !== "string") return res.status(400).json({ msg: "Email and OTP are required." });
 
     const clean = email.toLowerCase().trim();
     const check = await verifyOTPCode(clean, otp, "forgot", "user");
     if (!check.valid) return res.status(400).json({ msg: check.msg });
 
-    // Issue a short-lived reset token (15 min)
-    const resetToken = jwt.sign(
-      { email: clean, role: "user", purpose: "password-reset" },
-      process.env.JWT_SECRET,
-      { expiresIn: "15m" }
-    );
+    const user = await User.findOne({ email: clean });
+    if (!user) return res.status(400).json({ msg: "OTP not found. Please request a new one." });
+    // Short-lived (15 min) and good for one password change.
+    const resetToken = issueResetToken(user, "user");
     return res.json({ msg: "OTP verified.", resetToken });
   } catch (err) {
     console.error("verifyForgotOTP error:", err);
@@ -1110,20 +1004,11 @@ const verifyForgotOTP = async (req, res) => {
 const resetPasswordHandler = async (req, res) => {
   try {
     const { resetToken, newPassword } = req.body;
-    if (!resetToken || !newPassword)
-      return res.status(400).json({ msg: "Reset token and new password are required." });
+    if (!resetToken || !newPassword || typeof newPassword !== "string")
+      return res.status(400).json({ msg: RESET_MESSAGES.required });
 
-    let decoded;
-    try {
-      decoded = jwt.verify(resetToken, process.env.JWT_SECRET);
-    } catch {
-      return res.status(401).json({ msg: "Reset link expired. Please request a new one." });
-    }
-    if (decoded.purpose !== "password-reset" || decoded.role !== "user")
-      return res.status(400).json({ msg: "Invalid reset token." });
-
-    const user = await User.findOne({ email: decoded.email });
-    if (!user) return res.status(404).json({ msg: "Account not found." });
+    const { account: user, status, message } = await accountForReset(User, resetToken, "user");
+    if (!user) return res.status(status).json({ msg: message });
 
     const passwordCheck = await assertPasswordAllowed({
       userId: user._id,
@@ -1133,8 +1018,8 @@ const resetPasswordHandler = async (req, res) => {
     });
     if (!passwordCheck.valid) return passwordError(res, passwordCheck);
 
-    user.password = await bcrypt.hash(newPassword, 10);
-    await user.save();
+    if (!(await saveNewPassword(user, await bcrypt.hash(newPassword, 10))))
+      return res.status(401).json({ msg: RESET_MESSAGES.used });
     await rememberPassword({ userId: user._id, userType: "user", passwordHash: user.password });
     await revokeUserSessions(user._id, "password_reset");
     return res.json({ msg: "Password reset successfully." });
@@ -1656,7 +1541,7 @@ const partnerLogout = async (req, res) => {
 
 module.exports = {
   savePatientDetails,
-  register, login, doctorRegister, doctorLogin, adminLogin, paymentAdminLogin,
+  register, login, adminLogin, paymentAdminLogin,
   updateProfile, googleAuthUser, googleAuthDoctor,
   sendRegisterOTP, sendForgotOTP, verifyForgotOTP, resetPasswordHandler,
   changePassword, me, adminMe, refresh, logout, adminLogout,

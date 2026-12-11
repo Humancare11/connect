@@ -3,7 +3,7 @@ const express = require("express");
 const router  = express.Router();
 
 const {
-  register, login, doctorRegister, doctorLogin, adminLogin, paymentAdminLogin,
+  register, login, adminLogin, paymentAdminLogin,
   updateProfile, savePatientDetails, googleAuthUser, googleAuthDoctor,
   sendRegisterOTP, sendForgotOTP, verifyForgotOTP, resetPasswordHandler,
   changePassword, me, adminMe, refresh, logout, adminLogout,
@@ -21,6 +21,7 @@ const {
   loginLimiter,
   otpRequestLimiter,
   otpVerifyLimiter,
+  passwordResetLimiter,
   registerDraftLimiter,
 } = require("../middleware/rateLimiters");
 
@@ -37,7 +38,7 @@ router.get ("/me",                verifyUserToken, me);
 // ── Forgot password ───────────────────────────────────────────────────────────
 router.post("/send-forgot-otp",   otpRequestLimiter, sendForgotOTP);
 router.post("/verify-forgot-otp", otpVerifyLimiter, verifyForgotOTP);
-router.post("/reset-password",    resetPasswordHandler);
+router.post("/reset-password",    passwordResetLimiter, resetPasswordHandler);
 
 // ── Google OAuth ──────────────────────────────────────────────────────────────
 router.post("/google",            requireMinAppVersion, googleAuthUser);
@@ -59,9 +60,17 @@ router.post("/partner-login",  loginLimiter, partnerLogin);
 router.post("/partner-logout", verifyPartnerToken, partnerLogout);
 router.get ("/partner-me",     verifyPartnerToken, partnerMe);
 
-// ── Doctor auth (legacy via authController) ───────────────────────────────────
-router.post("/doctor-register", registrationLimiter, doctorRegister);
-router.post("/doctor-login",    loginLimiter, doctorLogin);
+// ── Retired doctor routes ─────────────────────────────────────────────────────
+// /doctor-register and /doctor-login are gone: doctors sign up and log in through /api/doctor/* (or Google, above).
+// They answer 410 and leave one log line (path and user agent only, never the body) to show whether any client still calls them.
+const RETIRED_DOCTOR_ROUTE_MESSAGE = "This sign-in method is no longer available. Please use the Humancare Connect doctor login.";
+const retiredDoctorRoute = (req, res) => {
+  const agent = String(req.get("user-agent") || "").replace(/[^\x20-\x7e]/g, "?").slice(0, 200);
+  console.warn(`[retired-doctor-route] ${req.method} ${req.baseUrl}${req.path} user-agent="${agent}"`);
+  return res.status(410).json({ message: RETIRED_DOCTOR_ROUTE_MESSAGE });
+};
+router.all("/doctor-register", retiredDoctorRoute);
+router.all("/doctor-login", retiredDoctorRoute);
 
 // ── Protected user routes ─────────────────────────────────────────────────────
 router.put("/update-profile",  authMiddleware, updateProfile);

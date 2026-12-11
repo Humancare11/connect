@@ -4,7 +4,8 @@ import api, { normalizeFileUrl } from "../../api";
 import { uploadFileDirectToS3 } from "../../utils/directUpload";
 
 import { Country, State } from "country-state-city";
-import { stateCode } from "../doctors/enrollment/fieldRules";
+import { PAYOUT_METHODS, PAYOUT_METHOD_LABELS, stateCode } from "../doctors/enrollment/fieldRules";
+import { editableSchedule } from "../doctors/scheduleForm";
 import AdminDoctorProfileView from "./AdminDoctorProfileView";
 import { getStateName } from "./doctorProfileViewHelpers";
 import { useConfirm } from "../../components/ui/ConfirmDialog";
@@ -1492,6 +1493,7 @@ function AdminEditForm({ enrollment, onSaved, onCancel, showToast }) {
       : e.internationalLicenses
         ? [e.internationalLicenses]
         : [],
+    payoutMethod: e.payoutMethod || "",
     bankName: e.bankName || "",
     // accountHolderName: e.accountHolderName || "",
     accountNumber: "", // never pre-filled: the page only knows the last four digits
@@ -1529,28 +1531,9 @@ function AdminEditForm({ enrollment, onSaved, onCancel, showToast }) {
 
   // ── Availability ──
   const [timezone, setTimezone] = useState(e.timezone || "");
-  const [avail, setAvail] = useState(() => {
-    const saved = e.availability;
-    const hasData =
-      saved && typeof saved === "object" && Object.keys(saved).length > 0;
-    return hasData
-      ? saved
-      : DAYS.reduce(
-        (a, day) => ({
-          ...a,
-          [day]: {
-            enabled: false,
-            blocks: [{ start: "09:00", end: "17:00" }],
-          },
-        }),
-        {},
-      );
-  });
-
-  // The week below is only a blank starting point when the doctor has no schedule. It is saved
-  // only if the doctor already had one or the admin changes it, never as a made-up all-off week.
-  const hadAvailability =
-    !!e.availability && typeof e.availability === "object" && Object.keys(e.availability).length > 0;
+  // Always a complete, well-formed week, whatever is stored. Days without a schedule start switched off;
+  // the week is saved only if the admin changes it, never as a made-up all-off week.
+  const [avail, setAvail] = useState(() => editableSchedule(e.availability));
   const [availTouched, setAvailTouched] = useState(false);
   const setAvailEdited = (updater) => {
     setAvailTouched(true);
@@ -1617,7 +1600,7 @@ function AdminEditForm({ enrollment, onSaved, onCancel, showToast }) {
             : [],
         ...urls,
         timezone,
-        ...(hadAvailability || availTouched ? { availability: avail } : {}),
+        ...(availTouched ? { availability: avail } : {}),
       };
       delete payload.customSpecialty;
       // A blank account number means "keep the stored one": it is never sent.
@@ -2502,6 +2485,12 @@ function AdminEditForm({ enrollment, onSaved, onCancel, showToast }) {
       {/* ── 9. Payout ── */}
       <Section icon="💳" title="Payout Information" accent>
         <div style={G2}>
+          <FG label="Payment Method">
+            <select style={INP} value={d.payoutMethod} onChange={f("payoutMethod")}>
+              <option value="">Not chosen</option>
+              {PAYOUT_METHODS.map((m) => <option key={m} value={m}>{PAYOUT_METHOD_LABELS[m]}</option>)}
+            </select>
+          </FG>
           <FG label="Bank Name">
             <input
               style={INP}
@@ -2523,7 +2512,7 @@ function AdminEditForm({ enrollment, onSaved, onCancel, showToast }) {
               style={INP}
               value={d.accountNumber}
               onChange={f("accountNumber")}
-              placeholder={e.hasAccountNumber ? `Leave blank to keep •••• ${e.accountNumberLast4 || ""}` : "Account number"}
+              placeholder={e.hasAccountNumber ? `Leave blank to keep ${String(e.accountNumberMasked || "").includes("@") ? e.accountNumberMasked : `•••• ${e.accountNumberLast4 || ""}`}` : "Account number"}
               autoComplete="off"
             />
           </FG>
@@ -2699,11 +2688,13 @@ export default function AdminDoctorProfile() {
     try {
       const res = await api.put(
         `/api/admin/doctors/${enrollment._id}/approve`,
-        {},
+        { reviewCode: enrollment.reviewCode },
       );
       applyUpdated(res.data?.enrollment);
       showToast("Doctor approved successfully.");
     } catch (err) {
+      // The doctor changed something since this page loaded: show the new details with the message.
+      if (err?.response?.status === 409) await refresh();
       showToast(err?.response?.data?.msg || "Approve failed.", false);
     } finally {
       setBusy(false);
