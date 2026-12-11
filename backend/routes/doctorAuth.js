@@ -512,7 +512,7 @@ router.post("/enrollment", verifyDoctorToken, async (req, res) => {
         const documentErrors = resolveDocumentFields(enrollmentData, { doctorId, stored: saved, waiting: isApproved ? waitingValues(enrollment) : {} });
         // Every doctor who is not yet approved needs both mandatory steps, whatever the request says.
         if (!isApproved) {
-            const merged = { ...(enrollment ? enrollment.toObject() : {}), ...enrollmentData };
+            const merged = { ...(enrollment ? enrollment.toObject() : {}), ...enrollmentData, ...(isV2 ? { onboardingVersion: 2 } : {}) };
             const missing = ["identity", "licence"].flatMap((name) =>
                 missingFields(name, merged).map((field) => ({ field, label: REQUIRED_FIELDS[name][field] })),
             );
@@ -725,7 +725,7 @@ const STEP_FIELD_ALLOWLIST = {
     2: [
         "specialization", "subSpecialization", "qualification", "experience",
         "medicalSchool", "registrationYear", "medicalCouncilName",
-        "medicalRegistrationNumber", "medicalLicense", "consultationMode",
+        "medicalRegistrationNumber", "npiNumber", "medicalLicense", "consultationMode",
         "consultantFees", "feeCurrency", "clinicName", "clinicAddress",
         "aboutDoctor", "licensedStates", "internationalLicenses", "idProof",
         "degreeFile", "medicalLicenseFile", "malpracticeInsuranceFile",

@@ -45,6 +45,7 @@ const ALLOWED_TYPES = {
 // Optional "purpose" of a doctor enrollment upload narrows the type and size.
 const PURPOSE_RULES = {
   profilePhoto: { extensions: [".jpg", ".jpeg", ".png", ".webp"], maxSize: 5 * 1024 * 1024, message: "File not allowed: the photo must be a JPG, PNG or WebP image of 5 MB or smaller." },
+  idDocument: { extensions: [".pdf", ".jpg", ".jpeg", ".png"], maxSize: MAX_FILE_SIZE, message: "File not allowed: the ID must be a PDF, JPG or PNG file of 10 MB or smaller." },
   document: { extensions: [".pdf"], maxSize: MAX_FILE_SIZE, message: "File not allowed: documents must be PDF files of 10 MB or smaller." },
 };
 

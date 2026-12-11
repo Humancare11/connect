@@ -14,6 +14,7 @@ import { PAYOUT_METHODS, PAYOUT_METHOD_LABELS, stateCode, stateName } from "./en
 import "./DoctorProfile.css";
 import ChangeEmailPanel from "../../components/ChangeEmailPanel";
 import SignaturePanel from "../../components/SignaturePanel";
+import TimezoneSelect from "../../components/TimezoneSelect";
 import useDoctorSignature from "../../hooks/useDoctorSignature";
 import PhoneInputField, {
   COUNTRIES as PHONE_COUNTRIES,
@@ -131,81 +132,6 @@ const DOCUMENT_FIELDS = new Set([
   "medicalLicenseFile",
   "malpracticeInsuranceFile",
 ]);
-const TIMEZONES = [
-  "America/New_York (EST/EDT)",
-  "America/Chicago (CST/CDT)",
-  "America/Denver (MST/MDT)",
-  "America/Los_Angeles (PST/PDT)",
-  "America/Anchorage (AKST)",
-  "Pacific/Honolulu (HST)",
-  "America/Toronto (EST/EDT)",
-  "America/Vancouver (PST/PDT)",
-  "America/Sao_Paulo (BRT)",
-  "America/Argentina/Buenos_Aires (ART)",
-  "America/Mexico_City (CST/CDT)",
-  "America/Bogota (COT)",
-  "America/Lima (PET)",
-  "Europe/London (GMT/BST)",
-  "Europe/Paris (CET/CEST)",
-  "Europe/Berlin (CET/CEST)",
-  "Europe/Madrid (CET/CEST)",
-  "Europe/Rome (CET/CEST)",
-  "Europe/Amsterdam (CET/CEST)",
-  "Europe/Stockholm (CET/CEST)",
-  "Europe/Moscow (MSK)",
-  "Europe/Istanbul (TRT)",
-  "Europe/Athens (EET/EEST)",
-  "Europe/Bucharest (EET/EEST)",
-  "Europe/Warsaw (CET/CEST)",
-  "Africa/Cairo (EET)",
-  "Africa/Lagos (WAT)",
-  "Africa/Nairobi (EAT)",
-  "Africa/Johannesburg (SAST)",
-  "Africa/Casablanca (WET)",
-  "Africa/Accra (GMT)",
-  "Africa/Abidjan (GMT)",
-  "Africa/Addis_Ababa (EAT)",
-  "Africa/Dar_es_Salaam (EAT)",
-  "Asia/Dubai (GST)",
-  "Asia/Riyadh (AST)",
-  "Asia/Baghdad (AST)",
-  "Asia/Tehran (IRST)",
-  "Asia/Kuwait (AST)",
-  "Asia/Muscat (GST)",
-  "Asia/Bahrain (AST)",
-  "Asia/Kolkata (IST)",
-  "Asia/Kathmandu (NPT)",
-  "Asia/Dhaka (BST)",
-  "Asia/Karachi (PKT)",
-  "Asia/Colombo (IST)",
-  "Asia/Kabul (AFT)",
-  "Asia/Bangkok (ICT)",
-  "Asia/Jakarta (WIB)",
-  "Asia/Yangon (MMT)",
-  "Asia/Singapore (SGT)",
-  "Asia/Kuala_Lumpur (MYT)",
-  "Asia/Manila (PHT)",
-  "Asia/Phnom_Penh (ICT)",
-  "Asia/Ho_Chi_Minh (ICT)",
-  "Asia/Vientiane (ICT)",
-  "Asia/Hong_Kong (HKT)",
-  "Asia/Shanghai (CST)",
-  "Asia/Taipei (CST)",
-  "Asia/Seoul (KST)",
-  "Asia/Tokyo (JST)",
-  "Asia/Tashkent (UZT)",
-  "Asia/Almaty (ALMT)",
-  "Asia/Yekaterinburg (YEKT)",
-  "Australia/Sydney (AEST/AEDT)",
-  "Australia/Melbourne (AEST/AEDT)",
-  "Australia/Brisbane (AEST)",
-  "Australia/Adelaide (ACST/ACDT)",
-  "Australia/Perth (AWST)",
-  "Pacific/Auckland (NZST/NZDT)",
-  "Pacific/Fiji (FJT)",
-  "Pacific/Guam (ChST)",
-  "Other",
-];
 const DEFAULT_DAY_BLOCK = {
   enabled: false,
   blocks: [{ start: "09:00", end: "17:00" }],
@@ -2254,22 +2180,7 @@ export default function DoctorProfile() {
             <EditSection icon="�️" title="Availability Schedule">
               <div className="drprofile__field" style={{ marginBottom: 18 }}>
                 <label>Timezone</label>
-                <select
-                  value={form.timezone || ""}
-                  onChange={(e) => update("timezone", e.target.value)}
-                >
-                  <option value="">Select timezone...</option>
-                  {form.timezone && !TIMEZONES.includes(form.timezone) && (
-                    <option value={form.timezone}>
-                      🌐 {form.timezone} (current)
-                    </option>
-                  )}
-                  {TIMEZONES.map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
-                </select>
+                <TimezoneSelect value={form.timezone || ""} onChange={(v) => update("timezone", v)} />
               </div>
               {DAYS.map((day) => {
                 const d = form.availability?.[day] ?? DEFAULT_DAY_BLOCK;

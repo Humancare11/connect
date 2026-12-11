@@ -362,6 +362,74 @@ describe("doctor onboarding v2 (real routes, in-memory MongoDB)", () => {
     assert.equal((await stored(d)).medicalLicenseFile, key);
   });
 
+  const US_LICENCE = { ...LICENCE, registrationCountry: "US", medicalRegistrationNumber: "A-1", medicalLicense: "A-1" };
+  const NPI = "1234567893";
+
+  test("NPI is needed to submit a US record, not a non-US one", async () => {
+    const d = await newDoctor();
+    const bad = await submit(d, { ...IDENTITY, ...US_LICENCE });
+    assert.equal(bad.status, 400);
+    assert.deepEqual(bad.body.missing, ["npiNumber"]);
+    const ok = await submit(d, { ...IDENTITY, ...US_LICENCE, npiNumber: NPI });
+    assert.equal(ok.status, 201);
+    assert.equal((await stored(d)).npiNumber, NPI);
+    const other = await newDoctor();
+    assert.equal((await submit(other, { ...IDENTITY, ...LICENCE })).status, 201);
+  });
+
+  test("the new licence and professional fields save, validate and never block", async () => {
+    const d = await newDoctor();
+    const res = await save(d, "licence", {
+      ...US_LICENCE, npiNumber: NPI, licensedStates: ["TX", "CA"], internationalLicenses: ["IN"],
+      idProof: "doctors/jane/id.jpg", malpracticeInsuranceFile: "doctors/jane/mal.pdf",
+    });
+    assert.equal(res.status, 200);
+    const doc = await stored(d);
+    assert.deepEqual(doc.licensedStates, ["TX", "CA"]);
+    assert.deepEqual(doc.internationalLicenses, ["IN"]);
+    assert.equal(doc.idProof, "doctors/jane/id.jpg");
+    assert.equal(doc.malpracticeInsuranceFile, "doctors/jane/mal.pdf");
+    assert.equal((await save(d, "professional", { specialization: "Cardiology", subSpecialization: "Interventional" })).status, 200);
+    assert.equal((await stored(d)).subSpecialization, "Interventional");
+    for (const data of [{ npiNumber: "1234567890" }, { licensedStates: ["ZZ"] }, { internationalLicenses: ["XX"] }]) {
+      assert.equal((await save(d, "licence", data)).status, 400, JSON.stringify(data));
+    }
+    assert.equal((await save(d, "professional", { subSpecialization: "<b>x" })).status, 400);
+    // The optional fields left empty do not stop a submit.
+    const e = await newDoctor();
+    assert.equal((await submit(e, { ...IDENTITY, ...LICENCE })).status, 201);
+  });
+
+  test("Government ID takes PDF, JPG or PNG; malpractice insurance takes PDF only", async () => {
+    const d = await newDoctor();
+    for (const key of ["doctors/jane/id.pdf", "doctors/jane/id.jpeg", "doctors/jane/id.png"]) {
+      assert.equal((await save(d, "licence", { idProof: key })).status, 200, key);
+    }
+    assert.equal((await save(d, "licence", { idProof: "doctors/jane/id.gif" })).status, 400);
+    assert.equal((await save(d, "licence", { malpracticeInsuranceFile: "doctors/jane/m.png" })).status, 400);
+    assert.equal((await save(d, "licence", { malpracticeInsuranceFile: "doctors/jane/m.pdf" })).status, 200);
+  });
+
+  test("bare and labelled timezones both save and stay as stored", async () => {
+    const d = await newDoctor();
+    assert.equal((await save(d, "availability", { timezone: "Asia/Kolkata" })).status, 200);
+    assert.equal((await stored(d)).timezone, "Asia/Kolkata");
+    assert.equal((await save(d, "availability", { timezone: "Asia/Kolkata (IST)" })).status, 200);
+    assert.equal((await save(d, "availability", { timezone: "Mars/Base" })).status, 400);
+  });
+
+  test("an approved doctor's NPI change is staged with its label", async () => {
+    const d = await newDoctor();
+    await Enrollment.updateOne({ doctorId: d.doctorId }, { approvalStatus: "approved", formCompleted: true, onboardingVersion: 2, registrationCountry: "US" });
+    const res = await post(d, { npiNumber: NPI });
+    assert.equal(res.status, 201);
+    const doc = await stored(d);
+    assert.equal(doc.npiNumber, "");
+    const change = doc.pendingProfileChanges.find((c) => c.field === "npiNumber");
+    assert.ok(change);
+    assert.equal(change.label, "NPI Number (US)");
+  });
+
   test("access-url refuses keys outside the doctor upload folders", async () => {
     const d = await newDoctor();
     for (const key of ["patients/a/report.pdf", "invoices/x.pdf", "manual-invoices/x.pdf", "employee-tasks/a.pdf", "doctors/../patients/a.pdf"]) {

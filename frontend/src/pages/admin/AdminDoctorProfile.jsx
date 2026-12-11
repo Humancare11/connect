@@ -10,6 +10,7 @@ import AdminDoctorProfileView from "./AdminDoctorProfileView";
 import { getStateName } from "./doctorProfileViewHelpers";
 import { useConfirm } from "../../components/ui/ConfirmDialog";
 import { useAdmin } from "../../context/AdminContext";
+import TimezoneSelect from "../../components/TimezoneSelect";
 import PhoneInputField, {
   COUNTRIES as PHONE_COUNTRIES,
 } from "../../components/PhoneInputField";
@@ -196,80 +197,6 @@ const STATE_LICENSING_COUNTRIES = {
     ],
   },
 };
-const TIMEZONES = [
-  "America/New_York (EST/EDT)",
-  "America/Chicago (CST/CDT)",
-  "America/Denver (MST/MDT)",
-  "America/Los_Angeles (PST/PDT)",
-  "America/Anchorage (AKST)",
-  "Pacific/Honolulu (HST)",
-  "America/Toronto (EST/EDT)",
-  "America/Vancouver (PST/PDT)",
-  "America/Sao_Paulo (BRT)",
-  "America/Argentina/Buenos_Aires (ART)",
-  "America/Mexico_City (CST/CDT)",
-  "America/Bogota (COT)",
-  "America/Lima (PET)",
-  "Europe/London (GMT/BST)",
-  "Europe/Paris (CET/CEST)",
-  "Europe/Berlin (CET/CEST)",
-  "Europe/Madrid (CET/CEST)",
-  "Europe/Rome (CET/CEST)",
-  "Europe/Amsterdam (CET/CEST)",
-  "Europe/Stockholm (CET/CEST)",
-  "Europe/Moscow (MSK)",
-  "Europe/Istanbul (TRT)",
-  "Europe/Athens (EET/EEST)",
-  "Europe/Bucharest (EET/EEST)",
-  "Europe/Warsaw (CET/CEST)",
-  "Africa/Cairo (EET)",
-  "Africa/Lagos (WAT)",
-  "Africa/Nairobi (EAT)",
-  "Africa/Johannesburg (SAST)",
-  "Africa/Casablanca (WET)",
-  "Africa/Accra (GMT)",
-  "Africa/Abidjan (GMT)",
-  "Africa/Addis_Ababa (EAT)",
-  "Africa/Dar_es_Salaam (EAT)",
-  "Asia/Dubai (GST)",
-  "Asia/Riyadh (AST)",
-  "Asia/Baghdad (AST)",
-  "Asia/Tehran (IRST)",
-  "Asia/Kuwait (AST)",
-  "Asia/Muscat (GST)",
-  "Asia/Bahrain (AST)",
-  "Asia/Kolkata (IST)",
-  "Asia/Kathmandu (NPT)",
-  "Asia/Dhaka (BST)",
-  "Asia/Karachi (PKT)",
-  "Asia/Colombo (IST)",
-  "Asia/Kabul (AFT)",
-  "Asia/Bangkok (ICT)",
-  "Asia/Jakarta (WIB)",
-  "Asia/Yangon (MMT)",
-  "Asia/Singapore (SGT)",
-  "Asia/Kuala_Lumpur (MYT)",
-  "Asia/Manila (PHT)",
-  "Asia/Phnom_Penh (ICT)",
-  "Asia/Ho_Chi_Minh (ICT)",
-  "Asia/Vientiane (ICT)",
-  "Asia/Hong_Kong (HKT)",
-  "Asia/Shanghai (CST)",
-  "Asia/Taipei (CST)",
-  "Asia/Seoul (KST)",
-  "Asia/Tokyo (JST)",
-  "Asia/Tashkent (UZT)",
-  "Asia/Almaty (ALMT)",
-  "Asia/Yekaterinburg (YEKT)",
-  "Australia/Sydney (AEST/AEDT)",
-  "Australia/Melbourne (AEST/AEDT)",
-  "Australia/Brisbane (AEST)",
-  "Australia/Adelaide (ACST/ACDT)",
-  "Australia/Perth (AWST)",
-  "Pacific/Auckland (NZST/NZDT)",
-  "Pacific/Fiji (FJT)",
-  "Pacific/Guam (ChST)",
-];
 
 const STEP_LABELS = [
   "Identity",
@@ -1473,6 +1400,7 @@ function AdminEditForm({ enrollment, onSaved, onCancel, showToast }) {
     registrationYear: e.registrationYear || "",
     medicalCouncilName: e.medicalCouncilName || "",
     medicalRegistrationNumber: e.medicalRegistrationNumber || "",
+    npiNumber: e.npiNumber || "",
     medicalLicense: e.medicalLicense || "",
     idProofType: e.idProofType || "",
     consultationMode: e.consultationMode || "",
@@ -2045,6 +1973,16 @@ function AdminEditForm({ enrollment, onSaved, onCancel, showToast }) {
               placeholder="Registration or NPI"
             />
           </FG>
+          <FG label="NPI Number (US, 10 digits)">
+            <input
+              style={INP}
+              value={d.npiNumber}
+              onChange={f("npiNumber")}
+              inputMode="numeric"
+              maxLength={10}
+              placeholder="10 digits"
+            />
+          </FG>
           <FG label="Medical License Number">
             <input
               style={INP}
@@ -2283,21 +2221,7 @@ function AdminEditForm({ enrollment, onSaved, onCancel, showToast }) {
         {/* Timezone */}
         <div style={{ marginBottom: 20 }}>
           <label style={LBL}>Timezone</label>
-          <select
-            style={SEL}
-            value={timezone}
-            onChange={(e) => setTimezone(e.target.value)}
-          >
-            <option value="">Select timezone…</option>
-            {timezone && !TIMEZONES.includes(timezone) && (
-              <option value={timezone}>{timezone} (current)</option>
-            )}
-            {TIMEZONES.map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </select>
+          <TimezoneSelect value={timezone} onChange={setTimezone} />
           {timezone && (
             <div style={{ fontSize: 11, color: "#64748b", marginTop: 4 }}>
               Current: {timezone}

@@ -78,6 +78,7 @@ const COLUMNS = {
     { header: "Consultation Fee", width: 12, get: (d) => d.enrollment?.consultantFees ?? "" },
     { header: "Fee Currency", width: 10, get: (d) => (d.enrollment?.consultantFees != null ? d.enrollment?.feeCurrency || "" : "") },
     { header: "Languages", width: 24, get: (d) => list(d.enrollment?.languagesKnown) },
+    { header: "NPI Number", width: 14, get: (d) => d.enrollment?.npiNumber || "" },
     { header: "Licensed States", width: 24, get: (d) => list(d.enrollment?.licensedStates) },
     { header: "International Licenses", width: 24, get: (d) => list(d.enrollment?.internationalLicenses) },
     { header: "Clinic Name", width: 24, get: (d) => d.enrollment?.clinicName || "" },
@@ -100,7 +101,7 @@ const DOCTOR_PROJECTION = { doctorId: 1, name: 1, email: 1, accountDisabled: 1, 
 const ENROLLMENT_FIELDS = [
   "firstName", "surname", "email", "countryCode", "phoneNumber", "gender", "dob", "country", "state", "city", "zip",
   "address", "qualification", "specialization", "subSpecialization", "experience", "consultantFees", "feeCurrency",
-  "languagesKnown", "licensedStates", "internationalLicenses", "clinicName", "clinicAddress", "medicalSchool",
+  "languagesKnown", "npiNumber", "licensedStates", "internationalLicenses", "clinicName", "clinicAddress", "medicalSchool",
   "medicalRegistrationNumber", "medicalCouncilName", "registrationYear", "timezone", "approvalStatus", "isOnline",
 ];
 

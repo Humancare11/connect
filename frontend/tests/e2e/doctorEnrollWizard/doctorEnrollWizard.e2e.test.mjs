@@ -569,4 +569,93 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
     assert.ok((await trigger.innerText()).includes("Other"));
     await shot("languages-768");
   });
+
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+  const noSideScroll = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+
+  for (const [width, height] of [[1440, 900], [390, 844]]) {
+    test(`15. licence, specialty and timezone fields at ${width}px: NPI for US only, lists, uploads, timezone, autosave`, async () => {
+      await open({ ...IDENTITY, onboardingVersion: 2, stepsDone: { identity: true } }, { width, height });
+      await goTo("Medical Licence Verification");
+      // Not a US registration: no NPI and no US states, but the other countries list is there.
+      assert.equal(await page.locator(".de-label", { hasText: "NPI number" }).count(), 0);
+      assert.equal(await page.locator(".de-label", { hasText: "US states" }).count(), 0);
+      assert.equal(await field("Other countries").count(), 1);
+      await input("Country of registration").selectOption("US");
+      await field("NPI number").waitFor();
+      assert.ok(await field("US states").count());
+
+      // NPI: digits only, ten of them, Luhn check; a bad one is not saved.
+      const npi = input("NPI number");
+      await npi.pressSequentially("12ab34567890");
+      assert.equal(await npi.inputValue(), "1234567890");
+      await npi.blur();
+      await until(async () => /NPI/i.test(await field("NPI number").innerText()) && (await field("NPI number").locator(".de-error").count()) === 1, "the NPI error");
+      assert.ok(!(await stored()).npiNumber, "a wrong NPI is not stored");
+      await npi.fill("1234567893");
+      await npi.blur();
+      await until(async () => (await stored()).npiNumber === "1234567893", "the NPI autosaved");
+
+      // States and countries are saved as codes.
+      await field("US states").locator(".de-multi-trigger").click();
+      await field("US states").locator(".de-multi-option", { hasText: /^\s*Texas\s*$/ }).click();
+      await field("US states").locator(".de-multi-option", { hasText: /^\s*California\s*$/ }).click();
+      await page.locator(".de-formcard h1").click();
+      await until(async () => JSON.stringify((await stored()).licensedStates) === JSON.stringify(["TX", "CA"]), "states autosaved as codes");
+      await field("Other countries").locator(".de-multi-trigger").click();
+      await field("Other countries").locator(".de-multi-option", { hasText: /^\s*India\s*$/ }).click();
+      await page.locator(".de-formcard h1").click();
+      await until(async () => JSON.stringify((await stored()).internationalLicenses) === JSON.stringify(["IN"]), "countries autosaved as codes");
+
+      // Government ID takes a PNG; malpractice insurance takes a PDF only.
+      const id = field("Government ID");
+      await id.locator('input[type="file"]').setInputFiles({ name: "passport.png", mimeType: "image/png", buffer: PNG });
+      await until(async () => /passport\.png\s*Remove/.test(await id.locator('[data-testid="file-box"]').innerText()), "the ID upload");
+      await until(async () => /passport\.png$/.test((await stored()).idProof || ""), "the ID autosaved");
+      const mal = field("Malpractice insurance");
+      await mal.locator('input[type="file"]').setInputFiles({ name: "cover.png", mimeType: "image/png", buffer: PNG });
+      assert.ok((await mal.innerText()).includes("Only PDF files are allowed."));
+      await mal.locator('input[type="file"]').setInputFiles({ name: "cover.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4") });
+      await until(async () => /cover\.pdf$/.test((await stored()).malpracticeInsuranceFile || ""), "the insurance autosaved");
+      assert.ok(await noSideScroll(), "no sideways scroll on the licence step");
+      await shot(`licence-${width}`);
+
+      // Switching away from the US keeps nothing US-only in what is sent next.
+      await goTo("Professional Profile");
+      await input("Primary specialty").selectOption("Cardiology");
+      const sub = input("Sub-specialization");
+      await sub.fill("Interventional cardiology 123");
+      assert.equal(await sub.inputValue(), "Interventional cardiology ");
+      await sub.fill("Interventional cardiology");
+      await sub.blur();
+      await until(async () => (await stored()).subSpecialization === "Interventional cardiology", "sub-specialization autosaved");
+      assert.ok(await noSideScroll(), "no sideways scroll on the professional step");
+
+      // Timezone: a searchable list, the offset shown, the bare name saved, the browser zone by default.
+      await goTo("Availability");
+      const tz = page.locator('.tzs-input');
+      await tz.click();
+      await tz.fill("kolkata");
+      const option = page.locator('.tzs-list [role="option"]').first();
+      assert.match(await option.innerText(), /^\(UTC\+05:30\) Asia\/(Kolkata|Calcutta)$/);
+      assert.ok(await page.evaluate(() => {
+        const r = document.querySelector(".tzs-list").getBoundingClientRect();
+        return r.left >= 0 && r.right <= window.innerWidth;
+      }), "the list fits the width");
+      await shot(`timezone-${width}`);
+      await option.locator("button").click();
+      await until(async () => (await stored()).timezone === "Asia/Kolkata", "the bare zone name autosaved");
+      assert.match(await tz.inputValue(), /Asia\/Kolkata/);
+      assert.ok(await noSideScroll(), "no sideways scroll on the availability step");
+    });
+  }
+
+  test("16. a legacy timezone label stays selected and is kept as stored", async () => {
+    await open({ ...READY, timezone: "Asia/Kolkata (IST)" });
+    await goTo("Availability");
+    assert.match(await page.locator(".tzs-input").inputValue(), /Asia\/Kolkata/);
+    await page.locator(".de-formcard h1").click();
+    await sleep(1500);
+    assert.equal((await stored()).timezone, "Asia/Kolkata (IST)");
+  });
 });
