@@ -16,7 +16,6 @@ const PartnerCase = require("../../models/PartnerCase");
 const { CategoryPricing } = require("../../models/CategoryPricing");
 const { buildUtcDateTime } = require("../../utils/bookingTime");
 const { generatePartnerCaseNumber } = require("../../utils/idSequence");
-const { checkBookingReports } = require("../../utils/bookingReports");
 const { snapshotForBooking } = require("../../utils/patientProfile");
 const { bookingSourceFor } = require("../../utils/bookingSource");
 const { WhiteLabelError } = require("./errors");
@@ -25,13 +24,12 @@ const { knownState } = require("./indianStates");
 // An expected failure the page shows as is: (HTTP status, stable code, plain message).
 const bad = (status, code, msg) => new WhiteLabelError(code, msg, status);
 
-// The wording the two consent boxes show (frontend WhiteLabelBook.jsx). Change this when that wording changes.
-const CONSENT_VERSION = "wl-booking-consent-2026-12";
+// The wording of the consent box (frontend WlFlow.jsx). Change this when that wording changes.
+const CONSENT_VERSION = "wl-booking-consent-2026-12b";
 const REASON_MAX = 120;
 const PROBLEM_MAX = 1000;
 const PROBLEM_MIN = 3;
-const OTHER_NAME_MAX = 100;
-const OTHER_RELATION_MAX = 50;
+const PLACE_MAX = 100;
 const MAX_DAYS_AHEAD = 60;
 // The statuses that hold a slot: everything still open.
 const OPEN_STATUSES = ["upcoming", "requested", "pending", "assigned", "confirmed"];
@@ -154,9 +152,10 @@ function splitName(name) {
 
 // Checks the request body. Returns the clean fields or throws WhiteLabelError(400) with a message for the patient.
 function readBookingInput(body = {}, config) {
-  // The chosen care tile is the specialty; it must be one of this partner's. The reason defaults to it.
+  // The specialty is a care tile of the partner or any specialty, category or condition found by the search (the search
+  // covers everything on the main site), so it is cleaned text, not a fixed list. The admin can change it when assigning.
   const specialty = cleanText(body.specialty, 120);
-  if (specialty && !config.specialties.includes(specialty)) throw bad(400, "invalid_specialty", "Choose one of the care types shown.");
+  if (specialty.length > 120) throw bad(400, "invalid_specialty", "Choose one of the care types shown.");
   const reason = cleanText(body.reason, REASON_MAX) || specialty;
   if (!reason) throw bad(400, "invalid_reason", "Tell us what the consultation is for.");
   if (reason.length > REASON_MAX) throw bad(400, "invalid_reason", `Keep "Consultation for" to ${REASON_MAX} characters.`);
@@ -170,25 +169,22 @@ function readBookingInput(body = {}, config) {
   const date = asap ? "" : String(body.date || "");
   const time = asap ? "" : String(body.time || "");
   if (!asap && !slotTimes(config).includes(time)) throw bad(400, "invalid_time", "Choose one of the time slots.");
+  // Where the patient is during the visit: country, state or region, city. All three are required, nothing is assumed.
+  const locationCountry = cleanText(body.locationCountry, PLACE_MAX);
+  if (!locationCountry || locationCountry.length > PLACE_MAX) throw bad(400, "invalid_country", "Choose the country you are in.");
   let locationState = "";
-  if (body.locationState != null && String(body.locationState).trim() !== "") {
+  if (locationCountry === "India") {
     locationState = knownState(body.locationState);
     if (!locationState) throw bad(400, "invalid_state", "Choose the state you are in from the list.");
+  } else {
+    locationState = cleanText(body.locationState, PLACE_MAX);
+    if (!locationState || locationState.length > PLACE_MAX) throw bad(400, "invalid_state", "Enter the state or region you are in.");
   }
-  let bookedFor = null;
-  if (body.forSomeone != null && body.forSomeone !== false) {
-    const other = typeof body.forSomeone === "object" ? body.forSomeone : {};
-    const name = cleanText(other.name, OTHER_NAME_MAX);
-    const relation = cleanText(other.relation, OTHER_RELATION_MAX);
-    const age = Number(other.age);
-    if (!name || name.length > OTHER_NAME_MAX) throw bad(400, "invalid_patient", "Enter the name of the person the visit is for.");
-    if (!Number.isInteger(age) || age < 0 || age > 120) throw bad(400, "invalid_patient", "Enter the age of the person the visit is for (0 to 120).");
-    if (!relation || relation.length > OTHER_RELATION_MAX) throw bad(400, "invalid_patient", "Tell us how they are related to you.");
-    bookedFor = { name, age, relation };
-  }
+  const locationCity = cleanText(body.locationCity, PLACE_MAX);
+  if (!locationCity || locationCity.length > PLACE_MAX) throw bad(400, "invalid_city", "Enter the city you are in.");
   const consent = body.consent || {};
-  if (consent.telehealth !== true || consent.adult !== true) {
-    throw bad(400, "consent_required", "Please tick both consent boxes.");
+  if (consent.telehealth !== true) {
+    throw bad(400, "consent_required", "Please tick the consent box.");
   }
   const consultationType = body.consultationType == null || body.consultationType === "" ? "video" : String(body.consultationType);
   if (!offeredTypes(config).includes(consultationType)) throw bad(400, "invalid_consultation_type", "That consultation type is not available.");
@@ -203,7 +199,7 @@ function readBookingInput(body = {}, config) {
     clinicId = String(body.clinicId || "");
     if (!mongoose.isValidObjectId(clinicId)) throw bad(400, "invalid_clinic", "Choose a clinic.");
   }
-  return { reason, specialty, problem, timezone, asap, date, time, locationState, bookedFor, medicalReports: body.medicalReports, consultationType, address, clinicId };
+  return { reason, specialty, problem, timezone, asap, date, time, locationCountry, locationState, locationCity, consultationType, address, clinicId };
 }
 
 // The types this partner offers, video first.
@@ -250,9 +246,8 @@ async function pickAsapSlot({ partner, config, timezone, now }) {
 function bookingNote(input) {
   const parts = ["Booking request from the white label page."];
   if (input.specialty) parts.push(`Care type: ${input.specialty}.`);
-  if (input.locationState) parts.push(`Patient is in ${input.locationState}.`);
+  parts.push(`Patient is in ${input.locationCity}, ${input.locationState}, ${input.locationCountry}.`);
   if (input.asap) parts.push("Asked for the earliest time (as soon as possible).");
-  if (input.bookedFor) parts.push(`Visit is for someone else on the policy: ${input.bookedFor.relation}, age ${input.bookedFor.age}.`);
   return parts.join(" ");
 }
 
@@ -265,7 +260,6 @@ async function createBooking({ req, partner, config, user, body, now = Date.now(
   if (!at || at.getTime() <= now) throw bad(409, "slot_unavailable", "That time has passed. Choose another slot.");
 
   const visit = await visitFor(input);
-  const checkedReports = await checkBookingReports(input.medicalReports, { userId: user._id });
   const caseNumber = await generatePartnerCaseNumber();
   const appointmentId = new mongoose.Types.ObjectId();
   const caseId = new mongoose.Types.ObjectId();
@@ -300,22 +294,18 @@ async function createBooking({ req, partner, config, user, body, now = Date.now(
             consultationType: input.consultationType,
             ...(visit ? { visit } : {}),
             consultationPrice: 0,
+            patientCountry: input.locationCountry,
             patientState: input.locationState,
+            patientCity: input.locationCity,
             asap: input.asap,
-            ...(input.bookedFor ? { bookedFor: input.bookedFor } : {}),
             patientDetails: {
-              ...(input.bookedFor ? splitName(input.bookedFor.name) : names),
+              ...names,
               email: user.contactEmail || "",
               phone: user.mobile || "",
-              dob: input.bookedFor ? "" : user.dob || "",
-              gender: input.bookedFor ? "" : user.gender || "",
+              dob: user.dob || "",
+              gender: user.gender || "",
             },
             ...snapshotForBooking(user, { kind: "white-label booking", patientId: user._id, at: bookedAt }),
-            // The member's age and sex are not the patient's when the visit is for someone else.
-            ...(input.bookedFor ? { patientAgeAtBooking: input.bookedFor.age, patientSexAtBooking: "" } : {}),
-            medicalReports: checkedReports.kept,
-            reportsUnverified: checkedReports.unverified,
-            reportsUnverifiedAt: checkedReports.unverified.length ? bookedAt : null,
             status: "pending",
             paymentStatus: "unpaid",
             paymentGateway: "",
@@ -323,7 +313,7 @@ async function createBooking({ req, partner, config, user, body, now = Date.now(
             paymentCurrency: ["usd", "eur", "gbp", "inr"].includes(config.priceDisplay?.currency) ? config.priceDisplay.currency : "inr",
             source: bookingSourceFor(req),
             billing: { type: "partner", partner: partner._id, partnerCase: caseId },
-            consent: { telehealth: true, adult: true, version: CONSENT_VERSION, acceptedAt: bookedAt },
+            consent: { telehealth: true, version: CONSENT_VERSION, acceptedAt: bookedAt },
           },
         ],
         { session }
@@ -342,21 +332,22 @@ async function createBooking({ req, partner, config, user, body, now = Date.now(
             serviceType: CASE_SERVICE[input.consultationType],
             preferredDate: input.date,
             preferredTime: input.time,
+            asap: input.asap,
             patient: {
-              name: input.bookedFor ? input.bookedFor.name : user.name || "Patient",
-              dob: input.bookedFor ? "" : user.dob || "",
-              gender: input.bookedFor ? "" : user.gender || "",
+              name: user.name || "Patient",
+              dob: user.dob || "",
+              gender: user.gender || "",
               phone: user.mobile || "",
               policyId: policyNumber,
               complaint: input.reason,
             },
             location: {
-              country: user.country || "",
+              country: input.locationCountry,
               state: input.locationState,
+              city: input.locationCity,
               clinicName: visit?.clinicName || "",
               address: visit ? visit.address || visit.clinicAddress || "" : user.city || "",
             },
-            attachments: checkedReports.kept.map((r) => ({ name: r.name || "", key: r.key || "", url: "", type: r.type || "", size: r.size ? String(r.size) : "" })),
             status: "submitted",
             linkedAppointment: appointmentId,
             statusHistory: [{ status: "submitted", at: bookedAt, byId: user._id, byName: user.name || "", byRole: "white-label" }],
@@ -370,7 +361,7 @@ async function createBooking({ req, partner, config, user, body, now = Date.now(
     await session.endSession();
   }
 
-  return { appointment, partnerCase, checkedReports };
+  return { appointment, partnerCase };
 }
 
 module.exports = {

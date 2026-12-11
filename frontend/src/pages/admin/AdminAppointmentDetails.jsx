@@ -250,7 +250,10 @@ export default function AdminAppointmentDetails() {
     appointment.doctorId?._id ||
     appointment.doctorId ||
     "-";
-  const userLocation = [
+  // A white label booking stores where the patient said they are (city, state, country as typed or chosen).
+  const userLocation = appointment.patientCountry
+    ? [appointment.patientCity, appointment.patientState, appointment.patientCountry].filter(Boolean).join(", ")
+    : [
     appointment.patientDetails?.city || appointment.patientId?.city,
     getCountryName(
       appointment.patientDetails?.country || appointment.patientId?.country,
@@ -336,7 +339,12 @@ export default function AdminAppointmentDetails() {
             />
             <InfoTile
               label="User Consultation Date & Time"
-              value={formatInTimezone(instant, patientTimezone)}
+              value={
+                <>
+                  {formatInTimezone(instant, patientTimezone)}
+                  {appointment.asap && <span className="adp-asap-badge" title="Asked for the earliest time">ASAP</span>}
+                </>
+              }
             />
             <InfoTile
               label="Doctor Consultation Date & Time"
@@ -375,7 +383,7 @@ export default function AdminAppointmentDetails() {
             <InfoTile label="Location" value={userLocation} />
             <InfoTile
               label="State / Province"
-              value={patientDetails.state || appointment.patientId?.state}
+              value={appointment.patientState || patientDetails.state || appointment.patientId?.state}
             />
             <InfoTile
               label="Phone Number"

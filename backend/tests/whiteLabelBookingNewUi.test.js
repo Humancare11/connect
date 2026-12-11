@@ -1,6 +1,6 @@
-// The new white label UI's booking fields: the chosen care tile (specialty), the state the patient is in, "as soon as
-// possible", a visit for someone else, the 3-character symptoms minimum, the state claim of the token, and the brand
-// colours (main, dark, soft).
+// The new white label UI's booking fields: the chosen care (specialty and what it is for), where the patient is (country,
+// state or region, city: all required, nothing taken from the token), "as soon as possible", no visit for someone else,
+// no report upload, the 3-character symptoms minimum, and the brand colours (main, dark, soft).
 process.env.STRIPE_SECRET_KEY = process.env.STRIPE_SECRET_KEY || "sk_test_dummy_not_used";
 process.env.JWT_SECRET = process.env.JWT_SECRET || "test-secret";
 
@@ -30,15 +30,19 @@ const open = async (claims = {}) => {
   assert.equal(res.status, 200, JSON.stringify(res.body));
   return res.body;
 };
+// A different time each call, so no slot (3 per time) fills up across the tests.
+const TIMES = ["8:00 AM", "8:30 AM", "9:00 AM", "9:30 AM", "10:00 AM", "10:30 AM", "11:00 AM", "11:30 AM", "12:00 PM", "12:30 PM", "1:00 PM", "1:30 PM", "2:00 PM", "2:30 PM", "3:00 PM", "3:30 PM"];
+let slot = 0;
 const valid = (over = {}) => ({
   specialty: "Pediatrics",
+  locationCountry: "India",
   locationState: "Karnataka",
+  locationCity: "Bengaluru",
   problem: "Cough",
   date: tomorrow(),
-  time: "10:00 AM",
+  time: TIMES[slot++ % TIMES.length],
   patientTimezone: TZ,
-  consent: { telehealth: true, adult: true, version: CONSENT_VERSION },
-  medicalReports: [],
+  consent: { telehealth: true, version: CONSENT_VERSION },
   ...over,
 });
 const book = (token, body) => kit.call(env.base, "POST", "/api/white-label/appointments", { token, body });
@@ -56,27 +60,55 @@ beforeEach(() => {
   process.env.WHITE_LABEL_ENV = "staging";
 });
 
-describe("care tile, state and symptoms", () => {
-  test("the chosen tile is the specialty, the state is saved on the appointment and the case", async () => {
+describe("care, place and symptoms", () => {
+  test("the chosen tile is the specialty; country, state and city are saved on the appointment and the case", async () => {
     const { accessToken } = await open();
     const res = await book(accessToken, valid());
     assert.equal(res.status, 201, JSON.stringify(res.body));
     assert.equal(res.body.appointment.specialty, "Pediatrics");
-    assert.equal(res.body.appointment.locationState, "Karnataka");
+    assert.deepEqual(
+      [res.body.appointment.locationCountry, res.body.appointment.locationState, res.body.appointment.locationCity],
+      ["India", "Karnataka", "Bengaluru"]
+    );
     const appt = await Appointment.findById(res.body.appointment.id).lean();
     assert.equal(appt.specialty, "Pediatrics");
     assert.equal(appt.condition, "Pediatrics", "no typed reason: the care type is the reason");
-    assert.equal(appt.patientState, "Karnataka");
+    assert.deepEqual([appt.patientCountry, appt.patientState, appt.patientCity], ["India", "Karnataka", "Bengaluru"]);
     assert.equal(appt.asap, false);
     const kase = await PartnerCase.findById(appt.billing.partnerCase).lean();
-    assert.equal(kase.location.state, "Karnataka");
+    assert.deepEqual([kase.location.country, kase.location.state, kase.location.city], ["India", "Karnataka", "Bengaluru"]);
+    assert.match(kase.messages[0].body, /Bengaluru, Karnataka, India/);
   });
 
-  test("a specialty the partner does not offer, an unknown state and a 2-character symptom text are refused", async () => {
+  test("a condition picked from the search: its name is the reason and its specialty is saved, even when the partner has no such tile", async () => {
+    const { accessToken } = await open();
+    const res = await book(accessToken, valid({ specialty: "Dermatology", reason: "Acne" }));
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    const appt = await Appointment.findById(res.body.appointment.id).lean();
+    assert.equal(appt.specialty, "Dermatology");
+    assert.equal(appt.condition, "Acne");
+    assert.equal(res.body.appointment.reason, "Acne");
+  });
+
+  test("another country takes any state or region text; India needs a listed state", async () => {
+    const { accessToken } = await open();
+    const abroad = await book(accessToken, valid({ locationCountry: "France", locationState: "Bretagne", locationCity: "Rennes" }));
+    assert.equal(abroad.status, 201, JSON.stringify(abroad.body));
+    const appt = await Appointment.findById(abroad.body.appointment.id).lean();
+    assert.deepEqual([appt.patientCountry, appt.patientState, appt.patientCity], ["France", "Bretagne", "Rennes"]);
+  });
+
+  test("a missing country, state or city, an unknown Indian state and a short symptom text are refused", async () => {
     const { accessToken } = await open();
     for (const [over, code] of [
-      [{ specialty: "Neurosurgery" }, "invalid_specialty"],
+      [{ locationCountry: "" }, "invalid_country"],
+      [{ locationCountry: undefined }, "invalid_country"],
       [{ locationState: "Atlantis" }, "invalid_state"],
+      [{ locationState: "" }, "invalid_state"],
+      [{ locationCountry: "France", locationState: "  " }, "invalid_state"],
+      [{ locationCity: " " }, "invalid_city"],
+      [{ locationCity: undefined }, "invalid_city"],
+      [{ specialty: "x".repeat(121) }, "invalid_specialty"],
       [{ problem: "ab" }, "invalid_problem"],
       [{ problem: "  a " }, "invalid_problem"],
     ]) {
@@ -88,9 +120,35 @@ describe("care tile, state and symptoms", () => {
     }
   });
 
+  test("the state in the sign-in link is ignored: nothing is stored without the patient choosing it", async () => {
+    const { accessToken } = await open({ state: "Kerala" });
+    const res = await book(accessToken, valid({ locationState: undefined }));
+    assert.equal(res.status, 400);
+    assert.equal(res.body.code, "invalid_state");
+  });
+
   test("three characters of symptoms are enough", async () => {
     const { accessToken } = await open();
     assert.equal((await book(accessToken, valid({ problem: "Flu" }))).status, 201);
+  });
+});
+
+describe("what admins see", () => {
+  test("the booking row carries where the patient is and the ASAP flag; the case carries both too", async () => {
+    const { loadAdminBookingRow } = require("../utils/adminBookingList");
+    const { accessToken } = await open();
+    const res = await book(accessToken, valid({ asap: true, date: undefined, time: undefined, locationCountry: "France", locationState: "Bretagne", locationCity: "Rennes" }));
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    const row = await loadAdminBookingRow("appointment", res.body.appointment.id);
+    assert.deepEqual(row.covered.location, { country: "France", state: "Bretagne", city: "Rennes" });
+    assert.equal(row.covered.asap, true);
+    const appt = await Appointment.findById(res.body.appointment.id).lean();
+    const kase = await PartnerCase.findById(appt.billing.partnerCase).lean();
+    assert.equal(kase.asap, true);
+    assert.deepEqual([kase.location.country, kase.location.state, kase.location.city], ["France", "Bretagne", "Rennes"]);
+    const timed = await book(accessToken, valid());
+    const timedRow = await loadAdminBookingRow("appointment", timed.body.appointment.id);
+    assert.equal(timedRow.covered.asap, false);
   });
 });
 
@@ -106,41 +164,27 @@ describe("as soon as possible", () => {
   });
 });
 
-describe("a visit for someone else", () => {
-  test("the patient on the appointment and the case is the other person; the member stays the booker", async () => {
+describe("one patient, no reports", () => {
+  test("a visit is always for the signed-in member; someone-else details and report uploads are not read", async () => {
     const { accessToken, user } = await open({ name: "Rahul Mehta", dob: "1990-01-01", gender: "male" });
-    const res = await book(accessToken, valid({ forSomeone: { name: "Asha Mehta", age: 8, relation: "Daughter" } }));
+    const res = await book(accessToken, valid({ forSomeone: { name: "Asha Mehta", age: 8, relation: "Daughter" }, medicalReports: [{ key: "patients/x/report.pdf", name: "report.pdf" }] }));
     assert.equal(res.status, 201, JSON.stringify(res.body));
-    assert.deepEqual(res.body.appointment.forSomeone, { name: "Asha Mehta", relation: "Daughter" });
+    assert.ok(!("forSomeone" in res.body.appointment));
     const appt = await Appointment.findById(res.body.appointment.id).lean();
     assert.equal(String(appt.patientId), user.id);
-    assert.equal(appt.patientDetails.firstName, "Asha");
-    assert.equal(appt.patientDetails.lastName, "Mehta");
-    assert.equal(appt.patientDetails.dob, "");
-    assert.equal(appt.patientAgeAtBooking, 8);
-    assert.equal(appt.bookedFor.relation, "Daughter");
+    assert.equal(appt.patientDetails.firstName, "Rahul");
+    assert.equal(appt.patientDetails.dob, "1990-01-01");
+    assert.ok(!appt.bookedFor?.name);
+    assert.equal(appt.medicalReports.length, 0);
     const kase = await PartnerCase.findById(appt.billing.partnerCase).lean();
-    assert.equal(kase.patient.name, "Asha Mehta");
-    assert.match(kase.messages[0].body, /someone else.*Daughter, age 8/);
+    assert.equal(kase.patient.name, "Rahul Mehta");
+    assert.equal(kase.attachments.length, 0);
+    assert.doesNotMatch(kase.messages[0].body, /someone else/);
   });
 
-  test("name, age and relation are required and checked", async () => {
-    const { accessToken } = await open();
-    for (const other of [{ name: "", age: 8, relation: "Son" }, { name: "A", age: -1, relation: "Son" }, { name: "A", age: 200, relation: "Son" }, { name: "A", age: 8, relation: "" }, { name: "A", age: "x", relation: "Son" }]) {
-      const res = await book(accessToken, valid({ forSomeone: other }));
-      assert.equal(res.status, 400, JSON.stringify(other));
-      assert.equal(res.body.code, "invalid_patient");
-    }
-  });
-});
-
-describe("the state in the partner's token", () => {
-  test("is returned as the member's state and listed as sent by the partner", async () => {
+  test("the sign-in state claim is still returned for the member but no longer drives the booking", async () => {
     const res = await open({ state: "Kerala" });
     assert.equal(res.user.state, "Kerala");
-    assert.ok(res.readOnlyFields.includes("state"));
-    const without = await open();
-    assert.ok(!without.readOnlyFields.includes("state"));
   });
 });
 

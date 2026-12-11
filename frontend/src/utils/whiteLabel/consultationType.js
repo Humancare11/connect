@@ -11,3 +11,8 @@ export function visitLine(type, visit) {
   if (type === "in-clinic") return [visit.clinicName, visit.clinicAddress].filter(Boolean).join(", ");
   return "";
 }
+
+// Where the patient said they are, "City, State, Country"; "" when nothing was stored (older bookings).
+export function coveredPlace(location) {
+  return [location?.city, location?.state, location?.country].filter(Boolean).join(", ");
+}

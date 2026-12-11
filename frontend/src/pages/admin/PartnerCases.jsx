@@ -145,7 +145,13 @@ export default function AdminPartnerCases() {
                   >
                     <td className="pcs-num pcs-td--num">{c.caseNumber}</td>
                     <td className="pcs-td--partner">{c.partner?.companyName || "—"}</td>
-                    <td className="pcs-td--patient">{c.patient?.name}</td>
+                    <td className="pcs-td--patient">
+                      {c.patient?.name}
+                      {c.asap && <span className="adp-asap-badge">ASAP</span>}
+                      {[c.location?.city, c.location?.state, c.location?.country].filter(Boolean).length > 0 && (
+                        <div className="pcs-muted">{[c.location?.city, c.location?.state, c.location?.country].filter(Boolean).join(", ")}</div>
+                      )}
+                    </td>
                     <td className="pcs-muted pcs-td--service">
                       {SERVICE_META[c.serviceType]?.label || c.serviceType}
                     </td>

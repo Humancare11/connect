@@ -57,16 +57,12 @@ const appointmentSchema = new mongoose.Schema(
 
     problem: { type: String, default: "" },
 
-    // White label bookings: the Indian state the patient said they are in during the visit (the doctor must be licensed
-    // there), whether they asked for "as soon as possible" (date/time then hold the earliest free slot), and who the visit
-    // is for when it is not the signed-in member.
+    // White label bookings: where the patient said they are during the visit (the doctor must be licensed there), and
+    // whether they asked for "as soon as possible" (date/time then hold the earliest free slot).
+    patientCountry: { type: String, default: "" },
     patientState: { type: String, default: "" },
+    patientCity: { type: String, default: "" },
     asap: { type: Boolean, default: false },
-    bookedFor: {
-      name: { type: String, default: "" },
-      age: { type: Number, default: null },
-      relation: { type: String, default: "" },
-    },
 
     status: {
       type: String,

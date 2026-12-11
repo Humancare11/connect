@@ -6,9 +6,19 @@ import { fetchUploadedFiles, fetchUploadedFileUrl } from "../../api/whiteLabelAp
 import { useWhiteLabel } from "../../context/WhiteLabelContext";
 import { formatPolicyDate } from "../../utils/whiteLabel/dashboardFormat";
 import MyRecords from "../user/MyRecords";
+import { RecordIcons } from "../user/recordIcons";
+import Icon from "./WlIcons";
 import { Bar, Tabs } from "./WlParts";
 
-const FILE_ICON = (type, name) => (/^image\//.test(type || "") || /\.(png|jpe?g|gif|webp)$/i.test(name || "") ? "🖼️" : "📎");
+// Line icons, the same set as the rest of the page, in place of the emoji the shared Records page uses elsewhere.
+const WL_RECORD_ICONS = {
+  rx: <Icon name="pill" />,
+  cert: <Icon name="cert" />,
+  report: <Icon name="report" />,
+  download: <Icon name="dl" />,
+  warn: <Icon name="warn" />,
+};
+const FILE_ICON = (type, name) => <Icon name={/^image\//.test(type || "") || /\.(png|jpe?g|gif|webp)$/i.test(name || "") ? "img" : "clip"} />;
 
 function UploadedFiles() {
   const [state, setState] = useState({ loading: true, items: [], error: "" });
@@ -48,14 +58,14 @@ function UploadedFiles() {
   return (
     <section aria-labelledby="wl-files-title">
       <h2 id="wl-files-title" className="files-title">Files from your visits</h2>
-      <p className="files-sub">Reports you added when booking, and files shared during a video call.</p>
+      <p className="files-sub">Files shared during a video call.</p>
       {openError && <p className="err" role="alert">{openError}</p>}
       {state.loading ? (
         <p className="files-sub">Loading files…</p>
       ) : state.error ? (
         <p className="err" role="alert">{state.error}</p>
       ) : state.items.length === 0 ? (
-        <div className="empty">No files yet. Files you add to a booking or share in a call appear here.</div>
+        <div className="empty">No files yet. Files shared during a video call appear here.</div>
       ) : (
         <div className="mr-list">
           {state.items.map((f) => {
@@ -67,13 +77,13 @@ function UploadedFiles() {
                   <div className="mr-card-meta">
                     <h3 className="mr-card-title">{f.name}</h3>
                     <p className="mr-card-sub">
-                      {f.source === "call" ? (f.from === "doctor" ? "Shared by your doctor in the call" : "Shared by you in the call") : "Added with your booking"}
+                      {f.from === "doctor" ? "Shared by your doctor in the call" : "Shared by you in the call"}
                       {f.appointmentDate && ` · Visit ${formatPolicyDate(f.appointmentDate)}`}
                       {f.doctorName && ` · Dr. ${f.doctorName.replace(/^dr\.?\s*/i, "")}`}
                     </p>
                   </div>
                   <button className="mr-download-btn" type="button" onClick={() => open(f)} disabled={opening === id} title="Open file">
-                    {opening === id ? "…" : "⬇ Open"}
+                    {opening === id ? "…" : <><Icon name="dl" /> Open</>}
                   </button>
                 </div>
               </div>
@@ -92,9 +102,11 @@ export default function WlRecords() {
       <Bar variant="tab" title="Health records" />
       <div className="view">
         <div className="reuse">
-          <MyRecords authRole="whitelabel" patient={session?.user || null}>
-            <UploadedFiles />
-          </MyRecords>
+          <RecordIcons.Provider value={WL_RECORD_ICONS}>
+            <MyRecords authRole="whitelabel" patient={session?.user || null}>
+              <UploadedFiles />
+            </MyRecords>
+          </RecordIcons.Provider>
           <div className="pw">Virtual care by Humancare Connect</div>
         </div>
       </div>

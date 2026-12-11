@@ -3111,3 +3111,7 @@ a.adp-bk-alt {
   margin-top: auto;
 }
 
+
+.adp-asap-badge { display:inline-block; margin-left:6px; padding:1px 7px; border-radius:999px; background:#fff3e0; color:#b45309; font-size:11px; font-weight:700; letter-spacing:.04em; vertical-align:middle; }
+
+.adp-info-tile .adp-asap-badge { display:inline-block; margin-left:6px; padding:1px 7px; border-radius:999px; background:#fff3e0; color:#b45309; font-size:11px; font-weight:700; }

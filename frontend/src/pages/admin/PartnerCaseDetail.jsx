@@ -174,7 +174,9 @@ export default function AdminPartnerCaseDetail() {
           <div className="pt-card">
             <p className="pt-card-title">Location</p>
             <Row label="Country" value={c.location?.country} />
-            <Row label="State" value={c.location?.state} />
+            <Row label="State / Region" value={c.location?.state} />
+            {c.location?.city && <Row label="City" value={c.location.city} />}
+            {c.asap && <Row label="Timing" value="ASAP (as soon as possible)" />}
             {c.location?.postalCode && <Row label="Pincode / ZIP" value={c.location.postalCode} />}
             {c.location?.pharmacyAddress && <Row label="Pharmacy" value={c.location.pharmacyAddress} />}
             {c.location?.clinicName && <Row label="Clinic" value={c.location.clinicName} />}

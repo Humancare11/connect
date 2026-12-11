@@ -38,7 +38,6 @@ const booking = require("../services/whiteLabel/bookingService");
 const { syncBooking } = require("../services/whiteLabel/bookingSync");
 const { notifyAppointmentBooked } = require("../utils/bookingNotifications");
 const { notifyAdminAppointmentBooked } = require("../utils/adminNotifications");
-const { logReportOutcome, reportsWarning } = require("../utils/bookingReports");
 const { WhiteLabelError } = require("../services/whiteLabel/errors");
 const { getConfig } = require("../services/whiteLabel/partnerConfig");
 const { verifyPartnerToken, sentFields } = require("../services/whiteLabel/tokenVerifier");
@@ -149,7 +148,7 @@ router.get(
 // ── Booking ──────────────────────────────────────────────────────────────────
 
 const signedIn = [verifyUserToken, whiteLabelOnly, whiteLabelReadLimiter];
-const CARD_FIELDS = "doctorId specialty category condition problem consultationType visit date time status appointmentDateTimeUtc patientTimezone bookedAt createdAt patientState asap bookedFor";
+const CARD_FIELDS = "doctorId specialty category condition problem consultationType visit date time status appointmentDateTimeUtc patientTimezone bookedAt createdAt patientCountry patientState patientCity asap";
 // Only this patient's covered bookings with this partner.
 const ownBookings = (req) => ({
   patientId: req.whiteLabel.user._id,
@@ -202,7 +201,7 @@ router.post(
   whiteLabelBookingLimiter,
   wrap(async (req, res) => {
     const { user, partner, config } = req.whiteLabel;
-    const { appointment, partnerCase, checkedReports } = await booking.createBooking({ req, partner, config, user, body: req.body || {} });
+    const { appointment, partnerCase } = await booking.createBooking({ req, partner, config, user, body: req.body || {} });
 
     const io = req.app.get("io");
     if (io) {
@@ -210,10 +209,8 @@ router.post(
       io.to("admin_room").emit("new-appointment", event);
       io.to(`patient_${user._id}`).emit("appointment-updated", { appointmentId: appointment._id, status: appointment.status });
     }
-    logReportOutcome(checkedReports, { patientId: String(user._id), bookingId: String(appointment._id), kind: "white-label" });
-    const warning = reportsWarning(checkedReports);
     const created = await Appointment.findById(appointment._id).select(CARD_FIELDS).lean();
-    res.status(201).json({ appointment: serializeAppointmentCard(created), caseNumber: partnerCase.caseNumber, ...(warning ? { warning } : {}) });
+    res.status(201).json({ appointment: serializeAppointmentCard(created), caseNumber: partnerCase.caseNumber });
 
     // After the response; none of these can fail the booking. The patient mail is addressed to the internal login
     // address, so the Q10 gate in sendEmail decides (real address only when the partner allows patient emails).
@@ -247,8 +244,7 @@ router.get(
 );
 
 // ── Uploaded files ───────────────────────────────────────────────────────────
-// Files from the patient's own covered appointments: reports uploaded with the booking and files shared in the call
-// chat (by the patient or the doctor). Prescriptions, certificates, visit notes and medical reports come from the
+// Files from the patient's own covered appointments: only files shared in the call chat (by the patient or the doctor). Prescriptions, certificates, visit notes and medical reports come from the
 // normal patient routes (/api/medical/my-*, /api/consultation-reports/mine), which are already scoped to the patient.
 // A link is a short-lived signed URL, made only after the appointment and the file are checked to be the patient's.
 
@@ -256,7 +252,7 @@ const MAX_FILE_APPOINTMENTS = 200;
 
 async function ownFiles(req, appointmentFilter = {}) {
   const appointments = await Appointment.find({ ...ownBookings(req), ...appointmentFilter })
-    .select("_id date time appointmentDateTimeUtc patientTimezone medicalReports doctorId createdAt")
+    .select("_id date time appointmentDateTimeUtc patientTimezone doctorId createdAt")
     .sort({ createdAt: -1 })
     .limit(MAX_FILE_APPOINTMENTS)
     .lean();
@@ -280,12 +276,6 @@ async function ownFiles(req, appointmentFilter = {}) {
     doctorName: a.doctorId ? doctorNames.get(String(a.doctorId)) || "" : "",
   });
   const files = [];
-  for (const a of appointments) {
-    for (const r of a.medicalReports || []) {
-      const key = keyFromStoredValue(r.key || r.url);
-      if (key) files.push({ key, name: r.name || "Report", type: r.type || "", source: "booking", from: "you", at: a.createdAt || null, ...about(a) });
-    }
-  }
   for (const m of messages) {
     const a = byId.get(String(m.appointmentId));
     const key = keyFromStoredValue(m.fileUrl);

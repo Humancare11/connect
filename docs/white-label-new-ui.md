@@ -25,11 +25,22 @@ earlier sidebar/dashboard look. The normal patient dashboard is unchanged.
 
 Old addresses `/appointments`, `/book`, `/documents` redirect.
 
-## Booking fields added (POST `/api/white-label/appointments`)
-`specialty` (one of the partner's enabled specialties; also the appointment's specialty and, unless a `reason` is sent, its
-`condition`), `locationState` (a state or union territory from the fixed list), `asap` (true = no date/time; the earliest free
-slot today or tomorrow is stored and the booking is flagged `asap`), `forSomeone` `{ name, age, relation }`, `problem` (symptoms,
-at least 3 characters). The partner's sign-in token may carry an optional `state`.
+## Booking fields (POST `/api/white-label/appointments`)
+- `specialty`: the partner's tile, or the specialty mapped from a search result (any specialty, category or condition of the
+  main site: a category maps to its first specialty, a condition to its own specialty). Free text, cleaned, up to 120
+  characters; the admin can change it when assigning. `reason` ("Consultation for") is the picked condition or category name;
+  without it the specialty is used.
+- `locationCountry`, `locationState`, `locationCity`: all three required, nothing is pre-filled. For India the state must be
+  one of the 36 states and union territories; for any other country it is free text. Saved on the Appointment
+  (`patientCountry`, `patientState`, `patientCity`) and on the Partner Case (`location.country/state/city`). The `state` claim
+  of the partner's sign-in token is still accepted and returned for the member but no longer used by the booking.
+- `asap`: true = no date/time; the earliest free slot today or tomorrow is stored and the booking (and its case) is flagged.
+- `problem`: symptoms, at least 3 characters. `consent`: `{ telehealth: true, version }` only.
+- Removed: `forSomeone` (a visit is always for the signed-in member), `medicalReports` (no upload at booking) and the 18+ consent.
+  "Files from your visits" lists only files shared in a video call.
+
+Admin: the Appointments list, appointment details, assign screen, Partner Cases (list and detail) and the doctor's appointment
+view show city, state and country, and an ASAP badge for "as soon as possible" bookings.
 
 ## Toast and bell
 The page checks the bell feed (`/api/white-label/notifications`) every 30 seconds. A new `assigned`, `confirmed`, `documents`,

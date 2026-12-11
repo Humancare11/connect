@@ -3,6 +3,8 @@
 // and what is sent to the server.
 import { knownState } from "./indianStates.js";
 
+export const INDIA = "India";
+
 export const STEPS = ["location", "need", "mode", "who", "review"];
 // Back goes to the previous step; from the first step it returns to Home (like the design).
 export const BACK = { location: "home", need: "location", mode: "need", who: "mode", review: "who" };
@@ -17,10 +19,14 @@ export const VISIT_HINT = {
   "in-clinic": "Visit a clinic near you",
 };
 
-export function emptyDraft({ state = "" } = {}) {
+// Nothing is filled in: the patient chooses country, state and city themselves (the link's state is ignored).
+export function emptyDraft() {
   return {
-    locationState: knownState(state),
+    locationCountry: "",
+    locationState: "",
+    locationCity: "",
     specialty: "",
+    reason: "",
     query: "",
     consultationType: "video",
     address: "",
@@ -29,34 +35,26 @@ export function emptyDraft({ state = "" } = {}) {
     when: "asap",
     date: "",
     time: "",
-    forSomeone: false,
-    other: { name: "", age: "", relation: "" },
     symptoms: "",
-    files: [],
-    consents: { telehealth: false, adult: false },
+    consents: { telehealth: false },
   };
 }
 
+// India has a fixed list of 36 states and territories; any other country takes free text.
+export const hasStateList = (country) => country === INDIA;
+
 // 1-based position for the progress bar.
 export const stepNumber = (step) => STEPS.indexOf(step) + 1;
-
-export function otherIsValid(other) {
-  const age = Number(other?.age);
-  return (
-    String(other?.name || "").trim().length > 0 &&
-    String(other?.relation || "").trim().length > 0 &&
-    String(other?.age ?? "").trim() !== "" &&
-    Number.isInteger(age) &&
-    age >= 0 &&
-    age <= 120
-  );
-}
 
 // Can the patient leave this step? (The Need step moves on by tapping a tile, so it only needs a chosen tile.)
 export function canContinue(step, draft) {
   switch (step) {
     case "location":
-      return Boolean(knownState(draft.locationState));
+      return (
+        Boolean(draft.locationCountry) &&
+        (hasStateList(draft.locationCountry) ? Boolean(knownState(draft.locationState)) : draft.locationState.trim().length > 0) &&
+        draft.locationCity.trim().length > 0
+      );
     case "need":
       return Boolean(draft.specialty);
     case "mode": {
@@ -69,44 +67,42 @@ export function canContinue(step, draft) {
     case "who":
       return (
         draft.symptoms.trim().length >= SYMPTOMS_MIN &&
-        draft.consents.telehealth &&
-        draft.consents.adult &&
-        (!draft.forSomeone || otherIsValid(draft.other))
+        draft.consents.telehealth
       );
     default:
       return true;
   }
 }
 
-// The body of POST /api/white-label/appointments. `medicalReports` are the already uploaded files.
-export function buildBookingBody(draft, { timezone, consentVersion, medicalReports = [] }) {
+// The body of POST /api/white-label/appointments.
+export function buildBookingBody(draft, { timezone, consentVersion }) {
   const asap = draft.when === "asap";
   return {
     specialty: draft.specialty,
-    locationState: draft.locationState,
+    ...(draft.reason ? { reason: draft.reason } : {}),
+    locationCountry: draft.locationCountry,
+    locationState: hasStateList(draft.locationCountry) ? draft.locationState : draft.locationState.trim(),
+    locationCity: draft.locationCity.trim(),
     problem: draft.symptoms.trim(),
     asap,
     ...(asap ? {} : { date: draft.date, time: draft.time }),
     patientTimezone: timezone,
-    consent: { telehealth: true, adult: true, version: consentVersion },
-    medicalReports,
+    consent: { telehealth: true, version: consentVersion },
     consultationType: draft.consultationType,
     ...(draft.consultationType === "house-call" ? { address: draft.address.trim() } : {}),
     ...(draft.consultationType === "in-clinic" ? { clinicId: draft.clinicId } : {}),
-    ...(draft.forSomeone
-      ? { forSomeone: { name: draft.other.name.trim(), age: Number(draft.other.age), relation: draft.other.relation.trim() } }
-      : {}),
   };
 }
 
 // The Review step's rows: [label, value]. `clinicName` is the picked clinic's name; `whenLabel` the readable date+time.
 export function reviewRows(draft, { memberName, partnerName, whenLabel = "", clinicName = "" }) {
   const rows = [
-    ["Patient", draft.forSomeone ? `${draft.other.name.trim()} (${draft.other.relation.trim()}, ${draft.other.age})` : memberName || "You"],
+    ["Patient", memberName || "You"],
     ["Care", draft.specialty],
+    ...(draft.reason && draft.reason !== draft.specialty ? [["Consultation for", draft.reason]] : []),
     ["Visit", VISIT_LABEL[draft.consultationType] || VISIT_LABEL.video],
     ["When", draft.when === "asap" ? "As soon as possible" : whenLabel],
-    ["Your location", draft.locationState],
+    ["Your location", [draft.locationCity.trim(), draft.locationState.trim(), draft.locationCountry].filter(Boolean).join(", ")],
   ];
   if (draft.consultationType === "house-call") rows.push(["Address", draft.address.trim()]);
   if (draft.consultationType === "in-clinic") rows.push(["Clinic", clinicName]);
@@ -127,14 +123,15 @@ const BLURBS = [
   [/urgent|emergency/i, "Cold, flu, rash, sprain", "bolt"],
 ];
 
-export function careTiles(specialties, query = "") {
-  const q = String(query || "").trim().toLowerCase();
-  return (Array.isArray(specialties) ? specialties : [])
-    .map((name) => {
-      const hit = BLURBS.find(([re]) => re.test(name));
-      return { name, desc: hit ? hit[1] : "See a doctor from home", icon: hit ? hit[2] : "doc" };
-    })
-    .filter((t) => !q || `${t.name} ${t.desc}`.toLowerCase().includes(q));
+// The icon name for a care name (by keywords in it), "doc" when nothing fits.
+export const careIcon = (text) => BLURBS.find(([re]) => re.test(text))?.[2] || "doc";
+
+// The partner's own tiles, shown while the search box is empty.
+export function careTiles(specialties) {
+  return (Array.isArray(specialties) ? specialties : []).map((name) => {
+    const hit = BLURBS.find(([re]) => re.test(name));
+    return { name, desc: hit ? hit[1] : "See a doctor from home", icon: hit ? hit[2] : "doc" };
+  });
 }
 
 // Day chips for "Pick a time": today and the next days, as [{ value: "2026-12-12", label: "Today" }...].

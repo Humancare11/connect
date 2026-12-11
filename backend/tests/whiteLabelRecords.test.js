@@ -49,8 +49,10 @@ const valid = (over = {}) => ({
   date: dayIn(2),
   time: "11:00 AM",
   patientTimezone: TZ,
-  consent: { telehealth: true, adult: true, version: CONSENT_VERSION },
-  medicalReports: [],
+  locationCountry: "India",
+  locationState: "Maharashtra",
+  locationCity: "Pune",
+  consent: { telehealth: true, version: CONSENT_VERSION },
   ...over,
 });
 const book = (token, body) => kit.call(env.base, "POST", "/api/white-label/appointments", { token, body });
@@ -120,7 +122,7 @@ describe("uploaded files", () => {
     me = await open(partner, key, { sub: "rec-files-1" });
     other = await open(partner, key, { sub: "rec-files-2" });
     doctorId = new mongoose.Types.ObjectId();
-    mine = await covered(me.userId, partner, { doctorId, medicalReports: [{ key: "uploads/booking-report.pdf", name: "blood.pdf", type: "application/pdf" }] });
+    mine = await covered(me.userId, partner, { doctorId, medicalReports: [{ key: "uploads/booking-report.pdf", name: "blood.pdf", type: "application/pdf" }] } /* an old booking that still holds a report: it must not be listed */);
     theirs = await covered(other.userId, partner, { medicalReports: [{ key: "uploads/other-report.pdf", name: "other.pdf" }] });
     await ChatMessage.create([
       { appointmentId: mine._id, senderId: mine.patientId, senderRole: "doctor", message: "", fileUrl: "uploads/call-photo.png", fileName: "rash.png", fileType: "image/png" },
@@ -132,11 +134,11 @@ describe("uploaded files", () => {
     uploadedBy["uploads/other-call.png"] = other.userId;
   });
 
-  test("the list has the patient's booking and call files only", async () => {
+  test("the list has the patient's call files only, never a report attached to a booking", async () => {
     const res = await kit.call(env.base, "GET", "/api/white-label/documents/uploads", { token: me.token });
     assert.equal(res.status, 200);
     const names = res.body.items.map((f) => f.name).sort();
-    assert.deepEqual(names, ["blood.pdf", "rash.png", "stolen.png"]);
+    assert.deepEqual(names, ["rash.png", "stolen.png"]);
     const call = res.body.items.find((f) => f.name === "rash.png");
     assert.equal(call.from, "doctor");
     assert.equal(call.appointmentId, String(mine._id));
@@ -146,11 +148,11 @@ describe("uploaded files", () => {
 
   test("a short-lived link for an own file", async () => {
     const list = await kit.call(env.base, "GET", "/api/white-label/documents/uploads", { token: me.token });
-    const file = list.body.items.find((f) => f.name === "blood.pdf");
+    const file = list.body.items.find((f) => f.name === "rash.png");
     const res = await kit.call(env.base, "GET", `/api/white-label/documents/uploads/${file.appointmentId}/${file.id}/url`, { token: me.token });
     assert.equal(res.status, 200, JSON.stringify(res.body));
     assert.match(res.body.url, /X-Amz-Expires=300/);
-    assert.match(res.body.url, /booking-report\.pdf/);
+    assert.match(res.body.url, /call-photo\.png/);
   });
 
   test("another patient's file is not found, by their appointment or by guessing the key on mine", async () => {

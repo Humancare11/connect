@@ -78,6 +78,8 @@ const partnerCaseSchema = new mongoose.Schema(
     },
     preferredDate: { type: String, default: "" }, // "YYYY-MM-DD"
     preferredTime: { type: String, default: "" },
+    // White label: the patient asked for the earliest time (as soon as possible).
+    asap: { type: Boolean, default: false },
 
     patient: {
       name: { type: String, required: true, trim: true },
@@ -91,6 +93,7 @@ const partnerCaseSchema = new mongoose.Schema(
     location: {
       country: { type: String, default: "" },
       state: { type: String, default: "" },
+      city: { type: String, default: "" },
       postalCode: { type: String, default: "" },
       pharmacyAddress: { type: String, default: "" },
       clinicName: { type: String, default: "" },

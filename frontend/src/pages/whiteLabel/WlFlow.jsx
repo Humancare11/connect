@@ -1,23 +1,22 @@
 // The "Virtual visit" steps: Location, Need, Visit type and timing, Patient, Review. One draft is kept while the patient
 // moves back and forth; "Request visit" creates the same Appointment + PartnerCase as before (POST /api/white-label/
 // appointments, ₹0, the partner covers it) and opens the visit's Status screen.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { createBooking, fetchBookingOptions, fetchClinics, fetchSlots } from "../../api/whiteLabelApi";
 import { useWhiteLabel } from "../../context/WhiteLabelContext";
-import { uploadFileDirectToS3 } from "../../utils/directUpload";
+import { getNames } from "country-list";
 import { postToHost } from "../../utils/whiteLabel/hostBridge";
 import { INDIAN_STATES, knownState } from "../../utils/whiteLabel/indianStates";
+import { searchCare } from "../../utils/whiteLabel/careSearch";
 import { initials } from "../../utils/whiteLabel/brand";
-import { BACK, NEXT, SYMPTOMS_MAX, SYMPTOMS_MIN, VISIT_HINT, VISIT_LABEL, buildBookingBody, canContinue, careTiles, dayChips, emptyDraft, reviewRows, stepNumber, whenLabel } from "../../utils/whiteLabel/visitFlow";
+import { BACK, NEXT, SYMPTOMS_MAX, SYMPTOMS_MIN, VISIT_HINT, VISIT_LABEL, buildBookingBody, canContinue, careTiles, dayChips, emptyDraft, hasStateList, reviewRows, stepNumber, whenLabel } from "../../utils/whiteLabel/visitFlow";
 import Icon from "./WlIcons";
 import { Bar, Footer, Progress } from "./WlParts";
 import { useBase } from "./wlShared";
 
 // Must match CONSENT_VERSION in backend/services/whiteLabel/bookingService.js when this wording changes.
-const CONSENT_VERSION = "wl-booking-consent-2026-12";
-const ALLOWED_FILE = /\.(pdf|docx?|xlsx?|jpe?g|png|gif|webp)$/i;
-const MAX_FILE = 10 * 1024 * 1024;
+const CONSENT_VERSION = "wl-booking-consent-2026-12b";
 const TYPE_ICON = { video: "vid", "house-call": "home", "in-clinic": "pin" };
 
 const browserZone = () => {
@@ -28,56 +27,139 @@ const browserZone = () => {
   }
 };
 
-function LocationStep({ draft, set, tokenState, next }) {
-  const picked = draft.locationState;
+// Every country name, once. Typing filters the list (any part of the name, any case); picking one sets the country.
+const COUNTRIES = getNames().slice().sort((a, b) => a.localeCompare(b));
+
+function CountryPicker({ value, onPick }) {
+  const [text, setText] = useState(value);
+  const [open, setOpen] = useState(false);
+  const q = text.trim().toLowerCase();
+  const matches = COUNTRIES.filter((c) => !q || c.toLowerCase().includes(q)).slice(0, 50);
+  const choose = (name) => {
+    setText(name);
+    setOpen(false);
+    onPick(name);
+  };
+  return (
+    <div className="combo">
+      <input
+        id="wl-country"
+        className="field"
+        role="combobox"
+        aria-expanded={open}
+        aria-controls="wl-country-list"
+        aria-autocomplete="list"
+        autoComplete="off"
+        placeholder="Search for your country…"
+        value={text}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setTimeout(() => setOpen(false), 120)}
+        onChange={(e) => {
+          setText(e.target.value);
+          setOpen(true);
+          if (value) onPick("");
+        }}
+      />
+      {open && (
+        <ul id="wl-country-list" className="combo-list" role="listbox" aria-label="Countries">
+          {matches.length === 0 ? (
+            <li className="combo-empty">No country found</li>
+          ) : (
+            matches.map((c) => (
+              <li key={c} role="option" aria-selected={c === value}>
+                <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => choose(c)}>{c}</button>
+              </li>
+            ))
+          )}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function LocationStep({ draft, set, next }) {
   return (
     <div className="pad">
       <Progress n={1} />
       <div className="verified">✓ Coverage verified</div>
       <h2>Where are you right now?</h2>
-      <p className="sub">Your doctor must be licensed in the state you&apos;re in during the visit.</p>
-      {tokenState && (
-        <button type="button" className="opt" aria-pressed={picked === tokenState} onClick={() => set({ locationState: tokenState })}>
-          <span className="ic"><Icon name="pin" /></span>
-          <span>
-            <b>{tokenState}</b>
-            <small>Current location</small>
-          </span>
-        </button>
+      <p className="sub">We use this to match you with the right doctor.</p>
+      <label className="lab" htmlFor="wl-country">Country</label>
+      <CountryPicker value={draft.locationCountry} onPick={(name) => set({ locationCountry: name, locationState: "" })} />
+      <label className="lab" htmlFor="wl-state">State / Region</label>
+      {hasStateList(draft.locationCountry) ? (
+        <select id="wl-state" className="field" value={draft.locationState} onChange={(e) => set({ locationState: knownState(e.target.value) })}>
+          <option value="">Pick your state…</option>
+          {INDIAN_STATES.map((s) => (
+            <option key={s} value={s}>{s}</option>
+          ))}
+        </select>
+      ) : (
+        <input id="wl-state" className="field" maxLength={100} autoComplete="off" value={draft.locationState} placeholder="State, province or region" onChange={(e) => set({ locationState: e.target.value })} />
       )}
-      <label className="lab" htmlFor="wl-state">{tokenState ? "Choose if you are traveling" : "Choose your state"}</label>
-      <select id="wl-state" className="field" value={picked && picked !== tokenState ? picked : ""} onChange={(e) => set({ locationState: knownState(e.target.value) })}>
-        <option value="">{tokenState ? "Pick another state…" : "Pick your state…"}</option>
-        {INDIAN_STATES.map((s) => (
-          <option key={s} value={s}>{s}</option>
-        ))}
-      </select>
+      <label className="lab" htmlFor="wl-loc-city">City</label>
+      <input id="wl-loc-city" className="field" maxLength={100} autoComplete="off" value={draft.locationCity} placeholder="Your city" onChange={(e) => set({ locationCity: e.target.value })} />
       <button type="button" className="btn" disabled={!canContinue("location", draft)} onClick={next}>Continue</button>
       <Footer />
     </div>
   );
 }
 
+// The search covers every specialty, category and condition of the main site. The index is large, so it is loaded the
+// first time something is typed. While the box is empty the partner's own tiles show.
 function NeedStep({ draft, set, specialties, pick }) {
-  const tiles = careTiles(specialties, draft.query);
+  const tiles = careTiles(specialties);
+  const [data, setData] = useState(null);
+  const typed = draft.query.trim().length > 0;
+  useEffect(() => {
+    if (!typed || data) return undefined;
+    let live = true;
+    import("../../data/searchIndex.js").then((m) => live && setData(m));
+    return () => {
+      live = false;
+    };
+  }, [typed, data]);
+  const groups = useMemo(() => (typed && data ? searchCare(data, draft.query) : []), [typed, data, draft.query]);
   return (
     <div className="pad">
       <Progress n={2} />
       <h2>What do you need help with?</h2>
       <p className="sub">Pick one. You won&apos;t need to choose a doctor.</p>
       <div className="sos"><b>Emergency?</b> Call 112. Mental health support: Tele-MANAS 14416.</div>
-      <input className="field" placeholder="Search, e.g. rash" value={draft.query} onChange={(e) => set({ query: e.target.value })} aria-label="Search care types" style={{ marginBottom: 12 }} />
-      <div className="grid2">
-        {tiles.map((t) => (
-          <button key={t.name} type="button" className="tile" aria-pressed={draft.specialty === t.name} onClick={() => pick(t.name)}>
-            <span className="ic"><Icon name={t.icon} /></span>
-            {t.name}
-            <small>{t.desc}</small>
-            <span className="cost">₹0 · Covered</span>
-          </button>
-        ))}
-      </div>
-      {tiles.length === 0 && <p className="sub">No match. Try a different word.</p>}
+      <input className="field" placeholder="Search a specialty, category or condition" value={draft.query} onChange={(e) => set({ query: e.target.value })} aria-label="Search care types" style={{ marginBottom: 12 }} />
+      {!typed ? (
+        <div className="grid2">
+          {tiles.map((t) => (
+            <button key={t.name} type="button" className="tile" aria-pressed={draft.specialty === t.name} onClick={() => pick({ specialty: t.name, reason: "" })}>
+              <span className="ic"><Icon name={t.icon} /></span>
+              {t.name}
+              <small>{t.desc}</small>
+              <span className="cost">₹0 · Covered</span>
+            </button>
+          ))}
+        </div>
+      ) : !data ? (
+        <p className="sub">Searching…</p>
+      ) : groups.length === 0 ? (
+        <p className="sub">No match. Try a different word.</p>
+      ) : (
+        groups.map((g) => (
+          <section key={g.key} aria-label={g.label}>
+            <h3 className="grp">{g.label}</h3>
+            <div className="grid2">
+              {g.items.map((it) => (
+                <button key={it.id} type="button" className="tile" onClick={() => pick({ specialty: it.specialty, reason: it.reason })}>
+                  <span className="ic"><Icon name={it.icon} /></span>
+                  {it.name}
+                  <small>{it.desc}</small>
+                  <span className="cost">₹0 · Covered</span>
+                </button>
+              ))}
+            </div>
+            {g.more > 0 && <p className="sub">+{g.more} more. Type more letters to narrow it down.</p>}
+          </section>
+        ))
+      )}
       <Footer />
     </div>
   );
@@ -219,69 +301,25 @@ const CONSENTS = [
       ["HIPAA Notice of Privacy Practices", "/hipaa-notice-of-privacy-practices"],
     ],
   },
-  { key: "adult", parts: ["I confirm I am 18 years of age or older, or the parent or legal guardian of the patient"] },
 ];
 
-function WhoStep({ draft, set, memberName, next, fileError, addFiles, removeFile }) {
-  const fileRef = useRef(null);
-  const other = draft.other;
-  const setOther = (patch) => set({ other: { ...other, ...patch } });
+function WhoStep({ draft, set, memberName, next }) {
   return (
     <div className="pad">
       <Progress n={4} />
       <h2>Who is this visit for?</h2>
-      <p className="sub">People on your policy</p>
-      <button type="button" className="opt" aria-pressed={!draft.forSomeone} onClick={() => set({ forSomeone: false })}>
+      <p className="sub">The signed-in member</p>
+      <div className="opt" aria-pressed="true">
         <span className="av" style={{ width: 40, height: 40, fontSize: 14 }}>{initials(memberName)}</span>
         <span>
           <b>{memberName || "Me"}</b>
           <small>Signed in member</small>
         </span>
-      </button>
-      <button type="button" className="opt" aria-pressed={draft.forSomeone} onClick={() => set({ forSomeone: true })}>
-        <span className="ic"><Icon name="kid" /></span>
-        <span>
-          <b>Someone else on my policy</b>
-          <small>Enter their name, age and relation</small>
-        </span>
-      </button>
-      {draft.forSomeone && (
-        <div style={{ marginBottom: 6 }}>
-          <label className="lab" htmlFor="wl-other-name">Their name</label>
-          <input id="wl-other-name" className="field" maxLength={100} value={other.name} onChange={(e) => setOther({ name: e.target.value })} autoComplete="off" />
-          <div className="two">
-            <div>
-              <label className="lab" htmlFor="wl-other-age">Age</label>
-              <input id="wl-other-age" className="field" inputMode="numeric" maxLength={3} value={other.age} onChange={(e) => setOther({ age: e.target.value.replace(/\D/g, "") })} />
-            </div>
-            <div>
-              <label className="lab" htmlFor="wl-other-rel">Relation</label>
-              <input id="wl-other-rel" className="field" maxLength={50} value={other.relation} placeholder="e.g. Daughter" onChange={(e) => setOther({ relation: e.target.value })} autoComplete="off" />
-            </div>
-          </div>
-        </div>
-      )}
+      </div>
 
       <label className="lab" htmlFor="wl-symptoms">Describe the symptoms <span aria-hidden="true">*</span></label>
       <textarea id="wl-symptoms" className="field" rows={3} maxLength={SYMPTOMS_MAX} value={draft.symptoms} placeholder="e.g. Sore throat since last night" onChange={(e) => set({ symptoms: e.target.value })} aria-required="true" />
       {draft.symptoms.length > 0 && draft.symptoms.trim().length < SYMPTOMS_MIN && <p className="fielderr">Please write at least {SYMPTOMS_MIN} characters.</p>}
-
-      <label className="lab" htmlFor="wl-reports">Medical report (optional)</label>
-      <input ref={fileRef} id="wl-reports" type="file" multiple hidden accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png,.gif,.webp" onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
-      <button type="button" className="filebtn" onClick={() => fileRef.current?.click()}>
-        <Icon name="clip" /> Add a report (PDF, image, Word or Excel, up to 10 MB)
-      </button>
-      {fileError && <p className="fielderr" role="alert">{fileError}</p>}
-      {draft.files.length > 0 && (
-        <ul className="files">
-          {draft.files.map((f, i) => (
-            <li key={`${f.name}-${i}`}>
-              <span>{f.name}</span>
-              <button type="button" onClick={() => removeFile(i)} aria-label={`Remove ${f.name}`}>Remove</button>
-            </li>
-          ))}
-        </ul>
-      )}
 
       {CONSENTS.map((c) => (
         <label className="check" key={c.key}>
@@ -335,14 +373,11 @@ export default function WlFlow() {
   const timezone = useMemo(browserZone, []);
   const specialties = session?.partner?.specialties || [];
 
-  // The state the partner sent in the sign-in link, if any, is offered first.
-  const tokenState = session?.readOnlyFields?.includes("state") ? knownState(session?.user?.state) : "";
   const [step, setStep] = useState("location");
-  const [draft, setDraft] = useState(() => ({ ...emptyDraft({ state: tokenState }), clinicCity: session?.user?.city || "", clinicName: "" }));
+  const [draft, setDraft] = useState(() => ({ ...emptyDraft(), clinicCity: session?.user?.city || "", clinicName: "" }));
   const [options, setOptions] = useState(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
-  const [fileError, setFileError] = useState("");
 
   useEffect(() => {
     let live = true;
@@ -365,25 +400,12 @@ export default function WlFlow() {
     return undefined;
   };
 
-  const addFiles = (list) => {
-    const picked = Array.from(list || []);
-    const bad = picked.find((f) => !ALLOWED_FILE.test(f.name) || f.size > MAX_FILE);
-    setFileError(bad ? `"${bad.name}" is not a PDF, image, Word or Excel file under 10 MB.` : "");
-    const good = picked.filter((f) => ALLOWED_FILE.test(f.name) && f.size <= MAX_FILE);
-    if (good.length) setDraft((d) => ({ ...d, files: [...d.files, ...good].slice(0, 10) }));
-  };
-  const removeFile = (index) => setDraft((d) => ({ ...d, files: d.files.filter((_, i) => i !== index) }));
-
   const submit = async () => {
     if (sending) return;
     setSending(true);
     setError("");
     try {
-      const medicalReports = [];
-      for (const file of draft.files) {
-        medicalReports.push(await uploadFileDirectToS3(file, { authRole: "whitelabel", purpose: "wl-booking-report" }));
-      }
-      const data = await createBooking(buildBookingBody(draft, { timezone, consentVersion: CONSENT_VERSION, medicalReports }));
+      const data = await createBooking(buildBookingBody(draft, { timezone, consentVersion: CONSENT_VERSION }));
       postToHost("booking_sent");
       navigate(`${base}/visit/${data.appointment.id}`, { replace: true });
     } catch (err) {
@@ -393,6 +415,7 @@ export default function WlFlow() {
       if (code === "slot_unavailable" || code === "invalid_time") setDraft((d) => ({ ...d, time: "" }));
       if (code === "invalid_clinic") setDraft((d) => ({ ...d, clinicId: "" }));
       if (["slot_unavailable", "invalid_time", "invalid_clinic", "invalid_address", "invalid_consultation_type"].includes(code)) setStep("mode");
+      if (["invalid_country", "invalid_state", "invalid_city"].includes(code)) setStep("location");
     } finally {
       setSending(false);
     }
@@ -402,12 +425,12 @@ export default function WlFlow() {
     <>
       <Bar variant="step" title="Virtual visit" onBack={() => go(BACK[step])} />
       <div className="view" data-step={stepNumber(step)}>
-        {step === "location" && <LocationStep draft={draft} set={set} tokenState={tokenState} next={() => go(NEXT.location)} />}
-        {step === "need" && <NeedStep draft={draft} set={set} specialties={specialties} pick={(name) => { set({ specialty: name }); go(NEXT.need); }} />}
+        {step === "location" && <LocationStep draft={draft} set={set} next={() => go(NEXT.location)} />}
+        {step === "need" && <NeedStep draft={draft} set={set} specialties={specialties} pick={(choice) => { set({ ...choice, query: "" }); go(NEXT.need); }} />}
         {step === "mode" && (
           <ModeStep draft={draft} set={set} options={options} partnerName={partnerName} timezone={timezone} userAddress={session?.user?.address || ""} next={() => go(NEXT.mode)} />
         )}
-        {step === "who" && <WhoStep draft={draft} set={set} memberName={session?.user?.name || ""} next={() => go(NEXT.who)} fileError={fileError} addFiles={addFiles} removeFile={removeFile} />}
+        {step === "who" && <WhoStep draft={draft} set={set} memberName={session?.user?.name || ""} next={() => go(NEXT.who)} />}
         {step === "review" && <ReviewStep draft={draft} session={session} partnerName={partnerName} sending={sending} error={error} submit={submit} />}
       </div>
     </>

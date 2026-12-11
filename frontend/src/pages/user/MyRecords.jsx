@@ -5,6 +5,7 @@ import api from "../../api";
 import socket from "../../socket";
 import { useAuth } from "../../context/AuthContext";
 import useDocumentSignature from "../../hooks/useDocumentSignature";
+import { RecordIcons } from "./recordIcons";
 
 const PrescriptionSlip = lazy(() =>
   import("../../components/RxSlip").then((module) => ({
@@ -33,6 +34,7 @@ function formatDate(d) {
 // ── Prescription Card with letterhead view ─────────────────────────────────────
 
 function PrescriptionCard({ rx, patient }) {
+  const icons = useContext(RecordIcons);
   const [open,        setOpen]        = useState(false);
   const [downloading, setDownloading] = useState(false);
   const slipRef = useRef(null);
@@ -58,7 +60,7 @@ function PrescriptionCard({ rx, patient }) {
     <div className="mr-card mr-card--rx">
       {/* ── Collapsed header ── */}
       <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); (() => setOpen((p) => !p))(e); } }} className="mr-card-top" onClick={() => setOpen((p) => !p)}>
-        <div className="mr-card-icon">💊</div>
+        <div className="mr-card-icon">{icons.rx}</div>
         <div className="mr-card-meta">
           <h3 className="mr-card-title">{rx.diagnosis}</h3>
           <p className="mr-card-sub">
@@ -72,7 +74,7 @@ function PrescriptionCard({ rx, patient }) {
           disabled={downloading}
           title="Download PDF"
         >
-          {downloading ? "…" : "⬇ PDF"}
+          {downloading ? "…" : <>{icons.download}PDF</>}
         </button>
         <span className={`mr-chevron ${open ? "mr-chevron--open" : ""}`}>›</span>
       </div>
@@ -149,6 +151,7 @@ function ScaledCertificatePreview({ cert, patient, signatureUrl }) {
 // ── Certificate Card with letterhead view ─────────────────────────────────────
 
 function CertificateCard({ cert, patient }) {
+  const icons = useContext(RecordIcons);
   const [open,        setOpen]        = useState(false);
   const [downloading, setDownloading] = useState(false);
   const slipRef = useRef(null);
@@ -173,7 +176,7 @@ function CertificateCard({ cert, patient }) {
     <div className="mr-card mr-card--cert">
       {/* ── Collapsed header ── */}
       <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); (() => setOpen((p) => !p))(e); } }} className="mr-card-top" onClick={() => setOpen((p) => !p)}>
-        <div className="mr-card-icon">📄</div>
+        <div className="mr-card-icon">{icons.cert}</div>
         <div className="mr-card-meta">
           <h3 className="mr-card-title">{cert.diagnosis}</h3>
           <p className="mr-card-sub">
@@ -186,7 +189,7 @@ function CertificateCard({ cert, patient }) {
           disabled={downloading}
           title="Download PDF"
         >
-          {downloading ? "…" : "⬇ PDF"}
+          {downloading ? "…" : <>{icons.download}PDF</>}
         </button>
         <span className={`mr-chevron ${open ? "mr-chevron--open" : ""}`}>›</span>
       </div>
@@ -214,6 +217,7 @@ function CertificateCard({ cert, patient }) {
 // for a short-lived link (refused for voided reports).
 
 function MedicalReportCard({ report }) {
+  const icons = useContext(RecordIcons);
   const [downloading, setDownloading] = useState(false);
   const [error,       setError]       = useState("");
   const voided = report.status === "voided";
@@ -235,7 +239,7 @@ function MedicalReportCard({ report }) {
   return (
     <div className={`mr-card mr-card--report${voided ? " mr-card--voided" : ""}`}>
       <div className="mr-card-top mr-card-top--static">
-        <div className="mr-card-icon">🩺</div>
+        <div className="mr-card-icon">{icons.report}</div>
         <div className="mr-card-meta">
           <h3 className="mr-card-title">
             {report.title}
@@ -249,7 +253,7 @@ function MedicalReportCard({ report }) {
         </div>
         {!voided && (
           <button className="mr-download-btn" onClick={handleDownload} disabled={downloading} title="View / download PDF">
-            {downloading ? "…" : "⬇ PDF"}
+            {downloading ? "…" : <>{icons.download}PDF</>}
           </button>
         )}
       </div>
@@ -336,10 +340,11 @@ export default function MyRecords({ authRole = "user", patient = null, children 
     };
   }, [queueRefresh]);
 
+  const icons = useContext(RecordIcons);
   const tabs = [
-    { key: "prescriptions", label: "Prescriptions",       icon: "💊", count: prescriptions.length },
-    { key: "certificates",  label: "Medical Certificates", icon: "📄", count: certificates.length  },
-    { key: "reports",       label: "Medical Reports",      icon: "🩺", count: reports.length       },
+    { key: "prescriptions", label: "Prescriptions",       icon: icons.rx, count: prescriptions.length },
+    { key: "certificates",  label: "Medical Certificates", icon: icons.cert, count: certificates.length  },
+    { key: "reports",       label: "Medical Reports",      icon: icons.report, count: reports.length       },
   ];
 
   return (
@@ -353,21 +358,21 @@ export default function MyRecords({ authRole = "user", patient = null, children 
 
       <div className="mr-summary">
         <div className="mr-summary-card">
-          <span className="mr-summary-icon">💊</span>
+          <span className="mr-summary-icon">{icons.rx}</span>
           <div>
             <div className="mr-summary-num">{prescriptions.length}</div>
             <div className="mr-summary-label">Prescriptions</div>
           </div>
         </div>
         <div className="mr-summary-card">
-          <span className="mr-summary-icon">📄</span>
+          <span className="mr-summary-icon">{icons.cert}</span>
           <div>
             <div className="mr-summary-num">{certificates.length}</div>
             <div className="mr-summary-label">Certificates</div>
           </div>
         </div>
         <div className="mr-summary-card">
-          <span className="mr-summary-icon">🩺</span>
+          <span className="mr-summary-icon">{icons.report}</span>
           <div>
             <div className="mr-summary-num">{reports.length}</div>
             <div className="mr-summary-label">Reports</div>
@@ -375,7 +380,7 @@ export default function MyRecords({ authRole = "user", patient = null, children 
         </div>
       </div>
 
-      {error && <div className="mr-error-banner">⚠️ {error}</div>}
+      {error && <div className="mr-error-banner">{icons.warn}{error}</div>}
 
       <div className="mr-tabs">
         {tabs.map((t) => (
@@ -384,7 +389,7 @@ export default function MyRecords({ authRole = "user", patient = null, children 
             className={`mr-tab ${activeTab === t.key ? "mr-tab--active" : ""}`}
             onClick={() => setActiveTab(t.key)}
           >
-            {t.icon} {t.label}
+            {t.icon}{typeof t.icon === "string" ? " " : null}{t.label}
             <span className="mr-tab-count">{t.count}</span>
           </button>
         ))}
@@ -395,7 +400,7 @@ export default function MyRecords({ authRole = "user", patient = null, children 
       ) : activeTab === "prescriptions" ? (
         prescriptions.length === 0 ? (
           <div className="mr-empty">
-            <div className="mr-empty-icon">💊</div>
+            <div className="mr-empty-icon">{icons.rx}</div>
             <h3>No prescriptions yet</h3>
             <p>Prescriptions from your doctors will appear here after a completed consultation.</p>
           </div>
@@ -409,7 +414,7 @@ export default function MyRecords({ authRole = "user", patient = null, children 
       ) : activeTab === "reports" ? (
         reports.length === 0 ? (
           <div className="mr-empty">
-            <div className="mr-empty-icon">🩺</div>
+            <div className="mr-empty-icon">{icons.report}</div>
             <h3>No medical reports yet</h3>
             <p>Medical reports issued to you will appear here.</p>
           </div>
@@ -421,7 +426,7 @@ export default function MyRecords({ authRole = "user", patient = null, children 
       ) : (
         certificates.length === 0 ? (
           <div className="mr-empty">
-            <div className="mr-empty-icon">📄</div>
+            <div className="mr-empty-icon">{icons.cert}</div>
             <h3>No certificates yet</h3>
             <p>Medical certificates issued by your doctors will appear here.</p>
           </div>

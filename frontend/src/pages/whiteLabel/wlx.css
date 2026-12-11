@@ -162,3 +162,38 @@
 .wlx .tile .ic svg, .wlx .opt .ic svg { width: 22px; height: 22px; }
 
 .wlx .filebtn svg { width: 20px; height: 20px; flex: none; }
+
+/* Country search list (Location step) and search result groups (Need step) */
+.wlx .combo { position: relative; }
+.wlx .combo-list { position: absolute; z-index: 5; left: 0; right: 0; top: calc(100% - 4px); margin: 0; padding: 4px; list-style: none; max-height: 240px; overflow-y: auto; background: #fff; border: 1.5px solid var(--line, #dde3ea); border-radius: 12px; box-shadow: 0 10px 28px rgba(15, 30, 55, .14); }
+.wlx .combo-list button { display: block; width: 100%; text-align: left; padding: 10px 12px; border: 0; background: transparent; border-radius: 8px; font: inherit; color: inherit; cursor: pointer; }
+.wlx .combo-list button:hover, .wlx .combo-list button:focus-visible { background: var(--bs); }
+.wlx .combo-list [aria-selected="true"] button { font-weight: 700; color: var(--b); }
+.wlx .combo-empty { padding: 10px 12px; color: #6b7785; }
+.wlx .grp { font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: #6b7785; margin: 16px 0 8px; font-weight: 700; }
+
+/* Health records: one row of chips (scrolls sideways, never wraps), line icons, and the Visits list's card look. */
+.wlx .reuse .mr-tabs { flex-direction: row; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; scrollbar-width: none; padding-bottom: 2px; margin-bottom: 14px; }
+.wlx .reuse .mr-tabs::-webkit-scrollbar { display: none; }
+.wlx .reuse .mr-tab { flex: none; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.wlx .reuse .mr-tab svg { width: 16px; height: 16px; flex: none; }
+.wlx .reuse .mr-summary-card { align-items: center; justify-content: center; background: #fff; }
+.wlx .reuse .mr-summary-icon { width: 36px; height: 36px; border-radius: 12px; background: var(--bs); color: var(--b); display: grid; place-items: center; font-size: 0; }
+.wlx .reuse .mr-summary-icon svg { width: 20px; height: 20px; }
+.wlx .reuse .mr-list { display: flex; flex-direction: column; gap: 10px; }
+.wlx .reuse .mr-card { padding: 14px; overflow: hidden; }
+.wlx .reuse .mr-card-top { padding: 0; gap: 10px; align-items: flex-start; background: transparent; }
+.wlx .reuse .mr-card-icon { width: 40px; height: 40px; border-radius: 12px; background: var(--bs); color: var(--b); display: grid; place-items: center; flex: none; font-size: 0; }
+.wlx .reuse .mr-card-icon svg { width: 22px; height: 22px; }
+.wlx .reuse .mr-card-title { font-size: 15px; margin: 0; }
+.wlx .reuse .mr-card-sub { font-size: 13px; color: #625b73; margin: 2px 0 0; }
+.wlx .reuse .mr-download-btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; font-size: 13px; font-weight: 700; flex: none; cursor: pointer; }
+.wlx .reuse .mr-download-btn svg { width: 16px; height: 16px; }
+.wlx .reuse .mr-empty { border: 1.5px dashed #e4e0ee; border-radius: 16px; padding: 22px 16px; text-align: center; background: #fff; }
+.wlx .reuse .mr-empty-icon { width: 48px; height: 48px; border-radius: 14px; background: var(--bs); color: var(--b); display: grid; place-items: center; margin: 0 auto 10px; font-size: 0; }
+.wlx .reuse .mr-empty-icon svg { width: 26px; height: 26px; }
+.wlx .reuse .mr-empty h3 { font-family: var(--display); font-size: 16px; margin: 0 0 4px; }
+.wlx .reuse .mr-empty p { font-size: 13px; color: #625b73; margin: 0; }
+.wlx .reuse .mr-error-banner { display: flex; gap: 8px; align-items: center; }
+.wlx .reuse .mr-error-banner svg { width: 18px; height: 18px; flex: none; }
+.wlx .reuse .files-title { margin-top: 26px; }

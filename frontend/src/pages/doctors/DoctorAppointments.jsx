@@ -583,6 +583,15 @@ export default function DoctorAppointments() {
                                     {appt.patientId?.name || "—"}
                                   </span>
                                 </div>
+                                {appt.patientCountry && (
+                                  <div className="da-exp-item">
+                                    <span className="da-exp-label">Patient location</span>
+                                    <span className="da-exp-value">
+                                      {[appt.patientCity, appt.patientState, appt.patientCountry].filter(Boolean).join(", ")}
+                                      {appt.asap && <span className="adp-asap-badge" title="Asked for the earliest time">ASAP</span>}
+                                    </span>
+                                  </div>
+                                )}
                                 {/*
                                 <div className="da-exp-item">
                                   <span className="da-exp-label">Email</span>

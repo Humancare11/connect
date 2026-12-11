@@ -12,7 +12,7 @@ import {
   CARD_BELOW, assignedByHint, canAlternate, canAssign, canReschedule, formatBookedOn, formatConsultation, formatFee, originalDoctorHint, rowActions, rowNumber,
   shortBookingId, sourcePageText,
 } from "./bookingFormat";
-import { consultationTypeLabel, visitLine } from "../../../utils/whiteLabel/consultationType";
+import { consultationTypeLabel, coveredPlace, visitLine } from "../../../utils/whiteLabel/consultationType";
 
 function getCountryName(value) {
   if (!value) return "";
@@ -297,6 +297,12 @@ export default function BookingsTable({ rows, page, callSummaries = {}, actions,
                   <td data-label="Fee" className="adp-bk-fee">{row.covered ? (
                     <>
                       Covered ({row.covered.partnerName})
+                      {row.covered.asap && <span className="adp-asap-badge" title="Asked for the earliest time">ASAP</span>}
+                      {coveredPlace(row.covered.location) && (
+                        <span className="adp-bk-muted" title="Where the patient is">
+                          <br />{coveredPlace(row.covered.location)}
+                        </span>
+                      )}
                       {row.covered.consultationType && row.covered.consultationType !== "video" && (
                         <span className="adp-bk-muted" title={visitLine(row.covered.consultationType, row.covered.visit)}>
                           <br />{consultationTypeLabel(row.covered.consultationType)}

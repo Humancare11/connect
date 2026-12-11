@@ -69,8 +69,10 @@ const valid = (over = {}) => ({
   date: TOMORROW,
   time: "10:00 AM",
   patientTimezone: TZ,
-  consent: { telehealth: true, adult: true, version: CONSENT_VERSION },
-  medicalReports: [],
+  locationCountry: "India",
+  locationState: "Karnataka",
+  locationCity: "Bengaluru",
+  consent: { telehealth: true, version: CONSENT_VERSION },
   ...over,
 });
 const book = (token, body) => kit.call(env.base, "POST", "/api/white-label/appointments", { token, body });
@@ -129,7 +131,8 @@ describe("sending a booking request", () => {
     assert.ok(!appt.category && !appt.specialty, "category and specialty wait for the admin");
     assert.equal(appt.consent.version, CONSENT_VERSION);
     assert.equal(appt.consent.telehealth, true);
-    assert.equal(appt.consent.adult, true);
+    assert.ok(!appt.consent.adult, "the 18+ box is gone");
+    assert.deepEqual([appt.patientCountry, appt.patientState, appt.patientCity], ["India", "Karnataka", "Bengaluru"]);
 
     const kase = await PartnerCase.findById(appt.billing.partnerCase).lean();
     assert.ok(kase, "the case is linked from the appointment");
@@ -161,8 +164,8 @@ describe("sending a booking request", () => {
   });
 
   const refusals = [
-    ["no consent", { consent: { telehealth: true, adult: false } }, 400, "consent_required"],
-    ["consent not true", { consent: { telehealth: "yes", adult: true } }, 400, "consent_required"],
+    ["no consent", { consent: { telehealth: false } }, 400, "consent_required"],
+    ["consent not true", { consent: { telehealth: "yes" } }, 400, "consent_required"],
     ["no reason", { reason: "  " }, 400, "invalid_reason"],
     ["reason over 120", { reason: "x".repeat(121) }, 400, "invalid_reason"],
     ["no problem", { problem: "" }, 400, "invalid_problem"],

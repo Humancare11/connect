@@ -1,12 +1,21 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BACK, STEPS, canContinue, emptyDraft, buildBookingBody, reviewRows, careTiles, dayChips, whenLabel, stepNumber, otherIsValid } from "./visitFlow.js";
+import { BACK, STEPS, canContinue, emptyDraft, buildBookingBody, reviewRows, careTiles, dayChips, whenLabel, stepNumber } from "./visitFlow.js";
+import { searchCare, mappedSpecialty } from "./careSearch.js";
 import { brandStyle, normalizeBrand, initials, DEFAULT_BRAND } from "./brand.js";
 import { timelineFor, visitPhase, activeVisit, visitCardText, doctorLabel } from "./visitStatus.js";
 import { knownState, INDIAN_STATES } from "./indianStates.js";
 import { bootProgress } from "./bootProgress.js";
 
-const filled = () => ({ ...emptyDraft({ state: "karnataka" }), specialty: "Pediatrics", symptoms: "Cough", consents: { telehealth: true, adult: true } });
+const filled = () => ({
+  ...emptyDraft(),
+  locationCountry: "India",
+  locationState: "Karnataka",
+  locationCity: "Bengaluru",
+  specialty: "Pediatrics",
+  symptoms: "Cough",
+  consents: { telehealth: true },
+});
 
 test("back goes one step back, and from the first step to Home", () => {
   assert.deepEqual(STEPS, ["location", "need", "mode", "who", "review"]);
@@ -17,9 +26,10 @@ test("back goes one step back, and from the first step to Home", () => {
   assert.equal(stepNumber("review"), 5);
 });
 
-test("the state from the token pre-fills only when it is a real state", () => {
-  assert.equal(emptyDraft({ state: "karnataka" }).locationState, "Karnataka");
-  assert.equal(emptyDraft({ state: "Atlantis" }).locationState, "");
+test("the location starts empty: nothing is pre-filled, not even from the link", () => {
+  const d = emptyDraft();
+  assert.deepEqual([d.locationCountry, d.locationState, d.locationCity], ["", "", ""]);
+  assert.equal(canContinue("location", d), false);
   assert.equal(knownState(" kerala "), "Kerala");
   assert.equal(INDIAN_STATES.length, 36);
 });
@@ -27,7 +37,13 @@ test("the state from the token pre-fills only when it is a real state", () => {
 test("each step asks for what it needs", () => {
   const d = filled();
   assert.equal(canContinue("location", { ...d, locationState: "" }), false);
+  assert.equal(canContinue("location", { ...d, locationCountry: "" }), false);
+  assert.equal(canContinue("location", { ...d, locationCity: "  " }), false);
+  assert.equal(canContinue("location", { ...d, locationState: "Atlantis" }), false, "India needs a listed state");
   assert.equal(canContinue("location", d), true);
+  const abroad = { ...d, locationCountry: "France", locationState: "Île-de-France", locationCity: "Paris" };
+  assert.equal(canContinue("location", abroad), true, "other countries take any text");
+  assert.equal(canContinue("location", { ...abroad, locationState: " " }), false);
   assert.equal(canContinue("need", { ...d, specialty: "" }), false);
   assert.equal(canContinue("need", d), true);
   assert.equal(canContinue("mode", d), true, "video, as soon as possible");
@@ -39,37 +55,32 @@ test("each step asks for what it needs", () => {
   assert.equal(canContinue("mode", { ...d, consultationType: "in-clinic", clinicId: "abc" }), true);
 });
 
-test("the patient step needs 3+ characters of symptoms, both consents and a valid other person", () => {
+test("the patient step needs 3+ characters of symptoms and the consent", () => {
   const d = filled();
   assert.equal(canContinue("who", d), true);
   assert.equal(canContinue("who", { ...d, symptoms: "ab" }), false);
   assert.equal(canContinue("who", { ...d, symptoms: "  a  " }), false);
-  assert.equal(canContinue("who", { ...d, consents: { telehealth: true, adult: false } }), false);
-  const other = { name: "Asha", age: "8", relation: "Daughter" };
-  assert.equal(canContinue("who", { ...d, forSomeone: true, other: { name: "", age: "", relation: "" } }), false);
-  assert.equal(canContinue("who", { ...d, forSomeone: true, other }), true);
-  assert.equal(otherIsValid({ ...other, age: "200" }), false);
-  assert.equal(otherIsValid({ ...other, age: "" }), false);
-  assert.equal(otherIsValid({ ...other, age: "1.5" }), false);
+  assert.equal(canContinue("who", { ...d, consents: { telehealth: false } }), false);
 });
 
-test("the booking body carries the tile, state, timing and the other person", () => {
+test("the booking body carries the tile, place and timing, and nothing about someone else or reports", () => {
   const body = buildBookingBody(filled(), { timezone: "Asia/Kolkata", consentVersion: "v1" });
   assert.equal(body.specialty, "Pediatrics");
-  assert.equal(body.locationState, "Karnataka");
+  assert.deepEqual([body.locationCountry, body.locationState, body.locationCity], ["India", "Karnataka", "Bengaluru"]);
   assert.equal(body.asap, true);
-  assert.ok(!("date" in body) && !("time" in body));
+  assert.ok(!("date" in body) && !("time" in body) && !("reason" in body));
   assert.equal(body.consultationType, "video");
-  assert.ok(!("forSomeone" in body) && !("address" in body));
+  assert.deepEqual(body.consent, { telehealth: true, version: "v1" });
+  for (const key of ["forSomeone", "medicalReports", "address"]) assert.ok(!(key in body), key);
   const later = buildBookingBody(
-    { ...filled(), when: "later", date: "2026-12-12", time: "10:00 AM", consultationType: "house-call", address: " 1 Road ", forSomeone: true, other: { name: " Asha ", age: "8", relation: "Daughter " } },
-    { timezone: "Asia/Kolkata", consentVersion: "v1", medicalReports: [{ key: "k" }] }
+    { ...filled(), reason: "Acne", when: "later", date: "2026-12-12", time: "10:00 AM", consultationType: "house-call", address: " 1 Road ", locationCountry: "France", locationState: " Bretagne ", locationCity: " Rennes " },
+    { timezone: "Asia/Kolkata", consentVersion: "v1" }
   );
   assert.equal(later.asap, false);
   assert.equal(later.date, "2026-12-12");
   assert.equal(later.address, "1 Road");
-  assert.deepEqual(later.forSomeone, { name: "Asha", age: 8, relation: "Daughter" });
-  assert.deepEqual(later.medicalReports, [{ key: "k" }]);
+  assert.equal(later.reason, "Acne");
+  assert.deepEqual([later.locationState, later.locationCity], ["Bretagne", "Rennes"]);
 });
 
 test("the review shows the cost as covered by the partner, never a dollar copay", () => {
@@ -80,18 +91,17 @@ test("the review shows the cost as covered by the partner, never a dollar copay"
   assert.equal(rows[2][1], "Video visit");
   assert.equal(rows[3][1], "As soon as possible");
   assert.ok(!JSON.stringify(rows).includes("$"));
-  const other = reviewRows({ ...filled(), forSomeone: true, other: { name: "Asha", age: "8", relation: "Daughter" }, consultationType: "in-clinic" }, { memberName: "R", partnerName: "Acko", clinicName: "City Clinic" });
-  assert.equal(other[0][1], "Asha (Daughter, 8)");
-  assert.ok(other.some((r) => r[0] === "Clinic" && r[1] === "City Clinic"));
+  assert.equal(rows[4][1], "Bengaluru, Karnataka, India");
+  const clinic = reviewRows({ ...filled(), reason: "Acne", consultationType: "in-clinic" }, { memberName: "R", partnerName: "Acko", clinicName: "City Clinic" });
+  assert.ok(clinic.some((r) => r[0] === "Clinic" && r[1] === "City Clinic"));
+  assert.ok(clinic.some((r) => r[0] === "Consultation for" && r[1] === "Acne"));
 });
 
-test("care tiles come from the partner's specialties, searchable, each with a description", () => {
+test("care tiles come from the partner's specialties, each with a description", () => {
   const tiles = careTiles(["General Practitioner", "Pediatrics", "Dermatology", "Oncology"]);
   assert.equal(tiles.length, 4);
   assert.equal(tiles[1].desc, "Care for children");
   assert.ok(tiles.every((t) => t.desc && t.icon));
-  assert.deepEqual(careTiles(["General Practitioner", "Dermatology"], "skin").map((t) => t.name), ["Dermatology"]);
-  assert.deepEqual(careTiles(["General Practitioner"], "zzz"), []);
   assert.deepEqual(careTiles(undefined), []);
 });
 
@@ -156,4 +166,46 @@ test("the opening checklist: first line runs, the second starts if the answer is
   assert.equal(bootProgress({ ready: false, waitedMs: 500 }), 0);
   assert.equal(bootProgress({ ready: false, waitedMs: 1100 }), 1);
   assert.equal(bootProgress({ ready: true, waitedMs: 0 }), 3);
+});
+
+const DATA = {
+  categories: [
+    { id: "skin-and-hair-care", title: "Skin & Hair Care", type: "category", keywords: ["skin", "rash"] },
+    { id: "women-health", title: "Women's Health", type: "category", keywords: ["period"] },
+  ],
+  specialties: [
+    { id: "dermatology", title: "Dermatology", type: "specialty", category: "skin-and-hair-care", keywords: ["skin doctor"] },
+    { id: "gynecology", title: "Gynecology", type: "specialty", category: "women-health", keywords: [] },
+  ],
+  conditions: [
+    { id: "acne", title: "Acne", type: "condition", category: "skin-and-hair-care", specialty: "dermatology", keywords: ["pimples"] },
+    { id: "pcos", title: "PCOS", type: "condition", category: "women-health", specialty: "unknown-id", keywords: [] },
+  ],
+};
+
+test("search covers specialties, categories and conditions, any case, part of a word", () => {
+  const groups = searchCare(DATA, "  SKIN ");
+  assert.deepEqual(groups.map((g) => g.label), ["Specialties", "Categories"], "keywords match too");
+  assert.deepEqual(searchCare(DATA, "pimp").map((g) => g.label), ["Conditions"]);
+  assert.deepEqual(searchCare(DATA, "ACN")[0].items[0].name, "Acne");
+  assert.deepEqual(searchCare(DATA, ""), []);
+  assert.deepEqual(searchCare(DATA, "zzz"), []);
+  assert.deepEqual(searchCare(null, "a"), []);
+  const many = { ...DATA, conditions: Array.from({ length: 12 }, (_, i) => ({ id: "c" + i, title: "Cond " + i, type: "condition", category: "women-health", specialty: "gynecology" })) };
+  const g = searchCare(many, "cond")[0];
+  assert.equal(g.items.length, 8);
+  assert.equal(g.more, 4);
+});
+
+test("picking a condition or category maps to a specialty and sets what the visit is for", () => {
+  const acne = searchCare(DATA, "acne")[0].items[0];
+  assert.deepEqual([acne.specialty, acne.reason], ["Dermatology", "Acne"]);
+  const pcos = searchCare(DATA, "pcos")[0].items[0];
+  assert.deepEqual([pcos.specialty, pcos.reason], ["Women's Health", "PCOS"], "unknown specialty falls back to the category");
+  const cat = searchCare(DATA, "women")[0];
+  assert.equal(cat.label, "Categories");
+  assert.deepEqual([cat.items[0].specialty, cat.items[0].reason], ["Gynecology", "Women's Health"], "first specialty of the category");
+  const spec = searchCare(DATA, "dermat")[0].items[0];
+  assert.deepEqual([spec.specialty, spec.reason], ["Dermatology", ""]);
+  assert.equal(mappedSpecialty({ type: "category", id: "x", title: "X" }, { categories: [], specialties: [] }), "X");
 });
