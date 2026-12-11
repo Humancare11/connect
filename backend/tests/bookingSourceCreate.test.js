@@ -232,7 +232,13 @@ describe("bookings are only ever created by the patient's own request (no webhoo
       .sort();
     assert.deepEqual(
       hits,
-      ["controllers/CategoryConsultationController.js", "controllers/appointmentController.js"].sort(),
+      [
+        "controllers/CategoryConsultationController.js",
+        "controllers/appointmentController.js",
+        // White label: creates ₹0 partner-billed bookings from the partner's own signed-in session (no payment, no
+        // webhook), so it has no checkout source to carry.
+        "services/whiteLabel/bookingService.js",
+      ].sort(),
       "a new place creates bookings: it must carry the source captured at checkout, never read the platform from a webhook request"
     );
     const webhooks = files.filter((f) => /constructEvent|payment_intent\.succeeded|stripe-signature/i.test(fs.readFileSync(f, "utf8")));
