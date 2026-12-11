@@ -37,3 +37,16 @@ test("time options every 30 minutes; a pair is written only when both are chosen
   assert.equal(hoursText("09:00", "17:00"), "09:00-17:00");
   assert.equal(hoursText("09:00", ""), "");
 });
+
+import { hoursSummary, time12 } from "./availabilityText.js";
+test("12-hour labels and the hours-a-day summary", () => {
+  assert.equal(time12("09:00"), "09:00 AM");
+  assert.equal(time12("00:30"), "12:30 AM");
+  assert.equal(time12("12:00"), "12:00 PM");
+  assert.equal(time12("17:30"), "05:30 PM");
+  assert.equal(hoursSummary("09:00", "17:00"), "8 hours a day");
+  assert.equal(hoursSummary("09:00", "10:00"), "1 hour a day");
+  assert.equal(hoursSummary("09:00", "17:30"), "8 hours 30 minutes a day");
+  assert.equal(hoursSummary("20:00", "02:00"), "6 hours a day");
+  assert.equal(hoursSummary("09:00", ""), "");
+});

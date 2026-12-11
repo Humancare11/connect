@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import api from "../../../api";
 import { uploadFileDirectToS3 } from "../../../utils/directUpload";
-import { CheckIcon, InfoIcon, PersonIcon } from "./icons";
+import { ArrowRightIcon, CheckIcon, ClockIcon, InfoIcon, PersonIcon } from "./icons";
 import { LIST_MAX, listPlacement } from "./listPlacement";
 import { WEEK_DAYS } from "./fieldRules";
-import { TIME_OPTIONS, daysText, hoursText, parseDays, parseHours } from "./availabilityText";
+import { TIME_OPTIONS, daysText, hoursSummary, hoursText, parseDays, parseHours, time12 } from "./availabilityText";
 
 export function Req() {
   return <span className="de-req">*</span>;
@@ -107,14 +107,23 @@ function useUpload(onChange, onBusy, purpose) {
 const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const isDirectUrl = (value) => /^(https?|blob):/.test(value);
 
+// The photo the doctor just picked, by its stored key. It outlives this card (leaving the step and coming back),
+// so the picture stays on screen without asking for a signed link, which is short-lived.
+const pickedPhotos = new Map();
+
 export function PhotoUpload({ doctorId, value, onChange, onBusy, error }) {
   const input = useRef(null);
-  const upload = useUpload(onChange, onBusy, "profilePhoto");
+  const previewRef = useRef("");
+  const keepAndChange = (key) => {
+    if (key && previewRef.current) pickedPhotos.set(key, previewRef.current);
+    onChange(key);
+  };
+  const upload = useUpload(keepAndChange, onBusy, "profilePhoto");
   const [preview, setPreview] = useState("");
   const [signed, setSigned] = useState({ key: "", url: "" });
   const [brokenSrc, setBrokenSrc] = useState("");
-
-  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+  // A signed link that fails (it lives five minutes) is asked for again once before the icon is shown.
+  const [retry, setRetry] = useState({ key: "", count: 0 });
 
   // Stored values are private S3 keys: ask for a short-lived link.
   useEffect(() => {
@@ -125,7 +134,7 @@ export function PhotoUpload({ doctorId, value, onChange, onBusy, error }) {
       .then((res) => { if (active) setSigned({ key: value, url: res.data?.url || "" }); })
       .catch(() => {});
     return () => { active = false; };
-  }, [value, preview, doctorId]);
+  }, [value, preview, doctorId, retry.count]);
 
   const pick = (file) => {
     if (!file) return;
@@ -134,30 +143,36 @@ export function PhotoUpload({ doctorId, value, onChange, onBusy, error }) {
     } else if (file.size > 5 * 1024 * 1024) {
       upload.fail("The photo must be 5 MB or smaller.");
     } else {
-      setPreview(URL.createObjectURL(file));
+      const url = URL.createObjectURL(file);
+      previewRef.current = url;
+      setPreview(url);
       upload.upload(file);
     }
   };
 
   const stored = isDirectUrl(value) ? value : signed.key === value ? signed.url : "";
-  const src = value || upload.busy ? preview || stored : "";
+  const src = value || upload.busy ? preview || pickedPhotos.get(value) || stored : "";
   const title = upload.busy ? "Uploading…" : value ? "Photo uploaded" : "No photo selected";
 
   return (
     <>
       <div className={`de-photo${error ? " de-has-error" : ""}`}>
-        <div className="de-avatar">{src && src !== brokenSrc ? <img src={src} alt="Profile preview" onError={() => setBrokenSrc(src)} /> : <PersonIcon />}</div>
+        <div className="de-avatar">{src && src !== brokenSrc ? <img src={src} alt="Profile preview" onError={() => {
+          if (src === stored && retry.count < 1) { setSigned({ key: "", url: "" }); setRetry({ key: value, count: retry.count + 1 }); } else setBrokenSrc(src);
+        }} /> : <PersonIcon />}</div>
         <div>
           <b>{title}</b>
           <p>A professional headshot helps patients identify you.<br />Accepted: JPG, PNG, WebP · Max 5 MB</p>
-          <button type="button" className="de-button" disabled={upload.busy} onClick={() => input.current?.click()}>
-            {value ? "Change Photo" : "Choose Photo"}
-          </button>
-          {value && !upload.busy && (
-            <button type="button" className="de-button de-gap-left" onClick={() => { setPreview(""); upload.reset(); onChange(""); }}>
-              Remove
+          <div className="de-photo-actions">
+            <button type="button" className="de-button" disabled={upload.busy} onClick={() => input.current?.click()}>
+              {value ? "Change Photo" : "Choose Photo"}
             </button>
-          )}
+            {value && !upload.busy && (
+              <button type="button" className="de-button" onClick={() => { previewRef.current = ""; setPreview(""); upload.reset(); onChange(""); }}>
+                Remove
+              </button>
+            )}
+          </div>
           <input ref={input} type="file" hidden accept={PHOTO_TYPES.join(",")} onChange={(e) => { pick(e.target.files[0]); e.target.value = ""; }} />
         </div>
       </div>
@@ -206,19 +221,29 @@ export function HoursPicker({ value, onChange }) {
   const { start, end } = times;
   const hint = start && !end ? "Choose an end time" : !start && end ? "Choose a start time"
     : start && end && start >= end ? "Choose an end time after the start time" : "";
+  const summary = start && end && start < end ? hoursSummary(start, end) : "";
+  const box = (key, label, current, extra) => (
+    <label className={`de-timebox${current ? " de-timebox-set" : ""}`}>
+      <ClockIcon />
+      <span className="de-timebox-text">
+        <span className="de-timebox-label">{label}</span>
+        <span className="de-timebox-value">{current ? time12(current) : "Select time"}</span>
+      </span>
+      <span className="de-timebox-chevron" aria-hidden="true" />
+      <select className="de-timebox-select" aria-label={label} value={current} onChange={(e) => choose(key, e.target.value)}>
+        <option value="">Select time</option>
+        {options(current).map((t) => <option key={t} value={t} disabled={extra(t)}>{time12(t)}</option>)}
+      </select>
+    </label>
+  );
   return (
     <>
       <div className="de-hours">
-        <select className="de-control" aria-label="Start time" value={start} onChange={(e) => choose("start", e.target.value)}>
-          <option value="">From…</option>
-          {options(start).map((t) => <option key={t} value={t}>{t}</option>)}
-        </select>
-        <span className="de-hours-sep">to</span>
-        <select className="de-control" aria-label="End time" value={end} onChange={(e) => choose("end", e.target.value)}>
-          <option value="">To…</option>
-          {options(end).map((t) => <option key={t} value={t} disabled={Boolean(start) && t <= start}>{t}</option>)}
-        </select>
+        {box("start", "Start time", start, () => false)}
+        <span className="de-hours-sep" aria-hidden="true"><ArrowRightIcon /></span>
+        {box("end", "End time", end, (t) => Boolean(start) && t <= start)}
       </div>
+      {summary && <div className="de-hours-summary" role="status">{summary}</div>}
       {hint && <div className="de-hint" role="status">{hint}</div>}
       {parsed === null && <SavedEarlier text={value} what="Choose times" />}
     </>
@@ -241,11 +266,11 @@ export function DocumentUpload({ label, value, onChange, onBusy, error, kind = "
       <input ref={input} type="file" hidden accept={isId ? ".pdf,.jpg,.jpeg,.png" : ".pdf"} aria-label={plainLabel} disabled={upload.busy} onChange={(e) => { pick(e.target.files[0]); e.target.value = ""; }} />
       <div className="de-control de-filebox" data-testid="file-box">
         {upload.busy ? (
-          <span className="de-filename">Uploading {upload.name}…</span>
+          <span className="de-filename" title={upload.name}>Uploading {upload.name}…</span>
         ) : value ? (
           <>
             <CheckIcon />
-            <span className="de-filename">{upload.name || fileName(value)}</span>
+            <span className="de-filename" title={upload.name || fileName(value)}>{upload.name || fileName(value)}</span>
             <button type="button" className="de-link" aria-label={`Remove ${plainLabel}`} onClick={() => { upload.reset(); onChange(""); }}>Remove</button>
           </>
         ) : (

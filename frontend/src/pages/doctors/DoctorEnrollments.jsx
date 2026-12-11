@@ -23,6 +23,7 @@ import {
 import { fetchVisitorCountry } from "../../utils/visitorCountry";
 import { LIMITS, MESSAGES, PAYOUT_METHODS, PAYOUT_METHOD_LABELS, hasStates, isUsCountry, isValidZip, payoutStarted } from "./enrollment/fieldRules";
 import TimezoneSelect from "../../components/TimezoneSelect";
+import DateField from "../../components/DateField";
 import { afterPaste, stripTo } from "./enrollment/inputFilters";
 import { withUploadTokens } from "../../utils/uploadTokens";
 import "./DoctorEnrollments.css";
@@ -33,7 +34,7 @@ const STEP_URL = "/api/doctor/enrollment/step";
 const AT_ONCE = new Set([
   "profilePhoto", "medicalLicenseFile", "degreeFile", "gender", "country", "referralSource", "registrationCountry",
   "specialization", "consultationDuration", "feeInputMode", "feeCurrency", "state",
-  "availableDaysText", "availableHoursText", "idProof", "malpracticeInsuranceFile", "timezone",
+  "availableDaysText", "availableHoursText", "idProof", "malpracticeInsuranceFile", "timezone", "dob", "licenseExpiryDate",
 ]);
 const saveDelay = (key) => {
   if (STEP_FORM_KEYS.payout.includes(key)) return null;
@@ -191,6 +192,13 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
   const recheckPhone = useRef(false);
   // The country is only looked up for a doctor who has saved neither a number nor a code.
   const [stepsOpen, setStepsOpen] = useState(false);
+  // Where the six step circles scroll sideways (small screens), the current one is kept in view.
+  const navRef = useRef(null);
+  useEffect(() => {
+    const nav = navRef.current;
+    const current = nav?.querySelector(".de-current");
+    if (nav && current && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = current.offsetLeft - (nav.clientWidth - current.offsetWidth) / 2;
+  }, [step]);
   const [lookupPhoneCountry] = useState(() =>
     (initialRecord?.countryCode || initialRecord?.phoneNumber ? undefined : () => fetchVisitorCountry()));
 
@@ -553,7 +561,11 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
           </select>
         </Field>
         <Field label="Date of Birth" required error={errors.dob}>
-          <input {...bind("dob")} type="date" min={yearsAgo(LIMITS.age[1])} max={yearsAgo(LIMITS.age[0])} />
+          <DateField
+            id="de-dob" label="Date of birth" className="de-control" value={form.dob} openAt="1985-01-01"
+            min={yearsAgo(LIMITS.age[1])} max={yearsAgo(LIMITS.age[0])}
+            onChange={(v) => set("dob", v)} onBlur={() => { checkField("dob"); autosave.blur("dob"); }}
+          />
         </Field>
 
         <div className="de-wide de-sectionlabel">Location</div>
@@ -621,7 +633,10 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
           <input {...bind("medicalRegistrationNumber")} placeholder="Licence / registration number" />
         </Field>
         <Field label="Expiry date (if applicable)" error={errors.licenseExpiryDate}>
-          <input {...bind("licenseExpiryDate")} type="date" min={todayLocal()} />
+          <DateField
+            id="de-licence-expiry" label="Licence expiry date" className="de-control" value={form.licenseExpiryDate} min={todayLocal()}
+            onChange={(v) => set("licenseExpiryDate", v)} onBlur={() => { checkField("licenseExpiryDate"); autosave.blur("licenseExpiryDate"); }}
+          />
         </Field>
         {isUsCountry(form.registrationCountry) && (
           <Field label="NPI number *" error={errors.npiNumber} hint="Your 10-digit US National Provider Identifier.">
@@ -720,7 +735,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
           <Field label="Available days" error={errors.availableDaysText} wide group>
             <DaysPicker value={form.availableDaysText} onChange={(v) => set("availableDaysText", v)} />
           </Field>
-          <Field label="Available hours" error={errors.availableHoursText} group>
+          <Field label="Available hours" error={errors.availableHoursText} wide group>
             <HoursPicker value={form.availableHoursText} onChange={(v) => set("availableHoursText", v)} />
           </Field>
           <Field label="How would you like to set your consultation price?" wide hint="The agreed fee split is 70% to the doctor and 30% to Humancare Connect.">
@@ -804,7 +819,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
         <b>Payment terms</b><br />
         Payment frequency, fees, deductions and processing conditions should be explained in the provider agreement. Your payout details are stored securely and are only visible to you and our finance team.
       </div>
-      {footer(5, { continueLabel: <>Review status <ArrowRightIcon /></> })}
+      {footer(5, { continueLabel: <><span className="de-long">Review </span><span className="de-cap">s</span>tatus <ArrowRightIcon /></> })}
     </div>
   );
 
@@ -838,7 +853,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
         <div className="de-footbuttons">
           <button type="button" className="de-button" onClick={() => goStep(5)}><ArrowLeftIcon /> Back</button>
           {approved && (
-            <button type="button" className="de-button de-blue" onClick={() => navigate("/doctor-dashboard")}>Go to Dashboard <ArrowRightIcon /></button>
+            <button type="button" className="de-button de-blue" onClick={() => navigate("/doctor-dashboard")}><span className="de-long">Go to </span><span className="de-cap">D</span>ashboard <ArrowRightIcon /></button>
           )}
           {rejected && !resubmitting && (
             <button type="button" className="de-button de-blue" onClick={() => { setResubmitting(true); goStep(1); }}>Edit &amp; Resubmit</button>
@@ -848,11 +863,11 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
           )}
           {canSubmit && (
             <button type="button" className="de-button de-blue" disabled={busy} onClick={submit}>
-              {busy ? "Submitting…" : "Submit for verification"}
+              {busy ? "Submitting…" : <>Submit<span className="de-long"> for verification</span></>}
             </button>
           )}
           {needsMandatory && (
-            <button type="button" className="de-button de-blue" onClick={() => goStep(2)}>Review mandatory verification <ArrowRightIcon /></button>
+            <button type="button" className="de-button de-blue" onClick={() => goStep(2)}>Review<span className="de-long"> mandatory</span> verification <ArrowRightIcon /></button>
           )}
         </div>
       </div>
@@ -916,7 +931,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
           </aside>
 
           <main className="de-panel de-center">
-            <nav className="de-navsteps" aria-label="Onboarding steps">
+            <nav className="de-navsteps" aria-label="Onboarding steps" ref={navRef}>
               {NAV_STEPS.map((label, i) => (
                 <button type="button" key={label} className={`de-navstep${step === i + 1 ? " de-current" : ""}`} onClick={() => goStep(i + 1)}>
                   <div className="de-n">{i + 1}</div>

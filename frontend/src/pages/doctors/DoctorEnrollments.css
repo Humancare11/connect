@@ -99,9 +99,9 @@
 .de-multi-list.de-multi-up{top:auto;bottom:calc(100% + 4px)}
 .de-root .de-multi-option{display:flex;gap:8px;align-items:center;padding:6px 8px;cursor:pointer;font-size:13px}
 .de-root .de-multi-option input{width:16px;height:16px;min-height:0;margin:0;accent-color:#1546b5}
-.de-root .de-filebox{display:flex;align-items:center;gap:8px;min-width:0}
+.de-root .de-filebox{display:flex;align-items:center;gap:8px;min-width:0;overflow:hidden}
 .de-root .de-filebox svg{flex-shrink:0;color:#087a41}
-.de-root .de-filename{flex:1;min-width:0;overflow-wrap:anywhere;color:#253e67}
+.de-root .de-filename{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#253e67}
 .de-root .de-filebox .de-link{flex-shrink:0;padding:4px 2px 4px 10px;min-height:28px}
 .de-root .de-filepick{display:block;width:100%;text-align:left;border:0;background:none;padding:0;margin:0;color:#253e67;font:inherit;font-size:14px;cursor:pointer;box-shadow:none}
 .de-root .de-filepick:focus-visible,.de-root .de-filebox .de-link:focus-visible{outline:2px solid #1546b5;outline-offset:2px}
@@ -185,12 +185,21 @@
 .de-root .de-day{display:flex;align-items:center;gap:6px;padding:7px 12px;border:1px solid #d5e0ef;border-radius:9px;font-size:13px;cursor:pointer;background:#fff;user-select:none}
 .de-root .de-day input{width:16px;height:16px;min-height:0;margin:0;accent-color:#1546b5}
 .de-root .de-day-on{border-color:#1546b5;background:#eef3fd;color:#1546b5;font-weight:600}
-.de-root .de-hours{display:flex;align-items:center;gap:8px}
-.de-root .de-hours .de-control{flex:1;min-width:0}
-.de-root .de-hours-sep{font-size:13px;color:#607393}
+.de-root .de-hours{display:flex;align-items:center;gap:10px}
+.de-root .de-hours-sep{flex:none;color:#607393;display:grid;place-items:center}
+.de-root .de-timebox{position:relative;flex:1 1 0;min-width:0;display:flex;align-items:center;gap:10px;height:56px;padding:0 12px;border:1px solid #d5e0ef;border-radius:9px;background:#fff;color:#52719e;cursor:pointer;margin:0}
+.de-root .de-timebox:focus-within{outline:2px solid #1546b5;outline-offset:1px}
+.de-root .de-timebox .de-icon{width:20px;height:20px;flex:none}
+.de-root .de-timebox-text{display:flex;flex-direction:column;min-width:0;flex:1;line-height:1.2}
+.de-root .de-timebox-label{font-size:11px;font-weight:700;color:#607393}
+.de-root .de-timebox-value{font-size:15px;font-weight:600;color:#9aa9c0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.de-root .de-timebox-set .de-timebox-value{color:#14264b}
+.de-root .de-timebox-chevron{flex:none;width:7px;height:7px;border:solid #607393;border-width:0 1.6px 1.6px 0;transform:rotate(45deg);margin:-3px 2px 0 0}
+.de-root .de-timebox-select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;margin:0;border:0;font-size:16px}
+.de-root .de-hours-summary{margin-top:8px;font-size:13px;font-weight:700;color:#1546b5}
 /* Availability step: one rhythm for rows, equal control heights, hints and boxes aligned */
 .de-root .de-availability .de-fields{gap:18px 20px;align-items:start}
-.de-root .de-availability .de-control,.de-root .de-availability .tzs-input{min-height:44px;box-sizing:border-box;font-size:14px;line-height:normal}
+.de-root .de-availability .de-control,.de-root .de-availability .tzs-input,.de-root .de-availability .dfld-input{min-height:44px;box-sizing:border-box;font-size:14px;line-height:normal}
 .de-root .de-availability .de-day{min-height:44px;box-sizing:border-box}
 .de-root .de-availability .de-hours-sep{flex:none}
 .de-root .de-availability .de-hint{margin:6px 0 0;line-height:1.4}
@@ -254,4 +263,33 @@
   .de-wrap{padding:8px}
   .de-brand{font-size:14px}
   .de-footbuttons .de-button{font-size:12px;padding:0 4px;gap:2px}
+}
+
+/* Photo card actions: Change and Remove side by side */
+.de-photo-actions{display:flex;flex-wrap:nowrap;gap:8px;align-items:stretch}
+.de-photo-actions .de-button{min-height:40px;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap}
+.de-cap{text-transform:none}
+@media(max-width:980px){
+  .de-cap{text-transform:uppercase}
+  .de-footbuttons .de-button{overflow:hidden;text-overflow:ellipsis}
+}
+@media(max-width:760px){
+  .de-photo-actions{justify-content:center;width:100%}
+  .de-photo-actions .de-button{flex:1 1 0;max-width:150px;min-width:0}
+  /* Step indicator: one row of six, smaller */
+  .de-navsteps{flex-wrap:nowrap;justify-content:flex-start;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:4px}
+  .de-navsteps::-webkit-scrollbar{display:none}
+  .de-root .de-navstep{flex:0 0 auto;min-width:62px;font-size:11px;line-height:1.2}
+  .de-navstep .de-n{width:30px;height:30px;font-size:13px;margin-bottom:4px}
+  .de-root .de-hours{gap:6px}
+  .de-root .de-timebox{padding:0 10px;gap:8px}
+  .de-root .de-timebox>.de-icon{display:none}
+}
+@media(max-width:400px){
+  .de-footbuttons .de-button{padding:0 3px;font-size:12px}
+  .de-root .de-timebox{padding:0 8px;gap:6px}
+  .de-root .de-timebox-chevron{display:none}
+  .de-root .de-timebox-value{font-size:14px}
+  .de-root .de-hours-sep .de-icon{width:12px;height:12px}
+  .de-root .de-navstep{min-width:56px;font-size:10.5px}
 }
