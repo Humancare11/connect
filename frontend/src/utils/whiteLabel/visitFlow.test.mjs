@@ -4,6 +4,7 @@ import { BACK, STEPS, canContinue, emptyDraft, buildBookingBody, reviewRows, car
 import { brandStyle, normalizeBrand, initials, DEFAULT_BRAND } from "./brand.js";
 import { timelineFor, visitPhase, activeVisit, visitCardText, doctorLabel } from "./visitStatus.js";
 import { knownState, INDIAN_STATES } from "./indianStates.js";
+import { bootProgress } from "./bootProgress.js";
 
 const filled = () => ({ ...emptyDraft({ state: "karnataka" }), specialty: "Pediatrics", symptoms: "Cough", consents: { telehealth: true, adult: true } });
 
@@ -148,4 +149,11 @@ test("Home shows the confirmed visit first, then the pending one; nothing when n
   assert.deepEqual(visitCardText(pending), ["Request sent", "Matching you with a licensed doctor"]);
   assert.deepEqual(visitCardText(confirmed, "Mon 14 Dec · 2:30 PM"), ["Dr. Priya Raman", "Mon 14 Dec · 2:30 PM · tap to join"]);
   assert.equal(visitCardText({ ...confirmed, consultationType: "house-call" }, "x")[1], "x · tap for details");
+});
+
+test("the opening checklist: first line runs, the second starts if the answer is slow, all done when ready", () => {
+  assert.equal(bootProgress({ ready: false, waitedMs: 0 }), 0);
+  assert.equal(bootProgress({ ready: false, waitedMs: 500 }), 0);
+  assert.equal(bootProgress({ ready: false, waitedMs: 1100 }), 1);
+  assert.equal(bootProgress({ ready: true, waitedMs: 0 }), 3);
 });

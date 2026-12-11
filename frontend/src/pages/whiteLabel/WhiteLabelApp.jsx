@@ -1,21 +1,72 @@
-import { useEffect } from "react";
+// The white label page (/white-label/:slug/...): the partner's customer opens it from the partner's app or website and
+// sees the "Virtual visit" design. It is the phone screen itself, no frame: full width on a phone or in a WebView, a
+// centred column about 420px wide on a desktop browser or iframe. The partner's three brand colours theme everything.
+// The normal patient dashboard is not used here.
+//
+//   /                  Home                      /visits          My visits
+//   /visit/new         Virtual visit steps       /records         Health records
+//   /visit/:id         My visit (status)         /visit-notes     Visit notes
+//   /complete/:id      Visit complete            /call/:id        the video visit (pages/VideoCall.jsx, full screen)
+import { useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { WhiteLabelProvider, useWhiteLabel } from "../../context/WhiteLabelContext";
-import "../../styles/whiteLabel/whiteLabel.css";
-import WhiteLabelAppointments from "./WhiteLabelAppointments";
+import { brandStyle } from "../../utils/whiteLabel/brand";
+import "./design.css";
+import "./wlx.css";
 import WhiteLabelAuthError from "./WhiteLabelAuthError";
-import WhiteLabelBook from "./WhiteLabelBook";
 import WhiteLabelCall from "./WhiteLabelCall";
-import WhiteLabelDashboard from "./WhiteLabelDashboard";
-import WhiteLabelLayout from "./WhiteLabelLayout";
-import WhiteLabelRecords from "./WhiteLabelRecords";
-import WhiteLabelVisitNotes from "./WhiteLabelVisitNotes";
+import WlBoot from "./WlBoot";
+import WlComplete from "./WlComplete";
+import WlFlow from "./WlFlow";
+import WlHome from "./WlHome";
+import WlNotes from "./WlNotes";
+import { Toast } from "./WlParts";
+import { NotifyContext } from "./wlShared";
+import WlRecords from "./WlRecords";
+import WlStatus from "./WlStatus";
+import WlVisits from "./WlVisits";
+import { useWlNotifications } from "./useWlData";
+
+// How long the "Coverage confirmed" tick stays readable before Home appears.
+const BOOT_HOLD_MS = 700;
+
+const Page = ({ style, children }) => (
+  <div className="wlx" style={style}>
+    <div className="wlx__col">{children}</div>
+  </div>
+);
+
+function SignedIn({ base, style }) {
+  const notify = useWlNotifications();
+  return (
+    <NotifyContext.Provider value={notify}>
+      <Page style={style}>
+        <Toast />
+        <Routes>
+          <Route index element={<WlHome />} />
+          <Route path="visit/new" element={<WlFlow />} />
+          <Route path="visit/:id" element={<WlStatus />} />
+          <Route path="complete/:id" element={<WlComplete />} />
+          <Route path="visits" element={<WlVisits />} />
+          <Route path="records" element={<WlRecords />} />
+          <Route path="visit-notes/*" element={<WlNotes />} />
+          {/* Addresses from the earlier pages. */}
+          <Route path="appointments" element={<Navigate to={`${base}/visits`} replace />} />
+          <Route path="book" element={<Navigate to={`${base}/visit/new`} replace />} />
+          <Route path="documents" element={<Navigate to={`${base}/records`} replace />} />
+          <Route path="*" element={<Navigate to={base} replace />} />
+        </Routes>
+      </Page>
+    </NotifyContext.Provider>
+  );
+}
 
 function Shell() {
-  const { slug, status, session, branding } = useWhiteLabel();
+  const { slug, status, branding } = useWhiteLabel();
   const { pathname } = useLocation();
   const base = `/white-label/${slug}`;
   const section = pathname.slice(base.length).replace(/^\/+|\/+$/g, "").split("/")[0] || "home";
+  const [holding, setHolding] = useState(true);
 
   useEffect(() => {
     const previous = document.title;
@@ -27,44 +78,31 @@ function Shell() {
     return () => { document.title = previous; meta.remove(); };
   }, []);
 
-  const color = branding?.primaryColor;
-  const style = /^#[0-9a-f]{3,8}$/i.test(color || "") ? { "--partner": color } : undefined;
+  useEffect(() => {
+    if (status !== "ready" || !holding) return undefined;
+    const timer = setTimeout(() => setHolding(false), BOOT_HOLD_MS);
+    return () => clearTimeout(timer);
+  }, [status, holding]);
 
-  if (status === "loading") {
-    return (
-      <div className="wl" style={style}>
-        <div className="wl-center" role="status" aria-live="polite"><div className="wl-spin" /><p>Opening your doctor service…</p></div>
-      </div>
-    );
-  }
+  const style = brandStyle(branding?.brand);
+
   if (status === "error") {
-    return <div className="wl" style={style}><WhiteLabelAuthError /></div>;
+    return <Page style={style}><WhiteLabelAuthError /></Page>;
   }
-  // The video consultation takes the whole screen, like the normal call page: no sidebar or top bar, and no .wl
+  if (status === "loading" || holding) {
+    return <Page style={style}><WlBoot ready={status === "ready"} brand={branding?.brand} /></Page>;
+  }
+  // The video consultation takes the whole screen, like the normal call page: no top bar or tab bar, and no .wlx
   // wrapper (its element rules would restyle the call page).
   if (section === "call") {
     return (
       <Routes>
         <Route path="call/:appointmentId" element={<WhiteLabelCall />} />
-        <Route path="*" element={<Navigate to={`${base}/appointments`} replace />} />
+        <Route path="*" element={<Navigate to={`${base}/visits`} replace />} />
       </Routes>
     );
   }
-  // Signed in: the patient dashboard layout with the four white label pages.
-  return (
-    <WhiteLabelLayout base={base} section={section} session={session} style={style}>
-      <Routes>
-        <Route index element={<WhiteLabelDashboard base={base} />} />
-        <Route path="appointments" element={<WhiteLabelAppointments base={base} />} />
-        <Route path="records" element={<WhiteLabelRecords />} />
-        <Route path="visit-notes/*" element={<WhiteLabelVisitNotes base={base} />} />
-        <Route path="book" element={<WhiteLabelBook base={base} />} />
-        {/* Addresses from the earlier app-style pages. */}
-        <Route path="documents" element={<Navigate to={`${base}/records`} replace />} />
-        <Route path="*" element={<Navigate to={base} replace />} />
-      </Routes>
-    </WhiteLabelLayout>
-  );
+  return <SignedIn base={base} style={style} />;
 }
 
 export default function WhiteLabelApp() {

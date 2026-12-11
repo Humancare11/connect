@@ -1,12 +1,12 @@
-// White label My Records: the normal patient My Records page (pages/user/MyRecords.jsx) read with the white label
-// session. Prescriptions, certificates and medical reports come from the normal patient routes, which return only this
-// patient's own documents; the PDFs are made in the browser by the same slips. Below them, the files from the
-// patient's own bookings and calls (/api/white-label/documents/uploads), each opened through a 5-minute signed link.
+// "Records": the existing My Records page (prescriptions, certificates, medical reports, with their viewers and PDF
+// download) read with the white label session, plus the files from the patient's own bookings and calls, each opened
+// through a 5-minute signed link. Only the colours and spacing are the phone design's (wlx.css, .reuse).
 import { useEffect, useState } from "react";
-import MyRecords from "../user/MyRecords";
-import { useWhiteLabel } from "../../context/WhiteLabelContext";
 import { fetchUploadedFiles, fetchUploadedFileUrl } from "../../api/whiteLabelApi";
+import { useWhiteLabel } from "../../context/WhiteLabelContext";
 import { formatPolicyDate } from "../../utils/whiteLabel/dashboardFormat";
+import MyRecords from "../user/MyRecords";
+import { Bar, Tabs } from "./WlParts";
 
 const FILE_ICON = (type, name) => (/^image\//.test(type || "") || /\.(png|jpe?g|gif|webp)$/i.test(name || "") ? "🖼️" : "📎");
 
@@ -46,20 +46,16 @@ function UploadedFiles() {
   };
 
   return (
-    <section className="wl-files" aria-labelledby="wl-files-title">
-      <h2 id="wl-files-title" className="wl-files__title">Files from your consultations</h2>
-      <p className="wl-files__sub">Reports you added when booking, and files shared during a video call.</p>
-      {openError && <p className="mr-card-sub" role="alert">{openError}</p>}
+    <section aria-labelledby="wl-files-title">
+      <h2 id="wl-files-title" className="files-title">Files from your visits</h2>
+      <p className="files-sub">Reports you added when booking, and files shared during a video call.</p>
+      {openError && <p className="err" role="alert">{openError}</p>}
       {state.loading ? (
-        <div className="mr-loading"><div className="mr-spinner" /><p>Loading files…</p></div>
+        <p className="files-sub">Loading files…</p>
       ) : state.error ? (
-        <p className="mr-card-sub" role="alert">{state.error}</p>
+        <p className="err" role="alert">{state.error}</p>
       ) : state.items.length === 0 ? (
-        <div className="mr-empty">
-          <div className="mr-empty-icon">📎</div>
-          <h3>No files yet</h3>
-          <p>Files you upload with a booking or share in a call will appear here.</p>
-        </div>
+        <div className="empty">No files yet. Files you add to a booking or share in a call appear here.</div>
       ) : (
         <div className="mr-list">
           {state.items.map((f) => {
@@ -72,7 +68,7 @@ function UploadedFiles() {
                     <h3 className="mr-card-title">{f.name}</h3>
                     <p className="mr-card-sub">
                       {f.source === "call" ? (f.from === "doctor" ? "Shared by your doctor in the call" : "Shared by you in the call") : "Added with your booking"}
-                      {f.appointmentDate && ` · Appointment ${formatPolicyDate(f.appointmentDate)}`}
+                      {f.appointmentDate && ` · Visit ${formatPolicyDate(f.appointmentDate)}`}
                       {f.doctorName && ` · Dr. ${f.doctorName.replace(/^dr\.?\s*/i, "")}`}
                     </p>
                   </div>
@@ -89,11 +85,20 @@ function UploadedFiles() {
   );
 }
 
-export default function WhiteLabelRecords() {
+export default function WlRecords() {
   const { session } = useWhiteLabel();
   return (
-    <MyRecords authRole="whitelabel" patient={session?.user || null}>
-      <UploadedFiles />
-    </MyRecords>
+    <>
+      <Bar variant="tab" title="Health records" />
+      <div className="view">
+        <div className="reuse">
+          <MyRecords authRole="whitelabel" patient={session?.user || null}>
+            <UploadedFiles />
+          </MyRecords>
+          <div className="pw">Virtual care by Humancare Connect</div>
+        </div>
+      </div>
+      <Tabs current="records" />
+    </>
   );
 }

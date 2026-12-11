@@ -11,8 +11,18 @@ export function whiteLabelBaseFrom(pathname = "") {
   return match ? `/white-label/${match[1]}` : "";
 }
 
+// "/white-label/acko-test/call/6b19…" -> "6b19…"; "" when the address is not a white label call.
+function whiteLabelCallId(pathname = "") {
+  const match = /^\/white-label\/[^/?#]+\/call\/([A-Za-z0-9]{1,40})(?:[/?#]|$)/.exec(String(pathname || ""));
+  return match ? match[1] : "";
+}
+
+// White label: leaving the call opens that visit's "Visit complete" screen (or Home when there is no call id).
 export function patientCallExits({ exitMode = "", pathname = "" } = {}) {
   const base = exitMode === WHITE_LABEL_EXIT ? whiteLabelBaseFrom(pathname) : "";
-  if (base) return { home: `${base}/appointments`, records: `${base}/records` };
+  if (base) {
+    const id = whiteLabelCallId(pathname);
+    return { home: id ? `${base}/complete/${id}` : base, records: `${base}/records` };
+  }
   return { home: "/user/dashboard", records: "/user/my-records" };
 }

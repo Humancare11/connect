@@ -2,16 +2,16 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { WHITE_LABEL_EXIT, patientCallExits, whiteLabelBaseFrom } from "./callExit.js";
 
-test("exitMode white-label: leaving the call goes back to the white label appointments", () => {
+test("exitMode white-label: leaving the call opens that visit's Visit complete screen", () => {
   const exits = patientCallExits({ exitMode: WHITE_LABEL_EXIT, pathname: "/white-label/acko-test/call/6b1983ca7ecb438330744558" });
-  assert.deepEqual(exits, { home: "/white-label/acko-test/appointments", records: "/white-label/acko-test/records" });
+  assert.deepEqual(exits, { home: "/white-label/acko-test/complete/6b1983ca7ecb438330744558", records: "/white-label/acko-test/records" });
 });
 
 test("exitMode white-label never sends the patient to the normal dashboard", () => {
   for (const pathname of ["/white-label/p/call/1", "/white-label/p/call/1/", "/white-label/p"]) {
     const { home, records } = patientCallExits({ exitMode: "white-label", pathname });
     assert.ok(!home.startsWith("/user/") && !records.startsWith("/user/"), pathname);
-    assert.equal(home, "/white-label/p/appointments");
+    assert.equal(home, pathname.includes("/call/1") ? "/white-label/p/complete/1" : "/white-label/p");
   }
 });
 

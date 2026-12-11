@@ -28,6 +28,7 @@ Header: `{ "alg": "RS256", "kid": "<your key id>" }`
 | `name` | yes | Full name |
 | `email` | yes | Customer's real email (used for contact and the consultation, not for login) |
 | `phone`, `dob`, `gender`, `country`, `city` | no | Pre-fills the booking form |
+| `state` | no | The Indian state the customer is in right now (e.g. `Karnataka`; spelled as in the list of states and union territories). The Location step offers it first as "Current location"; the customer can pick another |
 | `address` | no | Home address (up to 300 characters). Pre-fills the address of a house call request; the customer can change it |
 | `policy` | depends | `{ number, status, validFrom, validTo }`. Required if eligibility is by token |
 

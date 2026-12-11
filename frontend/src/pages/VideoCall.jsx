@@ -955,7 +955,7 @@ const fmtDuration = (secs) => {
 // exitMode "white-label": a partner's customer joins from the white label pages (pages/whiteLabel/WhiteLabelCall.jsx).
 // The call itself is the same; only who the patient is (whiteLabelUser, from the white label session rather than the
 // normal patient login), which token the requests and the socket use ("whitelabel"), how the session is kept alive,
-// and where leaving the call goes (back to /white-label/:slug/appointments) differ. Such a page is never the doctor.
+// and where leaving the call goes (to /white-label/:slug/complete/:id, the Visit complete screen) differ. Such a page is never the doctor.
 export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {}) {
   const { appointmentId } = useParams();
   const navigate = useNavigate();

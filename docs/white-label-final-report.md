@@ -176,7 +176,7 @@ Normal routes the white label pages use, each checked by a test to stay open (`C
 
 ## 9. Overnight test list
 
-Run from `D:\Humancare connect\connect` with the backend (`:5000`) and frontend (`:5173`) running for the browser runs.
+Run from `D:\Humancare connect\connect-wl` (the `white-lable` worktree) with the backend (`:5000`) and frontend (`:5173`) running for the browser runs.
 
 ```bash
 # Backend: full unit/API suite, then integration

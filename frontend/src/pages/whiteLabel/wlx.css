@@ -1,0 +1,164 @@
+/* White label pages, new design. design.css holds the rules copied from the phone screen of
+   docs/design/white-label-embedded-prototype.html; this file is the page around them (no phone frame, no fake status
+   bar), the pieces the prototype did not need on a real page, and the look of the reused record/note pages.
+   Everything is scoped under .wlx so nothing touches, or is touched by, the rest of the site. */
+@font-face {
+  font-family: "Figtree";
+  font-style: normal;
+  font-weight: 300 900;
+  font-display: swap;
+  src: url("../../assets/fonts/figtree-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Sora";
+  font-style: normal;
+  font-weight: 100 800;
+  font-display: swap;
+  src: url("../../assets/fonts/sora-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* ── The page: full width on a phone or in a WebView; a centred 420px column on a desktop browser or iframe ── */
+.wlx {
+  --b: #12467a; --bd: #0a2a4d; --bs: #e8f0fa; --bpulse: rgba(18, 70, 122, 0.15);
+  --display: "Sora", system-ui, sans-serif;
+  --body: "Figtree", system-ui, sans-serif;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  justify-content: center;
+  background: #fff;
+  color: #171320;
+  font: 16px/1.5 var(--body);
+  -webkit-text-size-adjust: 100%;
+}
+.wlx *, .wlx *::before, .wlx *::after { box-sizing: border-box; min-width: 0; }
+.wlx h1, .wlx h2, .wlx h3 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-wrap: balance; }
+.wlx h1, .wlx h3, .wlx p, .wlx ul, .wlx ol { margin: 0; }
+.wlx button, .wlx input, .wlx select, .wlx textarea { font: inherit; color: inherit; }
+.wlx button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.wlx a { color: inherit; }
+.wlx :focus-visible { outline: 3px solid #8a6cff; outline-offset: 2px; }
+.wlx .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.wlx__col {
+  width: 100%;
+  max-width: 420px;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  position: relative;
+}
+@media (min-width: 560px) {
+  .wlx { background: #eef2f6; }
+  .wlx__col { box-shadow: 0 0 0 1px #dde3ea, 0 24px 60px -30px rgba(10, 42, 77, 0.35); }
+}
+.wlx .view { overflow: visible; display: flex; flex-direction: column; }
+.wlx .ab { position: sticky; top: 0; z-index: 20; padding-top: max(8px, env(safe-area-inset-top)); }
+.wlx .ab b, .wlx .ab .wm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wlx .tabs { position: sticky; bottom: 0; z-index: 20; margin-top: auto; padding-bottom: max(14px, env(safe-area-inset-bottom)); }
+.wlx .tabs button, .wlx .tabs a { flex: 1; border: 0; background: none; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11px; font-weight: 600; color: #7a7390; min-height: 48px; text-decoration: none; justify-content: center; }
+.wlx .tabs [aria-current="page"] { color: var(--b); }
+.wlx .tabs svg { width: 22px; height: 22px; }
+.wlx .view > .pad { flex: 1; }
+.wlx .pw { padding-top: 18px; }
+
+/* top bar pieces */
+.wlx .ab .bell { position: relative; }
+.wlx .ab .bell i { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: #e5484d; color: #fff; font: 700 11px/18px var(--body); font-style: normal; text-align: center; }
+.wlx .ab svg { width: 20px; height: 20px; }
+.wlx .ab .ghostbtn { background: transparent; }
+.wlx .panel { position: absolute; left: 10px; right: 10px; top: 62px; z-index: 30; background: #fff; color: #171320; border-radius: 18px; box-shadow: 0 18px 44px -12px rgba(0, 0, 0, 0.4); max-height: 60vh; overflow-y: auto; }
+.wlx .panel h3 { font-size: 15px; padding: 14px 16px 6px; }
+.wlx .panel p { padding: 10px 16px 16px; font-size: 14px; color: #625b73; }
+.wlx .panel li { list-style: none; }
+.wlx .panel ul { padding: 0 0 8px; }
+.wlx .panel a { display: flex; gap: 10px; padding: 10px 16px; text-decoration: none; font-size: 14px; border-top: 1px solid #ece8f4; }
+.wlx .panel li.new a { background: var(--bs); }
+.wlx .panel small { display: block; color: #7a7390; font-size: 12px; }
+
+/* toast: the design's push card, on top of the page */
+.wlx .toast { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); width: min(100%, 420px); padding: 0 10px; z-index: 50; pointer-events: none; }
+.wlx .push { display: block; }
+.wlx .push p { margin: 2px 0 0; }
+
+/* cards and lists */
+.wlx .list { display: flex; flex-direction: column; gap: 10px; }
+.wlx .card { display: block; width: 100%; text-align: left; border: 1.5px solid #e4e0ee; background: #fff; border-radius: 16px; padding: 14px; text-decoration: none; }
+.wlx button.card:hover, .wlx a.card:hover { border-color: var(--b); }
+.wlx .card .top { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; }
+.wlx .card b { font-family: var(--display); font-size: 15px; display: block; }
+.wlx .card small { display: block; color: #625b73; font-size: 13px; margin-top: 2px; }
+.wlx .pill { flex: none; border-radius: 20px; padding: 3px 10px; font-size: 12px; font-weight: 700; background: var(--bs); color: var(--bd); white-space: nowrap; }
+.wlx .pill.ok { background: #e3f5ec; color: #0b6b46; }
+.wlx .pill.wait { background: #fff3da; color: #7a5200; }
+.wlx .sec2 { font-size: 13px; font-weight: 700; color: #625b73; text-transform: uppercase; letter-spacing: 0.06em; margin: 18px 0 8px; }
+.wlx .empty { text-align: center; color: #625b73; font-size: 14px; padding: 28px 12px; border: 1.5px dashed #e4e0ee; border-radius: 16px; }
+.wlx .err { background: #fff4f2; border: 1px solid #f4cdc6; color: #8a2217; border-radius: 12px; padding: 10px 12px; font-size: 13px; margin: 10px 0 0; }
+.wlx .fielderr { color: #b3261e; font-size: 13px; margin: 6px 0 0; }
+.wlx label.lab { display: block; font-size: 14px; font-weight: 700; margin: 14px 0 6px; }
+.wlx .field { display: block; }
+.wlx textarea.field { resize: vertical; min-height: 84px; }
+.wlx .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.wlx .chips + .chips { margin-top: 10px; }
+.wlx .chip:disabled { opacity: 0.4; cursor: not-allowed; text-decoration: line-through; }
+.wlx .check { display: flex; gap: 10px; font-size: 13px; margin-top: 14px; color: #3e384e; align-items: flex-start; }
+.wlx .check input { width: 22px; height: 22px; accent-color: var(--b); flex: none; margin: 0; }
+.wlx .check a { color: var(--bd); font-weight: 600; }
+.wlx .files { list-style: none; padding: 0; margin: 8px 0 0; display: flex; flex-direction: column; gap: 6px; }
+.wlx .files li { display: flex; justify-content: space-between; gap: 10px; align-items: center; font-size: 13px; background: var(--bs); border-radius: 10px; padding: 6px 10px; }
+.wlx .files button { border: 0; background: none; color: #b3261e; font-weight: 700; }
+.wlx .filebtn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; border: 1.5px dashed #c9c3da; background: #fff; border-radius: 12px; min-height: 48px; font-weight: 600; color: var(--bd); }
+.wlx a.btn, .wlx a.chip, .wlx a.vc { text-decoration: none; display: flex; align-items: center; justify-content: center; }
+.wlx a.vc { justify-content: flex-start; }
+.wlx .doc .av { width: 48px; height: 48px; }
+.wlx .doclinks { display: flex; flex-direction: column; gap: 8px; margin: 12px 0 0; }
+.wlx .doclinks a { display: flex; align-items: center; gap: 10px; border: 1.5px solid #e4e0ee; border-radius: 14px; padding: 12px; text-decoration: none; font-weight: 700; font-size: 14px; }
+.wlx .doclinks a span.ic { width: 36px; height: 36px; }
+.wlx .doclinks small { display: block; font-weight: 500; color: #625b73; font-size: 12px; }
+.wlx .doclinks .pdf { margin-left: auto; font-size: 12px; color: var(--bd); background: var(--bs); border-radius: 10px; padding: 3px 9px; }
+.wlx .pad > .sub:last-of-type { margin-bottom: 0; }
+
+/* Opening (boot) and failure screens */
+.wlx .boot h2 { margin-top: 4px; }
+.wlx .failure { text-align: center; padding: 56px 24px; }
+.wlx .failure .bigicon { width: 56px; height: 56px; margin: 0 auto 16px; border-radius: 50%; background: #fff4f2; color: #b3261e; display: grid; place-items: center; font: 700 28px var(--display); }
+.wlx .failure p { color: #625b73; margin: 8px 0 0; font-size: 15px; }
+.wlx .failure .partner { display: inline-flex; gap: 8px; align-items: center; margin-top: 16px; font-weight: 700; font-size: 14px; color: var(--bd); background: var(--bs); border-radius: 20px; padding: 4px 12px; }
+.wlx .failure .btns { margin-top: 24px; }
+
+/* Reused record and note pages (My Records, Visit Notes, a note): the same cards, in the phone's colours */
+.wlx .reuse { padding: 14px 14px 28px; }
+.wlx .reuse .mr-root, .wlx .reuse .vn-page { padding: 0; max-width: none; margin: 0; font-family: var(--body); }
+.wlx .reuse .mr-header { display: none; }
+.wlx .reuse .mr-summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
+.wlx .reuse .mr-summary-card { padding: 10px 8px; gap: 6px; min-width: 0; flex-direction: column; text-align: center; border: 1.5px solid #e4e0ee; border-radius: 14px; }
+.wlx .reuse .mr-summary-icon { font-size: 20px; }
+.wlx .reuse .mr-summary-num { font-family: var(--display); font-size: 20px; }
+.wlx .reuse .mr-summary-label { font-size: 11px; }
+.wlx .reuse .mr-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.wlx .reuse .mr-tab { border: 1.5px solid #e4e0ee; background: #fff; border-radius: 20px; padding: 8px 12px; font-size: 13px; min-height: 40px; }
+.wlx .reuse .mr-tab--active { border-color: var(--b); background: var(--bs); color: var(--bd); font-weight: 700; }
+.wlx .reuse .mr-card, .wlx .reuse .vn-card { border: 1.5px solid #e4e0ee; border-radius: 16px; box-shadow: none; background: #fff; }
+.wlx .reuse .mr-card-title, .wlx .reuse .vn-item-title { font-family: var(--display); }
+.wlx .reuse .mr-download-btn, .wlx .reuse .vn-btn--primary { background: var(--b); color: #fff; border: 0; border-radius: 12px; }
+.wlx .reuse .vn-btn { border-radius: 12px; }
+.wlx .reuse .mr-slip-wrap { overflow-x: auto; }
+.wlx .reuse h2 { font-size: 22px; margin: 0 0 6px; }
+.wlx .reuse .vn-eyebrow { display: none; }
+.wlx .reuse .vn-sub { font-size: 14px; color: #625b73; }
+.wlx .reuse .vn-sub a { color: var(--bd); font-weight: 700; }
+.wlx .files-title { font-family: var(--display); font-size: 17px; margin: 22px 0 4px; }
+.wlx .files-sub { font-size: 13px; color: #625b73; margin: 0 0 10px; }
+@media (prefers-reduced-motion: reduce) {
+  .wlx *, .wlx *::before, .wlx *::after { animation: none !important; transition: none !important; }
+}
+
+/* links used as the design's buttons and tiles */
+.wlx a.tile { text-decoration: none; color: inherit; }
+.wlx a.vc { color: var(--bd); }
+.wlx .tile .ic svg, .wlx .opt .ic svg { width: 22px; height: 22px; }
+
+.wlx .filebtn svg { width: 20px; height: 20px; flex: none; }

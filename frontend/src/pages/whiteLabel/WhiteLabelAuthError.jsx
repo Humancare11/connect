@@ -1,20 +1,20 @@
 import { screenFor } from "../../utils/whiteLabel/errorScreens";
 import { useWhiteLabel } from "../../context/WhiteLabelContext";
 
+// The failure screens (link expired, not covered, session ended, ...) in the phone design. Wording comes from
+// utils/whiteLabel/errorScreens.js.
 export default function WhiteLabelAuthError() {
   const { errorCode, branding, retry, close } = useWhiteLabel();
   const screen = screenFor(errorCode);
   return (
-    <main className="wl-center" role="alert">
-      <div className="wl-bigicon" aria-hidden="true">!</div>
-      <h1>{screen.title}</h1>
+    <main className="pad failure" role="alert">
+      <div className="bigicon" aria-hidden="true">!</div>
+      <h2>{screen.title}</h2>
       <p>{screen.body}</p>
-      {branding?.name && (
-        <div className="wl-partner"><i />{branding.name}</div>
-      )}
-      <div className="wl-btns">
-        {screen.retry && <button type="button" className="wl-big" onClick={retry}>Try again</button>}
-        <button type="button" className={screen.retry ? "wl-ghost" : "wl-big"} onClick={() => close("error")}>Close</button>
+      {branding?.name && <div className="partner">{branding.name}</div>}
+      <div className="btns">
+        {screen.retry && <button type="button" className="btn" onClick={retry}>Try again</button>}
+        <button type="button" className={screen.retry ? "btn ghost" : "btn"} onClick={() => close("error")}>Close</button>
       </div>
     </main>
   );
