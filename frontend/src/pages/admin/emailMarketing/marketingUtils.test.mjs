@@ -29,6 +29,36 @@ test("the report chips: the main ones always, the rest only when someone is in t
   assert.equal(statusLabel("something-new"), "something-new");
 });
 
+test("the Opened / Clicked / Replied chips list everyone who did that, not only by final status", () => {
+  const did = (o, c, r) => ({ opened: o, clicked: c, replied: r });
+  const people = [
+    { id: "a", status: "replied", did: did(true, true, true) }, // opened, clicked, then replied
+    { id: "b", status: "clicked", did: did(true, true, false) },
+    { id: "c", status: "opened", did: did(true, false, false) },
+    { id: "d", status: "delivered", did: did(false, false, false) },
+    { id: "e", status: "bounced", did: did(false, false, false) },
+    { id: "f", status: "unsub", did: did(true, true, false) }, // clicked, then unsubscribed
+  ];
+  const ids = (key) => filterPeople(people, key).map((p) => p.id);
+  assert.deepEqual(ids("replied"), ["a"]);
+  assert.deepEqual(ids("clicked"), ["a", "b", "f"]);
+  assert.deepEqual(ids("opened"), ["a", "b", "c", "f"]);
+  // the other chips stay by final status
+  assert.deepEqual(ids("delivered"), ["d"]);
+  assert.deepEqual(ids("bounced"), ["e"]);
+  assert.deepEqual(ids("unsub"), ["f"]);
+  assert.equal(ids("all").length, 6);
+  const counts = filterCounts(people);
+  assert.equal(counts.replied, 1);
+  assert.equal(counts.clicked, 3);
+  assert.equal(counts.opened, 4);
+  assert.equal(counts.delivered, 1);
+  assert.equal(counts.unsub, 1);
+  assert.equal(reportFilters(people).find((c) => c.key === "clicked").count, 3);
+  // older data without "did" falls back to the final status
+  assert.deepEqual(filterPeople([{ status: "clicked" }, { status: "opened" }], "clicked"), [{ status: "clicked" }]);
+});
+
 test("campaign status, hold reasons and the time estimate", () => {
   assert.equal(campaignStatusLabel("draft"), "Draft");
   assert.equal(campaignStatusLabel("stopped"), "Stopped");

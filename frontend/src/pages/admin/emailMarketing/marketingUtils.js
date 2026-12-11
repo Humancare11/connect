@@ -41,9 +41,17 @@ export const statusLabel = (status) => STATUS_LABELS[status] || status;
 const MAIN_FILTERS = ["all", "replied", "clicked", "opened", "delivered", "bounced", "unsub"];
 const EXTRA_FILTERS = ["sent", "complained", "failed", "uncertain", "skipped", "queued", "sending"];
 
+// Opened, Clicked and Replied list everyone who did that, whatever their final status is (a person who clicked and
+// then replied is under both). Every other chip is the person's final status.
+const ACTION_FILTERS = ["replied", "clicked", "opened"];
+const matches = (p, key) => (ACTION_FILTERS.includes(key) ? Boolean(p.did?.[key] ?? p.status === key) : p.status === key);
+
 export function filterCounts(people) {
   const counts = { all: people.length };
-  for (const p of people) counts[p.status] = (counts[p.status] || 0) + 1;
+  for (const p of people) {
+    counts[p.status] = (counts[p.status] || 0) + 1;
+    for (const key of ACTION_FILTERS) if (p.did?.[key] && key !== p.status) counts[key] = (counts[key] || 0) + 1;
+  }
   return counts;
 }
 
@@ -53,7 +61,7 @@ export function reportFilters(people) {
   return keys.map((key) => ({ key, label: key === "all" ? "All" : statusLabel(key), count: counts[key] || 0 }));
 }
 
-export const filterPeople = (people, key) => (key === "all" ? people : people.filter((p) => p.status === key));
+export const filterPeople = (people, key) => (key === "all" ? people : people.filter((p) => matches(p, key)));
 
 export const CAMPAIGN_STATUS = {
   draft: "Draft",

@@ -273,6 +273,10 @@ describe("Email Marketing routes (real routers, in-memory MongoDB, fake SES)", (
       assert.equal(report.status, 200);
       const by = Object.fromEntries(report.body.people.map((p) => [p.email, p.status]));
       assert.deepEqual(by, { "anil@example.com": "complained", "priya@example.com": "replied", "no-name@example.com": "bounced" });
+      // Priya opened, clicked and then replied: her row shows "replied" but records everything she did.
+      const priya = report.body.people.find((p) => p.email === "priya@example.com");
+      assert.deepEqual(priya.did, { opened: true, clicked: true, replied: true });
+      assert.deepEqual(report.body.people.find((p) => p.email === "anil@example.com").did, { opened: false, clicked: false, replied: false });
       assert.equal(report.body.counts.total, 3);
       assert.equal(report.body.counts.delivered, 2);
       assert.equal(report.body.counts.opened, 1);
