@@ -1250,7 +1250,7 @@ const updateDoctorByAdmin = async (req, res) => {
       // Professional
       specialization, subSpecialization, qualification, experience,
       medicalSchool, registrationYear, medicalCouncilName,
-      medicalRegistrationNumber, medicalLicense, idProofType,
+      medicalRegistrationNumber, medicalLicense, idProofType, npiNumber,
       consultationMode, consultantFees, feeCurrency,
       clinicName, clinicAddress, aboutDoctor,
       // Languages (array or CSV string)
@@ -1285,7 +1285,7 @@ const updateDoctorByAdmin = async (req, res) => {
       country, state, city, zip, address,
       specialization, subSpecialization, qualification,
       medicalSchool, registrationYear, medicalCouncilName,
-      medicalRegistrationNumber, medicalLicense, idProofType,
+      medicalRegistrationNumber, medicalLicense, idProofType, npiNumber,
       consultationMode, feeCurrency,
       clinicName, clinicAddress, aboutDoctor,
       bankName, accountNumber, accountHolderName, ifscCode,

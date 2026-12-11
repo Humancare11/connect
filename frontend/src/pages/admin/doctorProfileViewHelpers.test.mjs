@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   describeDob, licenceStatus, describeFee, formatMoney, splitRegistration, weeklyScheduleChips,
-  earlierDetails, hasEarlierDetails, stepInfo, headerDates, headerSubtitle, getCountryName, getStateName,
+  earlierDetails, licenceDetails, hasEarlierDetails, stepInfo, headerDates, headerSubtitle, getCountryName, getStateName,
 } from "./doctorProfileViewHelpers.js";
 
 const NOW = new Date("2026-12-09T12:00:00Z");
@@ -95,15 +95,25 @@ test("earlier details: only the filled rows show, grouped", () => {
   };
   const groups = earlierDetails(old);
   assert.deepEqual(groups.map((g) => g.key), ["professional", "clinic", "schedule", "payout"]);
-  assert.deepEqual(groups[0].rows.map((r) => r.label), ["NPI number (US)", "Sub-specialization", "Medical school", "Graduation year", "Licensed states (US)"]);
+  assert.deepEqual(groups[0].rows.map((r) => r.label), ["Medical school", "Graduation year"]);
   assert.deepEqual(groups[1].rows.map((r) => r.label), ["Clinic name"]);
-  assert.deepEqual(groups[3].rows.map((r) => r.label), ["PayPal ID", "Government ID"]);
-  assert.equal(groups[3].rows[1].doc.field, "idProof");
+  assert.deepEqual(groups[3].rows.map((r) => r.label), ["PayPal ID"]);
+  const d = licenceDetails(old);
+  assert.equal(d.npi, "1234567890");
+  assert.equal(d.subSpecialization, "Interventional");
+  assert.equal(d.states, "Texas, California");
   assert.equal(hasEarlierDetails(old), true);
 });
 
-test("earlier details: a single document is enough to show the section", () => {
-  assert.equal(hasEarlierDetails({ malpracticeInsuranceFile: "doctors/x/m.pdf" }), true);
+test("the six licence fields are not repeated in the earlier details", () => {
+  const e = { npiNumber: "1234567893", licensedStates: ["TX"], internationalLicenses: ["IN"], subSpecialization: "X", idProof: "a.pdf", malpracticeInsuranceFile: "m.pdf" };
+  assert.equal(hasEarlierDetails(e), false);
+  const d = licenceDetails(e);
+  assert.equal(d.npi, "1234567893");
+  assert.equal(d.countries, "India");
+});
+
+test("earlier details: a single row is enough to show the section", () => {
   assert.equal(hasEarlierDetails({ ifscCode: "SWIFT1" }), true);
 });
 

@@ -2,27 +2,29 @@
 // a step save and the final submit both use stepData().
 import { amountFromPrice, feeBreakdown } from "../../../utils/doctorFee.js";
 import { SPECIALTIES } from "./content.js";
-import { MESSAGES, PAYOUT_MESSAGES, hasStates, payoutMissing, stateCode, validateEnrollmentFields } from "./fieldRules.js";
+import { MESSAGES, PAYOUT_MESSAGES, hasStates, isUsCountry, payoutMissing, stateCode, validateEnrollmentFields } from "./fieldRules.js";
+import { browserTimezone } from "../../../utils/timezones.js";
 
 export const STEP_NAMES = ["identity", "licence", "professional", "availability", "payout"];
 const DRAFT_STEPS = ["identity", "licence", "professional", "availability"];
 
 export const STEP_FORM_KEYS = {
   identity: ["profilePhoto", "firstName", "surname", "countryCode", "phoneNumber", "gender", "dob", "country", "state", "city", "zip", "address", "languagesKnown", "referralSource", "referralSourceOther"],
-  licence: ["registrationCountry", "medicalCouncilName", "medicalRegistrationNumber", "licenseExpiryDate", "medicalLicenseFile", "degreeFile"],
-  professional: ["specialization", "specializationOther", "qualification", "experience", "aboutDoctor"],
+  licence: ["registrationCountry", "medicalCouncilName", "medicalRegistrationNumber", "licenseExpiryDate", "medicalLicenseFile", "degreeFile", "npiNumber", "licensedStates", "internationalLicenses", "idProof", "malpracticeInsuranceFile"],
+  professional: ["specialization", "specializationOther", "subSpecialization", "qualification", "experience", "aboutDoctor"],
   availability: ["timezone", "consultationDuration", "availableDaysText", "availableHoursText", "feeInputMode", "feeAmount", "feeCurrency"],
   payout: ["payoutCountry", "accountHolderName", "payoutMethod", "bankName", "accountNumber"],
 };
 
 const text = (value) => (value === undefined || value === null ? "" : String(value));
-const browserTimezone = () => {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || "";
-  } catch {
-    return "";
-  }
-};
+const list = (value) => (Array.isArray(value) ? value : text(value).split(",")).map((v) => String(v).trim()).filter(Boolean);
+// The old form kept a US doctor's NPI in the registration number (and the state licence number in medicalLicense).
+// Offered here until the doctor saves it as the NPI.
+function oldNpi(r) {
+  const number = text(r.medicalRegistrationNumber).trim();
+  const licence = text(r.medicalLicense).trim();
+  return isUsCountry(r.registrationCountry) && /^\d{10}$/.test(number) && licence && licence !== number ? number : "";
+}
 
 export function toForm(record) {
   const r = record || {};
@@ -55,8 +57,14 @@ export function toForm(record) {
     licenseExpiryDate: text(r.licenseExpiryDate).slice(0, 10),
     medicalLicenseFile: text(r.medicalLicenseFile),
     degreeFile: text(r.degreeFile),
+    npiNumber: text(r.npiNumber) || oldNpi(r),
+    licensedStates: list(r.licensedStates),
+    internationalLicenses: list(r.internationalLicenses),
+    idProof: text(r.idProof),
+    malpracticeInsuranceFile: text(r.malpracticeInsuranceFile),
     specialization: isCustom ? "Other" : specialty,
     specializationOther: isCustom ? specialty : "",
+    subSpecialization: text(r.subSpecialization),
     qualification: text(r.qualification),
     experience: text(r.experience),
     aboutDoctor: text(r.aboutDoctor),
@@ -82,7 +90,14 @@ const numberOrNull = (value) => (String(value).trim() === "" ? null : Number(val
 export function stepData(step, form) {
   const data = trimmed(form, STEP_FORM_KEYS[step]);
   if (step === "identity" && data.referralSource !== "others") data.referralSourceOther = "";
-  if (step === "licence") data.medicalLicense = data.medicalRegistrationNumber;
+  if (step === "licence") {
+    data.medicalLicense = data.medicalRegistrationNumber;
+    // The NPI and licensed states are asked of US doctors only; what is saved for another country is left alone.
+    if (!isUsCountry(data.registrationCountry)) {
+      delete data.npiNumber;
+      delete data.licensedStates;
+    }
+  }
   if (step === "professional") {
     if (data.specialization === "Other") data.specialization = data.specializationOther || "Other";
     delete data.specializationOther;
@@ -110,6 +125,7 @@ const REQUIRED = {
   licence: {
     registrationCountry: "Please select the country of registration", medicalCouncilName: "Medical council / authority is required",
     medicalRegistrationNumber: "Registration number is required", medicalLicenseFile: "Please upload your registration certificate",
+    npiNumber: "NPI number is required for doctors registered in the United States",
   },
 };
 
@@ -118,6 +134,7 @@ export function requiredErrors(step, values) {
   const errors = {};
   for (const [field, message] of Object.entries(REQUIRED[step] || {})) {
     if (field === "state" && !hasStates(values?.country)) continue;
+    if (field === "npiNumber" && !isUsCountry(values?.registrationCountry)) continue;
     const value = values?.[field];
     const empty = Array.isArray(value) ? value.length === 0 : !String(value ?? "").trim();
     if (empty) errors[field] = message;
@@ -154,6 +171,7 @@ const LINKS = [
   ["feeAmount", "feeInputMode", "feeCurrency"],
   ["specialization", "specializationOther"],
   ["referralSource", "referralSourceOther"],
+  ["registrationCountry", "npiNumber", "licensedStates"],
   // The account details are judged by the payment method they belong to.
   ["payoutMethod", "accountNumber"],
 ];

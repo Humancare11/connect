@@ -4,8 +4,9 @@ import api from "../../api";
 import { PAYOUT_METHOD_LABELS, SPECIALTIES } from "../doctors/enrollment/fieldRules";
 import {
   REFERRAL_LABELS, getCountryName, getStateName, isFilled, describeDob, licenceStatus, formatDay,
-  describeFee, feeModeLabel, splitRegistration, earlierDetails, stepInfo, headerDates, headerSubtitle,
+  describeFee, feeModeLabel, splitRegistration, licenceDetails, earlierDetails, stepInfo, headerDates, headerSubtitle,
 } from "./doctorProfileViewHelpers";
+import { zoneWithAbbreviation } from "../../utils/timezones";
 import "./AdminDoctorProfile.css";
 
 // Read-only "View Profile" page body, matching docs/design/admin-doctor-profile-design.html.
@@ -210,6 +211,7 @@ export default function AdminDoctorProfileView({
   const licence = licenceStatus(e.licenseExpiryDate);
   const fee = describeFee(e);
   const { registration } = splitRegistration(e);
+  const extra = licenceDetails(e);
   const old = earlierDetails(e);
   const phone = [e.countryCode, e.phoneNumber].filter(Boolean).join(" ");
   const langs = Array.isArray(e.languagesKnown) ? e.languagesKnown.filter(isFilled) : isFilled(e.languagesKnown) ? [String(e.languagesKnown)] : [];
@@ -319,6 +321,9 @@ export default function AdminDoctorProfileView({
           <F label="Country of registration" value={getCountryName(e.registrationCountry)} />
           <F label="Medical council / authority" value={e.medicalCouncilName} />
           <F label="Registration number" value={registration} />
+          <F label="NPI number (US)" value={extra.npi} optional />
+          <F label="Licensed US states" value={extra.states} optional full text />
+          <F label="Other licensed countries" value={extra.countries} optional full text />
           <F label="Licence expiry">
             {licence.text ? (
               <div className="adpv-val">
@@ -332,6 +337,8 @@ export default function AdminDoctorProfileView({
         <div className="adpv-docs">
           <DocCard label="Registration certificate" filename={e.medicalLicenseFile} enrollmentId={e._id} field="medicalLicenseFile" parts={parts} />
           <DocCard label="Primary qualification certificate" filename={e.degreeFile} enrollmentId={e._id} field="degreeFile" parts={parts} />
+          <DocCard label="Government ID" filename={e.idProof} enrollmentId={e._id} field="idProof" parts={parts} />
+          <DocCard label="Malpractice insurance" filename={e.malpracticeInsuranceFile} enrollmentId={e._id} field="malpracticeInsuranceFile" parts={parts} />
         </div>
       </StepCard>
 
@@ -342,6 +349,7 @@ export default function AdminDoctorProfileView({
               ? <div className="adpv-val">{e.specialization}{customSpecialty && <span className="adpv-chip adpv-chip--sm adpv-chip--grey">Other</span>}</div>
               : <Val value="" optional />}
           </F>
+          <F label="Sub-specialization" value={extra.subSpecialization} optional />
           <F label="Qualification" value={e.qualification} optional />
           <F label="Years of experience" value={Number(e.experience) > 0 ? `${Number(e.experience)} years` : ""} optional />
           <F label="Professional bio" value={e.aboutDoctor} optional full text />
@@ -365,7 +373,7 @@ export default function AdminDoctorProfileView({
       <StepCard id="adpv-s4" icon="availability" title="Step 4 · Availability & consultation fees" info={stepInfo(e.stepStatus, "availability")}>
         <div className="adpv-split">
           <div className="adpv-fs">
-            <F label="Timezone" value={e.timezone} optional />
+            <F label="Timezone" value={zoneWithAbbreviation(e.timezone)} optional />
             <F label="Consultation duration" value={Number(e.consultationDuration) > 0 ? `${e.consultationDuration} minutes` : ""} optional />
             <F label="Available days" value={e.availableDaysText} optional />
             <F label="Available hours" value={e.availableHoursText} optional />

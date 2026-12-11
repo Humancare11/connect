@@ -1,6 +1,6 @@
 import api from "../api";
 import { rememberUploadToken } from "./uploadTokens";
-import { EMPTY_FILE_MESSAGE, NOT_PDF_MESSAGE, hasPdfHeader } from "./fileChecks";
+import { EMPTY_FILE_MESSAGE, NOT_ID_MESSAGE, NOT_PDF_MESSAGE, hasIdHeader, hasPdfHeader } from "./fileChecks";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 
@@ -9,6 +9,7 @@ export async function uploadFileDirectToS3(file, options = {}) {
   if (file.size === 0) throw new Error(EMPTY_FILE_MESSAGE);
   if (file.size > MAX_FILE_SIZE) throw new Error("Max 10 MB per file.");
   if (options.purpose === "document" && !(await hasPdfHeader(file))) throw new Error(NOT_PDF_MESSAGE);
+  if (options.purpose === "idDocument" && !(await hasIdHeader(file))) throw new Error(NOT_ID_MESSAGE);
 
   const { data } = await api.post("/api/upload/presign", {
     originalName: file.name,

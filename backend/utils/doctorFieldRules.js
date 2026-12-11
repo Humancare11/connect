@@ -24,6 +24,10 @@ const MESSAGES = {
   experience: "Enter years of experience between 0 and 99, and no more than your age minus 18",
   bio: "Bio is too long",
   timezone: "Choose a valid timezone",
+  npi: "Enter your 10-digit NPI number (digits only)",
+  usStates: "Please choose US states from the list",
+  licenceCountries: "Please choose countries from the list",
+  subSpecialization: "Letters, spaces and . , ( ) - / & only, up to 100 characters",
   duration: "Please choose a duration",
   feeMode: "Please choose how to set your price",
   fee: "Enter a valid fee",
@@ -185,6 +189,7 @@ const statesOf = (country) => {
   return iso ? State.getStatesOfCountry(iso) : [];
 };
 const hasStates = (country) => statesOf(country).length > 0;
+const isUsCountry = (country) => countryIso(country) === "US";
 // The state's code, or the value unchanged when it is not a state of that country.
 const stateCode = (country, state) =>
   (isBlank(state) ? "" : findByCodeOrName(statesOf(country), state)?.isoCode || String(state));
@@ -200,16 +205,40 @@ const isValidZip = (value, country) => {
   return within(text, LIMITS.zip) && /^[A-Za-z0-9 -]+$/.test(text);
 };
 
-// The profile page stores labels such as "Asia/Kolkata (IST)": the zone is the part before the label.
+// A timezone is an IANA name written the standard way ("Asia/Kolkata", "UTC"). The profile pages also store labels
+// such as "Asia/Kolkata (IST)": the zone is the part before the label. Aliases such as "Asia/Calcutta" and the
+// all-capital short names ("EST") are not accepted as new values; a saved value sent back unchanged always passes.
+const ZONE_SHAPE = /^(UTC|[A-Z][A-Za-z_]*(\/[A-Za-z0-9_+-]+)+)$/;
 const isValidTimezone = (value) => {
   const zone = (asText(value) || "").replace(/\s+\([^()]*\)$/, "");
-  if (!zone) return false;
+  if (!ZONE_SHAPE.test(zone)) return false;
   try {
     new Intl.DateTimeFormat("en", { timeZone: zone });
     return true;
   } catch {
     return false;
   }
+};
+
+// A US National Provider Identifier: 10 digits whose last digit is the Luhn check digit of "80840" + the first nine.
+const isValidNpi = (value) => {
+  const text = asText(value) || "";
+  if (!/^\d{10}$/.test(text)) return false;
+  let sum = 0;
+  [...`80840${text}`].reverse().forEach((digit, index) => {
+    let n = Number(digit);
+    if (index % 2 === 1) { n *= 2; if (n > 9) n -= 9; }
+    sum += n;
+  });
+  return sum % 10 === 0;
+};
+const isUsStateList = (value) => {
+  const states = State.getStatesOfCountry("US");
+  return Array.isArray(value) && value.length <= LIMITS.listItems && value.every((s) => typeof s === "string" && Boolean(findByCodeOrName(states, s)));
+};
+const isCountryList = (value) => {
+  const countries = Country.getAllCountries();
+  return Array.isArray(value) && value.length <= LIMITS.listItems && value.every((c) => typeof c === "string" && Boolean(findByCodeOrName(countries, c)));
 };
 
 const isValidFee = (value, currency) => {
@@ -372,7 +401,11 @@ const RULES = {
   accountNumber: accountError,
   // Fields of the older form, the profile page and the admin edit page.
   countryCode: (v) => check(/^\+?\d{1,4}$/.test(asText(v) || ""), MESSAGES.phone),
-  subSpecialization: (v) => check(plainText(v, LIMITS.shortText), MESSAGES.plainText),
+  subSpecialization: (v) => {
+    const text = asText(v);
+    return check(text !== null && text.length <= LIMITS.shortText && QUALIFICATION_CHARS.test(text), MESSAGES.subSpecialization);
+  },
+  npiNumber: (v) => check(isValidNpi(v), MESSAGES.npi),
   medicalSchool: (v) => check(plainText(v, LIMITS.medicalSchool), MESSAGES.plainText),
   registrationYear: (v, { now }) => check(
     /^\d{4}$/.test(asText(v) || "") && Number(v) >= LIMITS.firstYear && Number(v) <= now.getFullYear(), MESSAGES.year),
@@ -382,8 +415,8 @@ const RULES = {
   clinicName: (v) => check(plainText(v, LIMITS.shortText), MESSAGES.plainText),
   clinicAddress: (v) => check(plainText(v, LIMITS.clinicAddress), MESSAGES.plainText),
   idProofType: (v) => check(plainText(v, LIMITS.shortText), MESSAGES.plainText),
-  licensedStates: (v) => check(isTextList(v), MESSAGES.plainText),
-  internationalLicenses: (v) => check(isTextList(v), MESSAGES.plainText),
+  licensedStates: (v) => check(isUsStateList(v), MESSAGES.usStates),
+  internationalLicenses: (v) => check(isCountryList(v), MESSAGES.licenceCountries),
   ifscCode: (v) => check(/^[A-Za-z0-9]{8,11}$/.test(asText(v) || ""), MESSAGES.swift),
   paypalId: (v) => check(plainText(v, LIMITS.email), MESSAGES.plainText),
   payoutEmail: (v) => check(isEmail(asText(v) || ""), MESSAGES.email),
@@ -396,7 +429,7 @@ const RULES = {
 const KEPT_AS_STORED = [
   "firstName", "surname", "city", "zip", "address", "state", "experience", "qualification",
   "medicalCouncilName", "availableDaysText", "availableHoursText", "bankName", "accountNumber",
-  "countryCode", "subSpecialization", "medicalSchool", "registrationYear", "medicalLicense", "consultationMode",
+  "countryCode", "subSpecialization", "timezone", "npiNumber", "medicalSchool", "registrationYear", "medicalLicense", "consultationMode",
   "clinicName", "clinicAddress", "idProofType", "licensedStates", "internationalLicenses", "ifscCode", "paypalId",
   "payoutEmail", "stripeAccountId", "availability",
 ];
@@ -443,7 +476,7 @@ const validateEnrollmentFields = (data, { partial = true, stored = {}, now = new
 
 module.exports = {
   MESSAGES, LIMITS, GENDERS, LEGACY_GENDERS, LANGUAGES, SPECIALTIES, DURATIONS, FEE_CURRENCIES, FEE_CAPS, MIN_FEE, RULES,
-  isValidName, isValidZip, hasStates, stateCode, stateName, isValidPhone, isAdultDob, ageOn, isFutureDate, isValidTimezone, isValidFee, validateEnrollmentFields,
+  isUsCountry, isValidNpi, isValidName, isValidZip, hasStates, stateCode, stateName, isValidPhone, isAdultDob, ageOn, isFutureDate, isValidTimezone, isValidFee, validateEnrollmentFields,
   PAYOUT_FIELDS, PAYOUT_MESSAGES, payoutStarted, payoutMissing,
   WEEK_DAYS, PAYOUT_METHODS, PAYOUT_METHOD_LABELS, isIban, isDaysText, isHoursText,
   SCHEDULE_DAYS, CONSULTATION_MODES, isSchedule, cleanSchedule,

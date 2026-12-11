@@ -21,7 +21,8 @@ import {
   ArrowLeftIcon, ArrowRightIcon, CheckIcon, ClockIcon, ClubIcon, InfoIcon, LockIcon, SearchIcon,
 } from "./enrollment/icons";
 import { fetchVisitorCountry } from "../../utils/visitorCountry";
-import { LIMITS, MESSAGES, PAYOUT_METHODS, PAYOUT_METHOD_LABELS, hasStates, isValidZip, payoutStarted } from "./enrollment/fieldRules";
+import { LIMITS, MESSAGES, PAYOUT_METHODS, PAYOUT_METHOD_LABELS, hasStates, isUsCountry, isValidZip, payoutStarted } from "./enrollment/fieldRules";
+import TimezoneSelect from "../../components/TimezoneSelect";
 import { afterPaste, stripTo } from "./enrollment/inputFilters";
 import { withUploadTokens } from "../../utils/uploadTokens";
 import "./DoctorEnrollments.css";
@@ -32,11 +33,11 @@ const STEP_URL = "/api/doctor/enrollment/step";
 const AT_ONCE = new Set([
   "profilePhoto", "medicalLicenseFile", "degreeFile", "gender", "country", "referralSource", "registrationCountry",
   "specialization", "consultationDuration", "feeInputMode", "feeCurrency", "state",
-  "availableDaysText", "availableHoursText",
+  "availableDaysText", "availableHoursText", "idProof", "malpracticeInsuranceFile", "timezone",
 ]);
 const saveDelay = (key) => {
   if (STEP_FORM_KEYS.payout.includes(key)) return null;
-  if (key === "languagesKnown") return 800;
+  if (["languagesKnown", "licensedStates", "internationalLicenses"].includes(key)) return 800;
   return AT_ONCE.has(key) ? 0 : 1500;
 };
 const isDecided = (record) => ["approved", "rejected"].includes(record?.approvalStatus);
@@ -109,6 +110,14 @@ const dialToIso = (dialCode) => {
 };
 
 // Keeps a stored value selectable even when it is not one of the offered options.
+// Codes are stored; names are shown. Anything that is not a known code stays as it is.
+const US_STATES = State.getStatesOfCountry("US");
+const codeNames = (rows) => Object.fromEntries(rows.map((r) => [r.isoCode, r.name]));
+const US_STATE_NAMES = codeNames(US_STATES);
+const COUNTRY_NAMES = codeNames(Country.getAllCountries());
+const namesToCodes = (names, rows) => names.map((n) => rows.find((r) => r.name === n)?.isoCode || n);
+const codesToNames = (codes, table) => codes.map((c) => table[c] || c);
+
 const withCurrent = (options, current) => (current && !options.includes(current) ? [...options, current] : options);
 
 function CountrySelect({ value, onChange, onBlur, placeholder, autoComplete, name }) {
@@ -607,8 +616,33 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
         <Field label="Expiry date (if applicable)" error={errors.licenseExpiryDate}>
           <input {...bind("licenseExpiryDate")} type="date" />
         </Field>
+        {isUsCountry(form.registrationCountry) && (
+          <Field label="NPI number *" error={errors.npiNumber} hint="Your 10-digit US National Provider Identifier.">
+            <input {...filteredBind("npiNumber", "digits", 10)} inputMode="numeric" pattern="[0-9]*" maxLength={10} placeholder="10 digits" />
+          </Field>
+        )}
+        {isUsCountry(form.registrationCountry) && (
+          <Field label="US states where you are licensed" error={errors.licensedStates} wide hint="Optional. Choose every state where you hold a licence.">
+            <MultiSelect
+              options={US_STATES.map((st) => st.name)}
+              value={codesToNames(form.licensedStates, US_STATE_NAMES)}
+              onChange={(v) => set("licensedStates", namesToCodes(v, US_STATES))}
+              placeholder="Select states…"
+            />
+          </Field>
+        )}
+        <Field label="Other countries where you are licensed" error={errors.internationalLicenses} wide hint="Optional. Helps us understand where you can see patients.">
+          <MultiSelect
+            options={ALL_COUNTRIES.map((c) => c.name)}
+            value={codesToNames(form.internationalLicenses, COUNTRY_NAMES)}
+            onChange={(v) => set("internationalLicenses", namesToCodes(v, ALL_COUNTRIES))}
+            placeholder="Select countries…"
+          />
+        </Field>
         <DocumentUpload label="Registration certificate *" value={form.medicalLicenseFile} onChange={(v) => set("medicalLicenseFile", v)} onBusy={onBusy} error={errors.medicalLicenseFile} />
         <DocumentUpload label="Primary qualification certificate" value={form.degreeFile} onChange={(v) => set("degreeFile", v)} onBusy={onBusy} error={errors.degreeFile} />
+        <DocumentUpload kind="id" label="Government ID (optional)" value={form.idProof} onChange={(v) => set("idProof", v)} onBusy={onBusy} error={errors.idProof} />
+        <DocumentUpload label="Malpractice insurance (optional)" value={form.malpracticeInsuranceFile} onChange={(v) => set("malpracticeInsuranceFile", v)} onBusy={onBusy} error={errors.malpracticeInsuranceFile} />
       </div>
       <div className="de-callout">
         <b>Verification status:</b> {status} <br />
@@ -634,6 +668,9 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
             <input {...bind("specializationOther")} placeholder="Specialty" />
           </Field>
         )}
+        <Field label="Sub-specialization" error={errors.subSpecialization}>
+          <input {...filteredBind("subSpecialization", "qualification", LIMITS.shortText)} placeholder="e.g. Interventional cardiology" />
+        </Field>
         <Field label="Qualification" error={errors.qualification}>
           <input {...filteredBind("qualification", "qualification", LIMITS.qualification)} placeholder="e.g. MBBS, MD" />
         </Field>
@@ -666,7 +703,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
         <div className="de-sub">Set the schedule and fee preferences you wish to offer.</div>
         <div className="de-fields">
           <Field label="Timezone" error={errors.timezone}>
-            <input {...bind("timezone")} placeholder="e.g. Asia/Kolkata" />
+            <TimezoneSelect id="de-timezone" value={form.timezone} onChange={(v) => set("timezone", v)} onBlur={() => autosave.blur("timezone")} />
           </Field>
           <Field label="Consultation duration" error={errors.consultationDuration}>
             <select {...bind("consultationDuration")}>

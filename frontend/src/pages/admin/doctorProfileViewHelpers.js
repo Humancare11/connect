@@ -151,21 +151,24 @@ export function weeklyScheduleChips(availability) {
 
 // ── Earlier enrollment details (old form) ───────────────────────────────────────
 // Returns the groups to show, empty fields left out. No groups: the section is not rendered.
+// The six fields the wizard now asks for. Old records kept the NPI in the registration number.
+export function licenceDetails(enrollment) {
+  const e = enrollment || {};
+  const list = (v) => (Array.isArray(v) ? v.filter(isFilled) : []);
+  return {
+    npi: text(e.npiNumber) || splitRegistration(e).npi,
+    states: list(e.licensedStates).map((st) => getStateName(st, "US")).join(", "),
+    countries: list(e.internationalLicenses).map((c) => getCountryName(c) || c).join(", "),
+    subSpecialization: text(e.subSpecialization),
+  };
+}
+
 export function earlierDetails(enrollment) {
   const e = enrollment || {};
-  const { npi } = splitRegistration(e);
-  const states = Array.isArray(e.licensedStates)
-    ? e.licensedStates.filter(isFilled).map((s) => getStateName(s, e.country)).join(", ")
-    : "";
-  const intl = Array.isArray(e.internationalLicenses) ? e.internationalLicenses.filter(isFilled).join(", ") : "";
   const keep = (rows) => rows.filter((row) => isFilled(row.value) || row.doc);
   const professional = keep([
-    { label: "NPI number (US)", value: npi },
-    { label: "Sub-specialization", value: text(e.subSpecialization) },
     { label: "Medical school", value: text(e.medicalSchool) },
     { label: "Graduation year", value: text(e.registrationYear) },
-    { label: "Licensed states (US)", value: states },
-    { label: "International licences", value: intl },
     { label: "Consultation mode", value: text(e.consultationMode) },
   ]);
   const clinic = keep([
@@ -177,8 +180,6 @@ export function earlierDetails(enrollment) {
     { label: "SWIFT / BIC", value: text(e.ifscCode) },
     { label: "PayPal ID", value: text(e.paypalId) },
     { label: "Payout email", value: text(e.payoutEmail) },
-    { label: "Government ID", value: "", doc: isFilled(e.idProof) ? { field: "idProof", filename: e.idProof } : null },
-    { label: "Malpractice insurance", value: "", doc: isFilled(e.malpracticeInsuranceFile) ? { field: "malpracticeInsuranceFile", filename: e.malpracticeInsuranceFile } : null },
   ]);
   const groups = [];
   if (professional.length) groups.push({ key: "professional", title: "Professional", rows: professional });

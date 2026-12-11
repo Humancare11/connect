@@ -1,7 +1,7 @@
 // Doctor onboarding v2: named wizard steps, their writable fields and "done" rules.
 // Used by routes/doctorAuth.js and the admin doctor list.
 
-const { hasStates } = require("./doctorFieldRules");
+const { hasStates, isUsCountry } = require("./doctorFieldRules");
 
 const STEP_NAMES = ["identity", "licence", "professional", "availability", "payout"];
 const STEP_LABELS_V2 = ["Identity", "Medical Licence", "Professional", "Availability", "Payout", "Submitted"];
@@ -14,8 +14,9 @@ const NAMED_STEP_ALLOWLIST = {
     licence: [
         "registrationCountry", "medicalCouncilName", "medicalRegistrationNumber", "medicalLicense",
         "licenseExpiryDate", "medicalLicenseFile", "degreeFile",
+        "npiNumber", "licensedStates", "internationalLicenses", "idProof", "malpracticeInsuranceFile",
     ],
-    professional: ["specialization", "qualification", "experience", "aboutDoctor"],
+    professional: ["specialization", "subSpecialization", "qualification", "experience", "aboutDoctor"],
     availability: [
         "timezone", "consultationDuration", "availableDaysText", "availableHoursText",
         "feeInputMode", "consultantFees", "feeCurrency",
@@ -33,6 +34,7 @@ const REQUIRED_FIELDS = {
     licence: {
         registrationCountry: "Country of registration", medicalCouncilName: "Medical council / authority",
         medicalRegistrationNumber: "Registration number", medicalLicenseFile: "Registration certificate",
+        npiNumber: "NPI number (US)",
     },
 };
 
@@ -48,11 +50,16 @@ const isPresent = (value) => {
     return value !== undefined && value !== null && String(value).trim() !== "";
 };
 
+// The NPI is asked only of US doctors on the v2 wizard; the old form kept it in the registration number.
+const npiApplies = (record) => record?.onboardingVersion === 2 && isUsCountry(record?.registrationCountry);
+
 // Field keys of `step` that are required and missing from `record`.
 const missingFields = (step, record) =>
     Object.keys(REQUIRED_FIELDS[step] || {}).filter(
         // A country without states or provinces has nothing to choose.
-        (field) => !isPresent(record?.[field]) && (field !== "state" || hasStates(record?.country)),
+        (field) => !isPresent(record?.[field])
+            && (field !== "state" || hasStates(record?.country))
+            && (field !== "npiNumber" || npiApplies(record)),
     );
 
 const isStepDone = (step, record) =>
@@ -113,7 +120,8 @@ function missingForApproval(record) {
 const requiredLabel = (field) => REQUIRED_FIELDS.identity[field] || REQUIRED_FIELDS.licence[field];
 const emptiedByChanges = (record, changes) => (changes || [])
     .filter(({ field, newValue }) => requiredLabel(field) && isPresent(record?.[field]) && !isPresent(newValue)
-        && (field !== "state" || hasStates((changes.find((c) => c.field === "country") || { newValue: record.country }).newValue)))
+        && (field !== "state" || hasStates((changes.find((c) => c.field === "country") || { newValue: record.country }).newValue))
+        && (field !== "npiNumber" || npiApplies(record)))
     .map(({ field }) => requiredLabel(field));
 
 // Steps of an unsubmitted old-form record that hold data (at most 4: only a submission completes the fifth).

@@ -43,6 +43,8 @@ const enrollmentSchema = new mongoose.Schema({
     default: null,
   },
   referralSourceOther: { type: String, trim: true, maxlength: 100, default: "" },
+  // US National Provider Identifier (v2 wizard; US doctors). The old form kept it in medicalRegistrationNumber.
+  npiNumber: { type: String, trim: true, default: "" },
   licensedStates: [String],
   internationalLicenses: [String],
   clinicName: String,

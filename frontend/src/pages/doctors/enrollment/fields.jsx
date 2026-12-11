@@ -224,18 +224,20 @@ export function HoursPicker({ value, onChange }) {
   );
 }
 
-export function DocumentUpload({ label, value, onChange, onBusy, error }) {
-  const upload = useUpload(onChange, onBusy, "document");
+// kind "id": a government ID may be a PDF, JPG or PNG; every other document is a PDF.
+export function DocumentUpload({ label, value, onChange, onBusy, error, kind = "pdf" }) {
+  const isId = kind === "id";
+  const upload = useUpload(onChange, onBusy, isId ? "idDocument" : "document");
   const input = useRef(null);
   const pick = (file) => {
     if (!file) return;
-    if (!/\.pdf$/i.test(file.name)) upload.fail("Only PDF files are allowed.");
+    if (!(isId ? /\.(pdf|jpe?g|png)$/i : /\.pdf$/i).test(file.name)) upload.fail(isId ? "Only PDF, JPG and PNG files are allowed." : "Only PDF files are allowed.");
     else upload.upload(file);
   };
   const plainLabel = String(label).replace(/\s*\*$/, "");
   return (
-    <Field label={label} wide group error={upload.error || error} hint="PDF only, up to 10 MB">
-      <input ref={input} type="file" hidden accept=".pdf" aria-label={plainLabel} disabled={upload.busy} onChange={(e) => { pick(e.target.files[0]); e.target.value = ""; }} />
+    <Field label={label} wide group error={upload.error || error} hint={isId ? "PDF, JPG or PNG, up to 10 MB" : "PDF only, up to 10 MB"}>
+      <input ref={input} type="file" hidden accept={isId ? ".pdf,.jpg,.jpeg,.png" : ".pdf"} aria-label={plainLabel} disabled={upload.busy} onChange={(e) => { pick(e.target.files[0]); e.target.value = ""; }} />
       <div className="de-control de-filebox" data-testid="file-box">
         {upload.busy ? (
           <span className="de-filename">Uploading {upload.name}…</span>

@@ -6,6 +6,9 @@ const { keyFromStoredValue, uploadKey } = require("./uploadStorage");
 const DOCUMENT_FIELDS = ["profilePhoto", "idProof", "degreeFile", "medicalLicenseFile", "malpracticeInsuranceFile"];
 const PHOTO_EXTENSIONS = /\.(jpe?g|png|webp)$/i;
 const PDF_EXTENSION = /\.pdf$/i;
+// The government ID may also be a photo of the ID.
+const ID_EXTENSIONS = /\.(pdf|jpe?g|png)$/i;
+const EXTENSIONS = { profilePhoto: PHOTO_EXTENSIONS, idProof: ID_EXTENSIONS };
 const REUPLOAD_MESSAGE = "Please upload the file again.";
 
 // Proof that the server issued this key to this doctor. Stateless: HMAC over "doctorId:key".
@@ -50,7 +53,7 @@ function resolveDocumentFields(data, { doctorId, stored, waiting }) {
       data[field] = waiting[field];
     } else {
       const key = keyFromStoredValue(value);
-      const rightType = (field === "profilePhoto" ? PHOTO_EXTENSIONS : PDF_EXTENSION).test(key);
+      const rightType = (EXTENSIONS[field] || PDF_EXTENSION).test(key);
       if (isUpload && rightType && tokenMatches(doctorId, key, sent.uploadToken)) data[field] = key;
       else errors[field] = REUPLOAD_MESSAGE;
     }

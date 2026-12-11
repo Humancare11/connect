@@ -65,6 +65,29 @@ test("choices", () => {
   assertInvalid("feeCurrency", ["XXX", "AED"]);
   assertValid("timezone", ["Asia/Kolkata", "Europe/London (GMT/BST)"]);
   assertInvalid("timezone", ["Mars/Base"]);
+  assertValid("timezone", ["Asia/Kolkata (IST)", "America/Argentina/Buenos_Aires", "UTC", "Asia/Calcutta"]);
+  assertInvalid("timezone", ["asia/kolkata", "Asia/Kolkata; drop", "Asia", "<b>/x", "Asia/Nowhere"]);
+});
+
+test("NPI: ten digits with the Luhn check, optional until required", () => {
+  assertValid("npiNumber", ["1234567893", "1245319599"]);
+  assertInvalid("npiNumber", ["1234567890", "123456789", "12345678931", "12345abcde", "1234 567893"]);
+  assert.equal(rules.isValidNpi("1234567893"), true);
+  assert.equal(rules.isUsCountry("US"), true);
+  assert.equal(rules.isUsCountry("United States"), true);
+  assert.equal(rules.isUsCountry("IN"), false);
+  // An old value that breaks the rule is accepted while it stays as stored.
+  assert.equal(errorsFor({ npiNumber: "123" }, { npiNumber: "123" }).npiNumber, undefined);
+  assert.equal(errorsFor({ timezone: "Old/Label (X)" }, { timezone: "Old/Label (X)" }).timezone, undefined);
+});
+
+test("sub-specialization, licensed states and international licences", () => {
+  assertValid("subSpecialization", ["Interventional cardiology", "Pain (chronic) / palliative", long(100)]);
+  assertInvalid("subSpecialization", ["<b>x</b>", "Cardio123", long(101)]);
+  assertValid("licensedStates", [["TX", "CA"], ["Texas"], []]);
+  assertInvalid("licensedStates", [["ZZ"], "TX", ["TX", 5]]);
+  assertValid("internationalLicenses", [["IN", "GB"], ["India"], []]);
+  assertInvalid("internationalLicenses", [["XX"], "IN"]);
 });
 
 test("free text", () => {
