@@ -43,7 +43,7 @@ async function call(method, path, { body, token } = {}) {
 
 const IDENTITY = {
   profilePhoto: "doctors/jane/photo.png", firstName: "Jane", surname: "Roe", countryCode: "+91",
-  phoneNumber: "9876543210", gender: "Prefer not to say", dob: "1985-04-02", country: "IN", state: "TN",
+  phoneNumber: "9876543210", gender: "Prefer not to say", dob: "1985-04-02", country: "IN", state: "TN", city: "Chennai",
   zip: "600001", languagesKnown: ["English"], referralSource: "online_search",
 };
 const LICENCE = {
@@ -428,6 +428,15 @@ describe("doctor onboarding v2 (real routes, in-memory MongoDB)", () => {
     const change = doc.pendingProfileChanges.find((c) => c.field === "npiNumber");
     assert.ok(change);
     assert.equal(change.label, "NPI Number (US)");
+  });
+
+  test("last name and city are required to submit; photo, gender, ZIP and languages are not", async () => {
+    const d = await newDoctor();
+    const { surname, city, profilePhoto, gender, zip, languagesKnown, ...rest } = IDENTITY;
+    const bad = await submit(d, { ...rest, ...LICENCE });
+    assert.equal(bad.status, 400);
+    assert.deepEqual([...bad.body.missing].sort(), ["city", "surname"]);
+    assert.equal((await submit(d, { ...rest, surname, city, ...LICENCE })).status, 201);
   });
 
   test("access-url refuses keys outside the doctor upload folders", async () => {

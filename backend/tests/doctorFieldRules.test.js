@@ -184,8 +184,11 @@ test("saved values sent back unchanged still pass; a new method re-checks the sa
 });
 
 test("licence expiry and experience", () => {
-  assertValid("licenseExpiryDate", ["2026-12-09", "2030-01-01T00:00:00.000Z", ""]);
-  assertInvalid("licenseExpiryDate", ["2026-12-08", "2000-01-01", "abc"]);
+  assertValid("licenseExpiryDate", ["2026-12-08", "2026-12-09", "2030-01-01T00:00:00.000Z", ""]);
+  assertInvalid("licenseExpiryDate", ["2026-12-07", "2000-01-01", "abc"]);
+  assert.equal(errorsFor({ licenseExpiryDate: "2026-12-07" }).licenseExpiryDate, "Expiry date cannot be in the past");
+  // An old past date that is sent back unchanged still passes.
+  assert.equal(errorsFor({ licenseExpiryDate: "2020-01-01" }, { licenseExpiryDate: "2020-01-01" }).licenseExpiryDate, undefined);
   assertValid("experience", [0, 99, "7"]);
   assertInvalid("experience", [-5, 100, 500, 2.5, "abc"]);
   assert.match(errorsFor({ experience: 13, dob: "1996-01-01" }).experience, /age minus 18/);

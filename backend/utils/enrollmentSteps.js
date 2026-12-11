@@ -27,9 +27,9 @@ const NAMED_STEP_ALLOWLIST = {
 // Required fields of the mandatory steps. Optional steps have none.
 const REQUIRED_FIELDS = {
     identity: {
-        profilePhoto: "Profile Photo", firstName: "First Name", phoneNumber: "Mobile Number",
-        gender: "Gender", dob: "Date of Birth", country: "Country", state: "State / Province", zip: "ZIP / Postal Code",
-        languagesKnown: "Languages Known", referralSource: "How did you hear about us?",
+        firstName: "First Name", surname: "Last Name", phoneNumber: "Mobile Number",
+        dob: "Date of Birth", country: "Country", state: "State / Province", city: "City",
+        referralSource: "How did you hear about us?",
     },
     licence: {
         registrationCountry: "Country of registration", medicalCouncilName: "Medical council / authority",
@@ -98,14 +98,14 @@ const OLD_STEP_HAS_DATA = {
 };
 // What the old form needed for a mandatory step to count as complete.
 const OLD_STEP_COMPLETE = {
-    identity: (r) => ["firstName", "phoneNumber", "gender", "dob", "country"].every((f) => isPresent(r?.[f])),
+    identity: (r) => ["firstName", "phoneNumber", "dob", "country"].every((f) => isPresent(r?.[f])),
     licence: (r) => isPresent(r?.medicalLicenseFile) && (isPresent(r?.medicalRegistrationNumber) || isPresent(r?.medicalLicense)),
 };
 
 // What an admin approval needs, as labels of the missing fields. Judged from the saved values only, never from
 // step counters. Records of the old form are held to what that form asked for.
 const OLD_REQUIRED = {
-    firstName: "First Name", phoneNumber: "Mobile Number", gender: "Gender", dob: "Date of Birth", country: "Country",
+    firstName: "First Name", phoneNumber: "Mobile Number", dob: "Date of Birth", country: "Country",
     medicalLicenseFile: "Registration certificate",
 };
 function missingForApproval(record) {

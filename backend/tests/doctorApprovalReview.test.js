@@ -4,10 +4,10 @@ const assert = require("node:assert/strict");
 const { createDoctorApp } = require("./helpers/doctorApp");
 const Enrollment = require("../models/Enrollment");
 
-const PERSONAL = { firstName: "Jane", countryCode: "+91", phoneNumber: "9876543210", gender: "Female", dob: "1985-04-02", country: "IN" };
+const PERSONAL = { firstName: "Jane", surname: "Roe", countryCode: "+91", phoneNumber: "9876543210", gender: "Female", dob: "1985-04-02", country: "IN" };
 const OLD_FORM = { ...PERSONAL, formCompleted: true, completedSteps: 5, medicalLicenseFile: "doctors/x/reg.pdf", medicalLicense: "TN-1" };
 const WIZARD = {
-  ...PERSONAL, formCompleted: true, onboardingVersion: 2, profilePhoto: "doctors/x/p.png", state: "TN", zip: "600001", languagesKnown: ["English"],
+  ...PERSONAL, formCompleted: true, onboardingVersion: 2, profilePhoto: "doctors/x/p.png", state: "TN", city: "Chennai", zip: "600001", languagesKnown: ["English"],
   referralSource: "google", registrationCountry: "IN", medicalCouncilName: "TN Council", medicalRegistrationNumber: "TN-123", medicalLicenseFile: "doctors/x/reg.pdf",
 };
 const CHANGED = "Doctor changed details, please review again.";
@@ -35,10 +35,10 @@ describe("doctor approval", () => {
   });
 
   for (const [form, fields, labels] of [
-    ["old form", OLD_FORM, { firstName: "First Name", phoneNumber: "Mobile Number", gender: "Gender", dob: "Date of Birth", country: "Country", medicalLicenseFile: "Registration certificate", medicalLicense: "Registration number" }],
+    ["old form", OLD_FORM, { firstName: "First Name", phoneNumber: "Mobile Number", dob: "Date of Birth", country: "Country", medicalLicenseFile: "Registration certificate", medicalLicense: "Registration number" }],
     ["wizard", WIZARD, {
-      profilePhoto: "Profile Photo", firstName: "First Name", phoneNumber: "Mobile Number", gender: "Gender", dob: "Date of Birth", country: "Country", state: "State / Province",
-      zip: "ZIP / Postal Code", languagesKnown: "Languages Known", referralSource: "How did you hear about us?", registrationCountry: "Country of registration",
+      firstName: "First Name", surname: "Last Name", phoneNumber: "Mobile Number", dob: "Date of Birth", country: "Country", state: "State / Province",
+      city: "City", referralSource: "How did you hear about us?", registrationCountry: "Country of registration",
       medicalCouncilName: "Medical council / authority", medicalRegistrationNumber: "Registration number", medicalLicenseFile: "Registration certificate",
     }],
   ]) {
@@ -56,6 +56,14 @@ describe("doctor approval", () => {
       assert.equal((await app.record(d)).approvalStatus, "approved");
     });
   }
+
+  test("optional since the rule change: photo, gender, ZIP and languages never block approval; an old form without last name or city is approved", async () => {
+    const wizard = await app.doctor({ ...WIZARD, stepsDone: { identity: true, licence: true }, completedSteps: 5 });
+    await Enrollment.updateOne({ _id: wizard.enrollmentId }, { $unset: { profilePhoto: "", gender: "", zip: "", languagesKnown: "" } });
+    assert.equal((await review(wizard)).status, 200);
+    const old = await app.doctor({ ...OLD_FORM, surname: "", city: "" });
+    assert.equal((await review(old)).status, 200);
+  });
 
   test("a country without states needs no state", async () => {
     const d = await app.doctor({ ...WIZARD, country: "VA", state: "" });

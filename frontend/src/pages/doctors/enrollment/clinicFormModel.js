@@ -87,3 +87,34 @@ export function formFromListing(listing, options) {
     additionalInfo: text(l.additionalInfo),
   };
 }
+
+// ── Country and phone code follow each other until the doctor has chosen both by hand ──
+// Choosing a Country: the code of that country, unless a code was picked by hand.
+export function countryAndCodeAfterCountryPick(form, countryIso, options, { phoneByHand }) {
+  const changes = { countryIso, state: "" };
+  if (!phoneByHand) {
+    const option = options.find((o) => o.code === countryIso);
+    if (option) changes.phoneIso = option.code;
+  }
+  return changes;
+}
+
+// Choosing a code: the country of that code, unless a country was picked by hand.
+export function countryAndCodeAfterCodePick(form, phoneIso, countries, { countryByHand }) {
+  const changes = { phoneIso };
+  if (!countryByHand && phoneIso && countries.some((c) => c.isoCode === phoneIso) && form.countryIso !== phoneIso) {
+    changes.countryIso = phoneIso;
+    changes.state = "";
+  }
+  return changes;
+}
+
+// The visitor's own country, only into an empty Country and code: nothing saved or chosen is replaced.
+// Returns the fields to set, or null.
+export function defaultCountryAndCode(form, iso, countries, options, { countryByHand, phoneByHand }) {
+  if (!iso || countryByHand || phoneByHand || form.countryIso || form.phoneIso || form.phone) return null;
+  if (!countries.some((c) => c.isoCode === iso)) return null;
+  const changes = { countryIso: iso };
+  if (options.some((o) => o.code === iso)) changes.phoneIso = iso;
+  return changes;
+}
