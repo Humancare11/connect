@@ -8,7 +8,9 @@ import { formatPolicyDate } from "../../utils/whiteLabel/dashboardFormat";
 import MyRecords from "../user/MyRecords";
 import { RecordIcons } from "../user/recordIcons";
 import Icon from "./WlIcons";
+import { DeskFoot, DeskMain } from "./WlDesk";
 import { Bar, Tabs } from "./WlParts";
+import { useDesktop } from "./wlShared";
 
 // Line icons, the same set as the rest of the page, in place of the emoji the shared Records page uses elsewhere.
 const WL_RECORD_ICONS = {
@@ -97,6 +99,25 @@ function UploadedFiles() {
 
 export default function WlRecords() {
   const { session } = useWhiteLabel();
+  const desk = useDesktop();
+  // Desktop: the same Records page (viewers and PDFs unchanged) under the design's heading; wlx-desk.css draws its tabs
+  // as chips and its cards as table rows.
+  if (desk) {
+    return (
+      <DeskMain>
+        <h1 className="dk-h1">Health records</h1>
+        <p className="dk-mut">Prescriptions, certificates and reports from your visits.</p>
+        <div className="reuse dk-reuse">
+          <RecordIcons.Provider value={WL_RECORD_ICONS}>
+            <MyRecords authRole="whitelabel" patient={session?.user || null}>
+              <UploadedFiles />
+            </MyRecords>
+          </RecordIcons.Provider>
+        </div>
+        <DeskFoot />
+      </DeskMain>
+    );
+  }
   return (
     <>
       <Bar variant="tab" title="Health records" />

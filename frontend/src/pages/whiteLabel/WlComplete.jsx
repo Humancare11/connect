@@ -6,14 +6,79 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import api from "../../api";
 import VisitNoteDownload from "../../components/VisitNoteDownload";
 import { doctorLabel, visitPhase } from "../../utils/whiteLabel/visitStatus";
+import { formatPolicyDate } from "../../utils/whiteLabel/dashboardFormat";
 import Icon from "./WlIcons";
+import { DeskFoot, DeskMain } from "./WlDesk";
 import { Bar, Footer, Tabs } from "./WlParts";
-import { useBase } from "./wlShared";
+import { useBase, useDesktop } from "./wlShared";
 import { useWlVisits } from "./useWlData";
 
 const AS = { authRole: "whitelabel" };
 const idOf = (ref) => String(ref?._id || ref || "");
 const ofVisit = (list, id) => (Array.isArray(list) ? list : []).filter((x) => idOf(x.appointmentId) === id);
+
+const dayOf = (value) => formatPolicyDate(String(value || "").slice(0, 10));
+
+// One document card of the desktop Visit complete screen.
+function DocCard({ icon, title, line, children }) {
+  return (
+    <div className="dk-card dk-docc">
+      <span className="dk-ic"><Icon name={icon} /></span>
+      <b>{title}</b>
+      <span className="dk-mut dk-small">{line}</span>
+      {children}
+    </div>
+  );
+}
+
+// Desktop: the documents as three kinds of card. A prescription or certificate PDF is drawn by the Records page (from
+// the slip it shows), so its button opens Records; a visit note downloads here, as on the phone screen.
+function DeskComplete({ id, card, loading, docs, none, stillOpen, home }) {
+  const base = useBase();
+  const doctor = doctorLabel(card?.doctorName);
+  return (
+    <DeskMain>
+      <section className="dk-card dk-form">
+        <h2>Visit complete</h2>
+        <p className="sub">{[doctor, card?.specialty].filter(Boolean).join(" · ") || (loading ? "" : "Thank you for your visit")}</p>
+        <p className="note" style={{ marginTop: 0 }}>Your visit summary and any prescriptions are saved to your records. They appear below as soon as your doctor shares them.</p>
+        {docs.loading ? (
+          <p className="sub dk-gap">Looking for your documents…</p>
+        ) : none ? (
+          <div className="dk-empty dk-empty--line">{docs.pending ? "Your doctor is preparing the visit note." : "No documents yet. We'll notify you here when your doctor shares them."}</div>
+        ) : (
+          <div className="dk-docs">
+            {docs.rx.map((rx) => (
+              <DocCard key={rx._id} icon="pill" title="Prescription" line={[rx.diagnosis || doctor, dayOf(rx.createdAt)].filter(Boolean).join(" · ")}>
+                <Link className="dk-sm" to={`${base}/records`}><Icon name="dl" />Download PDF</Link>
+              </DocCard>
+            ))}
+            {docs.certs.map((c) => (
+              <DocCard key={c._id} icon="cert" title="Medical certificate" line={[doctor || "From your doctor", dayOf(c.createdAt)].filter(Boolean).join(" · ")}>
+                <Link className="dk-sm" to={`${base}/records`}><Icon name="dl" />Download PDF</Link>
+              </DocCard>
+            ))}
+            {docs.notes.map((n) => (
+              <DocCard key={n._id} icon="note" title="Visit note" line={[doctor || "From your doctor", n.reportNumber].filter(Boolean).join(" · ")}>
+                <span className="dk-docbtns">
+                  <VisitNoteDownload report={n} role="whitelabel" className="dk-sm">
+                    <Icon name="dl" />Download PDF
+                  </VisitNoteDownload>
+                  <Link className="dk-sm ghost" to={`${base}/visit-notes/${n._id}`}>View</Link>
+                </span>
+              </DocCard>
+            ))}
+          </div>
+        )}
+        <div className="dk-acts">
+          {stillOpen ? <Link className="dk-pill ghost" to={`${base}/call/${id}`} state={{ role: "user" }}>Rejoin the visit</Link> : <span />}
+          <button type="button" className="dk-pill" onClick={home}>Back to home</button>
+        </div>
+      </section>
+      <DeskFoot />
+    </DeskMain>
+  );
+}
 
 export default function WlComplete() {
   const { id } = useParams();
@@ -53,6 +118,8 @@ export default function WlComplete() {
 
   const none = !docs.loading && !docs.rx.length && !docs.certs.length && !docs.notes.length;
   const stillOpen = card && visitPhase(card) === "confirmed" && (card.consultationType || "video") === "video";
+  const desk = useDesktop();
+  if (desk) return <DeskComplete id={id} card={card} loading={loading} docs={docs} none={none} stillOpen={stillOpen} home={() => navigate(base)} />;
 
   return (
     <>

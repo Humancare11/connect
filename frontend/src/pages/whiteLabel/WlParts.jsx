@@ -21,7 +21,7 @@ export function Progress({ n }) {
   );
 }
 
-function Bell() {
+export function Bell() {
   const base = useBase();
   const { unread, items, markRead } = useNotify();
   const [open, setOpen] = useState(false);

@@ -21,6 +21,7 @@ const PATHS = {
   warn: '<path d="M12 3L2 20h20z"/><path d="M12 10v4M12 17.5v.01"/>',
   img: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-8 9"/>',
   note: '<path d="M5 3h11l3 3v15H5z"/><path d="M8 10h8M8 14h8M8 18h5"/>',
+  arr: '<path d="M5 12h14M13 6l6 6-6 6"/>',
 };
 
 export default function Icon({ name }) {

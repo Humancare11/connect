@@ -10,10 +10,12 @@ import { postToHost } from "../../utils/whiteLabel/hostBridge";
 import { INDIAN_STATES, knownState } from "../../utils/whiteLabel/indianStates";
 import { searchCare } from "../../utils/whiteLabel/careSearch";
 import { initials } from "../../utils/whiteLabel/brand";
-import { BACK, NEXT, SYMPTOMS_MAX, SYMPTOMS_MIN, VISIT_LABEL, buildBookingBody, canContinue, careTiles, dayChips, emptyDraft, hasStateList, modeText, reviewRows, stepNumber, typeOffered, visitTypeFrom, whenLabel } from "../../utils/whiteLabel/visitFlow";
+import { BACK, NEXT, STEPS, SYMPTOMS_MAX, SYMPTOMS_MIN, VISIT_LABEL, buildBookingBody, canContinue, careTiles, dayChips, emptyDraft, hasStateList, modeText, reviewRows, stepNumber, typeOffered, visitTypeFrom, whenLabel } from "../../utils/whiteLabel/visitFlow";
+import { DESK_STEP_LABEL, careText, summaryRows } from "../../utils/whiteLabel/desktopLayout";
 import Icon from "./WlIcons";
+import { DeskFoot, DeskMain } from "./WlDesk";
 import { Bar, Footer, Progress } from "./WlParts";
-import { useBase } from "./wlShared";
+import { useBase, useDesktop } from "./wlShared";
 
 // Must match CONSENT_VERSION in backend/services/whiteLabel/bookingService.js when this wording changes.
 const CONSENT_VERSION = "wl-booking-consent-2026-12b";
@@ -76,37 +78,71 @@ function CountryPicker({ value, onPick }) {
   );
 }
 
-function LocationStep({ draft, set, next }) {
+// The phone screen wraps each step in its padding, progress bar, own button and footer; the desktop layout puts the
+// step in the form card and gives it the step bar and the Back / Continue row instead (DeskFlow below).
+function StepFrame({ desk, n, action = null, children }) {
+  if (desk) return children;
   return (
     <div className="pad">
-      <Progress n={1} />
-      <div className="verified">✓ Coverage verified</div>
-      <h2>Where are you right now?</h2>
-      <p className="sub">We use this to match you with the right doctor.</p>
-      <label className="lab" htmlFor="wl-country">Country</label>
-      <CountryPicker value={draft.locationCountry} onPick={(name) => set({ locationCountry: name, locationState: "" })} />
-      <label className="lab" htmlFor="wl-state">State / Region</label>
-      {hasStateList(draft.locationCountry) ? (
-        <select id="wl-state" className="field" value={draft.locationState} onChange={(e) => set({ locationState: knownState(e.target.value) })}>
-          <option value="">Pick your state…</option>
-          {INDIAN_STATES.map((s) => (
-            <option key={s} value={s}>{s}</option>
-          ))}
-        </select>
-      ) : (
-        <input id="wl-state" className="field" maxLength={100} autoComplete="off" value={draft.locationState} placeholder="State, province or region" onChange={(e) => set({ locationState: e.target.value })} />
-      )}
-      <label className="lab" htmlFor="wl-loc-city">City</label>
-      <input id="wl-loc-city" className="field" maxLength={100} autoComplete="off" value={draft.locationCity} placeholder="Your city" onChange={(e) => set({ locationCity: e.target.value })} />
-      <button type="button" className="btn" disabled={!canContinue("location", draft)} onClick={next}>Continue</button>
+      <Progress n={n} />
+      {children}
+      {action}
       <Footer />
     </div>
   );
 }
 
+function LocationStep({ draft, set, next, desk }) {
+  const countryLabel = <label className="lab" htmlFor="wl-country">Country</label>;
+  const country = <CountryPicker value={draft.locationCountry} onPick={(name) => set({ locationCountry: name, locationState: "" })} />;
+  const stateLabel = <label className="lab" htmlFor="wl-state">State / Region</label>;
+  const state = hasStateList(draft.locationCountry) ? (
+    <select id="wl-state" className="field" value={draft.locationState} onChange={(e) => set({ locationState: knownState(e.target.value) })}>
+      <option value="">Pick your state…</option>
+      {INDIAN_STATES.map((s) => (
+        <option key={s} value={s}>{s}</option>
+      ))}
+    </select>
+  ) : (
+    <input id="wl-state" className="field" maxLength={100} autoComplete="off" value={draft.locationState} placeholder="State, province or region" onChange={(e) => set({ locationState: e.target.value })} />
+  );
+  const cityLabel = <label className="lab" htmlFor="wl-loc-city">City</label>;
+  const city = <input id="wl-loc-city" className="field" maxLength={100} autoComplete="off" value={draft.locationCity} placeholder="Your city" onChange={(e) => set({ locationCity: e.target.value })} />;
+  const heading = (
+    <>
+      <h2>Where are you right now?</h2>
+      <p className="sub">We use this to match you with the right doctor.</p>
+    </>
+  );
+  if (desk) {
+    return (
+      <>
+        {heading}
+        <div className="dk-g3">
+          <div>{countryLabel}{country}</div>
+          <div>{stateLabel}{state}</div>
+          <div>{cityLabel}{city}</div>
+        </div>
+      </>
+    );
+  }
+  return (
+    <StepFrame n={1} action={<button type="button" className="btn" disabled={!canContinue("location", draft)} onClick={next}>Continue</button>}>
+      <div className="verified">✓ Coverage verified</div>
+      {heading}
+      {countryLabel}
+      {country}
+      {stateLabel}
+      {state}
+      {cityLabel}
+      {city}
+    </StepFrame>
+  );
+}
+
 // The search covers every specialty, category and condition of the main site. The index is large, so it is loaded the
 // first time something is typed. While the box is empty the partner's own tiles show.
-function NeedStep({ draft, set, specialties, pick }) {
+function NeedStep({ draft, set, specialties, pick, desk }) {
   const tiles = careTiles(specialties);
   const [data, setData] = useState(null);
   const typed = draft.query.trim().length > 0;
@@ -119,9 +155,10 @@ function NeedStep({ draft, set, specialties, pick }) {
     };
   }, [typed, data]);
   const groups = useMemo(() => (typed && data ? searchCare(data, draft.query) : []), [typed, data, draft.query]);
+  // On the desktop a tile is chosen (and lit) and Continue moves on, as in the design; the phone moves on at the tap.
+  const lit = (specialty, reason) => (desk ? draft.specialty === specialty && (draft.reason || "") === (reason || "") : undefined);
   return (
-    <div className="pad">
-      <Progress n={2} />
+    <StepFrame desk={desk} n={2}>
       <h2>What do you need help with?</h2>
       <p className="sub">Pick one. You won&apos;t need to choose a doctor.</p>
       <div className="sos"><b>Emergency?</b> Call 112. Mental health support: Tele-MANAS 14416.</div>
@@ -129,7 +166,7 @@ function NeedStep({ draft, set, specialties, pick }) {
       {!typed ? (
         <div className="grid2">
           {tiles.map((t) => (
-            <button key={t.name} type="button" className="tile" aria-pressed={draft.specialty === t.name} onClick={() => pick({ specialty: t.name, reason: "" })}>
+            <button key={t.name} type="button" className="tile" aria-pressed={desk ? lit(t.name, "") : draft.specialty === t.name} onClick={() => pick({ specialty: t.name, reason: "" })}>
               <span className="ic"><Icon name={t.icon} /></span>
               {t.name}
               <small>{t.desc}</small>
@@ -147,7 +184,7 @@ function NeedStep({ draft, set, specialties, pick }) {
             <h3 className="grp">{g.label}</h3>
             <div className="grid2">
               {g.items.map((it) => (
-                <button key={it.id} type="button" className="tile" onClick={() => pick({ specialty: it.specialty, reason: it.reason })}>
+                <button key={it.id} type="button" className="tile" aria-pressed={lit(it.specialty, it.reason)} onClick={() => pick({ specialty: it.specialty, reason: it.reason })}>
                   <span className="ic"><Icon name={it.icon} /></span>
                   {it.name}
                   <small>{it.desc}</small>
@@ -159,13 +196,12 @@ function NeedStep({ draft, set, specialties, pick }) {
           </section>
         ))
       )}
-      <Footer />
-    </div>
+    </StepFrame>
   );
 }
 
 // Step 3. The visit type was chosen on Home, so this step only asks where (a house call's address) and when.
-function ModeStep({ draft, set, partnerName, timezone, next }) {
+function ModeStep({ draft, set, partnerName, timezone, next, desk }) {
   const type = draft.consultationType;
   const text = modeText(type, draft.locationCity.trim());
   const days = useMemo(() => dayChips(timezone), [timezone]);
@@ -190,22 +226,25 @@ function ModeStep({ draft, set, partnerName, timezone, next }) {
   const chooseWhen = (when) => set(when === "asap" ? { when, date: "", time: "" } : { when });
 
   return (
-    <div className="pad">
-      <Progress n={3} />
+    <StepFrame desk={desk} n={3} action={<button type="button" className="btn" disabled={!canContinue("mode", draft)} onClick={next}>Continue</button>}>
       <h2>{text.heading}</h2>
-      <p className="sub">{draft.specialty} · {text.sub} · ₹0 · Covered by {partnerName}</p>
+      {desk ? (
+        <p className="sub">{careText(draft)} · {VISIT_LABEL[type]} · ₹0 · Covered by {partnerName}</p>
+      ) : (
+        <p className="sub">{draft.specialty} · {text.sub} · ₹0 · Covered by {partnerName}</p>
+      )}
 
       {type === "house-call" && (
         <>
           <label className="lab" htmlFor="wl-address">Home address <span aria-hidden="true">*</span></label>
-          <textarea id="wl-address" className="field" rows={3} maxLength={300} value={draft.address} placeholder="Flat, building, street, area, PIN" aria-required="true" onChange={(e) => set({ address: e.target.value })} />
+          <textarea id="wl-address" className="field" rows={desk ? 2 : 3} maxLength={300} value={draft.address} placeholder="Flat, building, street, area, PIN" aria-required="true" onChange={(e) => set({ address: e.target.value })} />
         </>
       )}
       {type === "in-clinic" && (
         <p className="note" style={{ marginTop: 0 }}>Our care team picks a clinic near {draft.locationCity.trim() || "you"} and confirms it with you.</p>
       )}
 
-      <h3 className="sec" style={{ marginTop: 16 }}>When?</h3>
+      {desk ? <h3 className="sr">When?</h3> : <h3 className="sec" style={{ marginTop: 16 }}>When?</h3>}
       <div className="chips">
         <button type="button" className="chip" aria-pressed={draft.when === "asap"} onClick={() => chooseWhen("asap")}>As soon as possible</button>
         <button type="button" className="chip" aria-pressed={draft.when === "later"} onClick={() => chooseWhen("later")}>Pick a time</button>
@@ -234,9 +273,7 @@ function ModeStep({ draft, set, partnerName, timezone, next }) {
       ) : (
         <p className="note">A care coordinator matches you with a doctor and confirms the time. We&apos;ll notify you here.</p>
       )}
-      <button type="button" className="btn" disabled={!canContinue("mode", draft)} onClick={next}>Continue</button>
-      <Footer />
-    </div>
+    </StepFrame>
   );
 }
 
@@ -253,22 +290,30 @@ const CONSENTS = [
   },
 ];
 
-function WhoStep({ draft, set, memberName, next }) {
+function WhoStep({ draft, set, memberName, next, desk }) {
   return (
-    <div className="pad">
-      <Progress n={4} />
-      <h2>Who is this visit for?</h2>
-      <p className="sub">The signed-in member</p>
-      <div className="opt" aria-pressed="true">
-        <span className="av" style={{ width: 40, height: 40, fontSize: 14 }}>{initials(memberName)}</span>
-        <span>
-          <b>{memberName || "Me"}</b>
-          <small>Signed in member</small>
-        </span>
-      </div>
+    <StepFrame desk={desk} n={4} action={<button type="button" className="btn" disabled={!canContinue("who", draft)} onClick={next}>Review</button>}>
+      {desk ? (
+        <>
+          <h2>Tell us about your symptoms</h2>
+          <p className="sub">The visit is for {memberName || "you"}, the signed-in member.</p>
+        </>
+      ) : (
+        <>
+          <h2>Who is this visit for?</h2>
+          <p className="sub">The signed-in member</p>
+          <div className="opt" aria-pressed="true">
+            <span className="av" style={{ width: 40, height: 40, fontSize: 14 }}>{initials(memberName)}</span>
+            <span>
+              <b>{memberName || "Me"}</b>
+              <small>Signed in member</small>
+            </span>
+          </div>
+        </>
+      )}
 
       <label className="lab" htmlFor="wl-symptoms">Describe the symptoms <span aria-hidden="true">*</span></label>
-      <textarea id="wl-symptoms" className="field" rows={3} maxLength={SYMPTOMS_MAX} value={draft.symptoms} placeholder="e.g. Sore throat since last night" onChange={(e) => set({ symptoms: e.target.value })} aria-required="true" />
+      <textarea id="wl-symptoms" className="field" rows={desk ? 5 : 3} maxLength={SYMPTOMS_MAX} value={draft.symptoms} placeholder="e.g. Sore throat since last night" onChange={(e) => set({ symptoms: e.target.value })} aria-required="true" />
       {draft.symptoms.length > 0 && draft.symptoms.trim().length < SYMPTOMS_MIN && <p className="fielderr">Please write at least {SYMPTOMS_MIN} characters.</p>}
 
       {CONSENTS.map((c) => (
@@ -283,21 +328,31 @@ function WhoStep({ draft, set, memberName, next }) {
           </span>
         </label>
       ))}
-      <button type="button" className="btn" disabled={!canContinue("who", draft)} onClick={next}>Review</button>
-      <Footer />
-    </div>
+    </StepFrame>
   );
 }
 
-function ReviewStep({ draft, session, partnerName, sending, error, submit }) {
+function ReviewStep({ draft, session, partnerName, sending, error, submit, desk }) {
   const rows = reviewRows(draft, {
     memberName: session?.user?.name,
     partnerName,
     whenLabel: whenLabel(draft.date, draft.time),
   });
+  if (desk) {
+    return (
+      <>
+        <h2>Check and confirm</h2>
+        <p className="sub">A care coordinator will assign the best-suited doctor. Check the summary on the right, then send your request.</p>
+        <p className="note" style={{ marginTop: 0 }}>Covered by {partnerName}. You pay ₹0 for this visit.</p>
+        {draft.consultationType === "in-clinic" && (
+          <p className="note">Our care team picks a clinic near {draft.locationCity.trim() || "you"} and confirms it with you.</p>
+        )}
+        {error && <p className="err" role="alert">{error}</p>}
+      </>
+    );
+  }
   return (
-    <div className="pad">
-      <Progress n={5} />
+    <StepFrame n={5} action={<button type="button" className="btn" disabled={sending} onClick={submit}>{sending ? "Sending…" : "Request visit"}</button>}>
       <h2>Check and confirm</h2>
       <p className="sub">A care coordinator will assign the best-suited doctor.</p>
       {rows.map(([label, value]) => (
@@ -308,9 +363,53 @@ function ReviewStep({ draft, session, partnerName, sending, error, submit }) {
       ))}
       <p className="note">Covered by {partnerName}. You pay ₹0 for this visit.</p>
       {error && <p className="err" role="alert">{error}</p>}
-      <button type="button" className="btn" disabled={sending} onClick={submit}>{sending ? "Sending…" : "Request visit"}</button>
-      <Footer />
-    </div>
+    </StepFrame>
+  );
+}
+
+const TYPE_ICON = { video: "vid", "house-call": "home", "in-clinic": "pin" };
+
+// The desktop booking: step bar, the step in the form card with Back / Continue, and the live summary on the right.
+function DeskFlow({ step, draft, type, memberName, partnerName, sending, go, primary, children }) {
+  const at = STEPS.indexOf(step);
+  const ready = step === "review" ? !sending : canContinue(step, draft);
+  return (
+    <DeskMain>
+      <ol className="dk-stepper" aria-label="Booking steps">
+        {STEPS.map((s, i) => (
+          <li key={s}>
+            <button type="button" className={i === at ? "on" : i < at ? "ok" : ""} disabled={i > at} aria-current={i === at ? "step" : undefined} onClick={() => i < at && go(s)}>
+              <i aria-hidden="true">{i < at ? "✓" : i + 1}</i>
+              {DESK_STEP_LABEL[s]}
+            </button>
+          </li>
+        ))}
+      </ol>
+      <div className="dk-two">
+        <section className="dk-card dk-form" data-step={stepNumber(step)}>
+          {children}
+          <div className="dk-acts">
+            <button type="button" className="dk-pill ghost" onClick={() => go(BACK[step])}>{step === "location" ? "Cancel" : "Back"}</button>
+            <button type="button" className="dk-pill" disabled={!ready} onClick={primary}>
+              {step === "review" ? (sending ? "Sending…" : "Request visit") : "Continue"}
+              <Icon name="arr" />
+            </button>
+          </div>
+        </section>
+        <aside className="dk-card dk-sum dk-rail" aria-label="Your request so far">
+          <span className="dk-ic"><Icon name={TYPE_ICON[type]} /></span>
+          <h3>{VISIT_LABEL[type]}</h3>
+          <p className="dk-mut dk-small">Your request so far</p>
+          {summaryRows(draft, { memberName, partnerName, whenLabel: whenLabel(draft.date, draft.time) }).map(([label, value]) => (
+            <div className="dk-row" key={label}>
+              <span>{label}</span>
+              {value ? <span>{value}</span> : <span className="dk-e">Not yet</span>}
+            </div>
+          ))}
+        </aside>
+      </div>
+      <DeskFoot />
+    </DeskMain>
   );
 }
 
@@ -329,6 +428,7 @@ export default function WlFlow() {
   const [draft, setDraft] = useState(() => ({ ...emptyDraft(type), address: type === "house-call" ? session?.user?.address || "" : "" }));
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
+  const desk = useDesktop();
 
   const set = (patch) => setDraft((d) => ({ ...d, ...patch }));
   const go = (to) => {
@@ -362,6 +462,26 @@ export default function WlFlow() {
 
   // A type the partner has switched off (an old link or a typed URL) goes back to Home, where its tile is hidden.
   if (!typeOffered(type, session?.partner?.services)) return <Navigate to={base} replace />;
+
+  if (desk) {
+    const memberName = session?.user?.name || "";
+    // Continue on the Need step moves on with the chosen tile (and clears the search, as the phone's tap does).
+    const primary = () => {
+      if (step === "review") return submit();
+      if (!canContinue(step, draft)) return undefined;
+      if (step === "need") set({ query: "" });
+      return go(NEXT[step]);
+    };
+    return (
+      <DeskFlow step={step} draft={draft} type={type} memberName={memberName} partnerName={partnerName} sending={sending} go={go} primary={primary}>
+        {step === "location" && <LocationStep desk draft={draft} set={set} next={() => go(NEXT.location)} />}
+        {step === "need" && <NeedStep desk draft={draft} set={set} specialties={specialties} pick={(choice) => set(choice)} />}
+        {step === "mode" && <ModeStep desk draft={draft} set={set} partnerName={partnerName} timezone={timezone} next={() => go(NEXT.mode)} />}
+        {step === "who" && <WhoStep desk draft={draft} set={set} memberName={memberName} next={() => go(NEXT.who)} />}
+        {step === "review" && <ReviewStep desk draft={draft} session={session} partnerName={partnerName} sending={sending} error={error} submit={submit} />}
+      </DeskFlow>
+    );
+  }
 
   return (
     <>

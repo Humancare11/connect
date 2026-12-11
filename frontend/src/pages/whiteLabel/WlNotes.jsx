@@ -3,13 +3,45 @@
 import { lazy, Suspense } from "react";
 import { Route, Routes } from "react-router-dom";
 import MyVisitNotes from "../user/MyVisitNotes";
+import { DeskFoot, DeskMain } from "./WlDesk";
 import { Bar, Tabs } from "./WlParts";
-import { useBase } from "./wlShared";
+import { useBase, useDesktop } from "./wlShared";
 
 const VisitNotePreview = lazy(() => import("../doctors/VisitNotePreview"));
 
 export default function WlNotes() {
   const base = useBase();
+  const desk = useDesktop();
+  // Desktop: the same list and note viewer (PDF unchanged); the list gets the design's heading and table look.
+  if (desk) {
+    return (
+      <DeskMain>
+        <div className="reuse dk-reuse">
+          <Routes>
+            <Route
+              index
+              element={
+                <>
+                  <h1 className="dk-h1">Visit notes</h1>
+                  <p className="dk-mut">Your doctor&apos;s signed notes, newest first.</p>
+                  <MyVisitNotes role="whitelabel" base={base} />
+                </>
+              }
+            />
+            <Route
+              path=":reportId"
+              element={
+                <Suspense fallback={<p className="sub">Loading…</p>}>
+                  <VisitNotePreview role="whitelabel" />
+                </Suspense>
+              }
+            />
+          </Routes>
+        </div>
+        <DeskFoot />
+      </DeskMain>
+    );
+  }
   return (
     <>
       <Bar variant="tab" title="Visit notes" />

@@ -4,8 +4,9 @@ import { Link } from "react-router-dom";
 import { visitLine, consultationTypeLabel } from "../../utils/whiteLabel/consultationType";
 import { VISIT_LABEL } from "../../utils/whiteLabel/visitFlow";
 import { doctorLabel, visitPhase } from "../../utils/whiteLabel/visitStatus";
+import { DeskFoot, DeskMain, VisitsTable } from "./WlDesk";
 import { Bar, Footer, Tabs } from "./WlParts";
-import { useBase, whenText } from "./wlShared";
+import { useBase, useDesktop, whenText } from "./wlShared";
 import { useWlVisits } from "./useWlData";
 
 const PILL = { matching: ["Matching a doctor", "wait"], assigned: ["Waiting for doctor", "wait"], confirmed: ["Confirmed", "ok"], done: ["Completed", ""] };
@@ -34,6 +35,27 @@ export default function WlVisits() {
   const { items, loading, error } = useWlVisits();
   const open = items.filter((c) => visitPhase(c) !== "done");
   const past = items.filter((c) => visitPhase(c) === "done");
+  const desk = useDesktop();
+  if (desk) {
+    return (
+      <DeskMain>
+        <h1 className="dk-h1">My visits</h1>
+        <p className="dk-mut">Upcoming and past visits.</p>
+        <div className="dk-gap">
+          {loading ? (
+            <p className="sub" role="status">Loading your visits…</p>
+          ) : error ? (
+            <p className="err" role="alert">{error}</p>
+          ) : items.length === 0 ? (
+            <div className="dk-card dk-empty">No visits yet. Choose Virtual visit on Home to see a doctor.</div>
+          ) : (
+            <VisitsTable items={[...open, ...past]} />
+          )}
+        </div>
+        <DeskFoot />
+      </DeskMain>
+    );
+  }
   return (
     <>
       <Bar variant="tab" title="My visits" />

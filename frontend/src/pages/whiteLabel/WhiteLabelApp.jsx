@@ -1,6 +1,8 @@
 // The white label page (/white-label/:slug/...): the partner's customer opens it from the partner's app or website and
 // sees the "Virtual visit" design. It is the phone screen itself, no frame: full width on a phone or in a WebView, a
-// centred column about 420px wide on a desktop browser or iframe. The partner's three brand colours theme everything.
+// centred column about 420px wide in a narrow browser window or iframe. A browser window at least 900px wide (never an
+// app WebView) gets the desktop layout instead: a top menu and wide screens (WlDesk.jsx, wlx-desk.css). The partner's
+// three brand colours theme everything.
 // The normal patient dashboard is not used here.
 //
 //   /                  Home                      /visits          My visits
@@ -13,6 +15,7 @@ import { WhiteLabelProvider, useWhiteLabel } from "../../context/WhiteLabelConte
 import { brandStyle } from "../../utils/whiteLabel/brand";
 import "./design.css";
 import "./wlx.css";
+import "./wlx-desk.css";
 import WhiteLabelAuthError from "./WhiteLabelAuthError";
 import WhiteLabelCall from "./WhiteLabelCall";
 import WlBoot from "./WlBoot";
@@ -21,7 +24,8 @@ import WlFlow from "./WlFlow";
 import WlHome from "./WlHome";
 import WlNotes from "./WlNotes";
 import { Toast } from "./WlParts";
-import { NotifyContext } from "./wlShared";
+import { NotifyContext, useDesktop } from "./wlShared";
+import { DeskNav } from "./WlDesk";
 import WlRecords from "./WlRecords";
 import WlStatus from "./WlStatus";
 import WlVisits from "./WlVisits";
@@ -36,27 +40,33 @@ const Page = ({ style, children }) => (
   </div>
 );
 
+// On a desktop browser (useDesktop) the same screens render their desktop layout under a top menu (WlDesk.jsx,
+// wlx-desk.css). The tree keeps the same shape either way, so resizing across 900px keeps a booking in progress.
 function SignedIn({ base, style }) {
   const notify = useWlNotifications();
+  const desk = useDesktop();
   return (
     <NotifyContext.Provider value={notify}>
-      <Page style={style}>
-        <Toast />
-        <Routes>
-          <Route index element={<WlHome />} />
-          <Route path="visit/new" element={<WlFlow />} />
-          <Route path="visit/:id" element={<WlStatus />} />
-          <Route path="complete/:id" element={<WlComplete />} />
-          <Route path="visits" element={<WlVisits />} />
-          <Route path="records" element={<WlRecords />} />
-          <Route path="visit-notes/*" element={<WlNotes />} />
-          {/* Addresses from the earlier pages. */}
-          <Route path="appointments" element={<Navigate to={`${base}/visits`} replace />} />
-          <Route path="book" element={<Navigate to={`${base}/visit/new`} replace />} />
-          <Route path="documents" element={<Navigate to={`${base}/records`} replace />} />
-          <Route path="*" element={<Navigate to={base} replace />} />
-        </Routes>
-      </Page>
+      <div className={desk ? "wlx wlx-desk" : "wlx"} style={style}>
+        <div className={desk ? "dk-page" : "wlx__col"}>
+          <Toast />
+          {desk && <DeskNav />}
+          <Routes>
+            <Route index element={<WlHome />} />
+            <Route path="visit/new" element={<WlFlow />} />
+            <Route path="visit/:id" element={<WlStatus />} />
+            <Route path="complete/:id" element={<WlComplete />} />
+            <Route path="visits" element={<WlVisits />} />
+            <Route path="records" element={<WlRecords />} />
+            <Route path="visit-notes/*" element={<WlNotes />} />
+            {/* Addresses from the earlier pages. */}
+            <Route path="appointments" element={<Navigate to={`${base}/visits`} replace />} />
+            <Route path="book" element={<Navigate to={`${base}/visit/new`} replace />} />
+            <Route path="documents" element={<Navigate to={`${base}/records`} replace />} />
+            <Route path="*" element={<Navigate to={base} replace />} />
+          </Routes>
+        </div>
+      </div>
     </NotifyContext.Provider>
   );
 }

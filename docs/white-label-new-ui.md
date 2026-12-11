@@ -12,6 +12,23 @@ earlier sidebar/dashboard look. The normal patient dashboard is unchanged.
   (`#0A2A4D`), soft `--bs` (`#E8F0FA`). A missing dark/soft colour of a custom main colour is worked out from it
   (`brandColours` in `partnerConfig.js`). Only 6-digit hex values are accepted, on the server and in the page (`utils/whiteLabel/brand.js`).
 
+## Desktop layout
+Design reference: `docs/design/White label UI - desktop view (Acko theme).html` (not committed).
+- Used only in a browser window at least 900px wide and never in an app WebView (React Native, Flutter, iOS); a website
+  iframe that wide gets it too (`isDesktopLayout` in `utils/whiteLabel/desktopLayout.js`, `useDesktop` in `wlShared.js`).
+  Below 900px, and in every WebView, the phone screen above is shown unchanged. The page follows the window as it is resized;
+  a booking in progress is kept.
+- The same routes and screens: each screen renders its desktop layout when `useDesktop()` is true. Shared pieces in
+  `WlDesk.jsx` (top menu that replaces the tab bar, page container, visits table); CSS in `wlx-desk.css`, every rule under
+  `.wlx.wlx-desk`. Manrope (self-hosted, `assets/fonts/manrope-latin.woff2`, OFL) is used only by the desktop layout.
+- Colours come only from `--b`, `--bd`, `--bs`; the policy card gradient and the light tints are `color-mix()` shades of them.
+- Home: greeting, policy card (number, valid till, You pay ₹0), the active visit beside it, Get care tiles (as on the phone,
+  gated by `services`), Recent visits (two rows) with All visits. Booking: step bar (finished steps are clickable), the step in
+  a form card with Back / Continue, and a live summary (Patient, Location, Care, When, Address for a house call, Your cost;
+  an empty value reads "Not yet"). On the Need step a tile is chosen and Continue moves on. Status: timeline left, doctor,
+  When, Cost and buttons right. Visit complete: a card per document. Visits: a table. Records and Notes: the reused pages
+  with chips and table rows.
+
 ## Screens and addresses (`/white-label/:slug/...`)
 | Address | Screen |
 |---|---|
