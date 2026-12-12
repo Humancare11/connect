@@ -158,4 +158,95 @@ describe("admin: licence documents of the listed states and countries (real rout
     assert.deepEqual(row.additionalLicences, [{ kind: "us_state", name: "TX", file: "doctors/asha/tx.pdf" }]);
     assert.equal(row.approvalStatus, "approved");
   });
+
+  // ── The admin edit form saves licence documents, service fees and the payout country ──
+  const put = (token, id, body) => call("PUT", `/api/admin/doctors/${id}`, { token, body });
+
+  test("PUT: licence documents are stored for the listed places only, PDF only, and the doctor's other data is kept", async () => {
+    const admin = await adminToken();
+    const e = await makeDoctor({ licensedStates: ["TX"], internationalLicenses: ["AE"] });
+    let res = await put(admin, e._id, {
+      licensedStates: ["TX", "CA"], internationalLicenses: ["AE", "IN"],
+      additionalLicences: [
+        { kind: "us_state", name: "TX", file: "doctors/asha/tx.pdf" },
+        { kind: "country", name: "AE", file: "doctors/asha/ae.pdf" },
+        { kind: "country", name: "IN", file: "" }, // listed, no file yet: not stored
+        { kind: "us_state", name: "NY", file: "doctors/asha/ny.pdf" }, // not listed: dropped
+      ],
+    });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    let row = await Enrollment.findById(e._id).lean();
+    assert.deepEqual(row.additionalLicences.map((x) => `${x.kind}:${x.name}:${x.file}`).sort(), ["country:AE:doctors/asha/ae.pdf", "us_state:TX:doctors/asha/tx.pdf"]);
+    assert.deepEqual(row.licensedStates, ["TX", "CA"]);
+    assert.equal(row.city, "Chennai");
+    assert.deepEqual(res.body.enrollment.additionalLicences.map((x) => x.name).sort(), ["AE", "TX"]);
+
+    // Replace one file: the other place keeps its own.
+    res = await put(admin, e._id, { additionalLicences: [
+      { kind: "us_state", name: "TX", file: "doctors/asha/tx-2.pdf" }, { kind: "country", name: "AE", file: "doctors/asha/ae.pdf" },
+    ] });
+    assert.equal(res.status, 200);
+    row = await Enrollment.findById(e._id).lean();
+    assert.equal(row.additionalLicences.find((x) => x.name === "TX").file, "doctors/asha/tx-2.pdf");
+    assert.equal(row.additionalLicences.find((x) => x.name === "AE").file, "doctors/asha/ae.pdf");
+
+    // A place taken off its list takes its document along, even when the list is the only thing sent.
+    res = await put(admin, e._id, { internationalLicenses: ["IN"] });
+    assert.equal(res.status, 200);
+    row = await Enrollment.findById(e._id).lean();
+    assert.deepEqual(row.additionalLicences.map((x) => x.name), ["TX"]);
+  });
+
+  test("PUT: a licence file that is not a PDF in the doctors folder, or a place that does not exist, is refused by name", async () => {
+    const admin = await adminToken();
+    const e = await makeDoctor({ licensedStates: ["TX"] });
+    for (const entry of [
+      { kind: "us_state", name: "TX", file: "doctors/asha/tx.png" },
+      { kind: "us_state", name: "TX", file: "patients/someone/tx.pdf" },
+      { kind: "us_state", name: "TX", file: "../doctors/asha/tx.pdf" },
+      { kind: "us_state", name: "TX", file: `doctors/asha/${"a".repeat(300)}.pdf` },
+    ]) {
+      const res = await put(admin, e._id, { additionalLicences: [entry] });
+      assert.equal(res.status, 400, JSON.stringify(entry));
+      assert.match(res.body.errors.additionalLicences, /Licence for Texas/);
+    }
+    assert.equal((await put(admin, e._id, { additionalLicences: [{ kind: "us_state", name: "ZZ", file: "doctors/a/z.pdf" }] })).status, 400);
+    assert.equal((await put(admin, e._id, { additionalLicences: "nope" })).status, 400);
+    assert.deepEqual((await Enrollment.findById(e._id).lean()).additionalLicences, []);
+  });
+
+  test("PUT: house call and clinic visit fees, their currencies, the fee mode and the payout country follow the doctor's rules", async () => {
+    const admin = await adminToken();
+    const e = await makeDoctor({ feeCurrency: "USD", consultantFees: 80 });
+    let res = await put(admin, e._id, { houseCallFee: "150", houseCallCurrency: "USD", clinicVisitFee: "60.5", clinicVisitCurrency: "EUR", feeInputMode: "patient", payoutCountry: "IN" });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    let row = await Enrollment.findById(e._id).lean();
+    assert.deepEqual([row.houseCallFee, row.houseCallCurrency, row.clinicVisitFee, row.clinicVisitCurrency, row.feeInputMode, row.payoutCountry], [150, "USD", 60.5, "EUR", "patient", "IN"]);
+    assert.equal(row.consultantFees, 80, "the consultation fee is untouched");
+
+    // Only the fee changes: the stored currency is used, no "currency is required".
+    res = await put(admin, e._id, { houseCallFee: "175" });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.equal((await Enrollment.findById(e._id).lean()).houseCallFee, 175);
+
+    // Blank means "not offered"; a blank fee mode keeps the stored one.
+    res = await put(admin, e._id, { clinicVisitFee: "", feeInputMode: "" });
+    assert.equal(res.status, 200);
+    row = await Enrollment.findById(e._id).lean();
+    assert.equal(row.clinicVisitFee, null);
+    assert.equal(row.feeInputMode, "patient");
+
+    for (const [body, field] of [
+      [{ houseCallFee: "abc" }, "houseCallFee"], [{ houseCallFee: "-5" }, "houseCallFee"], [{ houseCallFee: "10.123" }, "houseCallFee"],
+      [{ houseCallCurrency: "XXX" }, "houseCallCurrency"], [{ feeInputMode: "both" }, "feeInputMode"], [{ payoutCountry: "Atlantis" }, "payoutCountry"],
+    ]) {
+      res = await put(admin, e._id, body);
+      assert.equal(res.status, 400, JSON.stringify(body));
+      assert.ok(res.body.errors[field], `${field}: ${JSON.stringify(res.body)}`);
+    }
+    // The duration is not editable from here.
+    res = await put(admin, e._id, { consultationDuration: "45" });
+    assert.equal(res.status, 200);
+    assert.notEqual((await Enrollment.findById(e._id).lean()).consultationDuration, "45");
+  });
 });
