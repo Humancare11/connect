@@ -12,7 +12,7 @@ const { recordActivity } = require("../utils/activityLogger");
 const { sendDoctorApprovalEmail } = require("../utils/sendEmail");
 const { notifyAdminDoctorDecision } = require("../utils/adminNotifications");
 const { sendAccountDeletionEmail } = require("../utils/accountDeletionEmail");
-const { PAYOUT_METHODS, MESSAGES, validateEnrollmentFields, isValidFee, licenceIso } = require("../utils/doctorFieldRules");
+const { PAYOUT_METHODS, MESSAGES, validateEnrollmentFields, isValidFee, licenceIso, licenceLabel, keepChosenLicences } = require("../utils/doctorFieldRules");
 const {
   PROFILE_CHANGE_LABELS, DOCTOR_DOCUMENT_FIELDS, buildPendingProfileChanges, stableStringify,
   waitingChanges, setWaitingChanges, withLinkedFields,
@@ -1227,20 +1227,46 @@ const adminEditErrors = (enrollment, updates) => {
   const toCheck = { ...changed };
   // A fee is judged in its currency, also when only the fee changed.
   if ("consultantFees" in toCheck) toCheck.feeCurrency = updates.feeCurrency || stored.feeCurrency || "USD";
+  for (const [fee, currency] of [["houseCallFee", "houseCallCurrency"], ["clinicVisitFee", "clinicVisitCurrency"]]) {
+    if (fee in toCheck) toCheck[currency] = updates[currency] || stored[currency] || "USD";
+  }
   const { errors } = validateEnrollmentFields(toCheck, { stored });
   if (!("feeCurrency" in changed)) delete errors.feeCurrency;
+  for (const currency of ["houseCallCurrency", "clinicVisitCurrency"]) if (!(currency in changed)) delete errors[currency];
   for (const field of DOCTOR_DOCUMENT_FIELDS) {
     if (changed[field] && !isSignableDoctorDocumentKey(changed[field])) errors[field] = REUPLOAD_MESSAGE;
   }
   // Every text field must be text: an object would be stored as "[object Object]" or fail in the database.
   for (const [field, value] of Object.entries(changed)) {
-    if (!errors[field] && value && typeof value === "object" && !["availability", "languagesKnown", "licensedStates", "internationalLicenses"].includes(field)) {
+    if (!errors[field] && value && typeof value === "object" && !["availability", "languagesKnown", "licensedStates", "internationalLicenses", "additionalLicences"].includes(field)) {
       errors[field] = MESSAGES.plainText;
     }
   }
   if (!Object.keys(errors).length) return null;
   const labels = { ...PROFILE_CHANGE_LABELS, ...ADMIN_ONLY_EDIT_LABELS };
   return { msg: `Please correct: ${Object.entries(errors).map(([field, message]) => `${labels[field] || field} (${message})`).join("; ")}`, errors };
+};
+
+// The licence documents an admin sends: [{ kind, name, file }]. The admin session is trusted (like the other document
+// fields), so a file is checked for what it is, not for an upload token: a PDF key inside the doctors folder. Places
+// that are not listed are dropped; a place without a file is simply not stored. Returns { entries } or { error }.
+const PDF_KEY = /\.pdf$/i;
+const adminLicenceEntries = (sent, listed) => {
+  if (!Array.isArray(sent)) return { error: "Licence documents must be a list." };
+  const byPlace = new Map();
+  for (const item of sent) {
+    const kind = item && item.kind;
+    const iso = licenceIso(kind, item && item.name);
+    if (!iso) return { error: "A licence document is for a place that does not exist." };
+    const file = item.file === undefined || item.file === null ? "" : item.file;
+    if (file === "") continue;
+    const key = typeof file === "string" ? keyFromStoredValue(file) : typeof file === "object" && typeof file.key === "string" ? keyFromStoredValue(file.key) : "";
+    if (!key || key.length > 300 || !PDF_KEY.test(key) || !isSignableDoctorDocumentKey(key)) {
+      return { error: `${licenceLabel(kind, iso)}: only a PDF can be used. Please upload the file again.` };
+    }
+    byPlace.set(`${kind}:${iso}`, { kind, name: iso, file: key });
+  }
+  return { entries: keepChosenLicences([...byPlace.values()], listed) };
 };
 
 // PUT /api/admin/doctors/:id — admin edits a doctor's enrollment record (all fields)
@@ -1273,6 +1299,10 @@ const updateDoctorByAdmin = async (req, res) => {
       paypalId, payoutEmail, stripeAccountId, payoutMethod,
       // Availability
       timezone, availability,
+      // Licence documents, service fees and the payout country (the same rules as the doctor's own form)
+      additionalLicences, houseCallFee, houseCallCurrency, clinicVisitFee, clinicVisitCurrency, feeInputMode, payoutCountry,
+      // Licence expiry and the available days and hours (checked by the shared rules, like the doctor's own form)
+      licenseExpiryDate, availableDaysText, availableHoursText,
     } = req.body;
 
     const updates = {};
@@ -1303,7 +1333,11 @@ const updateDoctorByAdmin = async (req, res) => {
       ...normalizedFileFields,
       // Availability
       timezone,
+      houseCallCurrency, clinicVisitCurrency, feeInputMode, payoutCountry,
+      licenseExpiryDate, availableDaysText, availableHoursText,
     };
+    // A blank fee mode keeps the stored one.
+    if (strings.feeInputMode === "") delete strings.feeInputMode;
     // A blank account number means "keep the stored one": the page never receives the full number.
     if (typeof strings.accountNumber === "string" && !strings.accountNumber.trim()) delete strings.accountNumber;
     Object.entries(strings).forEach(([k, v]) => { if (v !== undefined) updates[k] = v; });
@@ -1313,6 +1347,12 @@ const updateDoctorByAdmin = async (req, res) => {
     const toNumber = (value) => (textOrEmpty(value) && Number.isFinite(Number(value)) ? Number(value) : String(value));
     if (experience !== undefined) updates.experience = toNumber(experience);
     if (consultantFees !== undefined && consultantFees !== null && consultantFees !== "") updates.consultantFees = toNumber(consultantFees);
+
+    // A service fee: blank means "not offered" (cleared); anything else is judged below, in its currency.
+    for (const [name, value] of [["houseCallFee", houseCallFee], ["clinicVisitFee", clinicVisitFee]]) {
+      if (value === undefined) continue;
+      updates[name] = value === null || value === "" ? null : toNumber(value);
+    }
 
     // ── Languages — accept array or comma-separated string ────────────
     if (languagesKnown !== undefined) {
@@ -1341,6 +1381,23 @@ const updateDoctorByAdmin = async (req, res) => {
     const invalid = adminEditErrors(enrollment, updates);
     if (invalid) return res.status(400).json(invalid);
 
+    // Licence documents: only for places that are listed after this save.
+    if (additionalLicences !== undefined) {
+      const listed = {
+        licensedStates: updates.licensedStates !== undefined ? updates.licensedStates : enrollment.licensedStates,
+        internationalLicenses: updates.internationalLicenses !== undefined ? updates.internationalLicenses : enrollment.internationalLicenses,
+      };
+      const licences = adminLicenceEntries(additionalLicences, listed);
+      if (licences.error) return res.status(400).json({ msg: `Please correct: Licence documents (${licences.error})`, errors: { additionalLicences: licences.error } });
+      updates.additionalLicences = licences.entries;
+    } else if (updates.licensedStates !== undefined || updates.internationalLicenses !== undefined) {
+      // A place taken off a list takes its document with it.
+      updates.additionalLicences = keepChosenLicences(enrollment.additionalLicences, {
+        licensedStates: updates.licensedStates !== undefined ? updates.licensedStates : enrollment.licensedStates,
+        internationalLicenses: updates.internationalLicenses !== undefined ? updates.internationalLicenses : enrollment.internationalLicenses,
+      });
+    }
+
     // ── Derived boolean flags ─────────────────────────────────────────
     if (profilePhoto !== undefined) {
       updates.hasProfilePhoto = !!normalizedFileFields.profilePhoto;
@@ -1363,6 +1420,7 @@ const updateDoctorByAdmin = async (req, res) => {
     if (licensedStates !== undefined) enrollment.markModified("licensedStates");
     if (internationalLicenses !== undefined) enrollment.markModified("internationalLicenses");
     if (availability !== undefined) enrollment.markModified("availability");
+    if (updates.additionalLicences !== undefined) enrollment.markModified("additionalLicences");
     const syncedApprovalStatus = approvalStatusFromApplicationStatus(enrollment.applicationStatus);
     if (syncedApprovalStatus) {
       enrollment.approvalStatus = syncedApprovalStatus;

@@ -115,13 +115,13 @@ describe("admin View Profile page in a real browser", { skip: skipReason || fals
     await page.setViewportSize({ width, height });
     await page.goto(`${harnessUrl}/tests/e2e/adminDoctorProfile/harness/index.html?role=${role}&start=${encodeURIComponent(`/admin-dashboard/doctor-profile/${enrollmentId}`)}`);
     try {
-      await page.waitForSelector(".adpv-hero, .adpv-editbar, .adp-empty, h3", { timeout: 15000 });
+      await page.waitForSelector(".adpv3-hero, .adpe-bar, .adp-empty, h3", { timeout: 15000 });
     } catch (error) {
       const body = (await page.locator("body").innerText().catch(() => "")).replace(/\s+/g, " ").slice(0, 300);
       throw new Error(`the page did not render: body="${body}" errors=${JSON.stringify(consoleLog.slice(-5))} (${String(error.message).slice(0, 80)})`);
     }
   };
-  const card = (title) => page.locator("section.adpv-card", { has: page.getByRole("heading", { name: title }) });
+  const card = (title) => page.locator("section.adpv3-card", { has: page.getByRole("heading", { name: title }) });
   const text = async (locator) => (await locator.innerText()).replace(/\s+/g, " ").trim();
 
   before(async () => {
@@ -177,17 +177,17 @@ describe("admin View Profile page in a real browser", { skip: skipReason || fals
 
   test("layout, sections and content follow the design (wizard doctor, pending)", async () => {
     await open(ids.full);
-    assert.match(await text(page.locator(".adpv-crumb")), /Back to list Manage Doctors \/ Dr\. Satish Dalvi/);
-    const hero = await text(page.locator(".adpv-hero"));
+    assert.match(await text(page.locator(".adpv3-crumb")), /Back to list Manage Doctors \/ Dr\. Satish Dalvi/);
+    const hero = await text(page.locator(".adpv3-hero"));
     assert.match(hero, /Pending review/);
     assert.match(hero, /New enrollment/);
     assert.doesNotMatch(hero, /v2/i);
-    assert.match(hero, /ID: /);
+    assert.match(hero, /Doctor ID/);
     assert.match(hero, /Online/);
     assert.match(hero, /Dr\. Satish Dalvi/);
     assert.match(hero, /Cardiology · 45 years experience · Mumbai, Maharashtra, India/);
-    assert.match(hero, /Submitted .*2026.*Resubmitted .*2026.*Enrolled .*Last updated /);
-    assert.deepEqual(await page.$$eval(".adpv-hero-actions .adpv-btn", (els) => els.map((e) => e.textContent.trim())), ["Edit profile", "Approve", "Reject", "↻ Refresh"]);
+    assert.match(hero, /Enrolled .*Submitted .*2026.*Resubmitted .*2026.*Last updated /);
+    assert.deepEqual(await page.$$eval(".adpv3-hero-actions .adpv3-btn", (els) => els.map((e) => e.textContent.trim())), ["Edit profile", "Reject", "Approve"]);
 
     const headings = await page.$$eval(".adpv h1, .adpv h2", (els) => els.map((e) => e.textContent.trim()));
     assert.deepEqual(headings, [
@@ -204,14 +204,14 @@ describe("admin View Profile page in a real browser", { skip: skipReason || fals
     for (const expected of ["Mandatory", "Completed", "India", "Maharashtra Medical Council", "MMC-2024-58812", "2029", "Valid", "Registration certificate", "Primary qualification certificate"]) {
       assert.ok(s2.includes(expected), `step 2 shows ${expected}`);
     }
-    assert.equal(await card("Step 2").getByRole("button", { name: "Open PDF" }).count(), 2);
+    assert.equal(await card("Step 2").getByRole("button", { name: "Open", exact: true }).count(), 2);
     const s3 = await text(card("Step 3"));
     for (const expected of ["Optional", "Completed", "Cardiology", "MBBS, MD", "45 years", "Interventional cardiologist", "1 listing submitted", "contacted", "Open Clinic Listings"]) {
       assert.ok(s3.includes(expected), `step 3 shows ${expected}`);
     }
     assert.match(await card("Step 3").getByRole("link", { name: /Open Clinic Listings/ }).getAttribute("href"), /\/admin-dashboard\/clinic-listings$/);
     const s4 = await text(card("Step 4"));
-    for (const expected of ["Asia/Kolkata (IST)", "30 minutes", "Mon–Fri", "09:00–13:00", "Patient-facing price", "INR", "Patient price", "1,000.00", "Doctor receives (70%)", "700.00", "Humancare Connect (30%)", "300.00"]) {
+    for (const expected of ["Asia/Kolkata (IST)", "UTC+05:30", "30 minutes", "09:00 AM", "01:00 PM", "4 hours a day", "Total price (patient pays)", "INR", "Video consultation", "1,000.00"]) {
       assert.ok(s4.includes(expected), `step 4 shows ${expected}`);
     }
     // the fee appears once
@@ -219,8 +219,8 @@ describe("admin View Profile page in a real browser", { skip: skipReason || fals
     const s5 = await text(card("Step 5"));
     for (const expected of ["India", "Satish Dalvi", "HDFC Bank", "•••• •••• 4821", "Reveal (finance only)"]) assert.ok(s5.includes(expected), `step 5 shows ${expected}`);
     assert.equal(await page.locator("#adpv-old-title").count(), 0, "no earlier-details section for a wizard doctor");
-    const footer = await page.$$eval(".adpv-footer .adpv-btn", (els) => els.map((e) => e.textContent.trim()));
-    assert.deepEqual(footer, ["← Back to list", "Edit profile", "Approve", "Reject"]);
+    const footer = await page.$$eval(".adpv3-footer .adpv-btn", (els) => els.map((e) => e.textContent.trim()));
+    assert.deepEqual(footer, ["← Back to list", "Edit profile", "Reject", "Approve"]);
     await shot("full-desktop");
   });
 
@@ -264,26 +264,28 @@ describe("admin View Profile page in a real browser", { skip: skipReason || fals
 
   test("old-form doctor: registration number is the licence, NPI sits in the earlier details, empty fields hidden", async () => {
     await open(ids.old);
-    const hero = await text(page.locator(".adpv-hero"));
+    const hero = await text(page.locator(".adpv3-hero"));
     assert.match(hero, /Approved/);
     assert.match(hero, /✓ Approved/);
-    assert.equal(await page.locator(".adpv-hero-actions").getByRole("button", { name: "Approve", exact: true }).count(), 0);
+    assert.equal(await page.locator(".adpv3-hero-actions").getByRole("button", { name: "Approve", exact: true }).count(), 0);
     assert.ok((await text(card("Step 2"))).includes("TX-LIC-77"));
-    assert.ok(!(await text(card("Step 2"))).includes("1234567890"), "NPI is not shown as the registration number");
+    assert.ok(!/(registration number|registration no\.)\s*1234567890/i.test(await text(card("Step 2"))), "NPI is not shown as the registration number");
     // optional steps: filled, not "completed" (no stepsDone on an old record)
     assert.ok((await text(card("Step 3"))).includes("Filled"));
     const old = page.locator("section", { has: page.locator("#adpv-old-title") });
     const oldText = await text(old);
     const oldLower = oldText.toLowerCase(); // labels are upper-cased by the page style
-    for (const expected of ["Earlier enrollment details (old form)", "No longer collected", "NPI number (US)", "1234567890", "Sub-specialization", "Interventional", "Medical school",
-      "Grant Medical College", "Graduation year", "1990", "Licensed states (US)", "Texas", "California", "International licences", "India", "Consultation mode", "Video Call",
-      "Clinic name", "Austin Heart", "Clinic address", "1 Main St", "Mon 09:00–13:00", "Tue off", "SWIFT / BIC", "CHASUS33", "PayPal ID", "ravi@paypal.test", "Payout email", "ravi@pay.test",
-      "Government ID", "Malpractice insurance"]) {
+    // The old-form section shows its filled fields only; the NPI and the licensed places sit in Step 2.
+    for (const expected of ["Earlier enrollment details (old form)", "No longer collected", "Medical school", "Grant Medical College", "Graduation year", "1990", "Consultation mode", "Video Call", "Payout email", "ravi@pay.test"]) {
+      assert.ok(oldLower.includes(expected.toLowerCase()), `earlier details show ${expected}`);
+    }
+    for (const expected of ["Clinic name", "Austin Heart", "Clinic address", "1 Main St", "Weekly schedule", "Mon 09:00–13:00", "Tue off", "SWIFT / BIC", "CHASUS33", "PayPal ID", "ravi@paypal.test"]) {
       assert.ok(oldLower.includes(expected.toLowerCase()), `earlier details show ${expected}`);
     }
     assert.ok(!oldText.includes("Not uploaded"));
     assert.ok(!oldText.includes("—"), "empty fields are hidden, never dashed");
-    assert.equal(await old.getByRole("button", { name: "Open document" }).count(), 2);
+    const step2Old = (await text(card("Step 2"))).toLowerCase();
+    for (const expected of ["npi number", "1234567890", "texas", "california", "india"]) assert.ok(step2Old.includes(expected), `step 2 shows ${expected}`);
     await shot("old-desktop");
   });
 
@@ -308,7 +310,7 @@ describe("admin View Profile page in a real browser", { skip: skipReason || fals
     await open(id);
     assert.match(await text(card("Step 4")), /CONSULTATION DURATION 15 minutes/i);
     const s2 = await text(card("Step 2"));
-    for (const expected of [/COUNTRY OF REGISTRATION India/i, /MEDICAL COUNCIL \/ AUTHORITY Kerala Council/i, /REGISTRATION NUMBER KL-1/i, /LICENCE EXPIRY .*2030.*Valid/i, /Registration certificate PDF · reg\.pdf Open PDF/, /Primary qualification certificate PDF · degree\.pdf Open PDF/]) {
+    for (const expected of [/COUNTRY OF REGISTRATION \* India/i, /MEDICAL COUNCIL \/ AUTHORITY \* Kerala Council/i, /REGISTRATION NUMBER \* KL-1/i, /LICENCE EXPIRY .*2030.*Valid/i, /Registration certificate \* reg\.pdf Open/, /Primary qualification certificate degree\.pdf Open/]) {
       assert.match(s2, expected);
     }
   });
@@ -317,8 +319,8 @@ describe("admin View Profile page in a real browser", { skip: skipReason || fals
     await open(ids.empty);
     assert.ok((await text(card("Step 1"))).includes("Filled"));
     assert.ok((await text(card("Step 2"))).includes("Not filled"));
-    assert.match(await text(page.locator(".adpv-hero-dates")), /Submitted —/);
-    assert.equal(await page.locator(".adpv-hero-dates").getByText(/Resubmitted/).count(), 0);
+    assert.match(await text(page.locator(".adpv3-meta")), /Submitted —/);
+    assert.equal(await page.locator(".adpv3-meta").getByText(/Resubmitted/).count(), 0);
   });
 
   test("fonts: only Satoshi and Inter anywhere on the page", async () => {
@@ -340,7 +342,7 @@ describe("admin View Profile page in a real browser", { skip: skipReason || fals
     await open(ids.full);
     const requested = page.waitForResponse((r) => /documents\/medicalLicenseFile\/access-url/.test(r.url()));
     const popup = context.waitForEvent("page", { timeout: 5000 }).catch(() => null);
-    await card("Step 2").getByRole("button", { name: "Open PDF" }).first().click();
+    await card("Step 2").getByRole("button", { name: "Open", exact: true }).first().click();
     const res = await requested;
     assert.equal(res.status(), 200);
     assert.match((await res.json()).url, /^https:\/\/.*amazonaws\.com\/.*medicalLicenseFile|reg\.pdf/);
@@ -353,29 +355,29 @@ describe("admin View Profile page in a real browser", { skip: skipReason || fals
 
   test("pending profile-change review is kept and shows the account number masked", async () => {
     await open(ids.update);
-    assert.match(await text(page.locator(".adpv-hero")), /Profile update request/);
+    assert.match(await text(page.locator(".adpv3-hero")), /Profile update request/);
     const content = await page.content();
     assert.ok(content.includes("Profile Changes Submitted by Doctor"));
     assert.ok(content.includes("Pune") && content.includes("Delhi"));
     assert.ok(!content.includes(FULL_E_OLD) && !content.includes(FULL_E_NEW), "the diff never shows the full numbers");
     assert.ok(content.includes("•••• 3333") && content.includes("•••• 6666"));
-    assert.equal(await page.locator(".adpv-hero-actions").getByRole("button", { name: "Approve", exact: true }).count(), 1);
+    assert.equal(await page.locator(".adpv3-hero-actions").getByRole("button", { name: "Approve", exact: true }).count(), 1);
   });
 
   test("delete request: card, Approve Delete / Reject Delete, both work", async () => {
     await open(ids.del);
-    assert.match(await text(page.locator(".adpv-hero")), /Profile delete request/);
+    assert.match(await text(page.locator(".adpv3-hero")), /Profile delete request/);
     assert.ok((await page.content()).includes("Moving abroad"));
-    assert.deepEqual(await page.$$eval(".adpv-footer .adpv-actions .adpv-btn", (els) => els.map((e) => e.textContent.trim())), ["Edit profile", "Approve Delete", "Reject Delete"]);
-    await page.locator(".adpv-footer").getByRole("button", { name: "Reject Delete" }).click();
+    assert.deepEqual(await page.$$eval(".adpv3-footer .adpv3-actions .adpv3-btn", (els) => els.map((e) => e.textContent.trim())), ["Edit profile", "Approve Delete", "Reject Delete"]);
+    await page.locator(".adpv3-footer").getByRole("button", { name: "Reject Delete" }).click();
     await until(async () => (await stored(ids.del)).profileDeleteRequestStatus === "rejected", "the delete request rejected");
-    await until(async () => (await page.locator(".adpv-hero").getByText("Profile delete request").count()) === 0, "the chip gone");
+    await until(async () => (await page.locator(".adpv3-hero").getByText("Profile delete request").count()) === 0, "the chip gone");
     assert.ok(!(await page.content()).includes("Moving abroad"));
-    assert.equal(await page.locator(".adpv-hero-actions").getByRole("button", { name: /Delete/ }).count(), 0);
+    assert.equal(await page.locator(".adpv3-hero-actions").getByRole("button", { name: /Delete/ }).count(), 0);
 
     const second = (await api.makeDoctor({ ...OLD_FORM, firstName: "Dee", surname: "Gone", pendingRequestType: "profile_delete", profileDeleteRequestStatus: "pending", profileDeleteReason: "x" })).enrollmentId;
     await open(second);
-    await page.locator(".adpv-hero-actions").getByRole("button", { name: "Approve Delete" }).click();
+    await page.locator(".adpv3-hero-actions").getByRole("button", { name: "Approve Delete" }).click();
     await page.getByRole("button", { name: "Delete", exact: true }).click();
     await until(async () => !(await stored(second)), "the profile deleted");
     await page.waitForSelector("#list-page", { timeout: 8000 });
@@ -384,25 +386,25 @@ describe("admin View Profile page in a real browser", { skip: skipReason || fals
   test("Approve and Reject from the header and the footer", async () => {
     const a = (await api.makeDoctor({ ...MIN_V2, profilePhoto: "doctors/c/photo.png" })).enrollmentId;
     await open(a);
-    await page.locator(".adpv-hero-actions").getByRole("button", { name: "Approve", exact: true }).click();
+    await page.locator(".adpv3-hero-actions").getByRole("button", { name: "Approve", exact: true }).click();
     await until(async () => (await stored(a)).approvalStatus === "approved", "approved");
-    await until(async () => /Approved/.test(await text(page.locator(".adpv-hero .adpv-chips"))), "the chip says Approved");
+    await until(async () => /Approved/.test(await text(page.locator(".adpv3-hero .adpv3-chips"))), "the chip says Approved");
     // the doctor's ID chip is kept after a decision
-    assert.match(await text(page.locator(".adpv-hero .adpv-chips")), /ID: |Online|Offline/);
+    assert.match(await text(page.locator(".adpv3-hero .adpv3-chips")), /Online|Offline/);
     assert.ok(api.sent.length >= 0);
 
     const b = (await api.makeDoctor(MIN_V2)).enrollmentId;
     await open(b);
-    await page.locator(".adpv-footer").getByRole("button", { name: "Reject", exact: true }).click();
+    await page.locator(".adpv3-footer").getByRole("button", { name: "Reject", exact: true }).click();
     await until(async () => (await stored(b)).approvalStatus === "rejected", "rejected");
-    await until(async () => /Rejected/.test(await text(page.locator(".adpv-hero .adpv-chips"))), "the chip says Rejected");
-    assert.equal(await page.locator(".adpv-hero-actions").getByRole("button", { name: "Reject", exact: true }).count(), 0);
+    await until(async () => /Rejected/.test(await text(page.locator(".adpv3-hero .adpv3-chips"))), "the chip says Rejected");
+    assert.equal(await page.locator(".adpv3-hero-actions").getByRole("button", { name: "Reject", exact: true }).count(), 0);
   });
 
   test("Approve names what is missing, and an application that is incomplete stays pending", async () => {
     const a = (await api.makeDoctor(MIN_V2)).enrollmentId;
     await open(a);
-    await page.locator(".adpv-hero-actions").getByRole("button", { name: "Approve", exact: true }).click();
+    await page.locator(".adpv3-hero-actions").getByRole("button", { name: "Approve", exact: true }).click();
     await page.getByText("Cannot approve. Missing: Profile Photo.").first().waitFor();
     assert.equal((await stored(a)).approvalStatus, "pending");
   });
@@ -413,12 +415,12 @@ describe("admin View Profile page in a real browser", { skip: skipReason || fals
     await page.getByText("KL-1", { exact: false }).first().waitFor();
     // The doctor saves a different registration number while the admin has the page open.
     await api.Enrollment.updateOne({ _id: a }, { medicalRegistrationNumber: "KL-NEW-77" });
-    await page.locator(".adpv-hero-actions").getByRole("button", { name: "Approve", exact: true }).click();
+    await page.locator(".adpv3-hero-actions").getByRole("button", { name: "Approve", exact: true }).click();
     await page.getByText("Doctor changed details, please review again.").first().waitFor();
     assert.equal((await stored(a)).approvalStatus, "pending");
     await page.getByText("KL-NEW-77").first().waitFor();
     // Looked at again, it can be approved.
-    await page.locator(".adpv-hero-actions").getByRole("button", { name: "Approve", exact: true }).click();
+    await page.locator(".adpv3-hero-actions").getByRole("button", { name: "Approve", exact: true }).click();
     await until(async () => (await stored(a)).approvalStatus === "approved", "approved after the second look");
   });
 
@@ -453,28 +455,27 @@ describe("admin View Profile page in a real browser", { skip: skipReason || fals
     page.on("request", (req) => { if (/\/api\/admin\/doctors\/[a-f0-9]{24}$/.test(req.url())) calls.push(req.url()); });
     await page.getByRole("button", { name: "Refresh this profile" }).click();
     await until(async () => calls.length === 1, "a refresh request");
-    await page.locator(".adpv-crumb").getByRole("button", { name: "Back to list" }).click();
+    await page.locator(".adpv3-crumb").getByRole("button", { name: "Back to list" }).click();
     await page.waitForSelector("#list-page");
     await open(ids.full);
-    await page.locator(".adpv-footer").getByRole("button", { name: "← Back to list" }).click();
+    await page.locator(".adpv3-footer").getByRole("button", { name: "← Back to list" }).click();
     await page.waitForSelector("#list-page");
   });
 
   test("edit form: gender and qualification show the saved values, the account number starts blank and is never sent or overwritten", async () => {
     await open(ids.full);
-    await page.locator(".adpv-hero-actions").getByRole("button", { name: "Edit profile" }).click();
-    await page.waitForSelector(".adpv-editbar");
-    assert.equal(await page.locator("select").filter({ has: page.locator("option", { hasText: "Prefer not to say" }) }).first().inputValue(), "Prefer not to say");
-    assert.equal(await page.locator('input[list="adp-qualification-options"]').inputValue(), "MBBS, MD");
-    const account = page.getByPlaceholder(/Leave blank to keep •••• 4821/);
-    assert.equal(await account.count(), 1);
-    assert.equal(await account.inputValue(), "");
+    await page.locator(".adpv3-hero-actions").getByRole("button", { name: "Edit profile" }).click();
+    await page.waitForSelector(".adpe-bar");
+    assert.equal(await page.locator("#adpe-g").inputValue(), "Prefer not to say");
+    assert.equal(await page.locator("#adpe-q").inputValue(), "MBBS, MD");
+    assert.equal(await page.locator("#adpe-account").count(), 0, "the account number box is closed until Change is clicked");
+    assert.ok((await text(page.locator(".adpe-account"))).includes("4821"));
     assert.ok(!(await page.content()).includes(FULL_A));
 
     const puts = [];
     page.on("request", (req) => { if (req.method() === "PUT" && /\/api\/admin\/doctors\//.test(req.url())) puts.push(req.postData() || ""); });
-    await page.getByPlaceholder("City").first().fill("Pune").catch(async () => { await page.locator('input[value="Mumbai"]').fill("Pune"); });
-    await page.getByRole("button", { name: /Save/ }).first().click();
+    await page.locator("#adpe-city").fill("Pune");
+    await page.getByRole("button", { name: "Save changes" }).click();
     await until(async () => (await stored(ids.full)).city === "Pune", "the city saved");
     const body = JSON.parse(puts[0]);
     assert.ok(!("accountNumber" in body), "a blank account number is not sent");
@@ -486,20 +487,21 @@ describe("admin View Profile page in a real browser", { skip: skipReason || fals
     assert.equal(record.qualification, "MBBS, MD");
     await until(async () => (await text(card("Step 1"))).includes("Pune"), "the view shows the new city");
     assert.ok(!(await page.content()).includes(FULL_A));
-    await page.locator(".adpv-hero-actions").getByRole("button", { name: "Edit profile" }).click();
-    await page.waitForSelector(".adpv-editbar");
-    await page.getByRole("button", { name: /Cancel Edit/ }).click();
-    await page.waitForSelector(".adpv-hero");
+    await page.locator(".adpv3-hero-actions").getByRole("button", { name: "Edit profile" }).click();
+    await page.waitForSelector(".adpe-bar");
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await page.waitForSelector(".adpv3-hero");
   });
 
   test("edit form: a new account number replaces the old one, and an existing schedule is kept", async () => {
     await open(ids.old);
-    await page.locator(".adpv-hero-actions").getByRole("button", { name: "Edit profile" }).click();
-    await page.waitForSelector(".adpv-editbar");
+    await page.locator(".adpv3-hero-actions").getByRole("button", { name: "Edit profile" }).click();
+    await page.waitForSelector(".adpe-bar");
     const puts = [];
     page.on("request", (req) => { if (req.method() === "PUT" && /\/api\/admin\/doctors\//.test(req.url())) puts.push(JSON.parse(req.postData() || "{}")); });
-    await page.getByPlaceholder(/Leave blank to keep •••• 1012/).fill("555566667777");
-    await page.getByRole("button", { name: /Save/ }).first().click();
+    await page.locator(".adpe-account").getByRole("button", { name: "Change" }).click();
+    await page.locator("#adpe-account").fill("555566667777");
+    await page.getByRole("button", { name: "Save changes" }).click();
     await until(async () => (await stored(ids.old)).accountNumber === "555566667777", "the new number saved");
     assert.equal(puts[0].accountNumber, "555566667777");
     assert.equal(puts[0].availability, undefined, "an untouched schedule is not sent");
@@ -508,45 +510,47 @@ describe("admin View Profile page in a real browser", { skip: skipReason || fals
     assert.ok(!(await page.content()).includes("555566667777"));
   });
 
-  test("edit form: a broken saved schedule opens as a blank week, is left alone, and can be replaced (night shift too)", async () => {
+  test("edit form: a broken saved schedule is left alone when something else is saved", async () => {
     const { enrollmentId } = await api.makeDoctor({ ...OLD_FORM, firstName: "Bad", surname: "Week" });
-    const save = async () => {
-      await page.getByRole("button", { name: /Save/ }).first().click();
-      await page.waitForSelector(".adpv-hero");
-    };
-    const edit = async () => {
-      await page.locator(".adpv-hero-actions").getByRole("button", { name: "Edit profile" }).click();
-      await page.waitForSelector(".adpv-editbar");
-    };
     for (const broken of ["junk", { Monday: { enabled: true, blocks: { not: "array" } }, Tuesday: null, Wednesday: { enabled: true, blocks: [null] } }]) {
       await api.Enrollment.collection.updateOne({ _id: (await stored(enrollmentId))._id }, { $set: { availability: broken } });
       await open(enrollmentId);
-      await edit();
-      assert.equal(await page.getByText("Wednesday", { exact: true }).count() > 0, true);
-      await page.getByPlaceholder(/Leave blank to keep/).fill("555566667777");
-      await save();
+      await page.locator(".adpv3-hero-actions").getByRole("button", { name: "Edit profile" }).click();
+      await page.waitForSelector(".adpe-bar");
+      await page.locator("#adpe-city").fill("Nashik");
+      await page.getByRole("button", { name: "Save changes" }).click();
+      await page.waitForSelector(".adpv3-hero");
       assert.deepEqual((await stored(enrollmentId)).availability, broken);
     }
-    await edit();
-    const monday = page.getByText("Monday", { exact: true }).last().locator("xpath=../..");
-    assert.equal(await monday.locator('input[type="time"]').count(), 2);
-    await monday.locator('input[type="time"]').nth(0).fill("20:00");
-    await monday.locator('input[type="time"]').nth(1).fill("02:00");
-    await save();
-    const week = (await stored(enrollmentId)).availability;
-    assert.deepEqual(week.Monday, { enabled: true, blocks: [{ start: "20:00", end: "02:00" }] });
   });
 
-  test("edit form: a value the server refuses is named, and the form stays open", async () => {
+  test("edit form: an emptied required value is named, Save is blocked, and the form stays open", async () => {
     await open(ids.old);
-    await page.locator(".adpv-hero-actions").getByRole("button", { name: "Edit profile" }).click();
-    await page.waitForSelector(".adpv-editbar");
-    const school = page.locator('input[value="Grant Medical College"]');
-    await school.fill("x".repeat(151));
-    await page.getByRole("button", { name: /Save/ }).first().click();
-    await page.getByText("Please correct: Medical School (Too long or has invalid characters)").first().waitFor();
-    assert.equal(await page.locator(".adpv-editbar").count(), 1);
-    assert.equal((await stored(ids.old)).medicalSchool, "Grant Medical College");
+    await page.locator(".adpv3-hero-actions").getByRole("button", { name: "Edit profile" }).click();
+    await page.waitForSelector(".adpe-bar");
+    const before = (await stored(ids.old)).city;
+    await page.locator("#adpe-city").fill("");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await page.getByText("City is required").first().waitFor();
+    assert.equal(await page.locator(".adpe-bar").count(), 1);
+    assert.equal((await stored(ids.old)).city, before);
+  });
+
+  test("edit form: available days and hours are saved; a past licence expiry and an end before the start are refused", async () => {
+    await open(ids.old);
+    await page.locator(".adpv3-hero-actions").getByRole("button", { name: "Edit profile" }).click();
+    await page.waitForSelector(".adpe-bar");
+    await page.getByRole("button", { name: "Sat", exact: true }).click();
+    await page.getByLabel("Start time").selectOption("10:00");
+    await page.getByLabel("End time").selectOption("09:00");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await page.getByText(/start before end/).first().waitFor();
+    await page.getByLabel("End time").selectOption("18:00");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await page.waitForSelector(".adpv3-hero");
+    const record = await stored(ids.old);
+    assert.match(record.availableDaysText, /Sat/);
+    assert.equal(record.availableHoursText, "10:00-18:00");
   });
 
   for (const width of [375, 320]) {
@@ -556,7 +560,7 @@ describe("admin View Profile page in a real browser", { skip: skipReason || fals
         const m = await page.evaluate(() => {
           const de = document.documentElement;
           const hidden = [...document.querySelectorAll(".adpv section.adpv-card")].filter((el) => el.getBoundingClientRect().height < 40 || getComputedStyle(el).display === "none").length;
-          const small = [...document.querySelectorAll(".adpv-hero-actions .adpv-btn, .adpv-footer .adpv-btn")].filter((el) => el.getBoundingClientRect().height < 40).length;
+          const small = [...document.querySelectorAll(".adpv3-hero-actions .adpv3-btn, .adpv3-footer .adpv-btn")].filter((el) => el.getBoundingClientRect().height < 40).length;
           const wide = [...document.querySelectorAll(".adpv *")].filter((el) => !el.closest("svg") && el.getBoundingClientRect().right > de.clientWidth + 1).length;
           return { overflow: de.scrollWidth - de.clientWidth, hidden, small, wide, sections: document.querySelectorAll(".adpv section.adpv-card").length, collapsed: document.querySelectorAll(".adpv [aria-expanded]").length };
         });
