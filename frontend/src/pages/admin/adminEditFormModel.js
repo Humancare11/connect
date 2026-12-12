@@ -51,6 +51,9 @@ export function buildInitial(e) {
     experience: e.experience ? String(e.experience) : "",
     aboutDoctor: e.aboutDoctor || "",
     timezone: e.timezone || "",
+    licenseExpiryDate: e.licenseExpiryDate ? String(e.licenseExpiryDate).slice(0, 10) : "",
+    availableDaysText: e.availableDaysText || "",
+    availableHoursText: e.availableHoursText || "",
     feeInputMode: e.feeInputMode || "patient",
     feeCurrency: e.feeCurrency || "USD",
     consultantFees: fee(e.consultantFees),
@@ -73,7 +76,7 @@ export const GROUPS = [
   ["city"], ["zip"], ["address"], ["languagesKnown"], ["referral", "referralSource", "referralSourceOther"], ["medicalCouncilName"],
   ["registrationNumber"], ["npiNumber"], ["licensedStates"], ["internationalLicenses"], ["additionalLicences"], ["medicalLicenseFile"], ["degreeFile"],
   ["idProof"], ["malpracticeInsuranceFile"], ["specialty", "specialization", "customSpecialty"], ["subSpecialization"], ["qualification"],
-  ["experience"], ["aboutDoctor"], ["timezone"], ["feeInputMode"], ["consultantFees", "consultantFees", "feeCurrency"],
+  ["experience"], ["aboutDoctor"], ["timezone"], ["licenseExpiryDate"], ["availableDaysText"], ["availableHoursText"], ["feeInputMode"], ["consultantFees", "consultantFees", "feeCurrency"],
   ["houseCallFee", "houseCallFee", "houseCallCurrency"], ["clinicVisitFee", "clinicVisitFee", "clinicVisitCurrency"], ["payoutCountry"],
   ["accountHolderName"], ["payoutMethod"], ["bankName"], ["accountNumber"],
 ];

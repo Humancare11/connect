@@ -1294,6 +1294,8 @@ const updateDoctorByAdmin = async (req, res) => {
       timezone, availability,
       // Licence documents, service fees and the payout country (the same rules as the doctor's own form)
       additionalLicences, houseCallFee, houseCallCurrency, clinicVisitFee, clinicVisitCurrency, feeInputMode, payoutCountry,
+      // Licence expiry and the available days and hours (checked by the shared rules, like the doctor's own form)
+      licenseExpiryDate, availableDaysText, availableHoursText,
     } = req.body;
 
     const updates = {};
@@ -1325,6 +1327,7 @@ const updateDoctorByAdmin = async (req, res) => {
       // Availability
       timezone,
       houseCallCurrency, clinicVisitCurrency, feeInputMode, payoutCountry,
+      licenseExpiryDate, availableDaysText, availableHoursText,
     };
     // A blank fee mode keeps the stored one.
     if (strings.feeInputMode === "") delete strings.feeInputMode;

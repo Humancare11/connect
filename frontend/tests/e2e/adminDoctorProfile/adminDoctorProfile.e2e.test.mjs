@@ -536,6 +536,23 @@ describe("admin View Profile page in a real browser", { skip: skipReason || fals
     assert.equal((await stored(ids.old)).city, before);
   });
 
+  test("edit form: available days and hours are saved; a past licence expiry and an end before the start are refused", async () => {
+    await open(ids.old);
+    await page.locator(".adpv3-hero-actions").getByRole("button", { name: "Edit profile" }).click();
+    await page.waitForSelector(".adpe-bar");
+    await page.getByRole("button", { name: "Sat", exact: true }).click();
+    await page.getByLabel("Start time").selectOption("10:00");
+    await page.getByLabel("End time").selectOption("09:00");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await page.getByText(/start before end/).first().waitFor();
+    await page.getByLabel("End time").selectOption("18:00");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await page.waitForSelector(".adpv3-hero");
+    const record = await stored(ids.old);
+    assert.match(record.availableDaysText, /Sat/);
+    assert.equal(record.availableHoursText, "10:00-18:00");
+  });
+
   for (const width of [375, 320]) {
     test(`phone width ${width}: no sideways scroll, every section open, touch-size buttons`, async () => {
       for (const id of [ids.full, ids.old]) {

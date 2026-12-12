@@ -249,4 +249,36 @@ describe("admin: licence documents of the listed states and countries (real rout
     assert.equal(res.status, 200);
     assert.notEqual((await Enrollment.findById(e._id).lean()).consultationDuration, "45");
   });
+
+  test("PUT: licence expiry, available days and hours follow the doctor's rules; registration country stays as it is", async () => {
+    const admin = await adminToken();
+    const e = await makeDoctor({ registrationCountry: "US", licenseExpiryDate: new Date("2020-01-01") });
+    const future = new Date(Date.now() + 400 * 86400000).toISOString().slice(0, 10);
+    let res = await put(admin, e._id, { licenseExpiryDate: future, availableDaysText: "Mon, Wed, Fri", availableHoursText: "09:00-17:30" });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    let row = await Enrollment.findById(e._id).lean();
+    assert.equal(new Date(row.licenseExpiryDate).toISOString().slice(0, 10), future);
+    assert.deepEqual([row.availableDaysText, row.availableHoursText], ["Mon, Wed, Fri", "09:00-17:30"]);
+
+    // Saving something else does not re-judge a date that has not changed.
+    res = await put(admin, e._id, { city: "Albany", licenseExpiryDate: future });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+
+    for (const [body, field] of [
+      [{ licenseExpiryDate: "2020-01-01" }, "licenseExpiryDate"], [{ licenseExpiryDate: "not a date" }, "licenseExpiryDate"],
+      [{ availableDaysText: "Mon, Funday" }, "availableDaysText"], [{ availableDaysText: "Mon, Mon" }, "availableDaysText"],
+      [{ availableHoursText: "17:00-09:00" }, "availableHoursText"], [{ availableHoursText: "09:00-09:00" }, "availableHoursText"], [{ availableHoursText: "9am-5pm" }, "availableHoursText"],
+    ]) {
+      res = await put(admin, e._id, body);
+      assert.equal(res.status, 400, JSON.stringify(body));
+      assert.ok(res.body.errors[field], `${field}: ${JSON.stringify(res.body)}`);
+    }
+    row = await Enrollment.findById(e._id).lean();
+    assert.deepEqual([row.availableDaysText, row.availableHoursText], ["Mon, Wed, Fri", "09:00-17:30"], "a refused save changes nothing");
+
+    // The country of registration is not editable from here.
+    res = await put(admin, e._id, { registrationCountry: "IN" });
+    assert.equal(res.status, 200);
+    assert.equal((await Enrollment.findById(e._id).lean()).registrationCountry, "US");
+  });
 });

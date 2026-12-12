@@ -68,3 +68,22 @@ test("errors: the doctor's rules for what was changed, and 'is required' for a v
   const old = buildInitial({ ...RECORD, city: "", referralSource: "" });
   assert.deepEqual(computeErrors({ ...old, zip: "10118" }, old, { ...RECORD, city: "", referralSource: "" }), {});
 });
+
+test("licence expiry, available days and hours: read from the record, sent only when changed, judged by the shared rules", () => {
+  const rec = { ...RECORD, licenseExpiryDate: "2099-05-01T00:00:00.000Z", availableDaysText: "Mon, Tue", availableHoursText: "09:00-17:00" };
+  const base = buildInitial(rec);
+  assert.deepEqual([base.licenseExpiryDate, base.availableDaysText, base.availableHoursText], ["2099-05-01", "Mon, Tue", "09:00-17:00"]);
+  const next = (changes) => ({ ...base, ...changes });
+  assert.deepEqual(buildPayload(next({ availableDaysText: "Mon, Tue, Wed" }), base), { availableDaysText: "Mon, Tue, Wed" });
+  assert.deepEqual(buildPayload(next({ availableHoursText: "10:00-18:30" }), base), { availableHoursText: "10:00-18:30" });
+  assert.deepEqual(buildPayload(next({ licenseExpiryDate: "2100-01-01" }), base), { licenseExpiryDate: "2100-01-01" });
+  assert.deepEqual(computeErrors(next({ licenseExpiryDate: "2100-01-01", availableDaysText: "Sat" }), base, rec), {});
+  assert.ok(computeErrors(next({ licenseExpiryDate: "2020-01-01" }), base, rec).licenseExpiryDate, "a past date is refused");
+  assert.ok(computeErrors(next({ availableHoursText: "17:00-09:00" }), base, rec).availableHoursText, "end before start is refused");
+  assert.ok(computeErrors(next({ availableHoursText: "09:00-" }), base, rec).availableHoursText, "half a pair is refused");
+  assert.ok(computeErrors(next({ availableDaysText: "Mon, Funday" }), base, rec).availableDaysText, "an unknown day is refused");
+  assert.equal(computeErrors(next({ availableDaysText: "" }), base, rec).availableDaysText, undefined, "clearing is allowed, as in the doctor form");
+  // An old expired date that is not touched does not block saving something else.
+  const old = buildInitial({ ...rec, licenseExpiryDate: "2019-01-01" });
+  assert.deepEqual(computeErrors({ ...old, city: "Albany" }, old, { ...rec, licenseExpiryDate: "2019-01-01" }), {});
+});

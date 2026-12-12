@@ -3,14 +3,16 @@ import { State } from "country-state-city";
 import api from "../../api";
 import { uploadFileDirectToS3 } from "../../utils/directUpload";
 import DateField from "../../components/DateField";
+import { todayIso } from "../../utils/dateField";
 import TimezoneSelect from "../../components/TimezoneSelect";
 import PhoneInputField, { COUNTRIES as PHONE_COUNTRIES } from "../../components/PhoneInputField";
 import {
   GENDERS, LANGUAGES, SPECIALTIES, FEE_CURRENCIES, LIMITS, PAYOUT_METHODS, PAYOUT_METHOD_LABELS,
-  hasStates, isUsCountry, licenceLabel, licencePlaces, keepChosenLicences,
+  WEEK_DAYS, hasStates, isUsCountry, licenceLabel, licencePlaces, keepChosenLicences,
 } from "../doctors/enrollment/fieldRules";
 import { REFERRAL_OPTIONS, OLD_REFERRAL_LABELS } from "../doctors/enrollment/content";
-import { describeHours, dayChips, getCountryName, describeDob } from "./doctorProfileViewHelpers";
+import { TIME_OPTIONS, daysText, hoursSummary, hoursText, parseDays, parseHours, time12 } from "../doctors/enrollment/availabilityText";
+import { getCountryName, describeDob } from "./doctorProfileViewHelpers";
 import {
   ALL_COUNTRIES, US_STATES, blank, sameText, buildInitial, buildPayload, changedGroups, computeErrors, groupKeys, ERROR_KEY,
 } from "./adminEditFormModel";
@@ -75,6 +77,51 @@ function Select({ id, value, onChange, children, invalid, disabled }) {
 function Text({ id, value, onChange, invalid, ...rest }) {
   return <input id={id} className="adpe-in" value={value} onChange={(ev) => onChange(ev.target.value)} aria-invalid={invalid ? "true" : undefined} {...rest} />;
 }
+// Available days: one chip per day, written as the doctor form writes them ("Mon, Tue, Wed").
+function DayChips({ value, onChange, invalid }) {
+  const chosen = parseDays(value) || [];
+  const toggle = (day) => onChange(daysText(chosen.includes(day) ? chosen.filter((d) => d !== day) : [...chosen, day]));
+  return (
+    <div className="adpe-days" role="group" aria-label="Available days" aria-invalid={invalid ? "true" : undefined}>
+      {WEEK_DAYS.map((day) => (
+        <button type="button" key={day} className={chosen.includes(day) ? "on" : ""} aria-pressed={chosen.includes(day)} onClick={() => toggle(day)}>{chosen.includes(day) ? "✓ " : ""}{day}</button>
+      ))}
+    </div>
+  );
+}
+
+// Available hours: a start and an end box, written as "09:00-17:00". A half-filled pair is passed on as it is, so the
+// shared rule names the problem and Save waits.
+function HourBoxes({ value, onChange, invalid }) {
+  const [times, setTimes] = useState(() => parseHours(value) || { start: "", end: "" });
+  const choose = (key, time) => {
+    const next = { ...times, [key]: time };
+    setTimes(next);
+    onChange(!next.start && !next.end ? "" : hoursText(next.start, next.end));
+  };
+  const options = (current) => (current && !TIME_OPTIONS.includes(current) ? [...TIME_OPTIONS, current].sort() : TIME_OPTIONS);
+  const box = (key, label) => (
+    <label className="adpe-tbox adpe-tbox--pick">
+      <span><span className="adpe-hint adpe-hint0">{label}</span><span className="adpe-tval">{times[key] ? time12(times[key]) : "Select time"}</span></span>
+      <select className="adpe-tsel" aria-label={label} value={times[key]} onChange={(ev) => choose(key, ev.target.value)} aria-invalid={invalid ? "true" : undefined}>
+        <option value="">Select time</option>
+        {options(times[key]).map((t) => <option key={t} value={t}>{time12(t)}</option>)}
+      </select>
+    </label>
+  );
+  const summary = times.start && times.end && times.start !== times.end ? hoursSummary(times.start, times.end) : "";
+  return (
+    <>
+      <div className="adpe-hours">
+        {box("start", "Start time")}
+        <Svg size={16} stroke="#7b8aa3"><path d="M5 12h14M13 6l6 6-6 6" /></Svg>
+        {box("end", "End time")}
+      </div>
+      {summary && <div className="adpe-hint">{summary}</div>}
+    </>
+  );
+}
+
 function Locked({ children, note = "Not editable here" }) {
   return <div className="adpe-in adpe-ro"><span className="adpe-ro-text">{children || <em>Not provided</em>}</span><span className="adpe-lock">{note}</span></div>;
 }
@@ -283,8 +330,6 @@ export default function AdminDoctorEditForm({ enrollment: e, onSaved, onCancel, 
     return next;
   });
 
-  const hours = describeHours(e.availableHoursText);
-  const days = dayChips(e.availableDaysText);
   const dob = describeDob(v.dob);
 
   const save = async () => {
@@ -456,7 +501,9 @@ export default function AdminDoctorEditForm({ enrollment: e, onSaved, onCancel, 
         <Fld label="Country of registration" req><Locked>{getCountryName(e.registrationCountry)}</Locked></Fld>
         <Fld id="adpe-mc" label="Medical council / authority" req error={shown("medicalCouncilName")}><Text id="adpe-mc" value={v.medicalCouncilName} onChange={set("medicalCouncilName")} invalid={shown("medicalCouncilName")} /></Fld>
         <Fld id="adpe-rn" label={isUs ? "State licence / registration no." : "Registration number"} req error={shown("registrationNumber")}><Text id="adpe-rn" value={v.registrationNumber} onChange={set("registrationNumber")} invalid={shown("registrationNumber")} /></Fld>
-        <Fld label="Licence expiry"><Locked>{e.licenseExpiryDate ? String(e.licenseExpiryDate).slice(0, 10) : ""}</Locked></Fld>
+        <Fld id="adpe-exp" label="Licence expiry" error={shown("licenseExpiryDate")} hint="Optional · cannot be in the past">
+          <DateField id="adpe-exp" label="Licence expiry date" className="adpe-in" value={v.licenseExpiryDate} min={todayIso()} onChange={set("licenseExpiryDate")} />
+        </Fld>
         {(isUs || v.npiNumber) && (
           <Fld id="adpe-npi" label="NPI number" req={isUs} tag="US only" error={shown("npiNumber")} hint="10 digits · shown only for US registration">
             <Text id="adpe-npi" value={v.npiNumber} onChange={(val) => set("npiNumber")(val.replace(/\D/g, ""))} invalid={shown("npiNumber")} inputMode="numeric" maxLength={10} />
@@ -512,19 +559,11 @@ export default function AdminDoctorEditForm({ enrollment: e, onSaved, onCancel, 
           <TimezoneSelect id="adpe-tz" value={v.timezone} onChange={set("timezone")} className="adpe-in" />
         </Fld>
         <Fld label="Consultation duration"><Locked note="Always 15 minutes">{Number(e.consultationDuration) > 0 ? `${e.consultationDuration} minutes` : "15 minutes"}</Locked></Fld>
-        <Fld label="Available days" full>
-          {days ? <div className="adpe-days">{days.map((d) => <span key={d.day} className={d.on ? "on" : ""}>{d.on ? "✓ " : ""}{d.day}</span>)}</div> : <Locked>{e.availableDaysText}</Locked>}
-          <div className="adpe-hint">Set by the doctor in their own profile.</div>
+        <Fld label="Available days" full error={shown("availableDaysText")} hint={v.availableDaysText && !parseDays(v.availableDaysText) ? `Saved as "${v.availableDaysText}": choose days to replace it` : undefined}>
+          <DayChips value={v.availableDaysText} onChange={set("availableDaysText")} invalid={shown("availableDaysText")} />
         </Fld>
-        <Fld label="Available hours" span={2}>
-          {hours ? (
-            <div className="adpe-hours">
-              <div className="adpe-tbox"><div><div className="adpe-hint adpe-hint0">Start time</div><div className="adpe-tval">{hours.start}</div></div></div>
-              <Svg size={16} stroke="#7b8aa3"><path d="M5 12h14M13 6l6 6-6 6" /></Svg>
-              <div className="adpe-tbox"><div><div className="adpe-hint adpe-hint0">End time</div><div className="adpe-tval">{hours.end}</div></div></div>
-            </div>
-          ) : <Locked>{e.availableHoursText}</Locked>}
-          {hours?.length && <div className="adpe-hint">{hours.length} · set by the doctor in their own profile</div>}
+        <Fld label="Available hours" span={2} error={shown("availableHoursText")} hint={v.availableHoursText && !parseHours(v.availableHoursText) ? `Saved as "${v.availableHoursText}": choose a start and end to replace it` : undefined}>
+          <HourBoxes value={v.availableHoursText} onChange={set("availableHoursText")} invalid={shown("availableHoursText")} />
         </Fld>
         <Sub>Fees</Sub>
         <Fld id="adpe-mode" label="Price entered as">
