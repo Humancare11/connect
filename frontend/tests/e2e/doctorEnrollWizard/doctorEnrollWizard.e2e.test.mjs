@@ -379,17 +379,21 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
     await start.selectOption("09:00");
     await until(async () => (await field("Available hours").innerText()).includes("Choose an end time"), "the end-time hint");
     assert.equal((await stored()).availableHoursText ?? "", "", "nothing saved with only a start");
-    assert.equal(await end.locator('option[value="08:30"]').isDisabled(), true, "times before the start are disabled");
-    assert.equal(await end.locator('option[value="09:00"]').isDisabled(), true);
+    // Read the attribute from the DOM: Playwright's isDisabled() reports false for an <option> inside a <select>.
+    const optionDisabled = (time) => end.locator(`option[value="${time}"]`).evaluate((option) => option.disabled);
+    assert.equal(await optionDisabled("08:30"), true, "times before the start are disabled");
+    assert.equal(await optionDisabled("09:00"), true);
+    assert.equal(await optionDisabled("09:30"), false, "times after the start stay available");
     await end.selectOption("13:30");
     await until(async () => (await stored()).availableHoursText === "09:00-13:30", "the hours saved");
     await shot("availability-pickers");
 
-    // Old free text: a readable one ticks the boxes; an unreadable one is shown and kept until replaced.
+    // Old free text: a readable one shows its days as chips; an unreadable one is shown and kept until replaced.
     await open({ ...READY, availableDaysText: "Mon–Fri", availableHoursText: "9am-5pm" });
     await goTo("Availability");
-    for (const day of ["Mon", "Tue", "Wed", "Thu", "Fri"]) assert.equal(await field("Available days").getByLabel(day, { exact: true }).isChecked(), true, day);
-    assert.equal(await field("Available days").getByLabel("Sat", { exact: true }).isChecked(), false);
+    // A readable one shows each of its days as a chip with a Remove button.
+    for (const day of ["Mon", "Tue", "Wed", "Thu", "Fri"]) assert.equal(await field("Available days").getByRole("button", { name: `Remove ${day}` }).count(), 1, day);
+    assert.equal(await field("Available days").getByRole("button", { name: "Remove Sat" }).count(), 0);
     assert.ok((await field("Available hours").innerText()).includes("Saved earlier: “9am-5pm”. Choose times to replace it."));
     // Continue with the old values untouched: accepted.
     await continueBtn().click();
