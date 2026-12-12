@@ -17,7 +17,7 @@ import {
 } from "./enrollment/formModel";
 import { createAutosave, tokenNeedsRefresh } from "./enrollment/autosave";
 import {
-  ArrowLeftIcon, ArrowRightIcon, BuildingIcon, CalendarIcon, CheckIcon, ClipboardIcon, ClockIcon, ClubIcon, HomeIcon, InfoIcon, LockIcon, SearchIcon, VideoIcon,
+  ArrowLeftIcon, ArrowRightIcon, BuildingIcon, CalendarIcon, CheckIcon, ClipboardIcon, ClockIcon, CloudIcon, ClubIcon, HomeIcon, InfoIcon, LockIcon, SearchIcon, VideoIcon,
 } from "./enrollment/icons";
 import { fetchVisitorCountry } from "../../utils/visitorCountry";
 import { LIMITS, MESSAGES, PAYOUT_METHODS, PAYOUT_METHOD_LABELS, hasStates, isUsCountry, isValidZip, payoutStarted } from "./enrollment/fieldRules";
@@ -512,23 +512,43 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
     return STEP_STATUS[saveState] || "";
   };
 
-  const footer = (number, { saveLabel = "Save draft", continueLabel = <>Continue <ArrowRightIcon /></> } = {}) => (
-    <>
-      {noticeBox}
+  // `inline`: the save status sits at the left of the buttons, in one row (step 4).
+  const footer = (number, { saveLabel = "Save draft", continueLabel = <>Continue <ArrowRightIcon /></>, inline = false } = {}) => {
+    const status = (
       <div className="de-hint" aria-live="polite" data-testid="autosave-status">
         {saveLine()}
         {!submitted && saveState === "error" && (
           <>{" "}<button type="button" className="de-link" onClick={() => autosave.retry()}>Retry</button></>
         )}
       </div>
-      {/* Keeping focus in the field stops its blur error from moving the button away mid-click. */}
+    );
+    // Keeping focus in the field stops its blur error from moving the button away mid-click.
+    const buttons = (
       <div className="de-footbuttons" onMouseDown={(e) => e.preventDefault()}>
         {number > 1 && <button type="button" className="de-button" onClick={() => goStep(number - 1)}><ArrowLeftIcon /> Back</button>}
         <button type="button" className="de-button" disabled={busy} onClick={() => saveStep(STEP_NAMES[number - 1])}>{saveLabel}</button>
         <button type="button" className="de-button de-blue" disabled={busy} onClick={() => continueFrom(number)}>{continueLabel}</button>
       </div>
-    </>
-  );
+    );
+    if (inline) {
+      return (
+        <>
+          {noticeBox}
+          <div className="de-footrow">
+            <div className="de-savehint">
+              <CloudIcon />
+              <div>
+                <div className="de-hint">Your changes are saved automatically. You can also Save draft and continue later.</div>
+                {status}
+              </div>
+            </div>
+            {buttons}
+          </div>
+        </>
+      );
+    }
+    return <>{noticeBox}{status}{buttons}</>;
+  };
 
   const states = State.getStatesOfCountry(form.country);
 
@@ -784,7 +804,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
             <div className="de-sub">Set your availability and indicate your preferred professional fees for the services you can provide.</div>
           </div>
         </div>
-        <section className="de-avail-card" aria-label="Your Availability">
+        <section className="de-avail-card de-avail-top" aria-label="Your Availability">
           <h2 className="de-avail-cardtitle"><CalendarIcon /> Your Availability</h2>
           <div className="de-fields">
             <Field label="Timezone" error={errors.timezone}>
@@ -803,7 +823,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
             </Field>
           </div>
         </section>
-        <section className="de-avail-card" aria-label="Your Service Fees">
+        <section className="de-avail-card de-avail-fees" aria-label="Your Service Fees">
           <h2 className="de-avail-cardtitle"><ClipboardIcon /> Your Service Fees</h2>
           <div className="de-svc-list">
             {feeRow(SERVICES[0], { title: "Online Consultation", icon: <VideoIcon />, badge: `${form.consultationDuration}-minute consultation`, description: "Remote consultation with the patient via video or audio." })}
@@ -815,7 +835,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
           <b>How Consultation and Service Requests Work</b><br />
           Humancare Connect receives healthcare requests across different specialties and medical concerns. Fees can vary based on the specialty, patient&apos;s condition, service type and location. We match each request with the most suitable available doctor based on qualifications, registration, expertise, language and availability. The final service fee and arrangements are confirmed with you before the service begins.
         </div>
-        {footer(4)}
+        {footer(4, { inline: true })}
       </div>
     );
   };

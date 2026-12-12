@@ -360,14 +360,19 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
     await until(async () => (await stored()).experience === 12, "the experience autosaved");
   });
 
-  test("10. available days and hours: day checkboxes and time selects; old free text kept until replaced", async () => {
+  test("10. available days and hours: a days dropdown with removable chips and time selects; old free text kept until replaced", async () => {
     await open(READY);
     await goTo("Availability");
     const days = field("Available days");
-    for (const day of ["Fri", "Mon", "Wed"]) await days.getByLabel(day, { exact: true }).check();
+    await days.getByRole("button", { name: "Available days" }).click();
+    await shot("days-menu-open");
+    for (const day of ["Fri", "Mon", "Wed"]) await days.getByRole("option", { name: day, exact: true }).click();
     await until(async () => (await stored()).availableDaysText === "Mon, Wed, Fri", "the days saved in week order");
-    await days.getByLabel("Wed", { exact: true }).uncheck();
-    await until(async () => (await stored()).availableDaysText === "Mon, Fri", "an unticked day saved");
+    assert.equal(await days.getByRole("option", { name: "Wed", exact: true }).getAttribute("aria-selected"), "true");
+    await page.keyboard.press("Escape");
+    assert.equal(await days.getByRole("listbox").count(), 0, "Escape closes the menu");
+    await days.getByRole("button", { name: "Remove Wed" }).click();
+    await until(async () => (await stored()).availableDaysText === "Mon, Fri", "a removed chip saved");
 
     const start = page.getByLabel("Start time");
     const end = page.getByLabel("End time");
