@@ -12,7 +12,7 @@ const { recordActivity } = require("../utils/activityLogger");
 const { sendDoctorApprovalEmail } = require("../utils/sendEmail");
 const { notifyAdminDoctorDecision } = require("../utils/adminNotifications");
 const { sendAccountDeletionEmail } = require("../utils/accountDeletionEmail");
-const { PAYOUT_METHODS, MESSAGES, validateEnrollmentFields, isValidFee } = require("../utils/doctorFieldRules");
+const { PAYOUT_METHODS, MESSAGES, validateEnrollmentFields, isValidFee, licenceIso } = require("../utils/doctorFieldRules");
 const {
   PROFILE_CHANGE_LABELS, DOCTOR_DOCUMENT_FIELDS, buildPendingProfileChanges, stableStringify,
   waitingChanges, setWaitingChanges, withLinkedFields,
@@ -1394,14 +1394,31 @@ const updateDoctorByAdmin = async (req, res) => {
 const getDoctorDocumentAccessUrl = async (req, res) => {
   try {
     const { id, field } = req.params;
-    if (!DOCTOR_DOCUMENT_FIELDS.has(field)) {
+    // The licence document of one state or country: ?kind=us_state|country&name=TX[&source=pending]. "pending" is
+    // the file of a change that waits for approval, the default is the live one.
+    const isLicence = field === "additionalLicences";
+    if (!isLicence && !DOCTOR_DOCUMENT_FIELDS.has(field)) {
       return res.status(400).json({ msg: "Invalid document field." });
     }
 
-    const enrollment = await Enrollment.findById(id).select(`${field} doctorId email firstName surname`).lean();
+    const enrollment = await Enrollment.findById(id)
+      .select(isLicence ? "additionalLicences pendingRequestType pendingProfileChanges doctorId" : `${field} doctorId email firstName surname`).lean();
     if (!enrollment) return res.status(404).json({ msg: "Enrollment not found" });
 
-    const key = keyFromStoredValue(enrollment[field]);
+    let stored = enrollment[field];
+    if (isLicence) {
+      const kind = String(req.query.kind || "");
+      const place = licenceIso(kind, String(req.query.name || ""));
+      const waiting = req.query.source === "pending"
+        ? (enrollment.pendingRequestType === "profile_update"
+          ? (enrollment.pendingProfileChanges || []).find((change) => change.field === "additionalLicences")?.newValue
+          : null)
+        : enrollment.additionalLicences;
+      stored = place && Array.isArray(waiting)
+        ? (waiting.find((item) => item && item.kind === kind && licenceIso(kind, item.name) === place) || {}).file
+        : "";
+    }
+    const key = keyFromStoredValue(stored);
     if (!key) return res.status(404).json({ msg: "Document not uploaded." });
     if (!isSignableDoctorDocumentKey(key)) {
       console.warn(`Refused to sign a non-doctor document key: doctor ${enrollment.doctorId}, field ${field}`);

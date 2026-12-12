@@ -1,6 +1,6 @@
 // Pure helpers for the admin "View Profile" page (no React). Kept apart so they can be unit tested.
 import { Country } from "country-state-city";
-import { stateName } from "../doctors/enrollment/fieldRules.js";
+import { licenceIso, licencePlaces, stateName } from "../doctors/enrollment/fieldRules.js";
 import { feeBreakdown } from "../../utils/doctorFee.js";
 
 export const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -225,4 +225,61 @@ export function headerSubtitle(e) {
   const place = [text(e.city), getStateName(e.state, e.country), getCountryName(e.country)].filter(Boolean).join(", ");
   const years = Number(e.experience) > 0 ? `${Number(e.experience)} year${Number(e.experience) === 1 ? "" : "s"} experience` : "";
   return [text(e.specialization), years, place].filter(Boolean).join(" · ");
+}
+
+// ── Staged changes: a value as readable text, never "[object Object]" ───────────
+const describePart = (item) => {
+  if (item === undefined || item === null) return "";
+  if (typeof item !== "object") return String(item);
+  if (Array.isArray(item)) return item.map(describePart).filter(Boolean).join(", ");
+  return Object.entries(item)
+    .map(([key, value]) => [key, describePart(value)])
+    .filter(([, value]) => value !== "")
+    .map(([key, value]) => `${key}: ${value}`)
+    .join(" · ");
+};
+export function describeChangeValue(value) {
+  if (value === undefined || value === null || value === "") return "—";
+  return describePart(value) || "—";
+}
+
+// ── Licence documents of the listed US states and countries ─────────────────────
+const placeName = (kind, name) => (kind === "us_state" ? getStateName(name, "US") : getCountryName(name)) || name;
+const fileLabel = (file) => {
+  const last = text(file).split("?")[0].split("/").pop() || "";
+  try { return decodeURIComponent(last); } catch { return last; }
+};
+const fileOfPlace = (list, kind, iso) => {
+  const entry = (Array.isArray(list) ? list : []).find((item) => item && item.kind === kind && licenceIso(kind, item.name) === iso);
+  return entry ? text(entry.file) : "";
+};
+
+// One row for every listed state and country: its document, or "missing". A US state of a doctor who is not
+// registered in the US is not asked for (that is "not_required") and never counts as missing.
+export function licenceDocuments(enrollment) {
+  const e = enrollment || {};
+  const asked = new Set(licencePlaces(e).map(({ kind, name }) => `${kind}:${name}`));
+  return licencePlaces(e, { anyCountry: true }).map(({ kind, name }) => {
+    const file = fileOfPlace(e.additionalLicences, kind, name);
+    let status = "not_required";
+    if (file) status = "uploaded";
+    else if (asked.has(`${kind}:${name}`)) status = "missing";
+    return { kind, name, label: placeName(kind, name), file, fileName: fileLabel(file), status };
+  });
+}
+
+// The rows of a staged "additionalLicences" change: what is uploaded after it, and what it takes away.
+export function licenceChangeRows(change) {
+  const entries = (value) => (Array.isArray(value) ? value : []).filter((item) => item && item.kind && licenceIso(item.kind, item.name));
+  const key = (item) => `${item.kind}:${licenceIso(item.kind, item.name)}`;
+  const after = entries(change?.newValue);
+  const afterKeys = new Set(after.map(key));
+  const row = (item, state) => {
+    const name = licenceIso(item.kind, item.name);
+    return { key: `${key(item)}:${state}`, kind: item.kind, name, label: placeName(item.kind, name), file: text(item.file), fileName: fileLabel(item.file), state };
+  };
+  return [
+    ...after.map((item) => row(item, "uploaded")),
+    ...entries(change?.previousValue).filter((item) => !afterKeys.has(key(item))).map((item) => row(item, "removed")),
+  ];
 }
