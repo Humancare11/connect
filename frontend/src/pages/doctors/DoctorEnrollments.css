@@ -315,12 +315,15 @@
 .de-root .de-avail-cardtitle{display:flex;align-items:center;gap:10px;margin:0 -18px 16px;padding:12px 18px;background:#eef3fd;color:#14264b;font-size:17px;font-weight:700}
 .de-root .de-avail-cardtitle .de-icon{width:20px;height:20px;color:#1546b5}
 .de-root .de-svc-list{display:flex;flex-direction:column;gap:12px}
-.de-root .de-svc{display:grid;grid-template-columns:auto auto minmax(0,1fr) minmax(120px,170px) minmax(140px,190px);gap:12px 16px;align-items:center;padding:14px 16px;border:1px solid #d5e0ef;border-radius:12px;background:#fff}
+.de-root .de-svc{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;padding:14px 16px;border:1px solid #d5e0ef;border-radius:12px;background:#fff}
+.de-root .de-svc-main{display:flex;align-items:center;gap:14px;flex:1 1 300px;min-width:0}
+.de-root .de-svc-text{flex:1 1 0;min-width:0}
+.de-root .de-svc-fields{display:grid;grid-template-columns:minmax(110px,1fr) minmax(130px,1fr);gap:12px 14px;flex:1 1 300px;max-width:400px}
 .de-root .de-svc-on{background:#f8fbff;border-color:#b9cdee}
 .de-root .de-svc .de-field{margin:0}
 .de-root .de-svc-check{display:grid;place-items:center;margin:0;cursor:pointer}
 .de-root .de-svc-check input{width:20px;height:20px;margin:0;accent-color:#1546b5;cursor:pointer}
-.de-root .de-svc-icon{width:44px;height:44px;border-radius:50%;background:#eef3fd;color:#1546b5;display:grid;place-items:center}
+.de-root .de-svc-icon{flex:none;width:44px;height:44px;border-radius:50%;background:#eef3fd;color:#1546b5;display:grid;place-items:center}
 .de-root .de-svc-icon .de-icon{width:22px;height:22px}
 .de-root .de-svc-house .de-svc-icon{background:#e7f6ec;color:#1f8a4c}
 .de-root .de-svc-clinic .de-svc-icon{background:#f0eafc;color:#6b46c1}
@@ -329,8 +332,7 @@
 .de-root .de-svc-desc{font-size:13px;color:#607393;margin-top:4px;line-height:1.4}
 .de-root .de-svc .de-control:disabled{background:#f4f7fb;color:#9aa9c0;cursor:not-allowed}
 @media(max-width:760px){
-  .de-root .de-svc{grid-template-columns:auto auto minmax(0,1fr);}
-  .de-root .de-svc .de-field{grid-column:1 / -1}
+  .de-root .de-svc-fields{max-width:none;flex-basis:100%}
   .de-root .de-avail-card{padding:0 12px 14px}
   .de-root .de-avail-cardtitle{margin:0 -12px 14px;padding:10px 12px}
 }

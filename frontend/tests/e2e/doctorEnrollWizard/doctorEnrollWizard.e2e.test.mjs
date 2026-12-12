@@ -663,6 +663,38 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
     });
   }
 
+  test("17. service fees: a ticked service needs its fee and currency; House Call and Clinical Visit are saved; unticking clears", async () => {
+    await open(READY);
+    await goTo("Availability");
+    const row = (id) => page.locator(`[data-testid="service-${id}"]`);
+    for (const id of ["online", "house", "clinic"]) assert.equal(await row(id).locator('input[type="number"]').isDisabled(), true, `${id} fee is disabled until ticked`);
+    await row("online").locator('input[type="checkbox"]').check();
+    await row("online").locator('input[type="number"]').fill("100");
+    await row("online").locator("select").selectOption("USD");
+    await row("house").locator('input[type="checkbox"]').check();
+    await continueBtn().click();
+    await until(async () => (await row("house").innerText()).includes("Please enter your fee"), "the missing house call fee");
+    await row("house").locator('input[type="number"]').fill("150");
+    await row("house").locator("select").selectOption("USD");
+    if (process.env.E2E_SCREENSHOTS === "1") {
+      fs.mkdirSync(shotDir, { recursive: true });
+      await page.locator(".de-formcard").screenshot({ path: path.join(shotDir, "service-fees-card.png") });
+    }
+    await continueBtn().click();
+    await page.waitForSelector('.de-formcard h1:has-text("Payout")');
+    const saved = await stored();
+    assert.equal(saved.consultantFees, 100);
+    assert.equal(saved.houseCallFee, 150);
+    assert.equal(saved.houseCallCurrency, "USD");
+    assert.ok(saved.clinicVisitFee === undefined || saved.clinicVisitFee === null, "the unticked clinical visit has no fee");
+    await page.getByRole("button", { name: /Back/ }).click();
+    await page.waitForSelector('.de-formcard h1:has-text("Availability")');
+    assert.equal(await row("house").locator('input[type="checkbox"]').isChecked(), true, "a saved fee shows its service ticked");
+    assert.equal(await row("clinic").locator('input[type="checkbox"]').isChecked(), false);
+    await row("house").locator('input[type="checkbox"]').uncheck();
+    await until(async () => { const r = await stored(); return r.houseCallFee === null || r.houseCallFee === undefined; }, "the house call fee cleared");
+  });
+
   test("16. a legacy timezone label stays selected and is kept as stored", async () => {
     await open({ ...READY, timezone: "Asia/Kolkata (IST)" });
     await goTo("Availability");

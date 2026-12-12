@@ -378,16 +378,20 @@ export function DocumentUpload({ label, value, onChange, onBusy, error, kind = "
 export function ServiceFeeRow({ id, icon, title, description, badge, checked, onToggle, feeError, currencyError, feeInput, currencyInput }) {
   return (
     <div className={`de-svc de-svc-${id}${checked ? " de-svc-on" : ""}`} data-testid={`service-${id}`}>
-      <label className="de-svc-check">
-        <input type="checkbox" checked={checked} onChange={onToggle} aria-label={`Offer ${title}`} />
-      </label>
-      <span className="de-svc-icon" aria-hidden="true">{icon}</span>
-      <div className="de-svc-text">
-        <div className="de-svc-title">{title}{badge && <span className="de-svc-badge">{badge}</span>}</div>
-        <div className="de-svc-desc">{description}</div>
+      <div className="de-svc-main">
+        <label className="de-svc-check">
+          <input type="checkbox" checked={checked} onChange={onToggle} aria-label={`Offer ${title}`} />
+        </label>
+        <span className="de-svc-icon" aria-hidden="true">{icon}</span>
+        <div className="de-svc-text">
+          <div className="de-svc-title">{title}{badge && <span className="de-svc-badge">{badge}</span>}</div>
+          <div className="de-svc-desc">{description}</div>
+        </div>
       </div>
-      <Field label="Your Fee" required={checked} error={feeError}>{feeInput}</Field>
-      <Field label="Currency" required={checked} error={currencyError}>{currencyInput}</Field>
+      <div className="de-svc-fields">
+        <Field label="Your Fee" required={checked} error={feeError}>{feeInput}</Field>
+        <Field label="Currency" required={checked} error={currencyError}>{currencyInput}</Field>
+      </div>
     </div>
   );
 }

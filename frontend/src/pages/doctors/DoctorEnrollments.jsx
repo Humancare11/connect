@@ -132,6 +132,8 @@ const SERVICES = [
   { tick: "house", id: "house", fee: "houseCallFee", currency: "houseCallCurrency" },
   { tick: "clinic", id: "clinic", fee: "clinicVisitFee", currency: "clinicVisitCurrency" },
 ];
+// How a currency reads in the service fee lists; the value saved stays the code.
+const CURRENCY_NAMES = { USD: "USD – US Dollar ($)", EUR: "EUR – Euro (€)", GBP: "GBP – British Pound (£)", INR: "INR – Indian Rupee (₹)", SGD: "SGD – Singapore Dollar (S$)" };
 const SERVICE_FEE_KEYS = SERVICES.flatMap(({ fee, currency }) => [fee, currency]);
 const withCurrent = (options, current) => (current && !options.includes(current) ? [...options, current] : options);
 
@@ -767,7 +769,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
           currencyInput={(
             <select {...bind(currencyKey)} disabled={!on} aria-label={`${props.title} currency`}>
               <option value="">Select currency</option>
-              {withCurrent(CURRENCIES, form[currencyKey]).map((c) => <option key={c}>{c}</option>)}
+              {withCurrent(CURRENCIES, form[currencyKey]).map((c) => <option key={c} value={c}>{CURRENCY_NAMES[c] || c}</option>)}
             </select>
           )}
         />
