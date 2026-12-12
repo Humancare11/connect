@@ -238,6 +238,19 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
     await until(async () => /degree\.pdf\s*Remove/.test(await degree.locator('[data-testid="file-box"]').innerText()), "the second box");
   });
 
+  test("3b. under review (submitted, pending): changes autosave straight to the record, and the hint says so", async () => {
+    await open({ ...READY, formCompleted: true, approvalStatus: "pending" });
+    await goTo("Medical Licence Verification");
+    await page.getByText("Your application is under review. Your changes are saved automatically.").first().waitFor();
+    assert.equal(await page.getByText(/not saved automatically/i).count(), 0);
+    const box = field("Registration certificate").locator('[data-testid="file-box"]');
+    await field("Registration certificate").locator('input[type="file"]').setInputFiles({ name: "review.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 test") });
+    await until(async () => /review\.pdf$/.test((await stored()).medicalLicenseFile || ""), "the upload autosaved while under review");
+    await box.getByRole("button", { name: /Remove/ }).click();
+    await until(async () => !(await stored()).medicalLicenseFile, "the removal autosaved while under review");
+    assert.equal((await stored()).approvalStatus, "pending", "the status is untouched");
+  });
+
   test("4. qualification: only letters, spaces and . , ( ) - / & can be typed; the server refuses digits", async () => {
     await open(READY);
     await goTo("Professional Profile");

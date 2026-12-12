@@ -240,6 +240,38 @@ describe("licence documents for each listed state and country (real routes, in-m
     assert.ok(row.pendingProfileChanges.some((c) => c.field === "licensedStates"));
   });
 
+  test("under review (submitted, pending): a step save goes straight to the record; a decided record is left alone", async () => {
+    const d = await newDoctor();
+    await Enrollment.updateOne({ doctorId: d.doctorId }, {
+      ...IDENTITY, ...US_LICENCE, licensedStates: ["CA"], onboardingVersion: 2, approvalStatus: "pending", formCompleted: true, pendingRequestType: "new_enrollment",
+      stepsDone: { identity: true, licence: false },
+    });
+    // A new state, its document, and the existing list in one autosave.
+    let res = await save(d, "licence", { licensedStates: ["CA", "TX"], additionalLicences: [licenceEntry(d, "us_state", "TX", "doctors/jane/tx.pdf")] });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    let row = await stored(d);
+    assert.deepEqual(row.licensedStates, ["CA", "TX"]);
+    assert.deepEqual(row.additionalLicences, [{ kind: "us_state", name: "TX", file: "doctors/jane/tx.pdf" }]);
+    assert.equal(row.approvalStatus, "pending");
+    assert.equal(row.formCompleted, true);
+    assert.deepEqual(row.pendingProfileChanges || [], [], "nothing is staged: the save is live");
+
+    // The file removed again (the list stays).
+    res = await save(d, "licence", { additionalLicences: [] });
+    assert.equal(res.status, 200);
+    row = await stored(d);
+    assert.deepEqual(row.additionalLicences, []);
+    assert.deepEqual(row.licensedStates, ["CA", "TX"]);
+
+    // Decided records are not written by a step save.
+    for (const approvalStatus of ["approved", "rejected"]) {
+      await Enrollment.updateOne({ doctorId: d.doctorId }, { approvalStatus, licensedStates: ["CA"], additionalLicences: [] });
+      res = await save(d, "licence", { licensedStates: ["CA", "NY"] });
+      assert.equal(res.status, 200);
+      assert.deepEqual((await stored(d)).licensedStates, ["CA"], approvalStatus);
+    }
+  });
+
   test("the doctor can open the document of one place, and only their own", async () => {
     const d = await newDoctor();
     await Enrollment.updateOne({ doctorId: d.doctorId }, { additionalLicences: [{ kind: "country", name: "AE", file: "doctors/jane/ae.pdf" }] });

@@ -3,6 +3,11 @@
 
 const RETRY_DELAYS = [2000, 4000, 8000, 16000, 30000];
 
+// Whether the server takes autosaves for this record: before submission and while the application is under review
+// (submitted, not decided): the save goes straight to the record. Like the server, it refuses only a decided record:
+// an approved one stages edits for the admin and a rejected one is resubmitted, also while the doctor edits it.
+export const autosaves = (record) => !["approved", "rejected"].includes(record?.approvalStatus);
+
 // True when the access token is unknown or ends within a minute.
 export function tokenNeedsRefresh(token, now = Date.now()) {
   try {
