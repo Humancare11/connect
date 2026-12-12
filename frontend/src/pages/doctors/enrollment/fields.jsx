@@ -75,6 +75,98 @@ export function MultiSelect({ options, value, onChange, placeholder }) {
   );
 }
 
+// A select with a search box at the top of its list, like the phone code list. `options`: [{ value, label }].
+// A value that is not among the options (saved earlier) is still shown as it is.
+export function SearchableSelect({ options, value, onChange, placeholder, name, invalid, searchPlaceholder = "Search" }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [active, setActive] = useState(0);
+  const [place, setPlace] = useState({ up: false, maxHeight: LIST_MAX });
+  const ref = useRef(null);
+  const searchRef = useRef(null);
+  const listRef = useRef(null);
+  const triggerRef = useRef(null);
+
+  const needle = query.trim().toLowerCase();
+  const shown = needle ? options.filter((o) => o.label.toLowerCase().includes(needle)) : options;
+  const current = options.find((o) => o.value === value);
+
+  const close = (focusTrigger = false) => {
+    setOpen(false);
+    setQuery("");
+    if (focusTrigger) triggerRef.current?.focus();
+  };
+  const toggleOpen = () => {
+    if (open) return close();
+    if (ref.current) setPlace(listPlacement(ref.current.getBoundingClientRect(), window.innerHeight));
+    setActive(Math.max(0, options.findIndex((o) => o.value === value)));
+    setOpen(true);
+    return undefined;
+  };
+  const choose = (option) => {
+    close(true);
+    if (option && option.value !== value) onChange(option.value);
+  };
+
+  useEffect(() => {
+    if (!open) return undefined;
+    searchRef.current?.focus();
+    const onDown = (e) => { if (!ref.current?.contains(e.target)) { setOpen(false); setQuery(""); } };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [open]);
+
+  // The highlighted row stays in view while the arrow keys move it.
+  useEffect(() => {
+    if (open) listRef.current?.querySelector(".de-active")?.scrollIntoView({ block: "nearest" });
+  }, [open, active, query]);
+
+  const onKey = (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      close(true);
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (shown.length) setActive((i) => (i + (e.key === "ArrowDown" ? 1 : -1) + shown.length) % shown.length);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (shown.length) choose(shown[Math.min(active, shown.length - 1)]);
+    }
+  };
+
+  return (
+    <div className="de-multi" ref={ref}>
+      <button
+        type="button" ref={triggerRef} name={name} className="de-control de-multi-trigger" aria-haspopup="listbox"
+        aria-expanded={open} aria-invalid={invalid || undefined} onClick={toggleOpen}
+      >
+        {current ? current.label : value || placeholder}
+      </button>
+      {open && (
+        <div className={`de-multi-list de-sel-list${place.up ? " de-multi-up" : ""}`} style={{ maxHeight: place.maxHeight }} data-lenis-prevent>
+          <input
+            ref={searchRef} type="text" className="de-sel-search" value={query} placeholder={searchPlaceholder}
+            aria-label={searchPlaceholder} autoComplete="off" onKeyDown={onKey}
+            onChange={(e) => { setQuery(e.target.value); setActive(0); }}
+          />
+          <div className="de-sel-options" role="listbox" ref={listRef}>
+            {shown.map((o, i) => (
+              <button
+                type="button" role="option" key={o.value} aria-selected={o.value === value}
+                className={`de-sel-option${i === active ? " de-active" : ""}`}
+                onMouseEnter={() => setActive(i)} onClick={() => choose(o)}
+              >
+                {o.label}
+              </button>
+            ))}
+            {!shown.length && <div className="de-sel-empty">No match</div>}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 const fileName = (stored) => {
   const last = String(stored || "").split("?")[0].split("/").pop() || "document";
   try {
