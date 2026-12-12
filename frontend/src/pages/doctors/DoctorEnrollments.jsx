@@ -20,7 +20,7 @@ import {
   ArrowLeftIcon, ArrowRightIcon, BuildingIcon, CalendarIcon, CheckIcon, ClipboardIcon, ClockIcon, CloudIcon, ClubIcon, HomeIcon, InfoIcon, LockIcon, SearchIcon, VideoIcon,
 } from "./enrollment/icons";
 import { fetchVisitorCountry } from "../../utils/visitorCountry";
-import { LIMITS, MESSAGES, PAYOUT_METHODS, PAYOUT_METHOD_LABELS, hasStates, isUsCountry, isValidZip, payoutStarted } from "./enrollment/fieldRules";
+import { LIMITS, MESSAGES, PAYOUT_METHODS, PAYOUT_METHOD_LABELS, hasStates, isUsCountry, isValidZip } from "./enrollment/fieldRules";
 import TimezoneSelect from "../../components/TimezoneSelect";
 import DateField from "../../components/DateField";
 import { afterPaste, stripTo } from "./enrollment/inputFilters";
@@ -835,7 +835,6 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
     );
   };
 
-  const payoutOn = payoutStarted(form);
   // A bank account is typed without spaces; the other methods take an email or a UPI ID as typed.
   const accountBind = form.payoutMethod === "bank"
     ? filteredBind("accountNumber", "noSpaces", LIMITS.accountNumber[1])
@@ -851,13 +850,13 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
       <h1>Payout Details</h1>
       <div className="de-sub">Enter payment details when you are ready. Payment terms should be reviewed before you accept services.</div>
       <div className="de-fields">
-        <Field label="Country" required={payoutOn} error={errors.payoutCountry}>
+        <Field label="Country" error={errors.payoutCountry}>
           <CountrySelect name="hcc-payout-country" autoComplete="off" value={form.payoutCountry} onChange={(v) => set("payoutCountry", v)} onBlur={() => autosave.blur("payoutCountry")} placeholder="Select country" />
         </Field>
-        <Field label="Account holder name" required={payoutOn} error={errors.accountHolderName}>
+        <Field label="Account holder name" error={errors.accountHolderName}>
           <input {...filteredBind("accountHolderName", "holder", LIMITS.accountHolderName[1])} placeholder="Account holder" autoComplete="off" />
         </Field>
-        <Field label="Bank / payment method" required={payoutOn} error={errors.payoutMethod}
+        <Field label="Bank / payment method" error={errors.payoutMethod}
           hint={!form.payoutMethod && form.bankName.trim() ? `Saved earlier: “${form.bankName.trim()}”. Choose a payment method.` : undefined}>
           <select {...bind("payoutMethod")} className="de-control de-method-select" onChange={(e) => setPayoutMethod(e.target.value)} autoComplete="off">
             <option value="">Choose a payment method</option>
@@ -869,7 +868,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
             <input {...bind("bankName")} maxLength={LIMITS.bankName} placeholder="Bank name (optional)" autoComplete="off" />
           </Field>
         )}
-        <Field label="Account / payout details" required={payoutOn} error={errors.accountNumber}>
+        <Field label="Account / payout details" error={errors.accountNumber}>
           <input {...accountBind} placeholder={ACCOUNT_PLACEHOLDERS[form.payoutMethod] || "Account or payout details"} autoComplete="off" />
         </Field>
       </div>
