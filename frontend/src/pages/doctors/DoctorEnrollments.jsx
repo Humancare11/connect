@@ -25,6 +25,7 @@ import { LIMITS, MESSAGES, PAYOUT_METHODS, PAYOUT_METHOD_LABELS, hasStates, isUs
 import TimezoneSelect from "../../components/TimezoneSelect";
 import DateField from "../../components/DateField";
 import { afterPaste, stripTo } from "./enrollment/inputFilters";
+import { countryAfterPhonePick } from "./enrollment/phoneCountrySync";
 import { withUploadTokens } from "../../utils/uploadTokens";
 import "./DoctorEnrollments.css";
 
@@ -183,9 +184,8 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
   const [search, setSearch] = useState("");
   const [supportOpen, setSupportOpen] = useState(false);
   const [phoneCountry, setPhoneCountry] = useState(() => dialToIso(initialRecord?.countryCode));
-  // Choosing a Country sets the phone code to match (the typed digits stay), until the doctor picks a
-  // phone code themselves during this visit.
-  const phoneCodeByHand = useRef(false);
+  // Choosing a Country sets the phone code to match (the typed digits stay), and choosing a phone code
+  // sets the Country to match. Only the doctor's own choices do this: saved values are never changed on load.
   const [phoneFollowCountry, setPhoneFollowCountry] = useState("");
   // The country the phone code was just asked to follow; the number is checked once the code has changed.
   const phoneFollowAsked = useRef("");
@@ -332,15 +332,20 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
   });
   const onBusy = (isBusy) => setUploads((n) => n + (isBusy ? 1 : -1));
 
-  // A new country empties the state, and a ZIP that does not fit it.
-  const setCountry = (country) => {
+  // A new country empties the state, and a ZIP that does not fit it. `fromPhone`: the doctor chose the
+  // phone code and this Country follows it, so the phone code is not asked to follow back.
+  const setCountry = (country, { fromPhone = false } = {}) => {
     if (country === formRef.current.country) return;
     const zip = formRef.current.zip.trim();
     const misfit = Boolean(zip) && Boolean(country) && !isValidZip(zip, country);
     const previous = formRef.current.country;
     set("country", country);
     set("state", "");
-    if (country && !phoneCodeByHand.current) {
+    if (fromPhone) {
+      // Forgets the last requested code, so that choosing that Country again asks the picker again.
+      phoneFollowAsked.current = "";
+      setPhoneFollowCountry("");
+    } else if (country) {
       phoneFollowAsked.current = country;
       setPhoneFollowCountry(country);
     }
@@ -529,7 +534,6 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
               maxLength={LIMITS.phoneNumber[1]}
               limitIndianNumber
               onCountryChange={(meta) => {
-                if (meta.byUser) phoneCodeByHand.current = true;
                 // The code followed the Country: the number is checked against it straight away.
                 if (!meta.byUser && meta.code && meta.code === phoneFollowAsked.current) {
                   phoneFollowAsked.current = "";
@@ -537,6 +541,11 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
                 }
                 setPhoneCountry(meta.code || "US");
                 apply({ countryCode: meta.dialCode || formRef.current.countryCode });
+                // The doctor chose the code: the Country follows it (a code whose country the list lacks leaves it).
+                if (meta.byUser) {
+                  const { iso } = countryAfterPhonePick(meta.code, formRef.current.country, ALL_COUNTRIES);
+                  if (iso) setCountry(iso, { fromPhone: true });
+                }
               }}
               onChange={(full, meta) => {
                 const digits = String(full || "").replace(/\D/g, "");
@@ -801,7 +810,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
         </Field>
         <Field label="Bank / payment method" required={payoutOn} error={errors.payoutMethod}
           hint={!form.payoutMethod && form.bankName.trim() ? `Saved earlier: “${form.bankName.trim()}”. Choose a payment method.` : undefined}>
-          <select {...bind("payoutMethod")} onChange={(e) => setPayoutMethod(e.target.value)} autoComplete="off">
+          <select {...bind("payoutMethod")} className="de-control de-method-select" onChange={(e) => setPayoutMethod(e.target.value)} autoComplete="off">
             <option value="">Choose a payment method</option>
             {PAYOUT_METHODS.map((m) => <option key={m} value={m}>{PAYOUT_METHOD_LABELS[m]}</option>)}
           </select>

@@ -104,7 +104,7 @@ export default function ClinicListingForm({ doctorId, onBack }) {
 
   const setCountry = (e) => {
     countryByHand.current = true;
-    update(countryAndCodeAfterCountryPick(form, e.target.value, PHONE_OPTIONS, { phoneByHand: phoneByHand.current }));
+    update(countryAndCodeAfterCountryPick(form, e.target.value, PHONE_OPTIONS));
   };
 
   const addService = () => {
@@ -258,7 +258,7 @@ export default function ClinicListingForm({ doctorId, onBack }) {
           <div className="de-phone-row">
             <select
               className="de-control de-phone-code" aria-label="Country code" value={form.phoneIso}
-              onChange={(e) => { phoneByHand.current = true; update(countryAndCodeAfterCodePick(form, e.target.value, ALL_COUNTRIES, { countryByHand: countryByHand.current })); }}
+              onChange={(e) => { phoneByHand.current = true; update(countryAndCodeAfterCodePick(form, e.target.value, ALL_COUNTRIES)); }}
             >
               <option value="">Code</option>
               {PHONE_OPTIONS.map((o) => <option key={o.code} value={o.code}>{phoneOptionValue(o)}</option>)}

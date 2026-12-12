@@ -1,6 +1,7 @@
 // The clinic listing form's state, and the payload sent to the server. Pure: the phone country list
 // (code, dial, name) is passed in, so this runs under Node tests too.
 import { Country } from "country-state-city";
+import { countryAfterPhonePick, phoneAfterCountryPick } from "./phoneCountrySync.js";
 
 export const emptyClinicForm = () => ({
   clinicName: "", clinicType: "", serviceList: [], website: "",
@@ -88,22 +89,21 @@ export function formFromListing(listing, options) {
   };
 }
 
-// ── Country and phone code follow each other until the doctor has chosen both by hand ──
-// Choosing a Country: the code of that country, unless a code was picked by hand.
-export function countryAndCodeAfterCountryPick(form, countryIso, options, { phoneByHand }) {
+// ── Country and phone code follow each other, whichever the doctor changes (see phoneCountrySync.js) ──
+// Choosing a Country: the code of that country, when the picker has it.
+export function countryAndCodeAfterCountryPick(form, countryIso, options) {
   const changes = { countryIso, state: "" };
-  if (!phoneByHand) {
-    const option = options.find((o) => o.code === countryIso);
-    if (option) changes.phoneIso = option.code;
-  }
+  const { iso } = phoneAfterCountryPick(countryIso, form.phoneIso, options);
+  if (iso) changes.phoneIso = iso;
   return changes;
 }
 
-// Choosing a code: the country of that code, unless a country was picked by hand.
-export function countryAndCodeAfterCodePick(form, phoneIso, countries, { countryByHand }) {
+// Choosing a code: the country of that code, when the Country list has it.
+export function countryAndCodeAfterCodePick(form, phoneIso, countries) {
   const changes = { phoneIso };
-  if (!countryByHand && phoneIso && countries.some((c) => c.isoCode === phoneIso) && form.countryIso !== phoneIso) {
-    changes.countryIso = phoneIso;
+  const { iso } = countryAfterPhonePick(phoneIso, form.countryIso, countries);
+  if (iso) {
+    changes.countryIso = iso;
     changes.state = "";
   }
   return changes;

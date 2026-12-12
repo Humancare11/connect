@@ -161,7 +161,7 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
     assert.equal((await call("PATCH", "/api/doctor/enrollment/step", { doctorId: current.doctorId, step: "identity", data: { firstName: "J0hn" } })).status, 400);
   });
 
-  test("2. choosing a Country sets the phone code, until the code is picked by hand; IP detection still runs first", async () => {
+  test("2. the phone code and the Country follow each other, also after a code was picked by hand; IP detection still runs first", async () => {
     await open({}, { geo: "GB" });
     await until(async () => (await phoneCode()) === "+44", "the IP-detected code");
     await input("Country").selectOption("IN");
@@ -169,13 +169,14 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
     await field("Mobile Number").locator("input").last().fill("9876543210");
     await input("Country").selectOption("AU");
     await until(async () => (await phoneCode()) === "+61", "+61 after choosing Australia");
-    // Pick a code by hand: later country changes leave it alone.
+    // Pick a code by hand: the Country follows it ...
     await field("Mobile Number").locator(".pif-country-trigger").click();
     await page.locator('[role="option"]', { hasText: "Singapore" }).first().click();
     await until(async () => (await phoneCode()) === "+65", "+65 picked by hand");
+    await until(async () => (await input("Country").inputValue()) === "SG", "the Country follows the code");
+    // ... and a later Country change moves the code again.
     await input("Country").selectOption("FR");
-    await sleep(500);
-    assert.equal(await phoneCode(), "+65");
+    await until(async () => (await phoneCode()) === "+33", "+33 after choosing France, even after a hand pick");
 
     await open();
     await until(async () => (await phoneCode()) === "+1", "the US default without a detected country");

@@ -60,20 +60,34 @@ test("an older listing (country name, one address line, text services, typed pho
   assert.deepEqual(formFromListing(null, OPTIONS), emptyClinicForm());
 });
 
-test("country and phone code follow each other until one is chosen by hand", async () => {
+test("country and phone code follow each other, whichever the doctor changes, also after a hand pick", async () => {
   const { countryAndCodeAfterCountryPick: byCountry, countryAndCodeAfterCodePick: byCode, defaultCountryAndCode: byDefault } = await import("./clinicFormModel.js");
   const countries = [{ isoCode: "IN" }, { isoCode: "US" }, { isoCode: "GB" }];
   const form = { ...emptyClinicForm() };
-  // Country -> code, unless the code was picked by hand.
-  assert.deepEqual(byCountry(form, "IN", OPTIONS, { phoneByHand: false }), { countryIso: "IN", state: "", phoneIso: "IN" });
-  assert.deepEqual(byCountry(form, "IN", OPTIONS, { phoneByHand: true }), { countryIso: "IN", state: "" });
-  // Code -> country, unless the country was picked by hand.
-  assert.deepEqual(byCode(form, "GB", countries, { countryByHand: false }), { phoneIso: "GB", countryIso: "GB", state: "" });
-  assert.deepEqual(byCode(form, "GB", countries, { countryByHand: true }), { phoneIso: "GB" });
+  // Country -> code.
+  assert.deepEqual(byCountry(form, "IN", OPTIONS), { countryIso: "IN", state: "", phoneIso: "IN" });
+  // ... also when a code is already there (the case that used to stay out of step: Albania, then Argentina).
+  assert.deepEqual(byCountry({ ...form, phoneIso: "IN", countryIso: "IN" }, "GB", OPTIONS), { countryIso: "GB", state: "", phoneIso: "GB" });
+  // Code -> country, also when a country is already there.
+  assert.deepEqual(byCode(form, "GB", countries), { phoneIso: "GB", countryIso: "GB", state: "" });
+  assert.deepEqual(byCode({ ...form, countryIso: "US" }, "GB", countries), { phoneIso: "GB", countryIso: "GB", state: "" });
+  // Same value again: nothing else changes (the state is kept).
+  assert.deepEqual(byCode({ ...form, countryIso: "GB", state: "ENG" }, "GB", countries), { phoneIso: "GB" });
   // The visitor's country fills only an empty form; a saved or hand-picked value wins.
   assert.deepEqual(byDefault(form, "IN", countries, OPTIONS, { countryByHand: false, phoneByHand: false }), { countryIso: "IN", phoneIso: "IN" });
   assert.equal(byDefault({ ...form, countryIso: "US" }, "IN", countries, OPTIONS, { countryByHand: false, phoneByHand: false }), null);
   assert.equal(byDefault({ ...form, phoneIso: "US" }, "IN", countries, OPTIONS, { countryByHand: false, phoneByHand: false }), null);
   assert.equal(byDefault(form, "IN", countries, OPTIONS, { countryByHand: true, phoneByHand: false }), null);
   assert.equal(byDefault(form, "ZZ", countries, OPTIONS, { countryByHand: false, phoneByHand: false }), null);
+});
+
+test("a saved listing whose code and country disagree is shown as saved: nothing follows on load", async () => {
+  const { defaultCountryAndCode: byDefault } = await import("./clinicFormModel.js");
+  const options = phoneOptions([{ code: "AL", dial: "355", name: "Albania" }, { code: "AR", dial: "54", name: "Argentina" }]);
+  const form = formFromListing({ phoneCode: "+355", phone: "691234567", countryIso: "AR", state: "B" }, options);
+  assert.equal(form.phoneIso, "AL");
+  assert.equal(form.countryIso, "AR");
+  assert.equal(form.state, "B");
+  // The visitor lookup leaves a form with saved values alone as well.
+  assert.equal(byDefault(form, "AL", [{ isoCode: "AL" }, { isoCode: "AR" }], options, { countryByHand: false, phoneByHand: false }), null);
 });
