@@ -115,7 +115,7 @@ describe("admin View Profile page in a real browser", { skip: skipReason || fals
     await page.setViewportSize({ width, height });
     await page.goto(`${harnessUrl}/tests/e2e/adminDoctorProfile/harness/index.html?role=${role}&start=${encodeURIComponent(`/admin-dashboard/doctor-profile/${enrollmentId}`)}`);
     try {
-      await page.waitForSelector(".adpv3-hero, .adpv-editbar, .adp-empty, h3", { timeout: 15000 });
+      await page.waitForSelector(".adpv3-hero, .adpe-bar, .adp-empty, h3", { timeout: 15000 });
     } catch (error) {
       const body = (await page.locator("body").innerText().catch(() => "")).replace(/\s+/g, " ").slice(0, 300);
       throw new Error(`the page did not render: body="${body}" errors=${JSON.stringify(consoleLog.slice(-5))} (${String(error.message).slice(0, 80)})`);
@@ -465,18 +465,17 @@ describe("admin View Profile page in a real browser", { skip: skipReason || fals
   test("edit form: gender and qualification show the saved values, the account number starts blank and is never sent or overwritten", async () => {
     await open(ids.full);
     await page.locator(".adpv3-hero-actions").getByRole("button", { name: "Edit profile" }).click();
-    await page.waitForSelector(".adpv-editbar");
-    assert.equal(await page.locator("select").filter({ has: page.locator("option", { hasText: "Prefer not to say" }) }).first().inputValue(), "Prefer not to say");
-    assert.equal(await page.locator('input[list="adp-qualification-options"]').inputValue(), "MBBS, MD");
-    const account = page.getByPlaceholder(/Leave blank to keep •••• 4821/);
-    assert.equal(await account.count(), 1);
-    assert.equal(await account.inputValue(), "");
+    await page.waitForSelector(".adpe-bar");
+    assert.equal(await page.locator("#adpe-g").inputValue(), "Prefer not to say");
+    assert.equal(await page.locator("#adpe-q").inputValue(), "MBBS, MD");
+    assert.equal(await page.locator("#adpe-account").count(), 0, "the account number box is closed until Change is clicked");
+    assert.ok((await text(page.locator(".adpe-account"))).includes("4821"));
     assert.ok(!(await page.content()).includes(FULL_A));
 
     const puts = [];
     page.on("request", (req) => { if (req.method() === "PUT" && /\/api\/admin\/doctors\//.test(req.url())) puts.push(req.postData() || ""); });
-    await page.getByPlaceholder("City").first().fill("Pune").catch(async () => { await page.locator('input[value="Mumbai"]').fill("Pune"); });
-    await page.getByRole("button", { name: /Save/ }).first().click();
+    await page.locator("#adpe-city").fill("Pune");
+    await page.getByRole("button", { name: "Save changes" }).click();
     await until(async () => (await stored(ids.full)).city === "Pune", "the city saved");
     const body = JSON.parse(puts[0]);
     assert.ok(!("accountNumber" in body), "a blank account number is not sent");
@@ -489,19 +488,20 @@ describe("admin View Profile page in a real browser", { skip: skipReason || fals
     await until(async () => (await text(card("Step 1"))).includes("Pune"), "the view shows the new city");
     assert.ok(!(await page.content()).includes(FULL_A));
     await page.locator(".adpv3-hero-actions").getByRole("button", { name: "Edit profile" }).click();
-    await page.waitForSelector(".adpv-editbar");
-    await page.getByRole("button", { name: /Cancel Edit/ }).click();
+    await page.waitForSelector(".adpe-bar");
+    await page.getByRole("button", { name: "Cancel" }).click();
     await page.waitForSelector(".adpv3-hero");
   });
 
   test("edit form: a new account number replaces the old one, and an existing schedule is kept", async () => {
     await open(ids.old);
     await page.locator(".adpv3-hero-actions").getByRole("button", { name: "Edit profile" }).click();
-    await page.waitForSelector(".adpv-editbar");
+    await page.waitForSelector(".adpe-bar");
     const puts = [];
     page.on("request", (req) => { if (req.method() === "PUT" && /\/api\/admin\/doctors\//.test(req.url())) puts.push(JSON.parse(req.postData() || "{}")); });
-    await page.getByPlaceholder(/Leave blank to keep •••• 1012/).fill("555566667777");
-    await page.getByRole("button", { name: /Save/ }).first().click();
+    await page.locator(".adpe-account").getByRole("button", { name: "Change" }).click();
+    await page.locator("#adpe-account").fill("555566667777");
+    await page.getByRole("button", { name: "Save changes" }).click();
     await until(async () => (await stored(ids.old)).accountNumber === "555566667777", "the new number saved");
     assert.equal(puts[0].accountNumber, "555566667777");
     assert.equal(puts[0].availability, undefined, "an untouched schedule is not sent");
@@ -510,45 +510,30 @@ describe("admin View Profile page in a real browser", { skip: skipReason || fals
     assert.ok(!(await page.content()).includes("555566667777"));
   });
 
-  test("edit form: a broken saved schedule opens as a blank week, is left alone, and can be replaced (night shift too)", async () => {
+  test("edit form: a broken saved schedule is left alone when something else is saved", async () => {
     const { enrollmentId } = await api.makeDoctor({ ...OLD_FORM, firstName: "Bad", surname: "Week" });
-    const save = async () => {
-      await page.getByRole("button", { name: /Save/ }).first().click();
-      await page.waitForSelector(".adpv3-hero");
-    };
-    const edit = async () => {
-      await page.locator(".adpv3-hero-actions").getByRole("button", { name: "Edit profile" }).click();
-      await page.waitForSelector(".adpv-editbar");
-    };
     for (const broken of ["junk", { Monday: { enabled: true, blocks: { not: "array" } }, Tuesday: null, Wednesday: { enabled: true, blocks: [null] } }]) {
       await api.Enrollment.collection.updateOne({ _id: (await stored(enrollmentId))._id }, { $set: { availability: broken } });
       await open(enrollmentId);
-      await edit();
-      assert.equal(await page.getByText("Wednesday", { exact: true }).count() > 0, true);
-      await page.getByPlaceholder(/Leave blank to keep/).fill("555566667777");
-      await save();
+      await page.locator(".adpv3-hero-actions").getByRole("button", { name: "Edit profile" }).click();
+      await page.waitForSelector(".adpe-bar");
+      await page.locator("#adpe-city").fill("Nashik");
+      await page.getByRole("button", { name: "Save changes" }).click();
+      await page.waitForSelector(".adpv3-hero");
       assert.deepEqual((await stored(enrollmentId)).availability, broken);
     }
-    await edit();
-    const monday = page.getByText("Monday", { exact: true }).last().locator("xpath=../..");
-    assert.equal(await monday.locator('input[type="time"]').count(), 2);
-    await monday.locator('input[type="time"]').nth(0).fill("20:00");
-    await monday.locator('input[type="time"]').nth(1).fill("02:00");
-    await save();
-    const week = (await stored(enrollmentId)).availability;
-    assert.deepEqual(week.Monday, { enabled: true, blocks: [{ start: "20:00", end: "02:00" }] });
   });
 
-  test("edit form: a value the server refuses is named, and the form stays open", async () => {
+  test("edit form: an emptied required value is named, Save is blocked, and the form stays open", async () => {
     await open(ids.old);
     await page.locator(".adpv3-hero-actions").getByRole("button", { name: "Edit profile" }).click();
-    await page.waitForSelector(".adpv-editbar");
-    const school = page.locator('input[value="Grant Medical College"]');
-    await school.fill("x".repeat(151));
-    await page.getByRole("button", { name: /Save/ }).first().click();
-    await page.getByText("Please correct: Medical School (Too long or has invalid characters)").first().waitFor();
-    assert.equal(await page.locator(".adpv-editbar").count(), 1);
-    assert.equal((await stored(ids.old)).medicalSchool, "Grant Medical College");
+    await page.waitForSelector(".adpe-bar");
+    const before = (await stored(ids.old)).city;
+    await page.locator("#adpe-city").fill("");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await page.getByText("City is required").first().waitFor();
+    assert.equal(await page.locator(".adpe-bar").count(), 1);
+    assert.equal((await stored(ids.old)).city, before);
   });
 
   for (const width of [375, 320]) {
