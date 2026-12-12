@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
-import api, { normalizeFileUrl } from "../../api";
+import api, { getUserAuthToken, normalizeFileUrl } from "../../api";
+import { canPoll, createPoller, fetchJsonSilently } from "./incompleteProfilesPoll";
 import { uploadFileDirectToS3 } from "../../utils/directUpload";
 
 import { Country, State } from "country-state-city";
@@ -2581,6 +2582,8 @@ function AdminEditForm({ enrollment, onSaved, onCancel, showToast }) {
 // ═══════════════════════════════════════════════════════════════════════════════
 // MAIN PAGE COMPONENT
 // ═══════════════════════════════════════════════════════════════════════════════
+const LIVE_PROFILE_INTERVAL_MS = 12000;
+
 export default function AdminDoctorProfile() {
   const confirm = useConfirm();
   const isSuperAdmin = useAdmin()?.admin?.role === "superadmin";
@@ -2618,6 +2621,44 @@ export default function AdminDoctorProfile() {
       .then((res) => setEnrollment(res.data))
       .catch(() => setError("Failed to load doctor profile."))
       .finally(() => setLoading(false));
+  }, [id]);
+
+  // Live view: while this profile is open in view mode, the doctor's changes (fields, listed states and countries,
+  // licence files, staged changes) show up on their own. A silent request every 12 seconds, only while the tab is
+  // visible and nothing is being edited or decided; coming back to the tab refreshes at once. Nothing is replaced
+  // in edit mode, so what the admin is typing is never overwritten.
+  const liveRef = useRef({ editMode: false, busy: false, inFlight: false, last: "" });
+  liveRef.current.editMode = editMode;
+  liveRef.current.busy = busy;
+  useEffect(() => {
+    const live = liveRef.current;
+    live.inFlight = false;
+    live.last = "";
+    let active = true;
+    const tick = async () => {
+      live.inFlight = true;
+      const body = await fetchJsonSilently(`/api/admin/doctors/${id}`, { getToken: () => getUserAuthToken("admin") });
+      live.inFlight = false;
+      // Edit mode or a decision started while the request was out: drop the answer.
+      if (!active || !body || live.editMode || live.busy) return;
+      const text = JSON.stringify(body);
+      if (text !== live.last) { live.last = text; setEnrollment(body); }
+    };
+    const poller = createPoller({
+      intervalMs: LIVE_PROFILE_INTERVAL_MS,
+      canPoll: () => canPoll({ hidden: document.hidden, viewOpen: live.editMode, busy: live.busy, inFlight: live.inFlight }),
+      tick,
+    });
+    poller.start();
+    const onVisible = () => { if (!document.hidden) poller.pokeNow(); };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    return () => {
+      active = false;
+      poller.stop();
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+    };
   }, [id]);
 
   // A decision or save returns the whole updated record; keep the populated doctor account when it is not repeated.

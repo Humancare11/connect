@@ -81,29 +81,13 @@ const CURRENCIES = [
   "JPY",
   "Other",
 ];
-const COUNTRIES = [
-  "United States",
-  "United Kingdom",
-  "India",
-  "Canada",
-  "Australia",
-  "Germany",
-  "France",
-  "Brazil",
-  "Mexico",
-  "South Africa",
-  "Nigeria",
-  "Kenya",
-  "UAE",
-  "Saudi Arabia",
-  "Singapore",
-  "Japan",
-  "South Korea",
-  "Philippines",
-  "Pakistan",
-  "Bangladesh",
-  "Other",
-];
+// "Other countries where you are licensed": every country, shown by name. A saved value may be a code (the enrollment
+// wizard saves codes) or a name; both are shown as the name, and an unchanged entry is sent back as it was saved.
+const LICENCE_COUNTRIES = Country.getAllCountries();
+const sameCountry = (a, b) => String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
+const licenceCountryName = (value) => LICENCE_COUNTRIES.find((c) => sameCountry(c.isoCode, value) || sameCountry(c.name, value))?.name || String(value || "");
+const LICENCE_COUNTRY_NAMES = LICENCE_COUNTRIES.map((c) => c.name);
+const licenceCountryValues = (names, saved) => [...new Set(names)].map((name) => (Array.isArray(saved) ? saved : []).find((value) => licenceCountryName(value) === name) || name);
 const SPECIALTIES = [
   "General Practice",
   "Internal Medicine",
@@ -2139,15 +2123,17 @@ export default function DoctorProfile() {
                 )}
                 <InputField label="International Medical Licenses" full>
                   <MultiSelect
-                    items={COUNTRIES.filter(
-                      (c) => c !== "Other" && c !== form.country,
-                    )}
+                    items={LICENCE_COUNTRY_NAMES.filter((name) => name !== licenceCountryName(form.country))}
                     selected={
                       Array.isArray(form.internationalLicenses)
-                        ? form.internationalLicenses
+                        ? form.internationalLicenses.map(licenceCountryName)
                         : []
                     }
-                    onChange={(v) => { update("internationalLicenses", v); pruneLicences({ internationalLicenses: v }); }}
+                    onChange={(names) => {
+                      const values = licenceCountryValues(names, form.internationalLicenses);
+                      update("internationalLicenses", values);
+                      pruneLicences({ internationalLicenses: values });
+                    }}
                     placeholder="Select countries..."
                     searchPlaceholder="Search countries..."
                   />
@@ -2575,7 +2561,7 @@ export default function DoctorProfile() {
                             fontWeight: 600,
                           }}
                         >
-                          {country}
+                          {licenceCountryName(country)}
                         </span>
                       ))}
                     </div>

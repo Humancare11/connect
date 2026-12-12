@@ -914,10 +914,15 @@ router.patch("/enrollment/step", verifyDoctorToken, async (req, res) => {
         const referralError = normalizeReferral(safeData);
         if (referralError) return res.status(400).json({ message: referralError });
         const saved = enrollment.toObject();
+        const skippedLicences = [];
+        const skippedLicencePlaces = [];
         const documentErrors = {
             ...resolveDocumentFields(safeData, { doctorId, stored: saved }),
-            ...resolveLicenceFiles(safeData, { doctorId, stored: saved }),
+            // A draft save never fails because of one licence file it cannot vouch for: that file is left out and named in
+            // `licenceNotice`, while the lists and the other places' files are stored.
+            ...resolveLicenceFiles(safeData, { doctorId, stored: saved, tolerant: true, skipped: skippedLicences, skippedPlaces: skippedLicencePlaces }),
         };
+        if (skippedLicences.length) console.warn(`saveEnrollmentStep: licence file not accepted (doctor ${doctorId}, step ${stepName || stepNum}): ${skippedLicences.join(" | ")}`);
         keepLicencesOfListedPlaces(safeData, saved);
         // "Save" and "Continue" send final: true and need a complete payout; autosave saves field by field.
         const invalid = invalidFields(documentErrors, {
@@ -943,7 +948,7 @@ router.patch("/enrollment/step", verifyDoctorToken, async (req, res) => {
         enrollment.updatedAt = new Date();
         await enrollment.save();
 
-        return res.status(200).json({ message: "Step saved", enrollment });
+        return res.status(200).json({ message: "Step saved", enrollment, ...(skippedLicences.length ? { licenceNotice: skippedLicences, licenceRefused: skippedLicencePlaces } : {}) });
     } catch (err) {
         console.error("saveEnrollmentStep error:", err);
         if (err.name === "ValidationError" || err.name === "CastError") {

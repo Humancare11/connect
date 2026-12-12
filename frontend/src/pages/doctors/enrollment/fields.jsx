@@ -427,26 +427,16 @@ export function DocumentUpload({ label, value, onChange, onBusy, error, kind = "
 
 // One licence document: the place, Required / Uploaded, and a PDF upload box. Uploads use the same signed path as the
 // registration certificate.
-function LicenceRow({ doctorId, kind, place, file, onChange, onBusy, error }) {
+function LicenceRow({ kind, place, file, onChange, onBusy, error }) {
   const upload = useUpload(onChange, onBusy, "document");
   const input = useRef(null);
-  const [viewError, setViewError] = useState("");
   const pick = (chosen) => {
     if (!chosen) return;
     if (!/\.pdf$/i.test(chosen.name)) upload.fail("Only PDF files are allowed.");
     else upload.upload(chosen);
   };
-  const view = async () => {
-    setViewError("");
-    try {
-      const { data } = await api.get(`/api/doctor/enrollment/${doctorId}/documents/additionalLicences/access-url`, { params: { kind, name: place.name } });
-      window.open(data.url, "_blank", "noopener");
-    } catch {
-      setViewError("The file could not be opened yet. Please try again in a moment.");
-    }
-  };
   const done = Boolean(file) && !upload.busy;
-  const shownError = upload.error || error || viewError;
+  const shownError = upload.error || error;
   return (
     <div className={`de-lic${done ? " de-lic-done" : ""}${shownError ? " de-lic-err" : ""}`} data-testid={`licence-${kind}-${place.name}`}>
       <div className="de-lic-head">
@@ -461,8 +451,8 @@ function LicenceRow({ doctorId, kind, place, file, onChange, onBusy, error }) {
           <>
             <CheckIcon />
             <span className="de-filename" title={upload.name || fileName(file)}>{upload.name || fileName(file)}</span>
-            <button type="button" className="de-link" onClick={view}>View</button>
             <button type="button" className="de-link" aria-label={`Replace the document for ${place.label}`} onClick={() => input.current?.click()}>Replace</button>
+            <button type="button" className="de-link" aria-label={`Remove the document for ${place.label}`} onClick={() => { upload.reset(); onChange(""); }}>Remove</button>
           </>
         ) : (
           <button type="button" className="de-filepick" aria-label={`Choose file for ${place.label}`} onClick={() => input.current?.click()}>Choose file</button>
@@ -476,7 +466,7 @@ function LicenceRow({ doctorId, kind, place, file, onChange, onBusy, error }) {
 
 // "Licence document for each one": a row for every listed state or country. `places` are the listed ones, `files`
 // the saved entries of both kinds; `onChange` gets the new entry of one place.
-export function LicenceFiles({ doctorId, kind, places, files, onChange, onBusy, showErrors }) {
+export function LicenceFiles({ kind, places, files, onChange, onBusy, showErrors }) {
   if (!places.length) return null;
   const fileOf = (place) => (files.find((item) => item.kind === kind && item.name === place.name) || {}).file || "";
   return (
@@ -484,7 +474,7 @@ export function LicenceFiles({ doctorId, kind, places, files, onChange, onBusy, 
       <div className="de-lic-list" data-testid={`licences-${kind}`}>
         {places.map((place) => (
           <LicenceRow
-            key={place.name} doctorId={doctorId} kind={kind} place={place} file={fileOf(place)} onBusy={onBusy}
+            key={place.name} kind={kind} place={place} file={fileOf(place)} onBusy={onBusy}
             error={showErrors && !fileOf(place) ? `${place.label} is required` : ""}
             onChange={(file) => onChange(place, file)}
           />

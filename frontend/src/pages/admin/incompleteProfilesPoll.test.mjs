@@ -143,3 +143,14 @@ test("the poller ticks on its interval only while allowed, and stops cleanly", (
   assert.equal(cleared, true);
   assert.equal(poller.isRunning(), false);
 });
+
+test("fetchJsonSilently: a silent GET of any admin path, null on any failure", async () => {
+  const { fetchJsonSilently } = await import("./incompleteProfilesPoll.js");
+  const calls = [];
+  const ok = async (url, init) => { calls.push([url, init]); return { ok: true, json: async () => ({ a: 1 }) }; };
+  assert.deepEqual(await fetchJsonSilently("/api/admin/doctors/9", { fetchImpl: ok, getToken: () => "tok", base: "http://x/" }), { a: 1 });
+  assert.equal(calls[0][0], "http://x/api/admin/doctors/9");
+  assert.equal(calls[0][1].headers.Authorization, "Bearer tok");
+  assert.equal(await fetchJsonSilently("/p", { fetchImpl: async () => ({ ok: false }) }), null);
+  assert.equal(await fetchJsonSilently("/p", { fetchImpl: async () => { throw new Error("net"); } }), null);
+});

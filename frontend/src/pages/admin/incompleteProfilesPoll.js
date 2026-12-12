@@ -19,6 +19,21 @@ export function canPoll({ hidden, confirmOpen, viewOpen, selectedCount, busy, in
   return !hidden && !confirmOpen && !viewOpen && !(selectedCount > 0) && !busy && !inFlight;
 }
 
+// The same silent GET for any admin path (the open doctor profile uses it).
+export async function fetchJsonSilently(path, { fetchImpl = globalThis.fetch, getToken = () => "", base = API_BASE } = {}) {
+  try {
+    if (typeof fetchImpl !== "function") return null;
+    const headers = { Accept: "application/json", "X-Auth-Role": "admin" };
+    const token = getToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetchImpl(`${String(base || "").replace(/\/+$/, "")}${path}`, { method: "GET", headers, credentials: "include" });
+    if (!res || !res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
 export function listUrl(params = {}, base = API_BASE) {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {

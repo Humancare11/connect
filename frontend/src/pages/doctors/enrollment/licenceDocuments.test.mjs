@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { STEP_FORM_KEYS, isStepComplete, patchData, requiredErrors, stepData, stepErrors, toForm } from "./formModel.js";
+import { licencePlaces } from "./fieldRules.js";
 import { withUploadTokens, rememberUploadToken } from "../../../utils/uploadTokens.js";
 
 const US_RECORD = {
@@ -61,4 +62,28 @@ test("each document travels with its upload token", () => {
   const out = withUploadTokens({ additionalLicences: [entry("us_state", "TX"), entry("us_state", "CA", "doctors/a/unknown.pdf")] });
   assert.deepEqual(out.additionalLicences[0].file, { key: "doctors/a/TX.pdf", uploadToken: "tok-tx" });
   assert.equal(out.additionalLicences[1].file, "doctors/a/unknown.pdf", "a document without a token is sent as it is");
+});
+
+test("three states and three countries: six rows' worth of places, and each one's document is sent together with the lists", () => {
+  const f = form({
+    licensedStates: ["TX", "CA", "NY"], internationalLicenses: ["IN", "AE", "GB"],
+    additionalLicences: [entry("us_state", "TX"), entry("country", "AE")],
+  });
+  assert.deepEqual(licencePlaces({ registrationCountry: "US", licensedStates: f.licensedStates, internationalLicenses: f.internationalLicenses }).map((p) => `${p.kind}:${p.name}`),
+    ["us_state:TX", "us_state:CA", "us_state:NY", "country:IN", "country:AE", "country:GB"]);
+  // Names saved earlier (the profile page saved names) give the same six places.
+  assert.equal(licencePlaces({ registrationCountry: "US", licensedStates: ["Texas", "California", "New York"], internationalLicenses: ["India", "United Arab Emirates", "United Kingdom"] }).length, 6);
+  // A file saved for one place travels with the full list, so it never wipes the others.
+  const sent = patchData("licence", ["additionalLicences"], f, {}).data;
+  assert.deepEqual(sent.additionalLicences.map((e) => e.name).sort(), ["AE", "TX"]);
+  assert.deepEqual(sent.internationalLicenses, ["IN", "AE", "GB"]);
+  assert.deepEqual(sent.licensedStates, ["TX", "CA", "NY"]);
+});
+
+test("a half-typed NPI number does not hold back the list of licensed states", () => {
+  const f = form({ npiNumber: "123", licensedStates: ["TX", "CA"] });
+  const patch = patchData("licence", ["licensedStates"], f, {});
+  assert.ok(patch.keys.includes("licensedStates"));
+  assert.deepEqual(patch.data.licensedStates, ["TX", "CA"]);
+  assert.equal(patch.data.npiNumber, undefined);
 });

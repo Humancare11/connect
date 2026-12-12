@@ -41,3 +41,10 @@ test("a staged licence change reads as rows: what is uploaded and what is remove
   assert.deepEqual(licenceChangeRows({ previousValue: [], newValue: [] }), []);
   assert.deepEqual(licenceChangeRows({}), []);
 });
+
+test("three states and three countries give six rows, found by code or by name", () => {
+  const rows = licenceDocuments({ registrationCountry: "US", licensedStates: ["TX", "California", "NY"], internationalLicenses: ["IN", "United Arab Emirates", "GB"], additionalLicences: [{ kind: "country", name: "AE", file: "doctors/a/ae.pdf" }] });
+  assert.equal(rows.length, 6);
+  assert.equal(rows.filter((r) => r.status === "uploaded").length, 1);
+  assert.equal(rows.filter((r) => r.status === "missing").length, 5);
+});

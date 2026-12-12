@@ -196,7 +196,9 @@ const LINKS = [
   ["clinicVisitFee", "clinicVisitCurrency"],
   ["specialization", "specializationOther"],
   ["referralSource", "referralSourceOther"],
-  ["registrationCountry", "npiNumber", "licensedStates"],
+  ["registrationCountry", "npiNumber"],
+  // A half-typed NPI number must not hold back the list of licensed states.
+  ["registrationCountry", "licensedStates"],
   // A licence document is saved together with the lists it belongs to, so the server never sees one without the other.
   ["licensedStates", "additionalLicences"],
   ["internationalLicenses", "additionalLicences"],

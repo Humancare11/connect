@@ -240,9 +240,23 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
       canSave: () => !isSubmitted(recordRef.current),
       buildPatch: (name, keys) => patchData(name, keys, formRef.current, recordRef.current),
       send: async (name, data) => {
-        const res = await api.patch(STEP_URL, { doctorId, step: name, data: withUploadTokens(data) });
+        let res;
+        try {
+          res = await api.patch(STEP_URL, { doctorId, step: name, data: withUploadTokens(data) });
+        } catch (error) {
+          // A refused save says why, instead of failing silently.
+          if (error?.response?.status === 400 && error.response.data?.message) setNotice({ ok: false, text: error.response.data.message });
+          throw error;
+        }
         const saved = res.data?.enrollment;
         if (saved) updateRecord(saved);
+        // A licence file the server could not vouch for was left out (the rest was saved): that place asks for it again.
+        const refused = res.data?.licenceRefused;
+        if (Array.isArray(refused) && refused.length) {
+          const gone = (item) => refused.some((place) => place.kind === item.kind && place.name === item.name);
+          apply({ additionalLicences: formRef.current.additionalLicences.filter((item) => !gone(item)) });
+          setNotice({ ok: false, text: (res.data.licenceNotice || []).join(" ") });
+        }
         // An admin may have decided meanwhile: the server then stores nothing.
         return !isDecided(saved);
       },

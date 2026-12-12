@@ -124,27 +124,49 @@ describe("licence documents for each listed state and country (real routes, in-m
     assert.equal(row.stepsDone.licence, true);
   });
 
-  test("a document must be a PDF the server issued to this doctor, for a place that is listed", async () => {
+  test("a draft save never fails for a file it cannot vouch for: the file is left out and named, the rest is stored", async () => {
     const d = await newDoctor();
     await save(d, "licence", { ...US_LICENCE, licensedStates: ["TX"] });
+    // A picture, a key nobody issued, and a plain key without proof.
     const bad = async (entry) => {
       const res = await save(d, "licence", { additionalLicences: [entry] });
-      assert.equal(res.status, 400);
+      assert.equal(res.status, 200, "autosave is not refused");
       return res.body;
     };
-    // A picture, a key nobody issued, and a plain key without proof.
-    assert.match((await bad(licenceEntry(d, "us_state", "TX", "doctors/jane/tx.png"))).errors.additionalLicences, /Licence for Texas/);
-    assert.match((await bad({ kind: "us_state", name: "TX", file: { key: "doctors/jane/tx.pdf", uploadToken: "nope" } })).errors.additionalLicences, /Licence for Texas/);
-    assert.match((await bad(doc("us_state", "TX", "doctors/other/tx.pdf"))).errors.additionalLicences, /Licence for Texas/);
+    assert.match((await bad(licenceEntry(d, "us_state", "TX", "doctors/jane/tx.png"))).licenceNotice[0], /Licence for Texas/);
+    assert.match((await bad({ kind: "us_state", name: "TX", file: { key: "doctors/jane/tx.pdf", uploadToken: "nope" } })).licenceNotice[0], /Licence for Texas/);
+    assert.match((await bad(doc("us_state", "TX", "doctors/other/tx.pdf"))).licenceNotice[0], /Licence for Texas/);
     // Not a real place.
-    assert.ok((await bad({ kind: "us_state", name: "ZZ", file: proven(d, "doctors/jane/zz.pdf") })).errors.additionalLicences);
-    assert.ok((await bad({ kind: "planet", name: "TX", file: proven(d, "doctors/jane/x.pdf") })).errors.additionalLicences);
+    assert.ok((await bad({ kind: "us_state", name: "ZZ", file: proven(d, "doctors/jane/zz.pdf") })).licenceNotice.length);
+    assert.ok((await bad({ kind: "planet", name: "TX", file: proven(d, "doctors/jane/x.pdf") })).licenceNotice.length);
     assert.deepEqual((await stored(d)).additionalLicences, []);
 
     // A document for a place that is not listed is dropped, not stored.
     const res = await save(d, "licence", { additionalLicences: [licenceEntry(d, "us_state", "NY", "doctors/jane/ny.pdf"), licenceEntry(d, "us_state", "TX", "doctors/jane/tx.pdf")] });
     assert.equal(res.status, 200);
     assert.deepEqual((await stored(d)).additionalLicences.map((e) => e.name), ["TX"]);
+  });
+
+  test("three states and three countries are stored together, even when one file is refused; a place without a file is fine", async () => {
+    const d = await newDoctor();
+    await save(d, "licence", { ...US_LICENCE, licensedStates: ["TX"] });
+    const res = await save(d, "licence", {
+      licensedStates: ["TX", "CA", "NY"], internationalLicenses: ["IN", "AE", "GB"],
+      additionalLicences: [
+        licenceEntry(d, "us_state", "TX", "doctors/jane/tx.pdf"),
+        licenceEntry(d, "country", "AE", "doctors/jane/ae.pdf"),
+        doc("country", "GB", "doctors/jane/not-issued.pdf"), // no proof: left out
+        { kind: "us_state", name: "NY", file: "" }, // a row without a file yet
+      ],
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.licenceNotice.length, 1);
+    assert.deepEqual(res.body.licenceRefused, [{ kind: "country", name: "GB" }]);
+    const row = await stored(d);
+    assert.deepEqual(row.licensedStates, ["TX", "CA", "NY"]);
+    assert.deepEqual(row.internationalLicenses, ["IN", "AE", "GB"]);
+    assert.deepEqual(row.additionalLicences.map((e) => `${e.kind}:${e.name}`).sort(), ["country:AE", "us_state:TX"]);
+    assert.equal(rules.missingLicenceFiles(row).length, 4);
   });
 
   test("a non-US doctor: states are ignored, a listed country needs its document", async () => {
