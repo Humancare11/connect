@@ -11,7 +11,7 @@ import {
   CURRENCIES, DURATIONS, FAQS, GENDERS, LANGUAGES, LEFT_STEPS, NAV_STEPS,
   OLD_REFERRAL_LABELS, REFERRAL_OPTIONS, SPECIALTIES, SUPPORT_STEPS,
 } from "./enrollment/content";
-import { DaysPicker, DocumentUpload, Field, HoursPicker, Info, MultiSelect, PhotoUpload, Req } from "./enrollment/fields";
+import { DaysPicker, DocumentUpload, Field, HoursPicker, Info, MultiSelect, PhotoUpload, Req, SearchableSelect } from "./enrollment/fields";
 import {
   STEP_FORM_KEYS, STEP_NAMES, clearDraft, formErrors, formatErrors, isStepComplete, patchData, readDraft, rejectedKeys,
   requiredErrors, stepData, stepErrors, submitData, toForm, writeDraft,
@@ -87,6 +87,7 @@ const ACCOUNT_PLACEHOLDERS = {
 const STATUS_STEP = 6;
 const CLINIC_STEP = 7;
 const ALL_COUNTRIES = Country.getAllCountries();
+const COUNTRY_OPTIONS = ALL_COUNTRIES.map((c) => ({ value: c.isoCode, label: c.name }));
 
 const isSubmitted = (record) =>
   Boolean(record?.formCompleted) || ["approved", "rejected"].includes(record?.approvalStatus);
@@ -579,7 +580,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
 
         <div className="de-wide de-sectionlabel">Location</div>
         <Field label="Country" required info="Country where you currently reside" error={errors.country} wide group>
-          <CountrySelect value={form.country} onChange={setCountry} placeholder="Select country…" />
+          <SearchableSelect name="country" options={COUNTRY_OPTIONS} value={form.country} onChange={setCountry} placeholder="Select country…" searchPlaceholder="Search country" invalid={Boolean(errors.country)} />
         </Field>
         {hasStates(form.country) && (
           <Field label="State / Province" required error={errors.state}>

@@ -101,7 +101,7 @@
 .de-multi-list{position:absolute;z-index:15;left:0;right:0;top:calc(100% + 4px);max-height:230px;overflow:auto;overscroll-behavior:contain;background:#fff;border:1px solid #d5e0ef;border-radius:9px;box-shadow:0 10px 28px rgba(32,61,104,.16);padding:6px}
 .de-multi-list.de-multi-up{top:auto;bottom:calc(100% + 4px)}
 .de-multi-list.de-sel-list{display:flex;flex-direction:column;padding:0;overflow:hidden}
-.de-root .de-sel-search{display:block;width:100%;box-sizing:border-box;min-height:0;height:auto;margin:0;border:0;border-bottom:1px solid #e1e9f5;border-radius:0;padding:10px 12px;background:#fff;color:#253e67;font-size:13px;box-shadow:none;outline:0}
+.de-root .de-sel-search{display:block;width:100%;box-sizing:border-box;min-height:0;height:auto;margin:0;border:0;border-bottom:1px solid #e1e9f5;border-radius:0;padding:15px 12px;background:#fff;color:#253e67;font-size:13px;box-shadow:none;outline:0}
 .de-sel-options{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:6px}
 .de-root .de-sel-option{display:block;width:100%;min-height:0;margin:0;padding:7px 8px;border:0;border-radius:6px;background:none;box-shadow:none;color:#253e67;font-size:13px;text-align:left;cursor:pointer}
 .de-root .de-sel-option.de-active{background:#edf3ff}
