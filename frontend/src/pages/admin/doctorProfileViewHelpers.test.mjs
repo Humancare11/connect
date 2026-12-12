@@ -147,3 +147,50 @@ test("names from codes keep unknown values as typed", () => {
   assert.equal(getStateName("MH", "IN"), "Maharashtra");
   assert.equal(getStateName("Somewhere", "IN"), "Somewhere");
 });
+
+// ── View page v3 ──
+import {
+  describeHours, dayChips, zoneOffset, priceEnteredAs, progressStrip, earlierRows, missingLicenceNote,
+} from "./doctorProfileViewHelpers.js";
+
+test("available hours read as 12-hour times with the length of the day", () => {
+  assert.deepEqual(describeHours("09:00-17:00"), { start: "09:00 AM", end: "05:00 PM", length: "8 hours a day" });
+  assert.deepEqual(describeHours("09:00\u201313:30"), { start: "09:00 AM", end: "01:30 PM", length: "4.5 hours a day" });
+  assert.equal(describeHours("00:00-01:00").start, "12:00 AM");
+  assert.equal(describeHours("10:00-11:00").length, "1 hour a day");
+  assert.equal(describeHours("later"), null);
+  assert.equal(describeHours(""), null);
+});
+
+test("available days become seven chips with the chosen ones on, from a list or a range", () => {
+  assert.deepEqual(dayChips("Mon, Wed,Fri").filter((d) => d.on).map((d) => d.day), ["Mon", "Wed", "Fri"]);
+  assert.equal(dayChips("Mon\u2013Fri").filter((d) => d.on).length, 5);
+  assert.equal(dayChips("Sat-Mon").filter((d) => d.on).map((d) => d.day).join(), "Mon,Sat,Sun");
+  assert.equal(dayChips("Weekends"), null);
+  assert.equal(dayChips(""), null);
+});
+
+test("the timezone offset, the price label and the progress strip", () => {
+  assert.equal(zoneOffset("Asia/Kolkata (IST)"), "UTC+05:30");
+  assert.equal(zoneOffset(""), "");
+  assert.equal(zoneOffset("Not/AZone"), "");
+  assert.equal(priceEnteredAs("patient"), "Total price (patient pays)");
+  assert.equal(priceEnteredAs("doctor"), "Doctor's share");
+  const strip = progressStrip({ steps: [{ key: "identity", status: "completed" }, { key: "licence", status: "completed" }, { key: "professional", status: "filled" }, { key: "availability", status: "not_filled" }] });
+  assert.deepEqual(strip.map((s) => s.label + ":" + s.done), ["Personal:true", "Licence:true", "Professional:true", "Availability:false", "Payout:false"]);
+  assert.ok(progressStrip(undefined).every((s) => !s.done));
+});
+
+test("the old-form section keeps only its four fields, and only the filled ones", () => {
+  assert.deepEqual(earlierRows({}), []);
+  assert.deepEqual(earlierRows({ medicalSchool: "Columbia", registrationYear: 2010, consultationMode: "Video, audio", payoutEmail: "d@x.com", clinicName: "Austin", ifscCode: "X" }).map((r) => r.label),
+    ["Medical school", "Graduation year", "Consultation mode", "Payout email"]);
+  assert.deepEqual(earlierRows({ clinicName: "Austin Heart" }), []);
+});
+
+test("the missing-licence note names the places, and says nothing when none is missing", () => {
+  assert.equal(missingLicenceNote([]), null);
+  assert.equal(missingLicenceNote([{ status: "uploaded", label: "Texas" }, { status: "not_required", label: "Ohio" }]), null);
+  assert.match(missingLicenceNote([{ status: "missing", label: "Connecticut" }, { status: "missing", label: "Anguilla" }]), /^2 licences are missing \(Connecticut, Anguilla\)\. Approve is blocked/);
+  assert.match(missingLicenceNote([{ status: "missing", label: "Texas" }]), /^1 licence is missing \(Texas\)\. Approve is blocked until it is uploaded/);
+});

@@ -2,6 +2,7 @@
 import { Country } from "country-state-city";
 import { licenceIso, licencePlaces, stateName } from "../doctors/enrollment/fieldRules.js";
 import { feeBreakdown } from "../../utils/doctorFee.js";
+import { offsetMinutes, offsetText } from "../../utils/timezones.js";
 
 export const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
@@ -283,3 +284,85 @@ export function licenceChangeRows(change) {
     ...entries(change?.previousValue).filter((item) => !afterKeys.has(key(item))).map((item) => row(item, "removed")),
   ];
 }
+
+// ── View page v3: pieces of the new layout ──────────────────────────────────────
+const SHORT_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+// "09:00-17:00" (or with an en dash) as { start: "09:00 AM", end: "05:00 PM", length: "8 hours a day" }; null when it is not that shape.
+export function describeHours(value) {
+  const match = /^\s*(\d{1,2}):(\d{2})\s*[-\u2013\u2014]\s*(\d{1,2}):(\d{2})\s*$/.exec(text(value));
+  if (!match) return null;
+  const [h1, m1, h2, m2] = match.slice(1).map(Number);
+  if (h1 > 23 || h2 > 23 || m1 > 59 || m2 > 59) return null;
+  const clock = (h, m) => `${String(h % 12 || 12).padStart(2, "0")}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+  const minutes = h2 * 60 + m2 - (h1 * 60 + m1);
+  let length = "";
+  if (minutes > 0) {
+    const hours = Math.round((minutes / 60) * 100) / 100;
+    length = `${hours} hour${hours === 1 ? "" : "s"} a day`;
+  }
+  return { start: clock(h1, m1), end: clock(h2, m2), length };
+}
+
+// "Mon, Tue, Fri" or "Mon–Fri" as the seven day chips, the chosen ones on; null when the text is not days.
+export function dayChips(value) {
+  const raw = text(value);
+  if (!raw) return null;
+  const on = new Set();
+  for (const part of raw.split(/\s*,\s*/)) {
+    const range = /^([A-Za-z]{3})\s*[-\u2013\u2014]\s*([A-Za-z]{3})$/.exec(part);
+    const norm = (d) => SHORT_DAYS.find((x) => x.toLowerCase() === d.toLowerCase());
+    if (range && norm(range[1]) && norm(range[2])) {
+      let i = SHORT_DAYS.indexOf(norm(range[1]));
+      const end = SHORT_DAYS.indexOf(norm(range[2]));
+      for (let guard = 0; guard < 8; guard += 1) {
+        on.add(SHORT_DAYS[i]);
+        if (i === end) break;
+        i = (i + 1) % 7;
+      }
+    } else if (norm(part)) on.add(norm(part));
+    else return null;
+  }
+  return SHORT_DAYS.map((day) => ({ day, on: on.has(day) }));
+}
+
+// "UTC-05:00" for a zone; "" when the browser does not know it.
+export function zoneOffset(zone) {
+  const name = text(zone).replace(/\s+\([^()]*\)$/, "");
+  if (!name) return "";
+  const minutes = offsetMinutes(name);
+  return minutes === null ? "" : offsetText(minutes);
+}
+
+export const priceEnteredAs = (mode) => (mode === "doctor" ? "Doctor's share" : "Total price (patient pays)");
+
+// The five steps of the progress strip: done when the step is completed or filled.
+const STRIP = [["identity", "Personal"], ["licence", "Licence"], ["professional", "Professional"], ["availability", "Availability"], ["payout", "Payout"]];
+export function progressStrip(stepStatus) {
+  return STRIP.map(([key, label]) => ({ key, label, done: ["completed", "filled"].includes(stepInfo(stepStatus, key).status) }));
+}
+
+// The four rows of the old-form section; empty ones are left out (no rows: no section).
+export function earlierRows(enrollment) {
+  const e = enrollment || {};
+  return [
+    { label: "Medical school", value: text(e.medicalSchool) },
+    { label: "Graduation year", value: text(e.registrationYear) },
+    { label: "Consultation mode", value: text(e.consultationMode) },
+    { label: "Payout email", value: text(e.payoutEmail) },
+  ].filter((row) => row.value);
+}
+
+// The note under the licence rows: which places have no document yet. null when none is missing.
+export function missingLicenceNote(rows) {
+  const missing = (Array.isArray(rows) ? rows : []).filter((row) => row.status === "missing");
+  if (!missing.length) return null;
+  const names = missing.map((row) => row.label).join(", ");
+  return `${missing.length} licence${missing.length === 1 ? " is" : "s are"} missing (${names}). Approve is blocked until ${missing.length === 1 ? "it is" : "they are"} uploaded. Doctors listed in a state without US registration show "Not required".`;
+}
+
+// A file as the page names it: its name, and "· image" for a picture.
+export const fileNameOf = (value) => {
+  const last = text(value).split("?")[0].split("/").pop() || "";
+  try { return decodeURIComponent(last); } catch { return last; }
+};
