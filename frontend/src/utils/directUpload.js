@@ -1,5 +1,6 @@
 import api from "../api";
 import { rememberUploadToken } from "./uploadTokens";
+import { uploadRequestConfig } from "./uploadAuth";
 import { EMPTY_FILE_MESSAGE, NOT_ID_MESSAGE, NOT_PDF_MESSAGE, hasIdHeader, hasPdfHeader } from "./fileChecks";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
@@ -11,6 +12,8 @@ export async function uploadFileDirectToS3(file, options = {}) {
   if (options.purpose === "document" && !(await hasPdfHeader(file))) throw new Error(NOT_PDF_MESSAGE);
   if (options.purpose === "idDocument" && !(await hasIdHeader(file))) throw new Error(NOT_ID_MESSAGE);
 
+  // `authRole` names whose session makes the request (the doctor wizard passes "doctor"), so that the server does not
+  // take it for another session held in the same browser. Without it the role is worked out as before.
   const { data } = await api.post("/api/upload/presign", {
     originalName: file.name,
     contentType: file.type || "application/octet-stream",
@@ -18,7 +21,7 @@ export async function uploadFileDirectToS3(file, options = {}) {
     ownerType: options.ownerType,
     ownerId: options.ownerId,
     purpose: options.purpose,
-  });
+  }, uploadRequestConfig(options));
 
   try {
     const uploadRes = await fetch(data.uploadUrl, {
@@ -41,7 +44,7 @@ export async function uploadFileDirectToS3(file, options = {}) {
 
     if (options.purpose) form.append("purpose", options.purpose);
 
-    const fallback = await api.post("/api/upload", form);
+    const fallback = await api.post("/api/upload", form, uploadRequestConfig(options));
     rememberUploadToken(fallback.data.key, fallback.data.uploadToken);
     return fallback.data;
   }
