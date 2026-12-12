@@ -560,13 +560,14 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
     await open();
     // Room below the page so the box can sit at the window's bottom edge, as on a longer real page.
     await page.evaluate(() => { document.body.style.paddingBottom = "900px"; });
+    // The Languages trigger itself: the first .de-multi-trigger on the page is the identity step's Country.
     const trigger = field("Languages Known").locator(".de-multi-trigger");
+    const triggerEl = await trigger.elementHandle();
     // Put the box at the bottom edge of the window (instant: the page scrolls smoothly by default).
-    await page.evaluate(() => {
-      const el = document.querySelector(".de-multi-trigger");
+    await page.evaluate((el) => {
       const y = window.scrollY + el.getBoundingClientRect().bottom - window.innerHeight + 4;
       window.scrollTo({ top: y, behavior: "instant" });
-    });
+    }, triggerEl);
     await sleep(300);
     // A real click: Playwright's own click could scroll the page first.
     const box = await trigger.boundingBox();
@@ -576,14 +577,14 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
     await list.waitFor();
     const lastOption = list.locator(".de-multi-option").last();
     assert.equal((await lastOption.innerText()).trim(), "Other");
-    const geometry = await page.evaluate(() => {
+    const geometry = await page.evaluate((t) => {
       const listEl = document.querySelector(".de-multi-list");
       listEl.scrollTop = listEl.scrollHeight;
       const r = listEl.getBoundingClientRect();
       const last = [...listEl.querySelectorAll(".de-multi-option")].pop().getBoundingClientRect();
-      const t = document.querySelector(".de-multi-trigger").getBoundingClientRect();
-      return { triggerBottom: t.bottom, top: r.top, bottom: r.bottom, lastTop: last.top, lastBottom: last.bottom, vh: window.innerHeight, scrollable: listEl.scrollHeight > listEl.clientHeight };
-    });
+      const triggerRect = t.getBoundingClientRect();
+      return { triggerBottom: triggerRect.bottom, top: r.top, bottom: r.bottom, lastTop: last.top, lastBottom: last.bottom, vh: window.innerHeight, scrollable: listEl.scrollHeight > listEl.clientHeight };
+    }, triggerEl);
     assert.ok(geometry.scrollable, "the list scrolls on its own");
     assert.ok(geometry.top >= 0 && geometry.bottom <= geometry.vh, `the list fits the window ${JSON.stringify(geometry)}`);
     assert.ok(geometry.lastBottom <= geometry.vh && geometry.lastTop >= 0, `the last item is visible ${JSON.stringify(geometry)}`);
