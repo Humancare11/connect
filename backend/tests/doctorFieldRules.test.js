@@ -263,3 +263,15 @@ test("the frontend copy of the rules cannot drift from the backend", async () =>
     assert.deepEqual(frontend[name], rules[name], name);
   }
 });
+
+test("house call and clinical visit fees: valid amount, own currency, never assumed", () => {
+  assertValid("houseCallFee", [150, "150.50"], { houseCallCurrency: "USD" });
+  assertInvalid("houseCallFee", [-1, "abc", 0.001], { houseCallCurrency: "USD" });
+  assertValid("clinicVisitFee", [80], { clinicVisitCurrency: "INR" });
+  assertValid("houseCallCurrency", ["USD", "EUR", "GBP", "INR", "SGD"]);
+  assertInvalid("clinicVisitCurrency", ["XXX", "AED"]);
+  assert.ok(errorsFor({ houseCallFee: 150 }).houseCallCurrency, "a fee needs its currency");
+  assert.ok(errorsFor({ clinicVisitFee: 150, houseCallCurrency: "USD" }).clinicVisitCurrency, "the currency of another service does not count");
+  assert.equal(errorsFor({ houseCallFee: 150, houseCallCurrency: "USD" }).houseCallCurrency, undefined);
+  assert.equal(errorsFor({ houseCallFee: null, clinicVisitFee: "" }).houseCallFee, undefined, "clearing a fee is allowed");
+});

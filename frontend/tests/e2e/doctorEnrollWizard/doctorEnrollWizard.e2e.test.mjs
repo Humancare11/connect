@@ -255,19 +255,24 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
   test("5. a fee needs a currency on Save, Continue and Submit; never USD by default", async () => {
     await open(READY);
     await goTo("Availability");
-    assert.equal(await input("Currency").inputValue(), "");
-    await input("Consultation fee").fill("500");
-    assert.ok((await field("Currency").innerText()).includes("*"), "currency marked required");
+    // "Your Service Fees": the Online Consultation row. A fee is typed only once its service is ticked.
+    const online = page.locator('[data-testid="service-online"]');
+    const onlineCurrency = online.locator("select");
+    const onlineCurrencyField = online.locator(".de-field").nth(1);
+    await online.locator('input[type="checkbox"]').check();
+    assert.equal(await onlineCurrency.inputValue(), "");
+    await online.locator('input[type="number"]').fill("500");
+    assert.ok((await onlineCurrencyField.innerText()).includes("*"), "currency marked required");
     await saveBtn().click();
-    await until(async () => (await field("Currency").innerText()).includes("Please select a currency"), "the Save error");
+    await until(async () => (await onlineCurrencyField.innerText()).includes("Please select a currency"), "the Save error");
     await continueBtn().click();
-    await until(async () => (await field("Currency").innerText()).includes("Please select a currency"), "the Continue error");
+    await until(async () => (await onlineCurrencyField.innerText()).includes("Please select a currency"), "the Continue error");
     assert.ok((await page.locator(".de-formcard h1").innerText()).includes("Availability"));
     const record = await stored();
     assert.ok(record.consultantFees === undefined || record.consultantFees === null, "the fee was not saved without a currency");
     // The server refuses it too (step save and final submit).
     assert.equal((await call("PATCH", "/api/doctor/enrollment/step", { doctorId: current.doctorId, step: "availability", data: { consultantFees: 500 } })).status, 400);
-    await input("Currency").selectOption("INR");
+    await onlineCurrency.selectOption("INR");
     await continueBtn().click();
     await page.waitForSelector('.de-formcard h1:has-text("Payout")');
     const saved = await stored();

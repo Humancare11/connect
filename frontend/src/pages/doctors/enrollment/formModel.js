@@ -12,11 +12,12 @@ export const STEP_FORM_KEYS = {
   identity: ["profilePhoto", "firstName", "surname", "countryCode", "phoneNumber", "gender", "dob", "country", "state", "city", "zip", "address", "languagesKnown", "referralSource", "referralSourceOther"],
   licence: ["registrationCountry", "medicalCouncilName", "medicalRegistrationNumber", "licenseExpiryDate", "medicalLicenseFile", "degreeFile", "npiNumber", "licensedStates", "internationalLicenses", "idProof", "malpracticeInsuranceFile"],
   professional: ["specialization", "specializationOther", "subSpecialization", "qualification", "experience", "aboutDoctor"],
-  availability: ["timezone", "consultationDuration", "availableDaysText", "availableHoursText", "feeInputMode", "feeAmount", "feeCurrency"],
+  availability: ["timezone", "consultationDuration", "availableDaysText", "availableHoursText", "feeInputMode", "feeAmount", "feeCurrency", "houseCallFee", "houseCallCurrency", "clinicVisitFee", "clinicVisitCurrency"],
   payout: ["payoutCountry", "accountHolderName", "payoutMethod", "bankName", "accountNumber"],
 };
 
 const text = (value) => (value === undefined || value === null ? "" : String(value));
+const hasValue = (value) => value !== undefined && value !== null && value !== "";
 const list = (value) => (Array.isArray(value) ? value : text(value).split(",")).map((v) => String(v).trim()).filter(Boolean);
 // The old form kept a US doctor's NPI in the registration number (and the state licence number in medicalLicense).
 // Offered here until the doctor saves it as the NPI.
@@ -76,6 +77,10 @@ export function toForm(record) {
     feeInputMode,
     feeAmount: hasFee ? String(amountFromPrice(feeInputMode, r.consultantFees)) : "",
     feeCurrency: currencyChosen ? text(r.feeCurrency) : "",
+    houseCallFee: hasValue(r.houseCallFee) ? String(r.houseCallFee) : "",
+    houseCallCurrency: text(r.houseCallCurrency),
+    clinicVisitFee: hasValue(r.clinicVisitFee) ? String(r.clinicVisitFee) : "",
+    clinicVisitCurrency: text(r.clinicVisitCurrency),
     payoutCountry: text(r.payoutCountry),
     accountHolderName: text(r.accountHolderName),
     payoutMethod: text(r.payoutMethod),
@@ -110,6 +115,11 @@ export function stepData(step, form) {
     data.consultationDuration = numberOrNull(data.consultationDuration);
     delete data.feeAmount;
     if (!data.feeCurrency) delete data.feeCurrency;
+    // The other two services: a blank fee clears it, a blank currency is left out (as above).
+    data.houseCallFee = numberOrNull(data.houseCallFee);
+    data.clinicVisitFee = numberOrNull(data.clinicVisitFee);
+    if (!data.houseCallCurrency) delete data.houseCallCurrency;
+    if (!data.clinicVisitCurrency) delete data.clinicVisitCurrency;
   }
   return data;
 }
@@ -170,6 +180,8 @@ const LINKS = [
   ["country", "state"],
   ["countryCode", "phoneNumber"],
   ["feeAmount", "feeInputMode", "feeCurrency"],
+  ["houseCallFee", "houseCallCurrency"],
+  ["clinicVisitFee", "clinicVisitCurrency"],
   ["specialization", "specializationOther"],
   ["referralSource", "referralSourceOther"],
   ["registrationCountry", "npiNumber", "licensedStates"],
@@ -203,6 +215,9 @@ export function patchData(step, keys, form, record) {
   }
   // stepData() leaves an unchosen currency out; send the blank only when the doctor cleared it.
   if (keys.includes("feeCurrency") && sent.includes("feeCurrency") && !form.feeCurrency) data.feeCurrency = "";
+  for (const key of ["houseCallCurrency", "clinicVisitCurrency"]) {
+    if (keys.includes(key) && sent.includes(key) && !form[key]) data[key] = "";
+  }
   return { data, keys: sent, invalid: keys.filter(isBad) };
 }
 
@@ -212,7 +227,7 @@ export function isStepComplete(step, record) {
   if (REQUIRED[step]) return Object.keys(requiredErrors(step, record)).length === 0;
   const keys = {
     professional: ["specialization", "qualification", "experience", "aboutDoctor"],
-    availability: ["consultantFees", "availableDaysText", "availableHoursText"],
+    availability: ["consultantFees", "houseCallFee", "clinicVisitFee", "availableDaysText", "availableHoursText"],
     payout: ["accountHolderName", "payoutMethod", "bankName", "accountNumber"],
   }[step];
   return keys.some((k) => String(record[k] ?? "").trim() !== "");

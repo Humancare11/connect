@@ -31,6 +31,10 @@ const PROFILE_CHANGE_LABELS = {
   consultationMode: "Consultation Mode",
   consultantFees: "Consultation Fee",
   feeCurrency: "Fee Currency",
+  houseCallFee: "House Call Visit Fee",
+  houseCallCurrency: "House Call Visit Currency",
+  clinicVisitFee: "Clinical Visit Fee",
+  clinicVisitCurrency: "Clinical Visit Currency",
   aboutDoctor: "Professional Bio",
   clinicName: "Clinic Name",
   clinicAddress: "Clinic Address",
@@ -161,7 +165,7 @@ function setWaitingChanges(enrollment, changes, { requestedAt = new Date() } = {
 }
 
 // Fields that only make sense together: an admin edit of one also settles a waiting change of the other.
-const LINKED_FIELDS = [["consultantFees", "feeCurrency"], ["payoutMethod", "accountNumber"]];
+const LINKED_FIELDS = [["consultantFees", "feeCurrency"], ["houseCallFee", "houseCallCurrency"], ["clinicVisitFee", "clinicVisitCurrency"], ["payoutMethod", "accountNumber"]];
 const withLinkedFields = (fields) => new Set(fields.flatMap((field) => [field, ...LINKED_FIELDS.filter((pair) => pair.includes(field)).flat()]));
 
 module.exports = {

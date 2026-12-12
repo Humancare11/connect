@@ -304,3 +304,33 @@
   .de-root .de-hours-sep .de-icon{width:12px;height:12px}
   .de-root .de-navstep{min-width:56px;font-size:10.5px}
 }
+
+/* ── Availability & Service Fees: two cards, one row per service ── */
+.de-root .de-availability .de-avail-head{display:flex;align-items:flex-start;gap:14px;margin-bottom:18px}
+.de-root .de-availability .de-avail-head h1{margin:0 0 4px}
+.de-root .de-availability .de-avail-head .de-sub{margin:0}
+.de-root .de-avail-headicon{flex:none;width:48px;height:48px;border-radius:12px;background:#e8f0fe;color:#1546b5;display:grid;place-items:center}
+.de-root .de-avail-headicon .de-icon{width:26px;height:26px}
+.de-root .de-avail-card{border:1px solid #d5e0ef;border-radius:14px;background:#fff;padding:0 18px 18px;margin-top:16px;overflow:hidden}
+.de-root .de-avail-cardtitle{display:flex;align-items:center;gap:10px;margin:0 -18px 16px;padding:12px 18px;background:#eef3fd;color:#14264b;font-size:17px;font-weight:700}
+.de-root .de-avail-cardtitle .de-icon{width:20px;height:20px;color:#1546b5}
+.de-root .de-svc-list{display:flex;flex-direction:column;gap:12px}
+.de-root .de-svc{display:grid;grid-template-columns:auto auto minmax(0,1fr) minmax(120px,170px) minmax(140px,190px);gap:12px 16px;align-items:center;padding:14px 16px;border:1px solid #d5e0ef;border-radius:12px;background:#fff}
+.de-root .de-svc-on{background:#f8fbff;border-color:#b9cdee}
+.de-root .de-svc .de-field{margin:0}
+.de-root .de-svc-check{display:grid;place-items:center;margin:0;cursor:pointer}
+.de-root .de-svc-check input{width:20px;height:20px;margin:0;accent-color:#1546b5;cursor:pointer}
+.de-root .de-svc-icon{width:44px;height:44px;border-radius:50%;background:#eef3fd;color:#1546b5;display:grid;place-items:center}
+.de-root .de-svc-icon .de-icon{width:22px;height:22px}
+.de-root .de-svc-house .de-svc-icon{background:#e7f6ec;color:#1f8a4c}
+.de-root .de-svc-clinic .de-svc-icon{background:#f0eafc;color:#6b46c1}
+.de-root .de-svc-title{font-weight:700;color:#14264b;font-size:15px;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.de-root .de-svc-badge{font-size:11px;font-weight:600;color:#1546b5;background:#e8f0fe;border-radius:999px;padding:2px 9px}
+.de-root .de-svc-desc{font-size:13px;color:#607393;margin-top:4px;line-height:1.4}
+.de-root .de-svc .de-control:disabled{background:#f4f7fb;color:#9aa9c0;cursor:not-allowed}
+@media(max-width:760px){
+  .de-root .de-svc{grid-template-columns:auto auto minmax(0,1fr);}
+  .de-root .de-svc .de-field{grid-column:1 / -1}
+  .de-root .de-avail-card{padding:0 12px 14px}
+  .de-root .de-avail-cardtitle{margin:0 -12px 14px;padding:10px 12px}
+}

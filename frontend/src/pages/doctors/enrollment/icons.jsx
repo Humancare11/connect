@@ -17,3 +17,8 @@ export const CloseIcon = icon(<path d="M4 4l8 8M12 4l-8 8" />);
 export const LockIcon = icon(<><rect x="3.5" y="7" width="9" height="7" rx="1.5" /><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" /></>);
 export const ArrowLeftIcon = icon(<path d="M14 8H2.5M6.5 4l-4 4 4 4" />);
 export const ArrowRightIcon = icon(<path d="M2 8h11.5M9.5 4l4 4-4 4" />);
+export const CalendarIcon = icon(<><rect x="2.5" y="3.5" width="11" height="10" rx="1.8" /><path d="M2.5 6.8h11M5.5 2v3M10.5 2v3" /></>);
+export const VideoIcon = icon(<><rect x="1.8" y="4.5" width="8.4" height="7" rx="1.6" /><path d="M10.2 7.2 14 5.2v5.6l-3.8-2" /></>);
+export const HomeIcon = icon(<><path d="M2.2 7.6 8 2.6l5.8 5" /><path d="M3.8 6.8V13h8.4V6.8M6.6 13V9.6h2.8V13" /></>);
+export const BuildingIcon = icon(<><rect x="3.2" y="2.4" width="9.6" height="11.2" rx="1.2" /><path d="M6 5.4h1M9 5.4h1M6 8h1M9 8h1M7 13.6v-2.4h2v2.4" /></>);
+export const ClipboardIcon = icon(<><rect x="3" y="3" width="10" height="11" rx="1.8" /><path d="M6 3V2h4v1M5.6 7h4.8M5.6 9.8h3" /></>);

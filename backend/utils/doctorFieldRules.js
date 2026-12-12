@@ -401,6 +401,11 @@ const RULES = {
   feeInputMode: (v) => check(v === "patient" || v === "doctor", MESSAGES.feeMode),
   consultantFees: (v, { data, stored }) => check(isValidFee(v, data.feeCurrency || stored.feeCurrency || "USD"), MESSAGES.fee),
   feeCurrency: (v) => check(FEE_CURRENCIES.includes(v), MESSAGES.currency),
+  // The other two services of "Your Service Fees": each fee is judged with its own currency.
+  houseCallFee: (v, { data, stored }) => check(isValidFee(v, data.houseCallCurrency || stored.houseCallCurrency || "USD"), MESSAGES.fee),
+  houseCallCurrency: (v) => check(FEE_CURRENCIES.includes(v), MESSAGES.currency),
+  clinicVisitFee: (v, { data, stored }) => check(isValidFee(v, data.clinicVisitCurrency || stored.clinicVisitCurrency || "USD"), MESSAGES.fee),
+  clinicVisitCurrency: (v) => check(FEE_CURRENCIES.includes(v), MESSAGES.currency),
   availableDaysText: (v) => check(isDaysText(v), MESSAGES.days),
   availableHoursText: (v) => check(isHoursText(v), MESSAGES.hours),
   accountHolderName: (v) => check(isValidName(v, LIMITS.accountHolderName), MESSAGES.accountHolder),
@@ -475,6 +480,8 @@ const validateEnrollmentFields = (data, { partial = true, stored = {}, now = new
   if (!isBlank(sent.consultantFees) && isBlank(sent.feeCurrency)) {
     errors.feeCurrency = MESSAGES.currencyRequired;
   }
+  if (!isBlank(sent.houseCallFee) && isBlank(sent.houseCallCurrency)) errors.houseCallCurrency = MESSAGES.currencyRequired;
+  if (!isBlank(sent.clinicVisitFee) && isBlank(sent.clinicVisitCurrency)) errors.clinicVisitCurrency = MESSAGES.currencyRequired;
   if (!partial) {
     for (const field of required) if (isBlank(sent[field])) errors[field] = MESSAGES.required;
   }
