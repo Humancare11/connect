@@ -382,3 +382,29 @@
 @media(max-width:560px){
   .de-root .de-footrow{flex-direction:column;align-items:stretch}
 }
+
+/* Licence documents: one row for each listed US state and country */
+.de-root .de-lic-list{display:flex;flex-direction:column;gap:10px}
+.de-root .de-lic{border:1px solid #d5e0ef;border-radius:12px;background:#fff;padding:12px 14px;min-width:0}
+.de-root .de-lic-done{border-color:#b9cdee}
+.de-root .de-lic-err{border-color:#bd2539}
+.de-root .de-lic-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.de-root .de-lic-name{font-weight:700;color:#14264b;font-size:14px;min-width:0;overflow-wrap:anywhere}
+.de-root .de-lic-chip{flex:none;font-size:11px;font-weight:700;border-radius:999px;padding:2px 10px}
+.de-root .de-lic-chip-req{background:#ffe7e9;color:#bd2539}
+.de-root .de-lic-chip-ok{background:#e7f6ec;color:#087a41}
+.de-root .de-lic-box{display:flex;align-items:center;gap:8px;min-width:0;overflow:hidden;min-height:44px;box-sizing:border-box;padding:8px 12px;border:1px solid #d5e0ef;border-radius:9px;background:#fff}
+.de-root .de-lic-box-empty{border-style:dashed;background:#f8fafd}
+.de-root .de-lic-box svg{flex-shrink:0;color:#087a41}
+.de-root .de-lic-box .de-link{flex-shrink:0;padding:4px 2px 4px 10px;min-height:28px}
+.de-root .de-lic .de-hint{margin:6px 0 0}
+.de-root .de-lic .de-error{margin:6px 0 0}
+.de-root .de-lic-summary{margin-top:16px}
+.de-root .de-lic-summary ul{margin:6px 0 0;padding-left:20px}
+@media(max-width:560px){
+  .de-root .de-lic{padding:12px}
+  .de-root .de-lic-box{flex-wrap:wrap}
+  .de-root .de-lic-box .de-filename{flex-basis:100%}
+}
+/* The same rows inside the doctor profile page: no full-height page background */
+.de-root.de-embed{min-height:0;background:none;font-size:inherit}

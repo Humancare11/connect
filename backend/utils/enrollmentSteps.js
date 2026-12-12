@@ -1,7 +1,7 @@
 // Doctor onboarding v2: named wizard steps, their writable fields and "done" rules.
 // Used by routes/doctorAuth.js and the admin doctor list.
 
-const { hasStates, isUsCountry } = require("./doctorFieldRules");
+const { hasStates, isUsCountry, missingLicenceFiles } = require("./doctorFieldRules");
 
 const STEP_NAMES = ["identity", "licence", "professional", "availability", "payout"];
 const STEP_LABELS_V2 = ["Identity", "Medical Licence", "Professional", "Availability", "Payout", "Submitted"];
@@ -14,7 +14,7 @@ const NAMED_STEP_ALLOWLIST = {
     licence: [
         "registrationCountry", "medicalCouncilName", "medicalRegistrationNumber", "medicalLicense",
         "licenseExpiryDate", "medicalLicenseFile", "degreeFile",
-        "npiNumber", "licensedStates", "internationalLicenses", "idProof", "malpracticeInsuranceFile",
+        "npiNumber", "licensedStates", "internationalLicenses", "additionalLicences", "idProof", "malpracticeInsuranceFile",
     ],
     professional: ["specialization", "subSpecialization", "qualification", "experience", "aboutDoctor"],
     availability: [
@@ -63,10 +63,21 @@ const missingFields = (step, record) =>
             && (field !== "npiNumber" || npiApplies(record)),
     );
 
+// Labels ("Licence for Texas") of the listed states and countries that have no licence document yet. Asked of the
+// wizard records only, and of the licence step only.
+const missingLicences = (record) =>
+    (record?.onboardingVersion === 2 ? missingLicenceFiles(record).map(({ label }) => label) : []);
+
+// What a mandatory step still lacks, as labels.
+const missingLabels = (step, record) => [
+    ...missingFields(step, record).map((field) => REQUIRED_FIELDS[step][field]),
+    ...(step === "licence" ? missingLicences(record) : []),
+];
+
 const isStepDone = (step, record) =>
     OPTIONAL_STEP_FIELDS[step]
         ? OPTIONAL_STEP_FIELDS[step].some((field) => isPresent(record?.[field]))
-        : missingFields(step, record).length === 0;
+        : missingLabels(step, record).length === 0;
 
 const countStepsDone = (stepsDone) => STEP_NAMES.filter((name) => stepsDone?.[name] === true).length;
 
@@ -112,7 +123,7 @@ const OLD_REQUIRED = {
 };
 function missingForApproval(record) {
     if (record?.onboardingVersion === 2) {
-        return MANDATORY_STEPS.flatMap((step) => missingFields(step, record).map((field) => REQUIRED_FIELDS[step][field]));
+        return MANDATORY_STEPS.flatMap((step) => missingLabels(step, record));
     }
     const missing = Object.keys(OLD_REQUIRED).filter((field) => !isPresent(record?.[field])).map((field) => OLD_REQUIRED[field]);
     if (!isPresent(record?.medicalRegistrationNumber) && !isPresent(record?.medicalLicense)) missing.push("Registration number");
@@ -134,10 +145,12 @@ function computeStepStatus(record) {
     const version = record?.onboardingVersion === 2 ? 2 : 1;
     const steps = STEP_NAMES.map((key, index) => {
         const mandatory = MANDATORY_STEPS.includes(key);
-        const flagged = record?.stepsDone?.[key] === true;
+        // A doctor already approved keeps the step as completed: the licence documents are asked when they next edit it.
+        const needsLicences = key === "licence" && version === 2 && record?.approvalStatus !== "approved" && missingLicences(record).length > 0;
+        const flagged = record?.stepsDone?.[key] === true && !needsLicences;
         let status;
         if (flagged) status = "completed";
-        else if (mandatory && (version === 2 ? missingFields(key, record).length === 0 : OLD_STEP_COMPLETE[key](record))) status = "completed";
+        else if (mandatory && (version === 2 ? missingLabels(key, record).length === 0 || (key === "licence" && record?.approvalStatus === "approved" && missingFields(key, record).length === 0) : OLD_STEP_COMPLETE[key](record))) status = "completed";
         else if (OLD_STEP_HAS_DATA[key](record)) status = "filled";
         else status = "not_filled";
         // A mandatory step that is only partly filled is "filled", never "completed".
@@ -158,6 +171,8 @@ module.exports = {
     REQUIRED_FIELDS,
     isPresent,
     missingFields,
+    missingLabels,
+    missingLicences,
     OPTIONAL_STEP_FIELDS,
     isStepDone,
     countStepsDone,

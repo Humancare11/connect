@@ -2,7 +2,7 @@
 // a step save and the final submit both use stepData().
 import { amountFromPrice, feeBreakdown } from "../../../utils/doctorFee.js";
 import { SPECIALTIES } from "./content.js";
-import { MESSAGES, PAYOUT_MESSAGES, hasStates, isUsCountry, payoutMissing, stateCode, validateEnrollmentFields } from "./fieldRules.js";
+import { MESSAGES, PAYOUT_MESSAGES, hasStates, isUsCountry, keepChosenLicences, missingLicenceFiles, payoutMissing, stateCode, validateEnrollmentFields } from "./fieldRules.js";
 import { browserTimezone } from "../../../utils/timezones.js";
 
 export const STEP_NAMES = ["identity", "licence", "professional", "availability", "payout"];
@@ -10,7 +10,7 @@ const DRAFT_STEPS = ["identity", "licence", "professional", "availability"];
 
 export const STEP_FORM_KEYS = {
   identity: ["profilePhoto", "firstName", "surname", "countryCode", "phoneNumber", "gender", "dob", "country", "state", "city", "zip", "address", "languagesKnown", "referralSource", "referralSourceOther"],
-  licence: ["registrationCountry", "medicalCouncilName", "medicalRegistrationNumber", "licenseExpiryDate", "medicalLicenseFile", "degreeFile", "npiNumber", "licensedStates", "internationalLicenses", "idProof", "malpracticeInsuranceFile"],
+  licence: ["registrationCountry", "medicalCouncilName", "medicalRegistrationNumber", "licenseExpiryDate", "medicalLicenseFile", "degreeFile", "npiNumber", "licensedStates", "internationalLicenses", "additionalLicences", "idProof", "malpracticeInsuranceFile"],
   professional: ["specialization", "specializationOther", "subSpecialization", "qualification", "experience", "aboutDoctor"],
   availability: ["timezone", "consultationDuration", "availableDaysText", "availableHoursText", "feeInputMode", "feeAmount", "feeCurrency", "houseCallFee", "houseCallCurrency", "clinicVisitFee", "clinicVisitCurrency"],
   payout: ["payoutCountry", "accountHolderName", "payoutMethod", "bankName", "accountNumber"],
@@ -19,6 +19,10 @@ export const STEP_FORM_KEYS = {
 const text = (value) => (value === undefined || value === null ? "" : String(value));
 const hasValue = (value) => value !== undefined && value !== null && value !== "";
 const list = (value) => (Array.isArray(value) ? value : text(value).split(",")).map((v) => String(v).trim()).filter(Boolean);
+// The saved licence documents, as plain { kind, name, file } entries that have a file.
+const licenceEntries = (value) => (Array.isArray(value) ? value : [])
+  .filter((item) => item && item.kind && item.name && text(item.file).trim())
+  .map((item) => ({ kind: item.kind, name: item.name, file: text(item.file) }));
 // The old form kept a US doctor's NPI in the registration number (and the state licence number in medicalLicense).
 // Offered here until the doctor saves it as the NPI.
 function oldNpi(r) {
@@ -62,6 +66,7 @@ export function toForm(record) {
     npiNumber: text(r.npiNumber) || oldNpi(r),
     licensedStates: list(r.licensedStates),
     internationalLicenses: list(r.internationalLicenses),
+    additionalLicences: licenceEntries(r.additionalLicences),
     idProof: text(r.idProof),
     malpracticeInsuranceFile: text(r.malpracticeInsuranceFile),
     specialization: isCustom ? "Other" : specialty,
@@ -98,6 +103,8 @@ export function stepData(step, form) {
   if (step === "identity" && data.referralSource !== "others") data.referralSourceOther = "";
   if (step === "licence") {
     data.medicalLicense = data.medicalRegistrationNumber;
+    // A document stays only while its state or country is listed (also while the states are set aside for a non-US doctor).
+    data.additionalLicences = keepChosenLicences(form.additionalLicences, { licensedStates: form.licensedStates, internationalLicenses: form.internationalLicenses });
     // The NPI and licensed states are asked of US doctors only; what is saved for another country is left alone.
     if (!isUsCountry(data.registrationCountry)) {
       delete data.npiNumber;
@@ -150,6 +157,11 @@ export function requiredErrors(step, values) {
     const empty = Array.isArray(value) ? value.length === 0 : !String(value ?? "").trim();
     if (empty) errors[field] = message;
   }
+  // A licence document for each listed state and country.
+  if (step === "licence") {
+    const missing = missingLicenceFiles(values);
+    if (missing.length) errors.additionalLicences = `${missing[0].label} is required`;
+  }
   return errors;
 }
 
@@ -185,10 +197,16 @@ const LINKS = [
   ["specialization", "specializationOther"],
   ["referralSource", "referralSourceOther"],
   ["registrationCountry", "npiNumber", "licensedStates"],
+  // A licence document is saved together with the lists it belongs to, so the server never sees one without the other.
+  ["licensedStates", "additionalLicences"],
+  ["internationalLicenses", "additionalLicences"],
   // The account details are judged by the payment method they belong to.
   ["payoutMethod", "accountNumber"],
 ];
-const linked = (key) => LINKS.find((group) => group.includes(key)) || [key];
+const linked = (key) => {
+  const groups = LINKS.filter((group) => group.includes(key));
+  return groups.length ? [...new Set(groups.flat())] : [key];
+};
 // The names stepData() uses for a form field, where they differ.
 const SERVER_KEYS = {
   feeAmount: ["consultantFees"], specializationOther: ["specialization"],

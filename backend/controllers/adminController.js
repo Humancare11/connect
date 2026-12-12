@@ -309,6 +309,7 @@ const approveDoctor = async (req, res) => {
       enrollment.markModified("languagesKnown");
       enrollment.markModified("licensedStates");
       enrollment.markModified("internationalLicenses");
+      enrollment.markModified("additionalLicences");
       enrollment.markModified("availability");
     }
 
@@ -407,6 +408,7 @@ const rejectDoctor = async (req, res) => {
       enrollment.markModified("languagesKnown");
       enrollment.markModified("licensedStates");
       enrollment.markModified("internationalLicenses");
+      enrollment.markModified("additionalLicences");
       enrollment.markModified("availability");
     } else {
       enrollment.approvalStatus = "rejected";

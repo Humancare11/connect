@@ -53,6 +53,8 @@ const enrollmentSchema = new mongoose.Schema({
   npiNumber: { type: String, trim: true, default: "" },
   licensedStates: [String],
   internationalLicenses: [String],
+  // One PDF for each US state and each other country listed above. name is the code stored in the list.
+  additionalLicences: [{ _id: false, kind: { type: String, enum: ["us_state", "country"] }, name: String, file: String }],
   clinicName: String,
   clinicAddress: String,
 

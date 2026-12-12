@@ -10,7 +10,9 @@ import { cleanSchedule } from "./enrollment/fieldRules";
 import { withUploadTokens } from "../../utils/uploadTokens";
 import { FEE_CURRENCIES, GENDERS as ALLOWED_GENDERS } from "./enrollment/fieldRules";
 import { Country, State } from "country-state-city";
-import { PAYOUT_METHODS, PAYOUT_METHOD_LABELS, stateCode, stateName } from "./enrollment/fieldRules";
+import { PAYOUT_METHODS, PAYOUT_METHOD_LABELS, keepChosenLicences, licenceLabel, licencePlaces, stateCode, stateName } from "./enrollment/fieldRules";
+import { LicenceFiles } from "./enrollment/fields";
+import "./DoctorEnrollments.css";
 import "./DoctorProfile.css";
 import ChangeEmailPanel from "../../components/ChangeEmailPanel";
 import SignaturePanel from "../../components/SignaturePanel";
@@ -1430,6 +1432,10 @@ export default function DoctorProfile() {
       internationalLicenses: Array.isArray(e.internationalLicenses)
         ? e.internationalLicenses
         : [],
+      // One licence document for each listed state and country.
+      additionalLicences: Array.isArray(e.additionalLicences)
+        ? e.additionalLicences.filter((item) => item && item.file).map(({ kind, name, file }) => ({ kind, name, file }))
+        : [],
       country: e.country || "",
       state: e.state || "",
       city: e.city || "",
@@ -1489,6 +1495,15 @@ export default function DoctorProfile() {
     setEditMode(true);
   };
   const update = (key, val) => setForm((prev) => ({ ...prev, [key]: val }));
+  // A licence document stays only while its state or country is listed.
+  const pruneLicences = (changed) => setForm((prev) => ({
+    ...prev,
+    additionalLicences: keepChosenLicences(prev.additionalLicences, { licensedStates: prev.licensedStates, internationalLicenses: prev.internationalLicenses, ...changed }),
+  }));
+  const setLicenceFile = (kind, place, file) => setForm((prev) => {
+    const others = (prev.additionalLicences || []).filter((item) => !(item.kind === kind && item.name === place.name));
+    return { ...prev, additionalLicences: file ? [...others, { kind, name: place.name, file }] : others };
+  });
 
   // ── Availability helpers ──────────────────────────────────────────────────
   const toggleAvailDay = (day) =>
@@ -2116,7 +2131,7 @@ export default function DoctorProfile() {
                           ? form.licensedStates
                           : []
                       }
-                      onChange={(v) => update("licensedStates", v)}
+                      onChange={(v) => { update("licensedStates", v); pruneLicences({ licensedStates: v }); }}
                       placeholder={`Select ${editStateConfig.plural.toLowerCase()}...`}
                       searchPlaceholder={`Search ${editStateConfig.plural.toLowerCase()}...`}
                     />
@@ -2132,11 +2147,22 @@ export default function DoctorProfile() {
                         ? form.internationalLicenses
                         : []
                     }
-                    onChange={(v) => update("internationalLicenses", v)}
+                    onChange={(v) => { update("internationalLicenses", v); pruneLicences({ internationalLicenses: v }); }}
                     placeholder="Select countries..."
                     searchPlaceholder="Search countries..."
                   />
                 </InputField>
+                <div className="de-root de-embed" style={{ gridColumn: "1 / -1" }}>
+                  {["us_state", "country"].map((kind) => (
+                    <LicenceFiles
+                      key={kind} doctorId={doctorId} kind={kind} files={form.additionalLicences || []} onBusy={() => {}}
+                      places={licencePlaces({ registrationCountry: e.registrationCountry, licensedStates: form.licensedStates, internationalLicenses: form.internationalLicenses })
+                        .filter((place) => place.kind === kind)
+                        .map((place) => ({ ...place, label: licenceLabel(kind, place.name), title: licenceLabel(kind, place.name).replace(/^Licence for /, "") }))}
+                      onChange={(place, file) => setLicenceFile(kind, place, file)}
+                    />
+                  ))}
+                </div>
               </div>
             </EditSection>
 

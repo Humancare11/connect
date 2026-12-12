@@ -647,6 +647,26 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
       await cert.locator('input[type="file"]').setInputFiles({ name: "reg.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 test") });
       await until(async () => /reg\.pdf$/.test((await stored()).medicalLicenseFile || ""), "the certificate autosaved");
 
+      // A licence document for each listed state and country: Continue waits for all three, and names what is missing.
+      const licenceRow = (kind, code) => page.locator(`[data-testid="licence-${kind}-${code}"]`);
+      for (const [kind, code, name] of [["us_state", "TX", "Texas"], ["us_state", "CA", "California"], ["country", "IN", "India"]]) {
+        await licenceRow(kind, code).waitFor();
+        assert.match(await licenceRow(kind, code).innerText(), new RegExp(`${name}[\\s\\S]*Required[\\s\\S]*PDF · up to 10 MB`));
+      }
+      await continueBtn().click();
+      await until(async () => (await page.locator('[data-testid="licence-missing"]').count()) === 1, "the missing licence summary");
+      const summary = await page.locator('[data-testid="licence-missing"]').innerText();
+      assert.ok(summary.includes("Licence for Texas is required") && summary.includes("Licence for California is required") && summary.includes("Licence for India is required"));
+      assert.ok((await page.locator(".de-formcard h1").innerText()).includes("Licence"), "Continue did not leave the licence step");
+      await licenceRow("us_state", "CA").locator('input[type="file"]').setInputFiles({ name: "ca.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 ca") });
+      await until(async () => /Uploaded/.test(await licenceRow("us_state", "CA").innerText()), "the California row uploaded");
+      await until(async () => (((await stored()).additionalLicences) || []).some((e) => e.name === "CA" && /ca\.pdf$/.test(e.file)), "California autosaved");
+      await licenceRow("us_state", "TX").locator('input[type="file"]').setInputFiles({ name: "tx.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 tx") });
+      await licenceRow("country", "IN").locator('input[type="file"]').setInputFiles({ name: "in.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 in") });
+      await until(async () => (((await stored()).additionalLicences) || []).length === 3, "all three documents autosaved");
+      assert.ok(((await stored()).additionalLicences).some((e) => e.name === "CA"), "saving another document keeps California's");
+      assert.ok(await noSideScroll(), "no sideways scroll with the licence rows");
+
       // Switching away from the US keeps nothing US-only in what is sent next.
       await goTo("Professional Profile");
       await input("Primary specialty").selectOption("Cardiology");
