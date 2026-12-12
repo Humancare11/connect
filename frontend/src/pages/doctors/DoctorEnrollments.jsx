@@ -4,7 +4,6 @@ import { Country, State } from "country-state-city";
 import api, { getUserAuthToken } from "../../api";
 import PhoneInputField, { COUNTRIES as PHONE_COUNTRIES } from "../../components/PhoneInputField";
 import { useDoctorAuth } from "../../context/DoctorAuthContext";
-import { feeBreakdown } from "../../utils/doctorFee";
 import ClinicListingForm from "./enrollment/ClinicListingForm";
 import SupportModal from "./enrollment/SupportModal";
 import {
@@ -727,8 +726,6 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
   );
 
   const availability = () => {
-    const breakdown = feeBreakdown(form.feeInputMode, form.feeAmount);
-    const currency = form.feeCurrency ? `${form.feeCurrency} ` : "";
     return (
       <div className="de-formcard de-availability">
         <h1>Availability &amp; Consultation Fees</h1>
@@ -748,13 +745,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
           <Field label="Available hours" error={errors.availableHoursText} wide group>
             <HoursPicker value={form.availableHoursText} onChange={(v) => set("availableHoursText", v)} />
           </Field>
-          <Field label="How would you like to set your consultation price?" wide hint="The agreed fee split is 70% to the doctor and 30% to Humancare Connect.">
-            <select {...bind("feeInputMode")}>
-              <option value="patient">Total price (patient pays)</option>
-              <option value="doctor">My payout (my 70%)</option>
-            </select>
-          </Field>
-          <Field label={form.feeInputMode === "patient" ? "Patient-facing consultation price" : "Desired doctor payout (your 70%)"} error={errors.feeAmount}>
+          <Field label="Consultation fee" error={errors.feeAmount}>
             <input {...bind("feeAmount")} type="number" min="0" step="0.01" placeholder="Enter amount" />
           </Field>
           <Field label="Currency" required={Boolean(String(form.feeAmount).trim())} error={errors.feeCurrency}>
@@ -763,20 +754,6 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
               {withCurrent(CURRENCIES, form.feeCurrency).map((c) => <option key={c}>{c}</option>)}
             </select>
           </Field>
-          <div className="de-wide">
-            <div className="de-callout de-flush" data-testid="fee-breakdown">
-              {breakdown ? (
-                <>
-                  <b>Preview fee breakdown</b><br />
-                  Patient-facing price: <b>{currency}{breakdown.patient.toFixed(2)}</b><br />
-                  Doctor receives (70%): <b>{currency}{breakdown.doctor.toFixed(2)}</b><br />
-                  Humancare Connect (30%): <b>{currency}{breakdown.platform.toFixed(2)}</b>
-                </>
-              ) : (
-                <><b>Fee breakdown</b><br />Enter a consultation fee to preview the breakdown.</>
-              )}
-            </div>
-          </div>
         </div>
         <div className="de-callout">
           <b>How patient requests work</b><br />

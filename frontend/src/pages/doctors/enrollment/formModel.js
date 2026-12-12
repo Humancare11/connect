@@ -30,7 +30,8 @@ export function toForm(record) {
   const r = record || {};
   const specialty = text(r.specialization);
   const isCustom = Boolean(specialty) && !SPECIALTIES.includes(specialty);
-  const feeInputMode = r.feeInputMode === "doctor" ? "doctor" : "patient";
+  // The form no longer offers a payout/patient-price choice: the fee the doctor types is the consultation fee.
+  const feeInputMode = "patient";
   const hasFee = r.consultantFees !== undefined && r.consultantFees !== null;
   const languages = Array.isArray(r.languagesKnown) ? r.languagesKnown : text(r.languagesKnown).split(",");
   // The schema defaults feeCurrency to USD, so only show it once the doctor has dealt with fees.

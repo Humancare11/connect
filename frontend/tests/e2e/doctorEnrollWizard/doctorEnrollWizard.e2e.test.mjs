@@ -256,7 +256,7 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
     await open(READY);
     await goTo("Availability");
     assert.equal(await input("Currency").inputValue(), "");
-    await input("Patient-facing consultation price").fill("500");
+    await input("Consultation fee").fill("500");
     assert.ok((await field("Currency").innerText()).includes("*"), "currency marked required");
     await saveBtn().click();
     await until(async () => (await field("Currency").innerText()).includes("Please select a currency"), "the Save error");
