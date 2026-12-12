@@ -2,16 +2,17 @@ import { useEffect, useRef, useState } from "react";
 import { Country, State } from "country-state-city";
 import api from "../../../api";
 import { fetchVisitorCountry } from "../../../utils/visitorCountry";
-import { COUNTRIES as PHONE_COUNTRIES } from "../../../components/PhoneInputField";
+import PhoneInputField, { COUNTRIES as PHONE_COUNTRIES } from "../../../components/PhoneInputField";
 import { CLINIC_FAQS } from "./content";
 import { CLINIC_LIMITS, CLINIC_TYPES, validateClinicListing } from "./clinicRules";
-import { Field, Req } from "./fields";
+import { Field, Req, SearchableSelect } from "./fields";
 import { hasStates } from "./fieldRules";
 import { ArrowLeftIcon, ArrowRightIcon, InfoIcon } from "./icons";
 import { stripTo } from "./inputFilters";
-import { countryAndCodeAfterCodePick, countryAndCodeAfterCountryPick, defaultCountryAndCode, emptyClinicForm, formFromListing, payloadFromForm, phoneOptions, phoneOptionValue } from "./clinicFormModel";
+import { countryAndCodeAfterCodePick, countryAndCodeAfterCountryPick, defaultCountryAndCode, emptyClinicForm, formFromListing, payloadFromForm, phoneOptions } from "./clinicFormModel";
 
 const ALL_COUNTRIES = Country.getAllCountries();
+const COUNTRY_OPTIONS = ALL_COUNTRIES.map((c) => ({ value: c.isoCode, label: c.name }));
 const PHONE_OPTIONS = phoneOptions(PHONE_COUNTRIES);
 const draftKey = (doctorId) => `hc_clinic_draft_v2_${doctorId}`;
 
@@ -30,6 +31,10 @@ const clinicNameChars = (value) => String(value).replace(/[^\p{L}\p{M}\d .,&'’
 export default function ClinicListingForm({ doctorId, onBack }) {
   const [initial] = useState(() => readLocal(doctorId));
   const [form, setForm] = useState(() => initial?.form || emptyClinicForm());
+  // The latest form, readable by a second change made in the same event (the phone picker reports a new
+  // code and the number one after the other).
+  const formRef = useRef(form);
+  formRef.current = form;
   const [editingId, setEditingId] = useState(() => initial?.editingId || "");
   const [errors, setErrors] = useState({});
   const [message, setMessage] = useState(null);
@@ -82,7 +87,8 @@ export default function ClinicListingForm({ doctorId, onBack }) {
     }
   };
   const update = (changes) => {
-    const next = { ...form, ...changes };
+    const next = { ...formRef.current, ...changes };
+    formRef.current = next;
     setForm(next);
     setMessage(null);
     setDuplicateOf("");
@@ -102,9 +108,13 @@ export default function ClinicListingForm({ doctorId, onBack }) {
     if (found) setErrors((current) => ({ ...current, [key]: found }));
   };
 
-  const setCountry = (e) => {
+  // What the picker shows: the chosen code with the digits (a form with no code yet shows the digits alone).
+  const phoneOption = PHONE_OPTIONS.find((o) => o.code === form.phoneIso);
+  const phoneValue = phoneOption ? `+${phoneOption.dial}${form.phone}` : form.phone;
+
+  const setCountry = (iso) => {
     countryByHand.current = true;
-    update(countryAndCodeAfterCountryPick(form, e.target.value, PHONE_OPTIONS));
+    update(countryAndCodeAfterCountryPick(formRef.current, iso, PHONE_OPTIONS));
   };
 
   const addService = () => {
@@ -255,17 +265,32 @@ export default function ClinicListingForm({ doctorId, onBack }) {
         {text("contactPerson", "Contact person", { placeholder: "Full name", maxLength: CLINIC_LIMITS.contactPerson[1], filter: (v) => stripTo("letters", v), autoComplete: "off" })}
         {text("email", "Email address", { placeholder: "clinic@example.com", type: "email", maxLength: CLINIC_LIMITS.email, autoComplete: "off" })}
         <Field label={<>Phone / WhatsApp <Req /></>} group error={errors.phone || errors.phoneCode} hint="Digits only, as per the selected country">
-          <div className="de-phone-row">
-            <select
-              className="de-control de-phone-code" aria-label="Country code" value={form.phoneIso}
-              onChange={(e) => { phoneByHand.current = true; update(countryAndCodeAfterCodePick(form, e.target.value, ALL_COUNTRIES)); }}
-            >
-              <option value="">Code</option>
-              {PHONE_OPTIONS.map((o) => <option key={o.code} value={o.code}>{phoneOptionValue(o)}</option>)}
-            </select>
-            <input
-              className="de-control" aria-label="Phone / WhatsApp" inputMode="numeric" value={form.phone} placeholder="Phone number" maxLength={14}
-              aria-invalid={Boolean(errors.phone)} onChange={setText("phone", (v) => v.replace(/\D/g, ""))} onBlur={checkField("phone")}
+          <div onBlur={checkField("phone")}>
+            <PhoneInputField
+              value={phoneValue}
+              defaultCountry={form.phoneIso || "US"}
+              forceCountryCode={form.phoneIso || undefined}
+              dropdownClassName="de-pif-drop"
+              placeholder="Phone number"
+              showCountryNameInDropdown
+              maxLength={14}
+              inputName="hcc-clinic-phone"
+              onCountryChange={(meta) => {
+                // The doctor chose the code: the Country follows it (a code whose country the list lacks leaves it).
+                if (!meta.byUser) return;
+                phoneByHand.current = true;
+                update(countryAndCodeAfterCodePick(formRef.current, meta.code, ALL_COUNTRIES));
+              }}
+              onChange={(full, meta) => {
+                const digits = String(full || "").replace(/\D/g, "");
+                const dial = String(meta?.dial || "");
+                const phone = (dial && digits.startsWith(dial) ? digits.slice(dial.length) : digits).slice(0, 14);
+                const changes = {};
+                if (phone !== formRef.current.phone) changes.phone = phone;
+                // A typed number always has the code shown beside it.
+                if (meta?.code && phone && !formRef.current.phoneIso) changes.phoneIso = meta.code;
+                if (Object.keys(changes).length) update(changes);
+              }}
             />
           </div>
         </Field>
@@ -273,12 +298,11 @@ export default function ClinicListingForm({ doctorId, onBack }) {
 
       <h2 className="de-clinic-h">Location</h2>
       <div className="de-fields">
-        <Field label={<>Country <Req /></>} error={errors.countryIso}>
-          <select className="de-control" name="hcc-clinic-country" autoComplete="off" value={form.countryIso} aria-invalid={Boolean(errors.countryIso)} onChange={setCountry}>
-            <option value="">Select country</option>
-            {form.countryIso && !ALL_COUNTRIES.some((c) => c.isoCode === form.countryIso) && <option value={form.countryIso}>{form.countryIso}</option>}
-            {ALL_COUNTRIES.map((c) => <option key={c.isoCode} value={c.isoCode}>{c.name}</option>)}
-          </select>
+        <Field label={<>Country <Req /></>} group error={errors.countryIso}>
+          <SearchableSelect
+            name="hcc-clinic-country" options={COUNTRY_OPTIONS} value={form.countryIso} onChange={setCountry}
+            placeholder="Select country" searchPlaceholder="Search country" invalid={Boolean(errors.countryIso)}
+          />
         </Field>
         {needsState && (
           <Field label={<>State / Province <Req /></>} error={errors.state}>

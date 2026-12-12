@@ -90,6 +90,12 @@ describe("clinic listing screens in a real browser", { skip: skipReason || false
   const listUrl = (query = "") => `/admin-dashboard/clinic-listings?q=${TAG}${query}`;
   const rows = () => page.locator(".cl-table tbody tr");
   const text = async (locator) => (await locator.innerText()).replace(/\s+/g, " ").trim();
+  // The Country box has a search field: open it, type the name and choose the match.
+  const pickCountry = async (name) => {
+    await page.locator('button[name="hcc-clinic-country"]').click();
+    await page.getByPlaceholder("Search country").fill(name);
+    await page.getByRole("option", { name, exact: true }).click();
+  };
   const noSideScroll = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   const fontFamilies = (selector) => page.evaluate((sel) => {
     const found = new Set();
@@ -294,9 +300,10 @@ describe("clinic listing screens in a real browser", { skip: skipReason || false
     await contact.fill("Anita Rao");
     await page.getByLabel(/Email address/).fill("front@mytest.example");
     assert.equal(await page.getByLabel(/^State \/ Province/).count(), 0, "no state box before a country");
-    await page.locator('select[name="hcc-clinic-country"]').selectOption("IN");
-    assert.equal(await page.getByLabel("Country code").inputValue(), "IN", "the phone code follows the country");
-    const phone = page.getByLabel("Phone / WhatsApp", { exact: true });
+    await pickCountry("India");
+    // The phone picker (flag and dial code, as in the doctor wizard) follows the country.
+    assert.equal((await page.locator(".de-clinic .pif-country-trigger").innerText()).replace(/\D/g, ""), "91", "the phone code follows the country");
+    const phone = page.locator('input[name="hcc-clinic-phone"]');
     await phone.pressSequentially("98-200 sdfgh 11223");
     assert.equal(await phone.inputValue(), "9820011223");
     await page.getByLabel(/^City/).fill("Pune");
@@ -318,9 +325,9 @@ describe("clinic listing screens in a real browser", { skip: skipReason || false
       await page.getByLabel("Add a service").press("Enter");
       await page.getByLabel(/Contact person/).fill("Anita Rao");
       await page.getByLabel(/Email address/).fill(`front.${Date.now()}@mytest.example`);
-      await page.locator('select[name="hcc-clinic-country"]').selectOption("IN");
+      await pickCountry("India");
       await page.getByLabel(/^State \/ Province/).selectOption("MH");
-      await page.getByLabel("Phone / WhatsApp", { exact: true }).fill("9820011223");
+      await page.locator('input[name="hcc-clinic-phone"]').fill("9820011223");
       await page.getByLabel(/^City/).fill("Pune");
       await page.getByLabel(/ZIP \/ Postal code/).fill("411001");
       await page.getByLabel(/Street address/).fill("12 Main Road");
