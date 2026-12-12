@@ -545,7 +545,9 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
   test("7. the default 15-minute duration is saved on reaching the availability step and on submit", async () => {
     await open(READY);
     await goTo("Availability");
-    assert.equal(await input("Consultation duration").inputValue(), "15");
+    // No duration selector any more: the badge shows the fixed 15 minutes and 15 is still saved.
+    assert.equal(await page.getByLabel("Consultation duration").count(), 0);
+    assert.match(await page.locator('[data-testid="service-online"]').innerText(), /15-minute consultation/);
     await until(async () => (await stored()).consultationDuration === 15, "15 saved without touching it");
 
     // Submitted without visiting the step: still saved.
@@ -713,6 +715,52 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
     await row("house").locator('input[type="checkbox"]').uncheck();
     await until(async () => { const r = await stored(); return r.houseCallFee === null || r.houseCallFee === undefined; }, "the house call fee cleared");
   });
+
+  for (const width of [320, 360, 390, 430, 768]) {
+    test(`18. availability and service fees at ${width}px: no sideways scroll, nothing outside the screen, days menu inside, touch targets 40px`, async () => {
+      await open({ ...READY, timezone: "America/Argentina/ComodRivadavia", availableDaysText: "Mon, Tue, Wed, Thu, Fri, Sat, Sun", availableHoursText: "09:00-17:00", feeAmount: 100, feeCurrency: "USD", houseCallFee: 150, houseCallCurrency: "USD", clinicVisitFee: 200, clinicVisitCurrency: "USD" }, { width, height: 800 });
+      await goTo("Availability");
+      await page.locator('[data-testid="service-clinic"]').waitFor();
+      if (process.env.E2E_SCREENSHOTS === "1") {
+        fs.mkdirSync(shotDir, { recursive: true });
+        await page.locator(".de-formcard").screenshot({ path: path.join(shotDir, `step4-${width}-card.png`) });
+      }
+      assert.ok(await noSideScroll(), "no sideways scroll");
+      // Everything visible stays inside the screen.
+      const outside = await page.evaluate(() => {
+        const w = window.innerWidth;
+        return [...document.querySelectorAll(".de-availability *")].filter((e) => {
+          const r = e.getBoundingClientRect();
+          if (!r.width || !r.height || getComputedStyle(e).visibility === "hidden") return false;
+          if (e.closest(".de-timebox-select") || e.classList.contains("de-timebox-select")) return false;
+          return r.left < -0.5 || r.right > w + 0.5;
+        }).map((e) => `${e.tagName}.${String(e.className).slice(0, 40)}`).slice(0, 8);
+      });
+      assert.deepEqual(outside, [], "elements outside the screen");
+      // Fee and currency sit side by side with equal width, or stacked full width on a small screen.
+      const fields = await page.evaluate(() => [...document.querySelectorAll('[data-testid="service-online"] .de-svc-fields > *')].map((e) => { const r = e.getBoundingClientRect(); return { l: r.left, w: r.width, t: r.top }; }));
+      assert.equal(fields.length, 2);
+      if (Math.abs(fields[0].t - fields[1].t) < 2) assert.ok(Math.abs(fields[0].w - fields[1].w) < 2, "fee and currency are equal columns");
+      else assert.ok(Math.abs(fields[0].w - fields[1].w) < 2, "stacked fee and currency have the same full width");
+      // Touch targets.
+      const small = await page.evaluate(() => [...document.querySelectorAll(".de-availability select, .de-availability input:not([type=checkbox]):not(.de-timebox-select), .de-footbuttons button, .de-timebox, .de-chipbox")]
+        .filter((e) => e.getBoundingClientRect().width > 0).filter((e) => e.getBoundingClientRect().height < 40).map((e) => `${e.tagName}.${String(e.className).slice(0, 30)}:${Math.round(e.getBoundingClientRect().height)}`));
+      assert.deepEqual(small, [], "controls shorter than 40px");
+      // The days menu opens inside the screen.
+      await page.getByRole("button", { name: "Available days" }).click();
+      const menu = page.locator(".de-chipmenu");
+      await menu.waitFor();
+      const box = await menu.evaluate((e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, w: window.innerWidth }; });
+      assert.ok(box.l >= 0 && box.r <= box.w, "the days menu is inside the screen");
+      await shot(`step4-${width}-days`);
+      await page.keyboard.press("Escape");
+      await page.locator(".de-footrow").scrollIntoViewIfNeeded();
+      const foot = await page.evaluate(() => [...document.querySelectorAll(".de-footrow button")].map((e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, w: window.innerWidth }; }));
+      assert.ok(foot.length >= 3 && foot.every((b) => b.l >= 0 && b.r <= b.w), "footer buttons inside the screen");
+      assert.ok(await noSideScroll(), "no sideways scroll after opening the menu");
+      await shot(`step4-${width}-footer`);
+    });
+  }
 
   test("16. a legacy timezone label stays selected and is kept as stored", async () => {
     await open({ ...READY, timezone: "Asia/Kolkata (IST)" });

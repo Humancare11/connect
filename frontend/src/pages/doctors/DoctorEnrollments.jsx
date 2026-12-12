@@ -7,7 +7,7 @@ import { useDoctorAuth } from "../../context/DoctorAuthContext";
 import ClinicListingForm from "./enrollment/ClinicListingForm";
 import SupportModal from "./enrollment/SupportModal";
 import {
-  CURRENCIES, DURATIONS, FAQS, GENDERS, LANGUAGES, LEFT_STEPS, NAV_STEPS,
+  CURRENCIES, FAQS, GENDERS, LANGUAGES, LEFT_STEPS, NAV_STEPS,
   OLD_REFERRAL_LABELS, REFERRAL_OPTIONS, SPECIALTIES, SUPPORT_STEPS,
 } from "./enrollment/content";
 import { DaysPicker, DocumentUpload, Field, HoursPicker, Info, MultiSelect, PhotoUpload, Req, SearchableSelect, ServiceFeeRow } from "./enrollment/fields";
@@ -809,11 +809,6 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
           <div className="de-fields">
             <Field label="Timezone" error={errors.timezone}>
               <TimezoneSelect id="de-timezone" className="de-control" value={form.timezone} onChange={(v) => set("timezone", v)} onBlur={() => autosave.blur("timezone")} />
-            </Field>
-            <Field label="Consultation duration" error={errors.consultationDuration}>
-              <select {...bind("consultationDuration")}>
-                {withCurrent(DURATIONS, form.consultationDuration).map((d) => <option key={d} value={d}>{d} minutes</option>)}
-              </select>
             </Field>
             <Field label="Available days" error={errors.availableDaysText} wide group>
               <DaysPicker value={form.availableDaysText} onChange={(v) => set("availableDaysText", v)} />

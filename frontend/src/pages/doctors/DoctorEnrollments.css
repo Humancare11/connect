@@ -336,9 +336,21 @@
 .de-root .de-svc-desc{font-size:13px;color:#607393;margin-top:4px;line-height:1.4}
 .de-root .de-svc .de-control:disabled{background:#f4f7fb;color:#9aa9c0;cursor:not-allowed}
 @media(max-width:560px){
-  .de-root .de-svc-fields{max-width:none;flex-basis:100%}
+  .de-root .de-svc-fields{max-width:none;flex-basis:100%;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .de-root .de-svc-fields .de-control{min-width:0;width:100%;box-sizing:border-box}
+  .de-root .de-svc{padding:12px}
+  .de-root .de-svc-main{flex-basis:100%;gap:10px}
   .de-root .de-avail-card{padding:0 12px 14px}
   .de-root .de-avail-cardtitle{margin:0 -12px 14px;padding:10px 12px}
+  .de-root .de-avail-fees{padding-bottom:8px}
+  .de-root .de-avail-top .de-fields{grid-template-columns:minmax(0,1fr)}
+  .de-root .de-availability .de-callout{padding:14px 12px;font-size:14px;line-height:1.5}
+}
+@media(max-width:400px){
+  .de-root .de-svc-fields{grid-template-columns:minmax(0,1fr)}
+  .de-root .de-svc-icon{width:36px;height:36px}
+  .de-root .de-svc-icon .de-icon{width:18px;height:18px}
+  .de-root .de-svc-title{font-size:14px}
 }
 
 /* Available days: chips in a box, the weekdays in a dropdown */
