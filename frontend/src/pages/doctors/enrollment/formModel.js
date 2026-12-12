@@ -71,7 +71,7 @@ export function toForm(record) {
     experience: text(r.experience),
     aboutDoctor: text(r.aboutDoctor),
     timezone: text(r.timezone) || browserTimezone(),
-    consultationDuration: text(r.consultationDuration) || "15",
+    consultationDuration: "15", // fixed: the duration is no longer chosen, an older 20/30/60 is saved back as 15
     availableDaysText: text(r.availableDaysText),
     availableHoursText: text(r.availableHoursText),
     feeInputMode,

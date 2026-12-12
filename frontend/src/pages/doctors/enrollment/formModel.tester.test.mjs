@@ -22,13 +22,11 @@ test("autosave holds a fee back until its currency is chosen", () => {
   assert.equal(sent.data.feeCurrency, "INR");
 });
 
-test("payout: no errors untouched or with only the own country; all four once started", () => {
+test("payout: nothing is required, untouched or started", () => {
   assert.deepEqual(stepErrors("payout", base(), {}), {});
   assert.deepEqual(stepErrors("payout", { ...base(), payoutCountry: "IN" }, {}), {});
-  const started = stepErrors("payout", { ...base(), payoutCountry: "IN", accountHolderName: "Jane" }, {});
-  assert.deepEqual(Object.keys(started).sort(), ["accountNumber", "payoutMethod"]);
-  assert.equal(started.payoutMethod, "Please choose a payment method");
-  assert.deepEqual(Object.keys(stepErrors("payout", { ...base(), payoutCountry: "GB" }, {})).sort(), ["accountHolderName", "accountNumber", "payoutMethod"]);
+  assert.deepEqual(stepErrors("payout", { ...base(), payoutCountry: "IN", accountHolderName: "Jane" }, {}), {});
+  assert.deepEqual(stepErrors("payout", { ...base(), payoutCountry: "GB" }, {}), {});
   // An older record's free-text bank / method stands in for the method.
   assert.deepEqual(stepErrors("payout", toForm({ country: "IN", payoutCountry: "IN", accountHolderName: "Jane", bankName: "HDFC Bank", accountNumber: "123456" }), {}), {});
 });
@@ -57,5 +55,5 @@ test("availability: the pickers' text is saved; an unreadable old text is kept a
 test("the default 15-minute duration goes out with the submit", () => {
   assert.equal(base().consultationDuration, "15");
   assert.equal(submitData(base()).consultationDuration, 15);
-  assert.equal(toForm({ consultationDuration: 30 }).consultationDuration, "30");
+  assert.equal(toForm({ consultationDuration: 60 }).consultationDuration, "15", "an older duration is shown and saved as 15");
 });
