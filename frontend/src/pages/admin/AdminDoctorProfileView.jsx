@@ -4,7 +4,7 @@ import api from "../../api";
 import { PAYOUT_METHOD_LABELS, SPECIALTIES } from "../doctors/enrollment/fieldRules";
 import {
   REFERRAL_LABELS, getCountryName, getStateName, isFilled, describeDob, licenceStatus, formatDay,
-  describeFee, describeServiceFee, feeModeLabel, splitRegistration, licenceDetails, earlierDetails, stepInfo, headerDates, headerSubtitle,
+  describeFee, describeServiceFee, feeModeLabel, splitRegistration, licenceDetails, licenceDocuments, earlierDetails, stepInfo, headerDates, headerSubtitle,
 } from "./doctorProfileViewHelpers";
 import { zoneWithAbbreviation } from "../../utils/timezones";
 import "./AdminDoctorProfile.css";
@@ -212,6 +212,7 @@ export default function AdminDoctorProfileView({
   const fee = describeFee(e);
   const { registration } = splitRegistration(e);
   const extra = licenceDetails(e);
+  const licenceDocs = licenceDocuments(e);
   const old = earlierDetails(e);
   const phone = [e.countryCode, e.phoneNumber].filter(Boolean).join(" ");
   const langs = Array.isArray(e.languagesKnown) ? e.languagesKnown.filter(isFilled) : isFilled(e.languagesKnown) ? [String(e.languagesKnown)] : [];
@@ -322,8 +323,31 @@ export default function AdminDoctorProfileView({
           <F label="Medical council / authority" value={e.medicalCouncilName} />
           <F label="Registration number" value={registration} />
           <F label="NPI number (US)" value={extra.npi} optional />
-          <F label="Licensed US states" value={extra.states} optional full text />
-          <F label="Other licensed countries" value={extra.countries} optional full text />
+          {licenceDocs.length === 0 ? (
+            <>
+              <F label="Licensed US states" value={extra.states} optional full text />
+              <F label="Other licensed countries" value={extra.countries} optional full text />
+            </>
+          ) : (
+            <div className="adpv-fw" data-testid="licence-documents">
+              <div className="adpv-lbl">Licensed states and countries, with their licence document</div>
+              {licenceDocs.map((row) => (
+                <div key={`${row.kind}:${row.name}`} className="adpv-val" data-testid={`licence-doc-${row.kind}-${row.name}`} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "4px 0" }}>
+                  <strong>{row.label}</strong>
+                  <span className="adpv-muted">{row.kind === "us_state" ? "US state" : "Country"}</span>
+                  {row.status === "uploaded" && (
+                    <>
+                      <span className="adpv-chip adpv-chip--sm adpv-chip--ok">Uploaded</span>
+                      <span className="adpv-muted">{row.fileName}</span>
+                      <SignedDocumentButton enrollmentId={e._id} field="additionalLicences" params={{ kind: row.kind, name: row.name }} label="View" style={LINK_BUTTON_STYLE} />
+                    </>
+                  )}
+                  {row.status === "missing" && <span className="adpv-chip adpv-chip--sm adpv-chip--bad">Missing · not uploaded</span>}
+                  {row.status === "not_required" && <span className="adpv-chip adpv-chip--sm adpv-chip--grey">Not required</span>}
+                </div>
+              ))}
+            </div>
+          )}
           <F label="Licence expiry">
             {licence.text ? (
               <div className="adpv-val">

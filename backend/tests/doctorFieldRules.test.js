@@ -274,3 +274,27 @@ test("house call and clinical visit fees: valid amount, own currency, never assu
   assert.equal(errorsFor({ houseCallFee: 150, houseCallCurrency: "USD" }).houseCallCurrency, undefined);
   assert.equal(errorsFor({ houseCallFee: null, clinicVisitFee: "" }).houseCallFee, undefined, "clearing a fee is allowed");
 });
+
+test("licence documents: one per listed US state (US registration only) and per country; kept only while listed", () => {
+  const record = { registrationCountry: "US", licensedStates: ["CA", "Texas"], internationalLicenses: ["AE"],
+    additionalLicences: [{ kind: "us_state", name: "CA", file: "doctors/a/ca.pdf" }] };
+  assert.deepEqual(rules.missingLicenceFiles(record).map((m) => m.label), ["Licence for Texas", "Licence for United Arab Emirates"]);
+  // The states are asked of a US registration only; the countries of everyone.
+  assert.deepEqual(rules.missingLicenceFiles({ ...record, registrationCountry: "IN" }).map((m) => m.label), ["Licence for United Arab Emirates"]);
+  assert.deepEqual(rules.missingLicenceFiles({ registrationCountry: "US" }), []);
+  // A document follows its place: a state that is no longer listed loses it, a place is never kept twice.
+  const entries = [
+    { kind: "us_state", name: "CA", file: "a.pdf" }, { kind: "us_state", name: "NY", file: "b.pdf" },
+    { kind: "country", name: "AE", file: "c.pdf" }, { kind: "country", name: "United Arab Emirates", file: "d.pdf" },
+  ];
+  assert.deepEqual(rules.keepChosenLicences(entries, record), [
+    { kind: "us_state", name: "CA", file: "a.pdf" }, { kind: "country", name: "AE", file: "d.pdf" },
+  ]);
+  // The format rule.
+  const errorsFor = (value) => rules.validateEnrollmentFields({ additionalLicences: value }).errors.additionalLicences;
+  assert.equal(errorsFor([{ kind: "us_state", name: "TX", file: "doctors/a/tx.pdf" }]), undefined);
+  assert.ok(errorsFor([{ kind: "us_state", name: "ZZ", file: "doctors/a/tx.pdf" }]), "not a state");
+  assert.ok(errorsFor([{ kind: "planet", name: "TX", file: "doctors/a/tx.pdf" }]), "not a kind");
+  assert.ok(errorsFor([{ kind: "us_state", name: "TX", file: "" }]), "no file");
+  assert.ok(errorsFor("TX"), "not a list");
+});

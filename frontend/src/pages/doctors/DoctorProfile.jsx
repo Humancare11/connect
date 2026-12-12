@@ -10,7 +10,9 @@ import { cleanSchedule } from "./enrollment/fieldRules";
 import { withUploadTokens } from "../../utils/uploadTokens";
 import { FEE_CURRENCIES, GENDERS as ALLOWED_GENDERS } from "./enrollment/fieldRules";
 import { Country, State } from "country-state-city";
-import { PAYOUT_METHODS, PAYOUT_METHOD_LABELS, stateCode, stateName } from "./enrollment/fieldRules";
+import { PAYOUT_METHODS, PAYOUT_METHOD_LABELS, keepChosenLicences, licenceLabel, licencePlaces, stateCode, stateName } from "./enrollment/fieldRules";
+import { LicenceFiles } from "./enrollment/fields";
+import "./DoctorEnrollments.css";
 import "./DoctorProfile.css";
 import ChangeEmailPanel from "../../components/ChangeEmailPanel";
 import SignaturePanel from "../../components/SignaturePanel";
@@ -79,29 +81,13 @@ const CURRENCIES = [
   "JPY",
   "Other",
 ];
-const COUNTRIES = [
-  "United States",
-  "United Kingdom",
-  "India",
-  "Canada",
-  "Australia",
-  "Germany",
-  "France",
-  "Brazil",
-  "Mexico",
-  "South Africa",
-  "Nigeria",
-  "Kenya",
-  "UAE",
-  "Saudi Arabia",
-  "Singapore",
-  "Japan",
-  "South Korea",
-  "Philippines",
-  "Pakistan",
-  "Bangladesh",
-  "Other",
-];
+// "Other countries where you are licensed": every country, shown by name. A saved value may be a code (the enrollment
+// wizard saves codes) or a name; both are shown as the name, and an unchanged entry is sent back as it was saved.
+const LICENCE_COUNTRIES = Country.getAllCountries();
+const sameCountry = (a, b) => String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
+const licenceCountryName = (value) => LICENCE_COUNTRIES.find((c) => sameCountry(c.isoCode, value) || sameCountry(c.name, value))?.name || String(value || "");
+const LICENCE_COUNTRY_NAMES = LICENCE_COUNTRIES.map((c) => c.name);
+const licenceCountryValues = (names, saved) => [...new Set(names)].map((name) => (Array.isArray(saved) ? saved : []).find((value) => licenceCountryName(value) === name) || name);
 const SPECIALTIES = [
   "General Practice",
   "Internal Medicine",
@@ -1430,6 +1416,10 @@ export default function DoctorProfile() {
       internationalLicenses: Array.isArray(e.internationalLicenses)
         ? e.internationalLicenses
         : [],
+      // One licence document for each listed state and country.
+      additionalLicences: Array.isArray(e.additionalLicences)
+        ? e.additionalLicences.filter((item) => item && item.file).map(({ kind, name, file }) => ({ kind, name, file }))
+        : [],
       country: e.country || "",
       state: e.state || "",
       city: e.city || "",
@@ -1489,6 +1479,15 @@ export default function DoctorProfile() {
     setEditMode(true);
   };
   const update = (key, val) => setForm((prev) => ({ ...prev, [key]: val }));
+  // A licence document stays only while its state or country is listed.
+  const pruneLicences = (changed) => setForm((prev) => ({
+    ...prev,
+    additionalLicences: keepChosenLicences(prev.additionalLicences, { licensedStates: prev.licensedStates, internationalLicenses: prev.internationalLicenses, ...changed }),
+  }));
+  const setLicenceFile = (kind, place, file) => setForm((prev) => {
+    const others = (prev.additionalLicences || []).filter((item) => !(item.kind === kind && item.name === place.name));
+    return { ...prev, additionalLicences: file ? [...others, { kind, name: place.name, file }] : others };
+  });
 
   // ── Availability helpers ──────────────────────────────────────────────────
   const toggleAvailDay = (day) =>
@@ -2116,7 +2115,7 @@ export default function DoctorProfile() {
                           ? form.licensedStates
                           : []
                       }
-                      onChange={(v) => update("licensedStates", v)}
+                      onChange={(v) => { update("licensedStates", v); pruneLicences({ licensedStates: v }); }}
                       placeholder={`Select ${editStateConfig.plural.toLowerCase()}...`}
                       searchPlaceholder={`Search ${editStateConfig.plural.toLowerCase()}...`}
                     />
@@ -2124,19 +2123,32 @@ export default function DoctorProfile() {
                 )}
                 <InputField label="International Medical Licenses" full>
                   <MultiSelect
-                    items={COUNTRIES.filter(
-                      (c) => c !== "Other" && c !== form.country,
-                    )}
+                    items={LICENCE_COUNTRY_NAMES.filter((name) => name !== licenceCountryName(form.country))}
                     selected={
                       Array.isArray(form.internationalLicenses)
-                        ? form.internationalLicenses
+                        ? form.internationalLicenses.map(licenceCountryName)
                         : []
                     }
-                    onChange={(v) => update("internationalLicenses", v)}
+                    onChange={(names) => {
+                      const values = licenceCountryValues(names, form.internationalLicenses);
+                      update("internationalLicenses", values);
+                      pruneLicences({ internationalLicenses: values });
+                    }}
                     placeholder="Select countries..."
                     searchPlaceholder="Search countries..."
                   />
                 </InputField>
+                <div className="de-root de-embed" style={{ gridColumn: "1 / -1" }}>
+                  {["us_state", "country"].map((kind) => (
+                    <LicenceFiles
+                      key={kind} doctorId={doctorId} kind={kind} files={form.additionalLicences || []} onBusy={() => {}}
+                      places={licencePlaces({ registrationCountry: e.registrationCountry, licensedStates: form.licensedStates, internationalLicenses: form.internationalLicenses })
+                        .filter((place) => place.kind === kind)
+                        .map((place) => ({ ...place, label: licenceLabel(kind, place.name), title: licenceLabel(kind, place.name).replace(/^Licence for /, "") }))}
+                      onChange={(place, file) => setLicenceFile(kind, place, file)}
+                    />
+                  ))}
+                </div>
               </div>
             </EditSection>
 
@@ -2549,7 +2561,7 @@ export default function DoctorProfile() {
                             fontWeight: 600,
                           }}
                         >
-                          {country}
+                          {licenceCountryName(country)}
                         </span>
                       ))}
                     </div>

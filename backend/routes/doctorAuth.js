@@ -15,6 +15,7 @@ const {
     REQUIRED_FIELDS,
     isPresent,
     missingFields,
+    missingLabels,
     isStepDone,
     countStepsDone,
     oldStepsWithData,
@@ -38,8 +39,8 @@ const { keyFromStoredValue } = require("../utils/uploadStorage");
 const {
     DOCTOR_DOCUMENT_FIELDS, buildPendingProfileChanges, waitingChanges, waitingValues, mergeWaitingChanges, sameChanges, setWaitingChanges,
 } = require("../utils/doctorProfileChanges");
-const { validateEnrollmentFields, isValidName, isValidFee, MESSAGES, PAYOUT_MESSAGES, payoutMissing, cleanSchedule } = require("../utils/doctorFieldRules");
-const { resolveDocumentFields, isSignableDoctorDocumentKey, REUPLOAD_MESSAGE } = require("../utils/doctorDocuments");
+const { validateEnrollmentFields, isValidName, isValidFee, MESSAGES, PAYOUT_MESSAGES, payoutMissing, cleanSchedule, keepChosenLicences, missingLicenceFiles, licenceIso } = require("../utils/doctorFieldRules");
+const { resolveDocumentFields, resolveLicenceFiles, isSignableDoctorDocumentKey, REUPLOAD_MESSAGE } = require("../utils/doctorDocuments");
 const { notifyAdminDoctorRegistered, notifyAdminEnrollmentSubmitted, notifyAdminDoctorProfileUpdated, notifyAdminDoctorDeletionRequested } = require("../utils/adminNotifications");
 const { createS3PresignedGetUrl, DEFAULT_EXPIRY_SECONDS } = require("../utils/s3PresignedUrl");
 
@@ -441,14 +442,20 @@ router.get("/enrollment/:doctorId/documents/:field/access-url", verifyDoctorToke
         if (req.user.id !== doctorId) {
             return res.status(403).json({ message: "Access denied." });
         }
-        if (!DOCTOR_DOCUMENT_FIELDS.has(field)) {
+        const isLicence = field === "additionalLicences";
+        if (!isLicence && !DOCTOR_DOCUMENT_FIELDS.has(field)) {
             return res.status(400).json({ message: "Invalid document field." });
         }
 
         const enrollment = await Enrollment.findOne({ doctorId }).select(field).lean();
         if (!enrollment) return res.status(404).json({ message: "Enrollment not found." });
 
-        const key = keyFromStoredValue(enrollment[field]);
+        // A licence document is asked for by its place: ?kind=us_state|country&name=TX
+        const wanted = isLicence ? licenceIso(String(req.query.kind || ""), String(req.query.name || "")) : "";
+        const entry = isLicence
+            ? (enrollment.additionalLicences || []).find((item) => item.kind === req.query.kind && licenceIso(item.kind, item.name) === wanted)
+            : null;
+        const key = keyFromStoredValue(isLicence ? entry?.file : enrollment[field]);
         if (!key) return res.status(404).json({ message: "Document not uploaded." });
         if (!isSignableDoctorDocumentKey(key)) {
             console.warn(`Refused to sign a non-doctor document key: doctor ${doctorId}, field ${field}`);
@@ -509,12 +516,20 @@ router.post("/enrollment", verifyDoctorToken, async (req, res) => {
         const isApproved = enrollment?.approvalStatus === "approved";
         const isV2 = !isApproved && (req.body.onboardingVersion === 2 || enrollment?.onboardingVersion === 2);
         const saved = enrollment ? enrollment.toObject() : {};
-        const documentErrors = resolveDocumentFields(enrollmentData, { doctorId, stored: saved, waiting: isApproved ? waitingValues(enrollment) : {} });
+        const waitingNow = isApproved ? waitingValues(enrollment) : {};
+        const documentErrors = {
+            ...resolveDocumentFields(enrollmentData, { doctorId, stored: saved, waiting: waitingNow }),
+            ...resolveLicenceFiles(enrollmentData, { doctorId, stored: saved, waiting: waitingNow }),
+        };
+        keepLicencesOfListedPlaces(enrollmentData, isApproved ? { ...saved, ...waitingNow } : saved);
         // Every doctor who is not yet approved needs both mandatory steps, whatever the request says.
         if (!isApproved) {
             const merged = { ...(enrollment ? enrollment.toObject() : {}), ...enrollmentData, ...(isV2 ? { onboardingVersion: 2 } : {}) };
             const missing = ["identity", "licence"].flatMap((name) =>
                 missingFields(name, merged).map((field) => ({ field, label: REQUIRED_FIELDS[name][field] })),
+            ).concat(
+                // A licence document for every listed state and country, named by place.
+                missingLabels("licence", merged).filter((label) => label.startsWith("Licence for ")).map((label) => ({ field: "additionalLicences", label })),
             );
             if (missing.length) {
                 return res.status(400).json({
@@ -537,6 +552,18 @@ router.post("/enrollment", verifyDoctorToken, async (req, res) => {
         // A new payment method is judged together with the account details it will be used with.
         if (isApproved && "payoutMethod" in toCheck && !("accountNumber" in toCheck)) {
             toCheck.accountNumber = "accountNumber" in enrollmentData ? enrollmentData.accountNumber : saved.accountNumber;
+        }
+        // An approved doctor who changes the listed states or countries, or their documents, needs a document for each.
+        if (isApproved) {
+            const licenceFields = ["registrationCountry", "licensedStates", "internationalLicenses", "additionalLicences"];
+            const touched = buildPendingProfileChanges(enrollment, enrollmentData).some(({ field }) => licenceFields.includes(field));
+            const lacking = touched ? missingLicenceFiles({ ...saved, ...waitingNow, ...enrollmentData }) : [];
+            if (lacking.length) {
+                return res.status(400).json({
+                    message: `Please complete: ${lacking.map((m) => m.label).join(", ")}.`,
+                    missing: ["additionalLicences"],
+                });
+            }
         }
         const { errors: formatErrors } = validateEnrollmentFields(toCheck, { stored: saved });
         // An older profile may keep a currency the list no longer offers.
@@ -739,8 +766,17 @@ const STEP_FIELD_ALLOWLIST = {
 // Array / Mixed-type schema fields need markModified() after .set(), since
 // Mongoose doesn't always detect in-place changes to these on its own.
 const STEP_ARRAY_OR_MIXED_FIELDS = new Set([
-    "languagesKnown", "licensedStates", "internationalLicenses", "availability",
+    "languagesKnown", "licensedStates", "internationalLicenses", "additionalLicences", "availability",
 ]);
+
+// The licence documents follow the listed states and countries: a place taken off the list loses its document.
+// `data` is what is being saved, `saved` the stored record; the lists and documents it does not mention come from there.
+function keepLicencesOfListedPlaces(data, saved) {
+    const touched = ["licensedStates", "internationalLicenses", "additionalLicences"].some((key) => Object.prototype.hasOwnProperty.call(data, key));
+    if (!touched) return;
+    const entries = Object.prototype.hasOwnProperty.call(data, "additionalLicences") ? data.additionalLicences : saved.additionalLicences;
+    data.additionalLicences = keepChosenLicences(entries, { ...saved, ...data });
+}
 
 // Union of every step's allowed fields — used by POST /enrollment (full
 // wizard submit), which receives all steps' data in one payload instead of
@@ -878,7 +914,16 @@ router.patch("/enrollment/step", verifyDoctorToken, async (req, res) => {
         const referralError = normalizeReferral(safeData);
         if (referralError) return res.status(400).json({ message: referralError });
         const saved = enrollment.toObject();
-        const documentErrors = resolveDocumentFields(safeData, { doctorId, stored: saved });
+        const skippedLicences = [];
+        const skippedLicencePlaces = [];
+        const documentErrors = {
+            ...resolveDocumentFields(safeData, { doctorId, stored: saved }),
+            // A draft save never fails because of one licence file it cannot vouch for: that file is left out and named in
+            // `licenceNotice`, while the lists and the other places' files are stored.
+            ...resolveLicenceFiles(safeData, { doctorId, stored: saved, tolerant: true, skipped: skippedLicences, skippedPlaces: skippedLicencePlaces }),
+        };
+        if (skippedLicences.length) console.warn(`saveEnrollmentStep: licence file not accepted (doctor ${doctorId}, step ${stepName || stepNum}): ${skippedLicences.join(" | ")}`);
+        keepLicencesOfListedPlaces(safeData, saved);
         // "Save" and "Continue" send final: true and need a complete payout; autosave saves field by field.
         const invalid = invalidFields(documentErrors, {
             ...validateEnrollmentFields(safeData, { partial: true, stored: saved }).errors,
@@ -894,7 +939,7 @@ router.patch("/enrollment/step", verifyDoctorToken, async (req, res) => {
             enrollment.stepsDone[stepName] = isStepDone(stepName, enrollment);
             // A change (such as a new country) can leave a mandatory step incomplete again.
             for (const name of ["identity", "licence"]) {
-                if (enrollment.stepsDone[name] && missingFields(name, enrollment).length) enrollment.stepsDone[name] = false;
+                if (enrollment.stepsDone[name] && missingLabels(name, enrollment).length) enrollment.stepsDone[name] = false;
             }
             enrollment.completedSteps = countStepsDone(enrollment.stepsDone);
             enrollment.currentStep = STEP_NAMES.indexOf(stepName) + 1;
@@ -903,7 +948,7 @@ router.patch("/enrollment/step", verifyDoctorToken, async (req, res) => {
         enrollment.updatedAt = new Date();
         await enrollment.save();
 
-        return res.status(200).json({ message: "Step saved", enrollment });
+        return res.status(200).json({ message: "Step saved", enrollment, ...(skippedLicences.length ? { licenceNotice: skippedLicences, licenceRefused: skippedLicencePlaces } : {}) });
     } catch (err) {
         console.error("saveEnrollmentStep error:", err);
         if (err.name === "ValidationError" || err.name === "CastError") {

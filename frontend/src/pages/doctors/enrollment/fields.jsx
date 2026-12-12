@@ -425,6 +425,65 @@ export function DocumentUpload({ label, value, onChange, onBusy, error, kind = "
   );
 }
 
+// One licence document: the place, Required / Uploaded, and a PDF upload box. Uploads use the same signed path as the
+// registration certificate.
+function LicenceRow({ kind, place, file, onChange, onBusy, error }) {
+  const upload = useUpload(onChange, onBusy, "document");
+  const input = useRef(null);
+  const pick = (chosen) => {
+    if (!chosen) return;
+    if (!/\.pdf$/i.test(chosen.name)) upload.fail("Only PDF files are allowed.");
+    else upload.upload(chosen);
+  };
+  const done = Boolean(file) && !upload.busy;
+  const shownError = upload.error || error;
+  return (
+    <div className={`de-lic${done ? " de-lic-done" : ""}${shownError ? " de-lic-err" : ""}`} data-testid={`licence-${kind}-${place.name}`}>
+      <div className="de-lic-head">
+        <span className="de-lic-name">{place.title || place.label}</span>
+        <span className={`de-lic-chip ${done ? "de-lic-chip-ok" : "de-lic-chip-req"}`}>{done ? "Uploaded" : "Required"}</span>
+      </div>
+      <input ref={input} type="file" hidden accept=".pdf" aria-label={`Licence document for ${place.label}`} disabled={upload.busy} onChange={(e) => { pick(e.target.files[0]); e.target.value = ""; }} />
+      <div className={`de-lic-box${done ? "" : " de-lic-box-empty"}`} data-testid="file-box">
+        {upload.busy ? (
+          <span className="de-filename" title={upload.name}>Uploading {upload.name}…</span>
+        ) : done ? (
+          <>
+            <CheckIcon />
+            <span className="de-filename" title={upload.name || fileName(file)}>{upload.name || fileName(file)}</span>
+            <button type="button" className="de-link" aria-label={`Replace the document for ${place.label}`} onClick={() => input.current?.click()}>Replace</button>
+            <button type="button" className="de-link" aria-label={`Remove the document for ${place.label}`} onClick={() => { upload.reset(); onChange(""); }}>Remove</button>
+          </>
+        ) : (
+          <button type="button" className="de-filepick" aria-label={`Choose file for ${place.label}`} onClick={() => input.current?.click()}>Choose file</button>
+        )}
+      </div>
+      <div className="de-hint">PDF · up to 10 MB</div>
+      {shownError && <div className="de-error" role="alert">{shownError}</div>}
+    </div>
+  );
+}
+
+// "Licence document for each one": a row for every listed state or country. `places` are the listed ones, `files`
+// the saved entries of both kinds; `onChange` gets the new entry of one place.
+export function LicenceFiles({ kind, places, files, onChange, onBusy, showErrors }) {
+  if (!places.length) return null;
+  const fileOf = (place) => (files.find((item) => item.kind === kind && item.name === place.name) || {}).file || "";
+  return (
+    <Field label="Licence document for each one *" wide group>
+      <div className="de-lic-list" data-testid={`licences-${kind}`}>
+        {places.map((place) => (
+          <LicenceRow
+            key={place.name} kind={kind} place={place} file={fileOf(place)} onBusy={onBusy}
+            error={showErrors && !fileOf(place) ? `${place.label} is required` : ""}
+            onChange={(file) => onChange(place, file)}
+          />
+        ))}
+      </div>
+    </Field>
+  );
+}
+
 // One row of "Your Service Fees": a checkbox, what the service is, and its fee and currency.
 // Unticked, the fee and currency are disabled (and empty). `feeInput` and `currencyInput` are the controls.
 export function ServiceFeeRow({ id, icon, title, description, badge, checked, onToggle, feeError, currencyError, feeInput, currencyInput }) {

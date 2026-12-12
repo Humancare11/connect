@@ -34,5 +34,14 @@ export function withUploadTokens(payload) {
     const token = memory.get(key) || kept[key];
     if (token) out[field] = { key, uploadToken: token };
   }
+  // The licence documents of the listed states and countries: each entry's file travels with its token.
+  if (Array.isArray(out.additionalLicences)) {
+    out.additionalLicences = out.additionalLicences.map((item) => {
+      if (!item || typeof item.file !== "string" || !item.file) return item;
+      const key = keyOf(item.file);
+      const token = memory.get(key) || kept[key];
+      return token ? { ...item, file: { key, uploadToken: token } } : item;
+    });
+  }
   return out;
 }

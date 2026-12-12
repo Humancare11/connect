@@ -27,6 +27,7 @@ const MESSAGES = {
   npi: "Enter your 10-digit NPI number (digits only)",
   usStates: "Please choose US states from the list",
   licenceCountries: "Please choose countries from the list",
+  licenceDocs: "Please upload a PDF licence document for each state and country you listed",
   subSpecialization: "Letters, spaces and . , ( ) - / & only, up to 100 characters",
   duration: "Please choose a duration",
   feeMode: "Please choose how to set your price",
@@ -249,6 +250,47 @@ const isCountryList = (value) => {
   return Array.isArray(value) && value.length <= LIMITS.listItems && value.every((c) => typeof c === "string" && Boolean(findByCodeOrName(countries, c)));
 };
 
+// ---- Licence documents: one PDF for each US state and each other country the doctor lists ----
+const LICENCE_KINDS = ["us_state", "country"];
+const licenceList = (kind) => (kind === "us_state" ? State.getStatesOfCountry("US") : Country.getAllCountries());
+// The ISO code of a listed place (the list may hold a code or, in older data, a name); "" when it is no real place.
+const licenceIso = (kind, value) => (typeof value !== "string" || isBlank(value) || !LICENCE_KINDS.includes(kind)
+  ? "" : findByCodeOrName(licenceList(kind), value)?.isoCode || "");
+const licenceLabel = (kind, iso) => `Licence for ${findByCodeOrName(licenceList(kind), iso)?.name || iso}`;
+// The places the doctor lists. US states count only for a US registration, unless `anyCountry` asks for all of them.
+const licencePlaces = (record, { anyCountry = false } = {}) => {
+  const seen = new Set();
+  const places = [];
+  const add = (kind, values) => (Array.isArray(values) ? values : []).forEach((value) => {
+    const iso = licenceIso(kind, value);
+    if (iso && !seen.has(`${kind}:${iso}`)) { seen.add(`${kind}:${iso}`); places.push({ kind, name: iso }); }
+  });
+  if (anyCountry || isUsCountry(record?.registrationCountry)) add("us_state", record?.licensedStates);
+  add("country", record?.internationalLicenses);
+  return places;
+};
+const licenceFile = (record, kind, iso) => {
+  const entry = (Array.isArray(record?.additionalLicences) ? record.additionalLicences : [])
+    .find((item) => item && item.kind === kind && licenceIso(kind, item.name) === iso);
+  return entry && typeof entry.file === "string" ? entry.file.trim() : "";
+};
+// The listed places that have no file yet: [{ kind, name, label: "Licence for Texas" }].
+const missingLicenceFiles = (record) => licencePlaces(record)
+  .filter(({ kind, name }) => !licenceFile(record, kind, name))
+  .map(({ kind, name }) => ({ kind, name, label: licenceLabel(kind, name) }));
+// The entries whose place is still listed, one per place, with the ISO code as its name.
+const keepChosenLicences = (entries, record) => {
+  const chosen = new Set(licencePlaces(record, { anyCountry: true }).map(({ kind, name }) => `${kind}:${name}`));
+  const byPlace = new Map();
+  (Array.isArray(entries) ? entries : []).forEach((item) => {
+    const iso = item && licenceIso(item.kind, item.name);
+    if (iso && chosen.has(`${item.kind}:${iso}`)) byPlace.set(`${item.kind}:${iso}`, { kind: item.kind, name: iso, file: item.file });
+  });
+  return [...byPlace.values()];
+};
+const isLicenceList = (value) => Array.isArray(value) && value.length <= LIMITS.listItems * 2 && value.every((item) =>
+  isRecord(item) && Boolean(licenceIso(item.kind, item.name)) && typeof item.file === "string" && item.file.trim() !== "" && item.file.length <= 300);
+
 const isValidFee = (value, currency) => {
   const text = asText(value);
   const amount = text === null || text === "" ? NaN : Number(text);
@@ -430,6 +472,7 @@ const RULES = {
   idProofType: (v) => check(plainText(v, LIMITS.shortText), MESSAGES.plainText),
   licensedStates: (v) => check(isUsStateList(v), MESSAGES.usStates),
   internationalLicenses: (v) => check(isCountryList(v), MESSAGES.licenceCountries),
+  additionalLicences: (v) => check(isLicenceList(v), MESSAGES.licenceDocs),
   ifscCode: (v) => check(/^[A-Za-z0-9]{8,11}$/.test(asText(v) || ""), MESSAGES.swift),
   paypalId: (v) => check(plainText(v, LIMITS.email), MESSAGES.plainText),
   payoutEmail: (v) => check(isEmail(asText(v) || ""), MESSAGES.email),
@@ -443,7 +486,7 @@ const KEPT_AS_STORED = [
   "firstName", "surname", "city", "zip", "address", "state", "experience", "qualification",
   "medicalCouncilName", "availableDaysText", "availableHoursText", "bankName", "accountNumber",
   "countryCode", "subSpecialization", "timezone", "npiNumber", "medicalSchool", "registrationYear", "medicalLicense", "consultationMode",
-  "clinicName", "clinicAddress", "idProofType", "licensedStates", "internationalLicenses", "ifscCode", "paypalId",
+  "clinicName", "clinicAddress", "idProofType", "licensedStates", "internationalLicenses", "additionalLicences", "ifscCode", "paypalId",
   "payoutEmail", "stripeAccountId", "availability", "licenseExpiryDate",
 ];
 // Lists and schedules are compared by content, whatever the order of their keys.
@@ -495,4 +538,5 @@ module.exports = {
   PAYOUT_FIELDS, PAYOUT_MESSAGES, payoutStarted, payoutMissing,
   WEEK_DAYS, PAYOUT_METHODS, PAYOUT_METHOD_LABELS, isIban, isDaysText, isHoursText,
   SCHEDULE_DAYS, CONSULTATION_MODES, isSchedule, cleanSchedule,
+  LICENCE_KINDS, licenceIso, licenceLabel, licencePlaces, missingLicenceFiles, keepChosenLicences,
 };

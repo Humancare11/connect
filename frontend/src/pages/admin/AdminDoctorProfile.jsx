@@ -1,13 +1,14 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
-import api, { normalizeFileUrl } from "../../api";
+import api, { getUserAuthToken, normalizeFileUrl } from "../../api";
+import { canPoll, createPoller, fetchJsonSilently } from "./incompleteProfilesPoll";
 import { uploadFileDirectToS3 } from "../../utils/directUpload";
 
 import { Country, State } from "country-state-city";
 import { PAYOUT_METHODS, PAYOUT_METHOD_LABELS, stateCode } from "../doctors/enrollment/fieldRules";
 import { editableSchedule } from "../doctors/scheduleForm";
 import AdminDoctorProfileView from "./AdminDoctorProfileView";
-import { getStateName } from "./doctorProfileViewHelpers";
+import { describeChangeValue, getStateName, licenceChangeRows } from "./doctorProfileViewHelpers";
 import { useConfirm } from "../../components/ui/ConfirmDialog";
 import { useAdmin } from "../../context/AdminContext";
 import TimezoneSelect from "../../components/TimezoneSelect";
@@ -381,14 +382,41 @@ const DOCUMENT_FIELDS = new Set([
   "malpracticeInsuranceFile",
 ]);
 
+// Any value as readable text: a list of objects or an object never shows as "[object Object]".
 function formatChangeValue(value) {
-  if (value === undefined || value === null || value === "") return "—";
-  if (Array.isArray(value)) return value.length ? value.join(", ") : "—";
-  if (typeof value === "object") return JSON.stringify(value);
-  return String(value);
+  return describeChangeValue(value);
 }
 
-function ProfileChangeSummary({ changes = [], requestedAt, country }) {
+// The licence documents of a staged change: one readable row for each state or country, with View for a new file.
+function LicenceChangeCard({ change, enrollmentId }) {
+  const rows = licenceChangeRows(change);
+  return (
+    <div style={{ border: "1px solid #e2e8f0", borderRadius: 10, overflow: "hidden", background: "#fff" }}>
+      <div style={{ padding: "10px 14px", borderBottom: "1px solid #f1f5f9", background: "#f8fafc", fontSize: 13, fontWeight: 800, color: "#334155" }}>
+        {change.label || "Licence documents (states and countries)"}
+      </div>
+      <div style={{ padding: "8px 14px", display: "flex", flexDirection: "column" }} data-testid="licence-change-rows">
+        {rows.length === 0 && <div style={{ fontSize: 13, color: "#475569", padding: "6px 0" }}>All licence documents removed.</div>}
+        {rows.map((row) => (
+          <div key={row.key} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", padding: "6px 0", fontSize: 13, color: row.state === "removed" ? "#92400e" : "#14532d" }}>
+            <span>{row.label} — licence {row.state === "removed" ? "removed" : "uploaded"}{row.fileName && row.state === "uploaded" ? ` (${row.fileName})` : ""}</span>
+            {row.state === "uploaded" && row.file && (
+              <span>
+                <SignedDocumentButton
+                  enrollmentId={enrollmentId} field="additionalLicences" label="View"
+                  params={{ kind: row.kind, name: row.name, source: "pending" }}
+                  style={{ background: "none", border: 0, padding: "4px 0", color: "#1546b5", fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}
+                />
+              </span>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ProfileChangeSummary({ changes = [], requestedAt, country, enrollmentId }) {
   // A state change is shown by name, under the new country when that changed too.
   const countries = changes.find((c) => c.field === "country");
   const shown = (change, key) => formatChangeValue(change.field === "state"
@@ -398,12 +426,14 @@ function ProfileChangeSummary({ changes = [], requestedAt, country }) {
   const AVAIL_FIELDS = new Set(["availability", "timezone"]);
   const docChanges = changes.filter((c) => DOCUMENT_FIELDS.has(c.field));
   const availChanges = changes.filter((c) => AVAIL_FIELDS.has(c.field));
+  const licenceChanges = changes.filter((c) => c.field === "additionalLicences");
   const textChanges = changes.filter(
-    (c) => !DOCUMENT_FIELDS.has(c.field) && !AVAIL_FIELDS.has(c.field),
+    (c) => !DOCUMENT_FIELDS.has(c.field) && !AVAIL_FIELDS.has(c.field) && c.field !== "additionalLicences",
   );
   // Display count: text fields individually + 1 per group (availability, documents) if any changed
   const displayCount =
     textChanges.length +
+    licenceChanges.length +
     (availChanges.length > 0 ? 1 : 0) +
     (docChanges.length > 0 ? 1 : 0);
   return (
@@ -503,6 +533,7 @@ function ProfileChangeSummary({ changes = [], requestedAt, country }) {
             </div>
           </div>
         ))}
+        {licenceChanges.map((change) => <LicenceChangeCard key={change.field} change={change} enrollmentId={enrollmentId} />)}
         {availChanges.length > 0 && (
           <div
             style={{
@@ -617,19 +648,21 @@ function escapeHtml(value) {
     .replace(/'/g, "&#39;");
 }
 
-async function getAdminDocumentAccessUrl(enrollmentId, field) {
+async function getAdminDocumentAccessUrl(enrollmentId, field, params) {
   const { data } = await api.get(
     `/api/admin/doctors/${enrollmentId}/documents/${field}/access-url`,
+    params ? { params } : undefined,
   );
   return data.url;
 }
 
-function SignedDocumentButton({ enrollmentId, field, label, style }) {
+// `params` picks one file of a list: the licence document of a state or country (kind, name, source).
+function SignedDocumentButton({ enrollmentId, field, label, style, params }) {
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState("");
 
   const openDocument = async () => {
-    if (!enrollmentId || !DOCUMENT_FIELDS.has(field)) return;
+    if (!enrollmentId || !(DOCUMENT_FIELDS.has(field) || field === "additionalLicences")) return;
     setOpening(true);
     setError("");
     const opened = window.open("", "_blank");
@@ -640,7 +673,7 @@ function SignedDocumentButton({ enrollmentId, field, label, style }) {
       );
     }
     try {
-      const signedUrl = await getAdminDocumentAccessUrl(enrollmentId, field);
+      const signedUrl = await getAdminDocumentAccessUrl(enrollmentId, field, params);
       if (opened) opened.location.href = signedUrl;
       else {
         throw new Error("Popup blocked. Please allow popups and try again.");
@@ -2549,6 +2582,8 @@ function AdminEditForm({ enrollment, onSaved, onCancel, showToast }) {
 // ═══════════════════════════════════════════════════════════════════════════════
 // MAIN PAGE COMPONENT
 // ═══════════════════════════════════════════════════════════════════════════════
+const LIVE_PROFILE_INTERVAL_MS = 12000;
+
 export default function AdminDoctorProfile() {
   const confirm = useConfirm();
   const isSuperAdmin = useAdmin()?.admin?.role === "superadmin";
@@ -2586,6 +2621,44 @@ export default function AdminDoctorProfile() {
       .then((res) => setEnrollment(res.data))
       .catch(() => setError("Failed to load doctor profile."))
       .finally(() => setLoading(false));
+  }, [id]);
+
+  // Live view: while this profile is open in view mode, the doctor's changes (fields, listed states and countries,
+  // licence files, staged changes) show up on their own. A silent request every 12 seconds, only while the tab is
+  // visible and nothing is being edited or decided; coming back to the tab refreshes at once. Nothing is replaced
+  // in edit mode, so what the admin is typing is never overwritten.
+  const liveRef = useRef({ editMode: false, busy: false, inFlight: false, last: "" });
+  liveRef.current.editMode = editMode;
+  liveRef.current.busy = busy;
+  useEffect(() => {
+    const live = liveRef.current;
+    live.inFlight = false;
+    live.last = "";
+    let active = true;
+    const tick = async () => {
+      live.inFlight = true;
+      const body = await fetchJsonSilently(`/api/admin/doctors/${id}`, { getToken: () => getUserAuthToken("admin") });
+      live.inFlight = false;
+      // Edit mode or a decision started while the request was out: drop the answer.
+      if (!active || !body || live.editMode || live.busy) return;
+      const text = JSON.stringify(body);
+      if (text !== live.last) { live.last = text; setEnrollment(body); }
+    };
+    const poller = createPoller({
+      intervalMs: LIVE_PROFILE_INTERVAL_MS,
+      canPoll: () => canPoll({ hidden: document.hidden, viewOpen: live.editMode, busy: live.busy, inFlight: live.inFlight }),
+      tick,
+    });
+    poller.start();
+    const onVisible = () => { if (!document.hidden) poller.pokeNow(); };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    return () => {
+      active = false;
+      poller.stop();
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+    };
   }, [id]);
 
   // A decision or save returns the whole updated record; keep the populated doctor account when it is not repeated.
@@ -2772,6 +2845,7 @@ export default function AdminDoctorProfile() {
         <ProfileChangeSummary
           changes={e.pendingProfileChanges}
           country={e.country}
+          enrollmentId={e._id}
           requestedAt={e.profileUpdateRequestedAt}
         />
       )}

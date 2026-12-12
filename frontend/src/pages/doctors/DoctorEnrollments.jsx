@@ -10,7 +10,7 @@ import {
   CURRENCIES, FAQS, GENDERS, LANGUAGES, LEFT_STEPS, NAV_STEPS,
   OLD_REFERRAL_LABELS, REFERRAL_OPTIONS, SPECIALTIES, SUPPORT_STEPS,
 } from "./enrollment/content";
-import { DaysPicker, DocumentUpload, Field, HoursPicker, Info, MultiSelect, PhotoUpload, Req, SearchableSelect, ServiceFeeRow } from "./enrollment/fields";
+import { DaysPicker, DocumentUpload, Field, HoursPicker, Info, LicenceFiles, MultiSelect, PhotoUpload, Req, SearchableSelect, ServiceFeeRow } from "./enrollment/fields";
 import {
   STEP_FORM_KEYS, STEP_NAMES, clearDraft, formErrors, formatErrors, isStepComplete, patchData, readDraft, rejectedKeys,
   requiredErrors, stepData, stepErrors, submitData, toForm, writeDraft,
@@ -20,7 +20,7 @@ import {
   ArrowLeftIcon, ArrowRightIcon, BuildingIcon, CalendarIcon, CheckIcon, ClipboardIcon, ClockIcon, CloudIcon, ClubIcon, HomeIcon, InfoIcon, LockIcon, SearchIcon, VideoIcon,
 } from "./enrollment/icons";
 import { fetchVisitorCountry } from "../../utils/visitorCountry";
-import { LIMITS, MESSAGES, PAYOUT_METHODS, PAYOUT_METHOD_LABELS, hasStates, isUsCountry, isValidZip } from "./enrollment/fieldRules";
+import { LIMITS, MESSAGES, PAYOUT_METHODS, PAYOUT_METHOD_LABELS, hasStates, isUsCountry, isValidZip, keepChosenLicences, licenceLabel, licencePlaces, missingLicenceFiles } from "./enrollment/fieldRules";
 import TimezoneSelect from "../../components/TimezoneSelect";
 import DateField from "../../components/DateField";
 import { afterPaste, stripTo } from "./enrollment/inputFilters";
@@ -34,7 +34,7 @@ const STEP_URL = "/api/doctor/enrollment/step";
 const AT_ONCE = new Set([
   "profilePhoto", "medicalLicenseFile", "degreeFile", "gender", "country", "referralSource", "registrationCountry",
   "specialization", "consultationDuration", "feeInputMode", "feeCurrency", "houseCallCurrency", "clinicVisitCurrency", "state",
-  "availableDaysText", "availableHoursText", "idProof", "malpracticeInsuranceFile", "timezone", "dob", "licenseExpiryDate",
+  "availableDaysText", "availableHoursText", "idProof", "malpracticeInsuranceFile", "timezone", "dob", "licenseExpiryDate", "additionalLicences",
 ]);
 const saveDelay = (key) => {
   if (STEP_FORM_KEYS.payout.includes(key)) return null;
@@ -240,9 +240,23 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
       canSave: () => !isSubmitted(recordRef.current),
       buildPatch: (name, keys) => patchData(name, keys, formRef.current, recordRef.current),
       send: async (name, data) => {
-        const res = await api.patch(STEP_URL, { doctorId, step: name, data: withUploadTokens(data) });
+        let res;
+        try {
+          res = await api.patch(STEP_URL, { doctorId, step: name, data: withUploadTokens(data) });
+        } catch (error) {
+          // A refused save says why, instead of failing silently.
+          if (error?.response?.status === 400 && error.response.data?.message) setNotice({ ok: false, text: error.response.data.message });
+          throw error;
+        }
         const saved = res.data?.enrollment;
         if (saved) updateRecord(saved);
+        // A licence file the server could not vouch for was left out (the rest was saved): that place asks for it again.
+        const refused = res.data?.licenceRefused;
+        if (Array.isArray(refused) && refused.length) {
+          const gone = (item) => refused.some((place) => place.kind === item.kind && place.name === item.name);
+          apply({ additionalLicences: formRef.current.additionalLicences.filter((item) => !gone(item)) });
+          setNotice({ ok: false, text: (res.data.licenceNotice || []).join(" ") });
+        }
         // An admin may have decided meanwhile: the server then stores nothing.
         return !isDecided(saved);
       },
@@ -670,6 +684,32 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
     </div>
   );
 
+  // Licence documents: a document stays only while its state or country is listed.
+  const setStates = (v) => {
+    const codes = namesToCodes(v, US_STATES);
+    set("licensedStates", codes);
+    pruneLicences({ licensedStates: codes });
+  };
+  const setLicenceCountries = (v) => {
+    const codes = namesToCodes(v, ALL_COUNTRIES);
+    set("internationalLicenses", codes);
+    pruneLicences({ internationalLicenses: codes });
+  };
+  function pruneLicences(changed) {
+    const now = formRef.current;
+    const kept = keepChosenLicences(now.additionalLicences, { licensedStates: now.licensedStates, internationalLicenses: now.internationalLicenses, ...changed });
+    if (kept.length !== now.additionalLicences.length) set("additionalLicences", kept);
+  }
+  const setLicenceFile = (kind, place, file) => {
+    const others = formRef.current.additionalLicences.filter((item) => !(item.kind === kind && item.name === place.name));
+    set("additionalLicences", file ? [...others, { kind, name: place.name, file }] : others);
+  };
+  const licenceRows = (kind) => licencePlaces(
+    { registrationCountry: form.registrationCountry, licensedStates: form.licensedStates, internationalLicenses: form.internationalLicenses },
+    { anyCountry: false },
+  ).filter((place) => place.kind === kind).map((place) => ({ ...place, label: licenceLabel(kind, place.name), title: licenceLabel(kind, place.name).replace(/^Licence for /, "") }));
+  const licenceMissing = missingLicenceFiles(form);
+
   const licence = () => (
     <div className="de-formcard">
       <h1>Medical Licence Verification</h1>
@@ -704,19 +744,23 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
             <MultiSelect
               options={US_STATES.map((st) => st.name)}
               value={codesToNames(form.licensedStates, US_STATE_NAMES)}
-              onChange={(v) => set("licensedStates", namesToCodes(v, US_STATES))}
+              onChange={setStates}
               placeholder="Select states…"
             />
           </Field>
+        )}
+        {isUsCountry(form.registrationCountry) && (
+          <LicenceFiles doctorId={doctorId} kind="us_state" places={licenceRows("us_state")} files={form.additionalLicences} onChange={(place, file) => setLicenceFile("us_state", place, file)} onBusy={onBusy} showErrors={Boolean(errors.additionalLicences)} />
         )}
         <Field label="Other countries where you are licensed" error={errors.internationalLicenses} wide hint="Optional. Helps us understand where you can see patients.">
           <MultiSelect
             options={ALL_COUNTRIES.map((c) => c.name)}
             value={codesToNames(form.internationalLicenses, COUNTRY_NAMES)}
-            onChange={(v) => set("internationalLicenses", namesToCodes(v, ALL_COUNTRIES))}
+            onChange={setLicenceCountries}
             placeholder="Select countries…"
           />
         </Field>
+        <LicenceFiles doctorId={doctorId} kind="country" places={licenceRows("country")} files={form.additionalLicences} onChange={(place, file) => setLicenceFile("country", place, file)} onBusy={onBusy} showErrors={Boolean(errors.additionalLicences)} />
         <DocumentUpload label="Registration certificate *" value={form.medicalLicenseFile} onChange={(v) => set("medicalLicenseFile", v)} onBusy={onBusy} error={errors.medicalLicenseFile} />
         <DocumentUpload label="Primary qualification certificate" value={form.degreeFile} onChange={(v) => set("degreeFile", v)} onBusy={onBusy} error={errors.degreeFile} />
         <DocumentUpload kind="id" label="Government ID (optional)" value={form.idProof} onChange={(v) => set("idProof", v)} onBusy={onBusy} error={errors.idProof} />
@@ -726,6 +770,12 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
         <b>Verification status:</b> {status} <br />
         Our team will review your submission and email you if anything else is needed.
       </div>
+      {errors.additionalLicences && licenceMissing.length > 0 && (
+        <div className="de-notice de-notice-error de-lic-summary" role="alert" data-testid="licence-missing">
+          <b>Licence documents still needed:</b>
+          <ul>{licenceMissing.map((m) => <li key={`${m.kind}-${m.name}`}>{m.label} is required</li>)}</ul>
+        </div>
+      )}
       {footer(2)}
     </div>
   );

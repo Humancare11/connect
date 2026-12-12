@@ -19,6 +19,7 @@ const PROFILE_CHANGE_LABELS = {
   npiNumber: "NPI Number (US)",
   licensedStates: "State/Territory Licensing",
   internationalLicenses: "International Medical Licenses",
+  additionalLicences: "Licence documents (states and countries)",
   specialization: "Specialization",
   subSpecialization: "Sub-Specialization",
   qualification: "Qualification",
@@ -65,6 +66,11 @@ const TRACKED_PROFILE_FIELDS = Object.keys(PROFILE_CHANGE_LABELS);
 const DOCTOR_DOCUMENT_FIELDS = new Set(["profilePhoto", "idProof", "degreeFile", "medicalLicenseFile", "malpracticeInsuranceFile"]);
 // Fields whose values are complex objects — compare with stable JSON (sorted keys).
 const DOCTOR_OBJECT_FIELDS = new Set(["availability"]);
+// The licence documents: a list of { kind, name, file }, compared by place and file key, and kept as plain values.
+const normalizeLicences = (value) => (Array.isArray(value) ? value : [])
+  .filter((item) => item && item.kind && item.name)
+  .map((item) => ({ kind: item.kind, name: item.name, file: keyFromStoredValue(item.file || "") }))
+  .sort((a, b) => `${a.kind}:${a.name}`.localeCompare(`${b.kind}:${b.name}`));
 
 // Date fields arrive as "YYYY-MM-DD" and are stored as Date: compare the day only.
 const DOCTOR_DATE_FIELDS = new Set(["licenseExpiryDate"]);
@@ -105,6 +111,7 @@ const buildPendingProfileChanges = (enrollment, updates) =>
     .filter((field) => {
       const stored = enrollment.get(field);
       const submitted = updates[field];
+      if (field === "additionalLicences") return stableStringify(normalizeLicences(stored)) !== stableStringify(normalizeLicences(submitted));
       if (DOCTOR_DOCUMENT_FIELDS.has(field)) {
         return normalizeDocValue(stored) !== normalizeDocValue(submitted);
       }
@@ -116,7 +123,12 @@ const buildPendingProfileChanges = (enrollment, updates) =>
       }
       return !valuesEqual(stored, submitted);
     })
-    .map((field) => ({
+    .map((field) => (field === "additionalLicences" ? {
+      field,
+      label: PROFILE_CHANGE_LABELS[field],
+      previousValue: normalizeLicences(enrollment.get(field)),
+      newValue: normalizeLicences(updates[field]),
+    } : {
       field,
       label: PROFILE_CHANGE_LABELS[field],
       // Always store the bare S3 key for document fields so comparisons
