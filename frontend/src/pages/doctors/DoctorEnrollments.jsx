@@ -15,7 +15,7 @@ import {
   STEP_FORM_KEYS, STEP_NAMES, clearDraft, formErrors, formatErrors, isStepComplete, patchData, readDraft, rejectedKeys,
   requiredErrors, stepData, stepErrors, submitData, toForm, writeDraft,
 } from "./enrollment/formModel";
-import { createAutosave, tokenNeedsRefresh } from "./enrollment/autosave";
+import { autosaves, createAutosave, tokenNeedsRefresh } from "./enrollment/autosave";
 import {
   ArrowLeftIcon, ArrowRightIcon, BuildingIcon, CalendarIcon, CheckIcon, ClipboardIcon, ClockIcon, CloudIcon, ClubIcon, HomeIcon, InfoIcon, LockIcon, SearchIcon, VideoIcon,
 } from "./enrollment/icons";
@@ -237,7 +237,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
 
   const [autosave] = useState(() => {
     const queue = createAutosave({
-      canSave: () => !isSubmitted(recordRef.current),
+      canSave: () => autosaves(recordRef.current),
       buildPatch: (name, keys) => patchData(name, keys, formRef.current, recordRef.current),
       send: async (name, data) => {
         let res;
@@ -280,10 +280,10 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
   useEffect(() => {
     const onHidden = () => { if (document.visibilityState === "hidden") autosave.flush(); };
     // Renewed as soon as the doctor goes to a field or comes back, before there is anything to lose.
-    const onActivity = () => { if (!isSubmitted(recordRef.current)) keepTokenFresh(); };
+    const onActivity = () => { if (autosaves(recordRef.current)) keepTokenFresh(); };
     const onOnline = () => autosave.retry();
     const onPageHide = () => {
-      if (isSubmitted(recordRef.current)) return;
+      if (!autosaves(recordRef.current)) return;
       for (const [name, keys] of autosave.unsent()) {
         const patch = patchData(name, keys, formRef.current, recordRef.current);
         if (patch.keys.length) sendOnClose({ doctorId, step: name, data: withUploadTokens(patch.data) });
@@ -314,7 +314,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
 
   // The default consultation duration is saved as soon as the availability step is reached.
   useEffect(() => {
-    if (step === 4 && !isSubmitted(recordRef.current) && !recordRef.current?.consultationDuration && formRef.current.consultationDuration) {
+    if (step === 4 && autosaves(recordRef.current) && !recordRef.current?.consultationDuration && formRef.current.consultationDuration) {
       autosave.touch("consultationDuration", "availability", 0);
     }
   }, [step, autosave]);
@@ -328,7 +328,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
     apply({ [key]: value });
     const current = STEP_NAMES[step - 1];
     const owner = STEP_FORM_KEYS[current]?.includes(key) ? current : STEP_NAMES.find((name) => STEP_FORM_KEYS[name].includes(key));
-    if (!isSubmitted(recordRef.current)) keepTokenFresh();
+    if (autosaves(recordRef.current)) keepTokenFresh();
     autosave.touch(key, owner, saveDelay(key));
     setNotice(null);
     setErrors((current) => (current[key] ? { ...current, [key]: undefined } : current));
@@ -522,7 +522,8 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
   const saveLine = () => {
     if (approved) return "Your profile is approved: changes here are not saved. Use your doctor profile page.";
     if (rejected) return "Changes are not saved automatically: they are sent when you resubmit for verification.";
-    if (submitted) return "Your application is under review. Changes are not saved automatically: press Save to update it.";
+    // Under review: saved like a draft, straight to the record.
+    if (submitted) return `Your application is under review. Your changes are saved automatically.${STEP_STATUS[saveState] ? ` ${STEP_STATUS[saveState]}` : ""}`;
     return STEP_STATUS[saveState] || "";
   };
 
@@ -531,7 +532,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
     const status = (
       <div className="de-hint" aria-live="polite" data-testid="autosave-status">
         {saveLine()}
-        {!submitted && saveState === "error" && (
+        {autosaves(record) && saveState === "error" && (
           <>{" "}<button type="button" className="de-link" onClick={() => autosave.retry()}>Retry</button></>
         )}
       </div>
