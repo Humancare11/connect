@@ -672,7 +672,8 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
       assert.ok(summary.includes("Licence for Texas is required") && summary.includes("Licence for California is required") && summary.includes("Licence for India is required"));
       assert.ok((await page.locator(".de-formcard h1").innerText()).includes("Licence"), "Continue did not leave the licence step");
       await licenceRow("us_state", "CA").locator('input[type="file"]').setInputFiles({ name: "ca.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 ca") });
-      await until(async () => /Uploaded/.test(await licenceRow("us_state", "CA").innerText()), "the California row uploaded");
+      // The green "Uploaded" chip appears once the step save has stored the file (until then it reads "Uploaded · saving…").
+      await until(async () => (await licenceRow("us_state", "CA").locator(".de-lic-chip-ok").innerText().catch(() => "")).trim() === "Uploaded", "the California row uploaded and saved");
       await until(async () => (((await stored()).additionalLicences) || []).some((e) => e.name === "CA" && /ca\.pdf$/.test(e.file)), "California autosaved");
       await licenceRow("us_state", "TX").locator('input[type="file"]').setInputFiles({ name: "tx.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 tx") });
       await licenceRow("country", "IN").locator('input[type="file"]').setInputFiles({ name: "in.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 in") });

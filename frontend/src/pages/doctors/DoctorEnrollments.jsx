@@ -16,6 +16,7 @@ import {
   requiredErrors, stepData, stepErrors, submitData, toForm, writeDraft,
 } from "./enrollment/formModel";
 import { autosaves, createAutosave, tokenNeedsRefresh } from "./enrollment/autosave";
+import { documentSaved, fileStatus, licenceSaved } from "./enrollment/uploadStatus";
 import {
   ArrowLeftIcon, ArrowRightIcon, BuildingIcon, CalendarIcon, CheckIcon, ClipboardIcon, ClockIcon, CloudIcon, ClubIcon, HomeIcon, InfoIcon, LockIcon, SearchIcon, VideoIcon,
 } from "./enrollment/icons";
@@ -710,6 +711,10 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
     { anyCountry: false },
   ).filter((place) => place.kind === kind).map((place) => ({ ...place, label: licenceLabel(kind, place.name), title: licenceLabel(kind, place.name).replace(/^Licence for /, "") }));
   const licenceMissing = missingLicenceFiles(form);
+  // Whether an uploaded file has been stored by the step save yet (see uploadStatus.js).
+  const stateOf = (field, file, saved) => fileStatus({ file, saved, record, saveState, waiting: autosave.pendingKeys().includes(field) });
+  const licenceState = (kind, place, file) => stateOf("additionalLicences", file, licenceSaved(record, kind, place.name, file));
+  const docProps = (field) => ({ state: stateOf(field, form[field], documentSaved(record, field, form[field])), onRetry: () => autosave.retry() });
 
   const licence = () => (
     <div className="de-formcard">
@@ -751,7 +756,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
           </Field>
         )}
         {isUsCountry(form.registrationCountry) && (
-          <LicenceFiles doctorId={doctorId} kind="us_state" places={licenceRows("us_state")} files={form.additionalLicences} onChange={(place, file) => setLicenceFile("us_state", place, file)} onBusy={onBusy} showErrors={Boolean(errors.additionalLicences)} />
+          <LicenceFiles doctorId={doctorId} kind="us_state" places={licenceRows("us_state")} files={form.additionalLicences} onChange={(place, file) => setLicenceFile("us_state", place, file)} onBusy={onBusy} stateOf={licenceState} onRetry={() => autosave.retry()} showErrors={Boolean(errors.additionalLicences)} />
         )}
         <Field label="Other countries where you are licensed" error={errors.internationalLicenses} wide hint="Optional. Helps us understand where you can see patients.">
           <MultiSelect
@@ -761,11 +766,11 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
             placeholder="Select countries…"
           />
         </Field>
-        <LicenceFiles doctorId={doctorId} kind="country" places={licenceRows("country")} files={form.additionalLicences} onChange={(place, file) => setLicenceFile("country", place, file)} onBusy={onBusy} showErrors={Boolean(errors.additionalLicences)} />
-        <DocumentUpload label="Registration certificate *" value={form.medicalLicenseFile} onChange={(v) => set("medicalLicenseFile", v)} onBusy={onBusy} error={errors.medicalLicenseFile} />
-        <DocumentUpload label="Primary qualification certificate" value={form.degreeFile} onChange={(v) => set("degreeFile", v)} onBusy={onBusy} error={errors.degreeFile} />
-        <DocumentUpload kind="id" label="Government ID (optional)" value={form.idProof} onChange={(v) => set("idProof", v)} onBusy={onBusy} error={errors.idProof} />
-        <DocumentUpload label="Malpractice insurance (optional)" value={form.malpracticeInsuranceFile} onChange={(v) => set("malpracticeInsuranceFile", v)} onBusy={onBusy} error={errors.malpracticeInsuranceFile} />
+        <LicenceFiles doctorId={doctorId} kind="country" places={licenceRows("country")} files={form.additionalLicences} onChange={(place, file) => setLicenceFile("country", place, file)} onBusy={onBusy} stateOf={licenceState} onRetry={() => autosave.retry()} showErrors={Boolean(errors.additionalLicences)} />
+        <DocumentUpload label="Registration certificate *" value={form.medicalLicenseFile} onChange={(v) => set("medicalLicenseFile", v)} onBusy={onBusy} error={errors.medicalLicenseFile} {...docProps("medicalLicenseFile")} />
+        <DocumentUpload label="Primary qualification certificate" value={form.degreeFile} onChange={(v) => set("degreeFile", v)} onBusy={onBusy} error={errors.degreeFile} {...docProps("degreeFile")} />
+        <DocumentUpload kind="id" label="Government ID (optional)" value={form.idProof} onChange={(v) => set("idProof", v)} onBusy={onBusy} error={errors.idProof} {...docProps("idProof")} />
+        <DocumentUpload label="Malpractice insurance (optional)" value={form.malpracticeInsuranceFile} onChange={(v) => set("malpracticeInsuranceFile", v)} onBusy={onBusy} error={errors.malpracticeInsuranceFile} {...docProps("malpracticeInsuranceFile")} />
       </div>
       <div className="de-callout">
         <b>Verification status:</b> {status} <br />
