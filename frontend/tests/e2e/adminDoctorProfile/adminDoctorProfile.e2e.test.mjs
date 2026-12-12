@@ -275,11 +275,13 @@ describe("admin View Profile page in a real browser", { skip: skipReason || fals
     const old = page.locator("section", { has: page.locator("#adpv-old-title") });
     const oldText = await text(old);
     const oldLower = oldText.toLowerCase(); // labels are upper-cased by the page style
-    // The old-form section keeps four fields only; the NPI and the licensed places sit in Step 2.
+    // The old-form section shows its filled fields only; the NPI and the licensed places sit in Step 2.
     for (const expected of ["Earlier enrollment details (old form)", "No longer collected", "Medical school", "Grant Medical College", "Graduation year", "1990", "Consultation mode", "Video Call", "Payout email", "ravi@pay.test"]) {
       assert.ok(oldLower.includes(expected.toLowerCase()), `earlier details show ${expected}`);
     }
-    for (const gone of ["Clinic name", "SWIFT", "PayPal", "Weekly schedule"]) assert.ok(!oldLower.includes(gone.toLowerCase()), `earlier details no longer show ${gone}`);
+    for (const expected of ["Clinic name", "Austin Heart", "Clinic address", "1 Main St", "Weekly schedule", "Mon 09:00–13:00", "Tue off", "SWIFT / BIC", "CHASUS33", "PayPal ID", "ravi@paypal.test"]) {
+      assert.ok(oldLower.includes(expected.toLowerCase()), `earlier details show ${expected}`);
+    }
     assert.ok(!oldText.includes("Not uploaded"));
     assert.ok(!oldText.includes("—"), "empty fields are hidden, never dashed");
     const step2Old = (await text(card("Step 2"))).toLowerCase();

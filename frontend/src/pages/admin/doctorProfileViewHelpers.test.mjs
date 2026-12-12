@@ -150,7 +150,7 @@ test("names from codes keep unknown values as typed", () => {
 
 // ── View page v3 ──
 import {
-  describeHours, dayChips, zoneOffset, priceEnteredAs, progressStrip, earlierRows, missingLicenceNote,
+  describeHours, dayChips, zoneOffset, priceEnteredAs, progressStrip, earlierRows, earlierSchedule, missingLicenceNote,
 } from "./doctorProfileViewHelpers.js";
 
 test("available hours read as 12-hour times with the length of the day", () => {
@@ -181,11 +181,18 @@ test("the timezone offset, the price label and the progress strip", () => {
   assert.ok(progressStrip(undefined).every((s) => !s.done));
 });
 
-test("the old-form section keeps only its four fields, and only the filled ones", () => {
+test("the old-form section shows only the filled fields, never an account number", () => {
   assert.deepEqual(earlierRows({}), []);
-  assert.deepEqual(earlierRows({ medicalSchool: "Columbia", registrationYear: 2010, consultationMode: "Video, audio", payoutEmail: "d@x.com", clinicName: "Austin", ifscCode: "X" }).map((r) => r.label),
+  assert.deepEqual(earlierRows({ medicalSchool: "Columbia", registrationYear: 2010, consultationMode: "Video, audio", payoutEmail: "d@x.com" }).map((r) => r.label),
     ["Medical school", "Graduation year", "Consultation mode", "Payout email"]);
-  assert.deepEqual(earlierRows({ clinicName: "Austin Heart" }), []);
+  const all = earlierRows({ clinicName: "Austin Heart", clinicAddress: "1 Main St", ifscCode: "CHASUS33", paypalId: "r@p.test", accountNumber: "123456789012", accountNumberLast4: "9012", bankName: "HDFC" });
+  assert.deepEqual(all.map((r) => r.label), ["Clinic name", "Clinic address", "SWIFT / BIC", "PayPal ID"]);
+  assert.ok(all.find((r) => r.label === "Clinic address").wide);
+  assert.ok(!JSON.stringify(all).includes("123456789012"));
+  assert.deepEqual(earlierRows({ clinicName: "  " }), []);
+  assert.deepEqual(earlierSchedule({}), []);
+  assert.deepEqual(earlierSchedule({ availability: { Monday: { enabled: false }, Tuesday: { enabled: false } } }), []);
+  assert.deepEqual(earlierSchedule({ availability: { Monday: { enabled: true, blocks: [{ start: "09:00", end: "13:00" }] }, Tuesday: { enabled: false } } }).map((c) => c.text), ["Mon 09:00\u201313:00", "Tue off"]);
 });
 
 test("the missing-licence note names the places, and says nothing when none is missing", () => {

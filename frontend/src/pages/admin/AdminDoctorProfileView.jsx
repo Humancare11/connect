@@ -5,7 +5,7 @@ import { PAYOUT_METHOD_LABELS, SPECIALTIES, isUsCountry, isValidNpi } from "../d
 import {
   REFERRAL_LABELS, getCountryName, getStateName, isFilled, describeDob, licenceStatus, formatDay,
   describeFee, describeServiceFee, splitRegistration, licenceDetails, licenceDocuments, stepInfo, headerDates, headerSubtitle,
-  describeHours, dayChips, zoneOffset, priceEnteredAs, progressStrip, earlierRows, missingLicenceNote,
+  describeHours, dayChips, zoneOffset, priceEnteredAs, progressStrip, earlierRows, earlierSchedule, missingLicenceNote,
 } from "./doctorProfileViewHelpers";
 import { zoneWithAbbreviation } from "../../utils/timezones";
 import "./AdminDoctorProfile.css";
@@ -266,6 +266,7 @@ export default function AdminDoctorProfileView({
   const licenceDocs = licenceDocuments(e);
   const licenceNote = missingLicenceNote(licenceDocs);
   const earlier = earlierRows(e);
+  const schedule = earlierSchedule(e);
   const phone = [e.countryCode, e.phoneNumber].filter(Boolean).join(" ");
   const langs = Array.isArray(e.languagesKnown) ? e.languagesKnown.filter(isFilled) : isFilled(e.languagesKnown) ? [String(e.languagesKnown)] : [];
   const otherText = String(e.referralSourceOther || "").trim();
@@ -502,7 +503,7 @@ export default function AdminDoctorProfileView({
         </div>
       </StepCard>
 
-      {earlier.length > 0 && (
+      {(earlier.length > 0 || schedule.length > 0) && (
         <section className="adpv3-card adpv3-card--old" aria-labelledby="adpv-old-title">
           <div className="adpv3-chd adpv3-chd--old">
             <div className="adpv3-num adpv3-num--grey" aria-hidden="true"><Svg size={16} stroke="currentColor" width={2.2}>{ICON_EARLIER}</Svg></div>
@@ -514,7 +515,12 @@ export default function AdminDoctorProfileView({
           </div>
           <div className="adpv3-cbd">
             <div className="adpv3-grid">
-              {earlier.map((row) => <K key={row.label} label={row.label} tone="white" value={row.value} />)}
+              {earlier.map((row) => <K key={row.label} label={row.label} tone="white" span={row.wide ? 2 : undefined} value={row.value} />)}
+              {schedule.length > 0 && (
+                <K label="Weekly schedule" tone="white" full>
+                  <div className="adpv3-days">{schedule.map((c) => <span key={c.day} className={c.on ? "on" : ""}>{c.text}</span>)}</div>
+                </K>
+              )}
             </div>
           </div>
         </section>

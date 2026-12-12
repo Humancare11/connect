@@ -342,7 +342,8 @@ export function progressStrip(stepStatus) {
   return STRIP.map(([key, label]) => ({ key, label, done: ["completed", "filled"].includes(stepInfo(stepStatus, key).status) }));
 }
 
-// The four rows of the old-form section; empty ones are left out (no rows: no section).
+// The rows of the old-form section; empty ones are left out. The account number is never part of it (the Payout step
+// shows it masked, with a superadmin-only Reveal).
 export function earlierRows(enrollment) {
   const e = enrollment || {};
   return [
@@ -350,8 +351,14 @@ export function earlierRows(enrollment) {
     { label: "Graduation year", value: text(e.registrationYear) },
     { label: "Consultation mode", value: text(e.consultationMode) },
     { label: "Payout email", value: text(e.payoutEmail) },
+    { label: "Clinic name", value: text(e.clinicName) },
+    { label: "Clinic address", value: text(e.clinicAddress), wide: true },
+    { label: "SWIFT / BIC", value: text(e.ifscCode) },
+    { label: "PayPal ID", value: text(e.paypalId) },
   ].filter((row) => row.value);
 }
+// The old weekly schedule as chips; [] when no day is switched on.
+export const earlierSchedule = (enrollment) => weeklyScheduleChips(enrollment?.availability);
 
 // The note under the licence rows: which places have no document yet. null when none is missing.
 export function missingLicenceNote(rows) {
