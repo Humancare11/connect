@@ -43,13 +43,13 @@ describe("tester bug rules (shared field rules)", () => {
     assert.equal(errorsFor({ feeCurrency: "INR" }).feeCurrency, undefined);
   });
 
-  test("payout: nothing, or all four", () => {
+  test("payout: nothing is required", () => {
     assert.deepEqual(rules.payoutMissing({}), []);
     assert.deepEqual(rules.payoutMissing({ country: "IN", payoutCountry: "IN" }), [], "the pre-filled country alone is not a start");
-    assert.deepEqual(rules.payoutMissing({ country: "IN", payoutCountry: "GB" }), ["accountHolderName", "payoutMethod", "accountNumber"]);
-    assert.deepEqual(rules.payoutMissing({ country: "IN", payoutMethod: "upi" }), ["payoutCountry", "accountHolderName", "accountNumber"]);
+    assert.deepEqual(rules.payoutMissing({ country: "IN", payoutCountry: "GB" }), []);
+    assert.deepEqual(rules.payoutMissing({ country: "IN", payoutMethod: "upi" }), []);
     // A record saved before the method was asked: its free-text bank / method counts as the method.
-    assert.deepEqual(rules.payoutMissing({ country: "IN", bankName: "HDFC" }), ["payoutCountry", "accountHolderName", "accountNumber"]);
+    assert.deepEqual(rules.payoutMissing({ country: "IN", bankName: "HDFC" }), []);
     assert.deepEqual(rules.payoutMissing({ payoutCountry: "IN", accountHolderName: "A", bankName: "B", accountNumber: "123456" }), []);
     assert.deepEqual(rules.payoutMissing({ country: "IN", accountHolderName: "  " }), []);
   });

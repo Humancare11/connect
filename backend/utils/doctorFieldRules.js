@@ -335,8 +335,8 @@ const accountError = (value, context) => {
   }
 };
 
-// Payout is optional, but once any of it is filled all four fields are needed. A country alone that is
-// just the doctor's own country counts as the pre-filled suggestion, not as a started payout.
+// Payout is fully optional: no payout field is required, started or not. What is typed is still checked for
+// format. payoutStarted only tells whether the doctor has begun to fill it.
 const PAYOUT_FIELDS = ["payoutCountry", "accountHolderName", "payoutMethod", "accountNumber"];
 const PAYOUT_MESSAGES = {
   payoutCountry: "Please select the payout country", accountHolderName: "Account holder name is required",
@@ -350,8 +350,8 @@ const payoutStarted = (values) => {
 // A record saved before the method was asked has a free-text bank / method instead: that counts as chosen.
 const payoutFieldEmpty = (values, field) =>
   isBlank(values?.[field]) && !(field === "payoutMethod" && !isBlank(values?.bankName));
-// The payout fields still empty, when the payout has been started; otherwise none.
-const payoutMissing = (values) => (payoutStarted(values) ? PAYOUT_FIELDS.filter((field) => payoutFieldEmpty(values, field)) : []);
+// No payout field is mandatory, so nothing is ever missing. Kept so callers and exports stay the same.
+const payoutMissing = () => [];
 const countryOf = ({ data, stored }) => (isBlank(data.country) ? stored.country : data.country);
 
 // field -> (value, context) => message, or "" when valid. context: { data, stored, now }.

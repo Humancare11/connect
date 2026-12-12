@@ -280,7 +280,7 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
     assert.equal(saved.feeCurrency, "INR");
   });
 
-  test("6. payout: optional, all four once started, country pre-filled, autocomplete off", async () => {
+  test("6. payout: nothing is required, country pre-filled, autocomplete off", async () => {
     await open(READY);
     await goTo("Payout Details");
     const country = input("Country");
@@ -296,17 +296,10 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
 
     await input("Account holder name").pressSequentially("Jane R0e!");
     assert.equal(await input("Account holder name").inputValue(), "Jane Re");
-    assert.equal(await stars(), 4, "all four marked required");
-    await continueBtn().click();
-    await until(async () => (await field("Bank / payment method").innerText()).includes("Please choose a payment method"), "method error");
-    assert.ok((await page.locator(".de-notice-error").innerText()).includes("Please complete the required fields."));
-    assert.ok((await field("Account / payout details").innerText()).includes("Account / payout details are required"));
-    assert.ok((await page.locator(".de-formcard h1").innerText()).includes("Payout"));
-    await shot("payout-errors");
-    // The server refuses an incomplete payout on Save / Continue.
+    assert.equal(await stars(), 0, "nothing is marked required, even once started");
+    // A partly filled payout is accepted too, by the server as well.
     const res = await call("PATCH", "/api/doctor/enrollment/step", { doctorId: current.doctorId, step: "payout", final: true, data: { accountHolderName: "Jane" } });
-    assert.equal(res.status, 400);
-    assert.deepEqual(Object.keys(res.body.errors).sort(), ["accountNumber", "payoutMethod"]);
+    assert.equal(res.status, 200);
     await input("Bank / payment method").selectOption("bank");
     await input("Bank name").fill("HDFC");
     await input("Account / payout details").fill("123456789");

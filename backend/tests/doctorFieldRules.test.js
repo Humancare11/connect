@@ -158,10 +158,9 @@ test("payment method and the account details rule that goes with it", () => {
   assert.equal(errorsFor({ accountNumber: "12345678" }, { payoutMethod: "paypal" }).accountNumber, rules.MESSAGES.accountPaypal);
 });
 
-test("payout started: the method replaces the bank name; an old free-text bank / method still counts", () => {
+test("payout: no field is required, whatever has been filled", () => {
   assert.deepEqual(rules.PAYOUT_FIELDS, ["payoutCountry", "accountHolderName", "payoutMethod", "accountNumber"]);
-  assert.deepEqual(rules.payoutMissing({ payoutMethod: "paypal" }), ["payoutCountry", "accountHolderName", "accountNumber"]);
-  // An old record: bankName holds "HDFC Bank" and there is no method.
+  assert.deepEqual(rules.payoutMissing({ payoutMethod: "paypal" }), []);
   assert.deepEqual(rules.payoutMissing({ payoutCountry: "IN", accountHolderName: "A B", bankName: "HDFC Bank", accountNumber: "123456" }), []);
   assert.deepEqual(rules.payoutMissing({}), []);
 });
