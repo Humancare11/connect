@@ -643,6 +643,15 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
       assert.ok(await noSideScroll(), "no sideways scroll on the licence step");
       await shot(`licence-${width}`);
 
+      // The mandatory licence fields: council, registration number and certificate, so Continue is allowed.
+      await input("Medical council / authority").fill("TN Medical Council");
+      await input("Medical council / authority").blur();
+      await input("Registration number").fill("TN-123");
+      await input("Registration number").blur();
+      const cert = field("Registration certificate");
+      await cert.locator('input[type="file"]').setInputFiles({ name: "reg.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 test") });
+      await until(async () => /reg\.pdf$/.test((await stored()).medicalLicenseFile || ""), "the certificate autosaved");
+
       // Switching away from the US keeps nothing US-only in what is sent next.
       await goTo("Professional Profile");
       await input("Primary specialty").selectOption("Cardiology");
