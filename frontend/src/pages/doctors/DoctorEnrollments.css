@@ -84,6 +84,9 @@
 .de-root .de-control:focus-visible{outline:2px solid #1546b5;outline-offset:1px}
 .de-root .de-control:disabled{background-color:#f4f6fa}
 .de-root select.de-control{appearance:auto;padding-right:8px}
+/* Payout step: the "Choose a payment method" select takes the size of the wizard's section headings (.de-sectionlabel).
+   Small screens keep the 16px of .de-control, which stops iOS from zooming in when the field is focused. */
+@media(min-width:761px){.de-root select.de-control.de-method-select{font-size:13px}}
 .de-root .de-has-error .de-control,.de-root .de-has-error .pif-control{border-color:#bd2539}
 .de-root .de-hint{font-size:11px;color:#607393;margin:5px 0;overflow-wrap:anywhere}
 .de-error{font-size:12px;color:#bd2539;margin:5px 0}
