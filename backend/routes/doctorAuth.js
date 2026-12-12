@@ -767,7 +767,7 @@ function applyV2Submission(enrollment) {
     enrollment.onboardingVersion = 2;
     const filled = {
         professional: [enrollment.specialization, enrollment.qualification, enrollment.experience, enrollment.aboutDoctor],
-        availability: [enrollment.consultantFees, enrollment.availableDaysText, enrollment.availableHoursText],
+        availability: [enrollment.consultantFees, enrollment.houseCallFee, enrollment.clinicVisitFee, enrollment.availableDaysText, enrollment.availableHoursText],
         payout: [enrollment.accountHolderName, enrollment.payoutMethod, enrollment.bankName, enrollment.accountNumber],
     };
     enrollment.stepsDone.identity = true;

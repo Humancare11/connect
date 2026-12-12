@@ -4,21 +4,20 @@ import { Country, State } from "country-state-city";
 import api, { getUserAuthToken } from "../../api";
 import PhoneInputField, { COUNTRIES as PHONE_COUNTRIES } from "../../components/PhoneInputField";
 import { useDoctorAuth } from "../../context/DoctorAuthContext";
-import { feeBreakdown } from "../../utils/doctorFee";
 import ClinicListingForm from "./enrollment/ClinicListingForm";
 import SupportModal from "./enrollment/SupportModal";
 import {
-  CURRENCIES, DURATIONS, FAQS, GENDERS, LANGUAGES, LEFT_STEPS, NAV_STEPS,
+  CURRENCIES, FAQS, GENDERS, LANGUAGES, LEFT_STEPS, NAV_STEPS,
   OLD_REFERRAL_LABELS, REFERRAL_OPTIONS, SPECIALTIES, SUPPORT_STEPS,
 } from "./enrollment/content";
-import { DaysPicker, DocumentUpload, Field, HoursPicker, Info, MultiSelect, PhotoUpload, Req, SearchableSelect } from "./enrollment/fields";
+import { DaysPicker, DocumentUpload, Field, HoursPicker, Info, MultiSelect, PhotoUpload, Req, SearchableSelect, ServiceFeeRow } from "./enrollment/fields";
 import {
   STEP_FORM_KEYS, STEP_NAMES, clearDraft, formErrors, formatErrors, isStepComplete, patchData, readDraft, rejectedKeys,
   requiredErrors, stepData, stepErrors, submitData, toForm, writeDraft,
 } from "./enrollment/formModel";
 import { createAutosave, tokenNeedsRefresh } from "./enrollment/autosave";
 import {
-  ArrowLeftIcon, ArrowRightIcon, CheckIcon, ClockIcon, ClubIcon, InfoIcon, LockIcon, SearchIcon,
+  ArrowLeftIcon, ArrowRightIcon, BuildingIcon, CalendarIcon, CheckIcon, ClipboardIcon, ClockIcon, CloudIcon, ClubIcon, HomeIcon, InfoIcon, LockIcon, SearchIcon, VideoIcon,
 } from "./enrollment/icons";
 import { fetchVisitorCountry } from "../../utils/visitorCountry";
 import { LIMITS, MESSAGES, PAYOUT_METHODS, PAYOUT_METHOD_LABELS, hasStates, isUsCountry, isValidZip, payoutStarted } from "./enrollment/fieldRules";
@@ -34,7 +33,7 @@ const STEP_URL = "/api/doctor/enrollment/step";
 // How long after a change a field is saved. Payout fields wait until the doctor leaves them.
 const AT_ONCE = new Set([
   "profilePhoto", "medicalLicenseFile", "degreeFile", "gender", "country", "referralSource", "registrationCountry",
-  "specialization", "consultationDuration", "feeInputMode", "feeCurrency", "state",
+  "specialization", "consultationDuration", "feeInputMode", "feeCurrency", "houseCallCurrency", "clinicVisitCurrency", "state",
   "availableDaysText", "availableHoursText", "idProof", "malpracticeInsuranceFile", "timezone", "dob", "licenseExpiryDate",
 ]);
 const saveDelay = (key) => {
@@ -127,6 +126,15 @@ const todayLocal = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
+// "Your Service Fees": the form keys of each service. Online consultation keeps the original fee fields.
+const SERVICES = [
+  { tick: "online", id: "online", fee: "feeAmount", currency: "feeCurrency" },
+  { tick: "house", id: "house", fee: "houseCallFee", currency: "houseCallCurrency" },
+  { tick: "clinic", id: "clinic", fee: "clinicVisitFee", currency: "clinicVisitCurrency" },
+];
+// How a currency reads in the service fee lists; the value saved stays the code.
+const CURRENCY_NAMES = { USD: "USD – US Dollar ($)", EUR: "EUR – Euro (€)", GBP: "GBP – British Pound (£)", INR: "INR – Indian Rupee (₹)", SGD: "SGD – Singapore Dollar (S$)" };
+const SERVICE_FEE_KEYS = SERVICES.flatMap(({ fee, currency }) => [fee, currency]);
 const withCurrent = (options, current) => (current && !options.includes(current) ? [...options, current] : options);
 
 function CountrySelect({ value, onChange, onBlur, placeholder, autoComplete, name }) {
@@ -175,6 +183,8 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
   const [restored] = useState(() => readDraft(doctorId, initialRecord));
   const [form, setForm] = useState(() => ({ ...toForm(initialRecord), ...restored }));
   const [step, setStep] = useState(() => (isSubmitted(initialRecord) ? STATUS_STEP : 1));
+  // Which services of "Your Service Fees" are offered: a fee already entered counts as ticked.
+  const [serviceTicks, setServiceTicks] = useState({});
   const [saveState, setSaveState] = useState("idle");
   const [resubmitting, setResubmitting] = useState(false);
   const [errors, setErrors] = useState({});
@@ -387,8 +397,8 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
     // A fee the payload cannot carry must not end in "Saved".
     if (name === "availability") {
       const found = formatErrors(name, form, record);
-      if (found.feeAmount || found.feeCurrency) {
-        setErrors({ feeAmount: found.feeAmount, feeCurrency: found.feeCurrency });
+      if (SERVICE_FEE_KEYS.some((key) => found[key])) {
+        setErrors(Object.fromEntries(SERVICE_FEE_KEYS.map((key) => [key, found[key]])));
         setNotice({ ok: false, text: "Please correct the highlighted fields." });
         return false;
       }
@@ -414,9 +424,25 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
     }
   };
 
+  // A ticked service needs its fee (the currency is asked for by the field rules once a fee is typed).
+  const serviceOn = (tick, fee) => Boolean(serviceTicks[tick]) || String(form[fee] ?? "").trim() !== "";
+  const missingServiceFees = () => Object.fromEntries(
+    SERVICES.filter(({ tick, fee }) => serviceOn(tick, fee) && String(form[fee] ?? "").trim() === "").map(({ fee }) => [fee, "Please enter your fee"]),
+  );
+  const toggleService = ({ tick, fee, currency }) => {
+    if (serviceOn(tick, fee)) {
+      setServiceTicks((current) => ({ ...current, [tick]: false }));
+      if (String(formRef.current[fee] ?? "") !== "") set(fee, "");
+      if (String(formRef.current[currency] ?? "") !== "") set(currency, "");
+      setErrors((current) => ({ ...current, [fee]: undefined, [currency]: undefined }));
+    } else {
+      setServiceTicks((current) => ({ ...current, [tick]: true }));
+    }
+  };
+
   const continueFrom = async (number) => {
     const name = STEP_NAMES[number - 1];
-    const found = stepErrors(name, form, record);
+    const found = { ...stepErrors(name, form, record), ...(name === "availability" ? missingServiceFees() : {}) };
     if (Object.keys(found).length) {
       setErrors(found);
       // Anything that is not a format error is a missing value (mandatory fields, a started payout).
@@ -438,7 +464,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
     }
     // Show the first step with a wrong value instead of sending it.
     for (const [index, name] of STEP_NAMES.entries()) {
-      const found = stepErrors(name, form, record);
+      const found = { ...stepErrors(name, form, record), ...(name === "availability" ? missingServiceFees() : {}) };
       if (Object.keys(found).length) {
         goStep(index + 1);
         setErrors(found);
@@ -486,23 +512,43 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
     return STEP_STATUS[saveState] || "";
   };
 
-  const footer = (number, { saveLabel = "Save draft", continueLabel = <>Continue <ArrowRightIcon /></> } = {}) => (
-    <>
-      {noticeBox}
+  // `inline`: the save status sits at the left of the buttons, in one row (step 4).
+  const footer = (number, { saveLabel = "Save draft", continueLabel = <>Continue <ArrowRightIcon /></>, inline = false } = {}) => {
+    const status = (
       <div className="de-hint" aria-live="polite" data-testid="autosave-status">
         {saveLine()}
         {!submitted && saveState === "error" && (
           <>{" "}<button type="button" className="de-link" onClick={() => autosave.retry()}>Retry</button></>
         )}
       </div>
-      {/* Keeping focus in the field stops its blur error from moving the button away mid-click. */}
+    );
+    // Keeping focus in the field stops its blur error from moving the button away mid-click.
+    const buttons = (
       <div className="de-footbuttons" onMouseDown={(e) => e.preventDefault()}>
         {number > 1 && <button type="button" className="de-button" onClick={() => goStep(number - 1)}><ArrowLeftIcon /> Back</button>}
         <button type="button" className="de-button" disabled={busy} onClick={() => saveStep(STEP_NAMES[number - 1])}>{saveLabel}</button>
         <button type="button" className="de-button de-blue" disabled={busy} onClick={() => continueFrom(number)}>{continueLabel}</button>
       </div>
-    </>
-  );
+    );
+    if (inline) {
+      return (
+        <>
+          {noticeBox}
+          <div className="de-footrow">
+            <div className="de-savehint">
+              <CloudIcon />
+              <div>
+                <div className="de-hint">Your changes are saved automatically. You can also Save draft and continue later.</div>
+                {status}
+              </div>
+            </div>
+            {buttons}
+          </div>
+        </>
+      );
+    }
+    return <>{noticeBox}{status}{buttons}</>;
+  };
 
   const states = State.getStatesOfCountry(form.country);
 
@@ -727,62 +773,64 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
   );
 
   const availability = () => {
-    const breakdown = feeBreakdown(form.feeInputMode, form.feeAmount);
-    const currency = form.feeCurrency ? `${form.feeCurrency} ` : "";
+    const feeRow = (service, props) => {
+      const on = serviceOn(service.tick, service.fee);
+      const [feeKey, currencyKey] = [service.fee, service.currency];
+      return (
+        <ServiceFeeRow
+          key={service.id}
+          id={service.id}
+          {...props}
+          checked={on}
+          onToggle={() => toggleService(service)}
+          feeError={errors[feeKey]}
+          currencyError={errors[currencyKey]}
+          feeInput={<input {...bind(feeKey)} type="number" min="0" step="0.01" placeholder="Enter amount" disabled={!on} aria-label={`${props.title} fee`} />}
+          currencyInput={(
+            <select {...bind(currencyKey)} disabled={!on} aria-label={`${props.title} currency`}>
+              <option value="">Select currency</option>
+              {withCurrent(CURRENCIES, form[currencyKey]).map((c) => <option key={c} value={c}>{CURRENCY_NAMES[c] || c}</option>)}
+            </select>
+          )}
+        />
+      );
+    };
     return (
       <div className="de-formcard de-availability">
-        <h1>Availability &amp; Consultation Fees</h1>
-        <div className="de-sub">Set the schedule and fee preferences you wish to offer.</div>
-        <div className="de-fields">
-          <Field label="Timezone" error={errors.timezone}>
-            <TimezoneSelect id="de-timezone" className="de-control" value={form.timezone} onChange={(v) => set("timezone", v)} onBlur={() => autosave.blur("timezone")} />
-          </Field>
-          <Field label="Consultation duration" error={errors.consultationDuration}>
-            <select {...bind("consultationDuration")}>
-              {withCurrent(DURATIONS, form.consultationDuration).map((d) => <option key={d} value={d}>{d} minutes</option>)}
-            </select>
-          </Field>
-          <Field label="Available days" error={errors.availableDaysText} wide group>
-            <DaysPicker value={form.availableDaysText} onChange={(v) => set("availableDaysText", v)} />
-          </Field>
-          <Field label="Available hours" error={errors.availableHoursText} wide group>
-            <HoursPicker value={form.availableHoursText} onChange={(v) => set("availableHoursText", v)} />
-          </Field>
-          <Field label="How would you like to set your consultation price?" wide hint="The agreed fee split is 70% to the doctor and 30% to Humancare Connect.">
-            <select {...bind("feeInputMode")}>
-              <option value="patient">Total price (patient pays)</option>
-              <option value="doctor">My payout (my 70%)</option>
-            </select>
-          </Field>
-          <Field label={form.feeInputMode === "patient" ? "Patient-facing consultation price" : "Desired doctor payout (your 70%)"} error={errors.feeAmount}>
-            <input {...bind("feeAmount")} type="number" min="0" step="0.01" placeholder="Enter amount" />
-          </Field>
-          <Field label="Currency" required={Boolean(String(form.feeAmount).trim())} error={errors.feeCurrency}>
-            <select {...bind("feeCurrency")}>
-              <option value="">Choose currency</option>
-              {withCurrent(CURRENCIES, form.feeCurrency).map((c) => <option key={c}>{c}</option>)}
-            </select>
-          </Field>
-          <div className="de-wide">
-            <div className="de-callout de-flush" data-testid="fee-breakdown">
-              {breakdown ? (
-                <>
-                  <b>Preview fee breakdown</b><br />
-                  Patient-facing price: <b>{currency}{breakdown.patient.toFixed(2)}</b><br />
-                  Doctor receives (70%): <b>{currency}{breakdown.doctor.toFixed(2)}</b><br />
-                  Humancare Connect (30%): <b>{currency}{breakdown.platform.toFixed(2)}</b>
-                </>
-              ) : (
-                <><b>Fee breakdown</b><br />Enter a consultation fee to preview the breakdown.</>
-              )}
-            </div>
+        <div className="de-avail-head">
+          <span className="de-avail-headicon" aria-hidden="true"><CalendarIcon /></span>
+          <div>
+            <h1>Availability &amp; Service Fees</h1>
+            <div className="de-sub">Set your availability and indicate your preferred professional fees for the services you can provide.</div>
           </div>
         </div>
+        <section className="de-avail-card de-avail-top" aria-label="Your Availability">
+          <h2 className="de-avail-cardtitle"><CalendarIcon /> Your Availability</h2>
+          <div className="de-fields">
+            <Field label="Timezone" error={errors.timezone}>
+              <TimezoneSelect id="de-timezone" className="de-control" value={form.timezone} onChange={(v) => set("timezone", v)} onBlur={() => autosave.blur("timezone")} />
+            </Field>
+            <Field label="Available days" error={errors.availableDaysText} wide group>
+              <DaysPicker value={form.availableDaysText} onChange={(v) => set("availableDaysText", v)} />
+            </Field>
+            <Field label="Available hours" error={errors.availableHoursText} wide group>
+              <HoursPicker value={form.availableHoursText} onChange={(v) => set("availableHoursText", v)} />
+            </Field>
+          </div>
+        </section>
+        <section className="de-avail-card de-avail-fees" aria-label="Your Service Fees">
+          <h2 className="de-avail-cardtitle"><ClipboardIcon /> Your Service Fees</h2>
+          <div className="de-svc-list">
+            {feeRow(SERVICES[0], { title: "Online Consultation", icon: <VideoIcon />, badge: `${form.consultationDuration}-minute consultation`, description: "Remote consultation with the patient via video or audio." })}
+            {feeRow(SERVICES[1], { title: "House Call Visit", icon: <HomeIcon />, description: "Visiting the patient at their location (e.g., home, hotel, or workplace)." })}
+            {feeRow(SERVICES[2], { title: "Clinical Visit", icon: <BuildingIcon />, description: "In-person consultation at your clinic or a medical facility." })}
+          </div>
+        </section>
         <div className="de-callout">
-          <b>How patient requests work</b><br />
-          Humancare Connect helps connect doctors with relevant healthcare requests. Requests are matched according to patient needs, your specialty, location, eligibility and availability. Keep your profile and schedule updated to help us identify suitable opportunities.
+          <b>How Consultation and Service Requests Work</b><br />
+          Humancare Connect receives healthcare requests across different specialties and medical concerns. Fees can vary based on the specialty, patient&apos;s condition, service type and location. We match each request with the most suitable available doctor based on qualifications, registration, expertise, language and availability. The final service fee and arrangements are confirmed with you before the service begins.
         </div>
-        {footer(4)}
+        {footer(4, { inline: true })}
       </div>
     );
   };

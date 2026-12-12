@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import api from "../../../api";
 import { uploadFileDirectToS3 } from "../../../utils/directUpload";
-import { ArrowRightIcon, CheckIcon, ClockIcon, InfoIcon, PersonIcon } from "./icons";
+import { ArrowRightIcon, CheckIcon, ClockIcon, CloseIcon, InfoIcon, PersonIcon } from "./icons";
 import { LIST_MAX, listPlacement } from "./listPlacement";
 import { WEEK_DAYS } from "./fieldRules";
 import { TIME_OPTIONS, daysText, hoursSummary, hoursText, parseDays, parseHours, time12 } from "./availabilityText";
@@ -278,20 +278,72 @@ function SavedEarlier({ text, what }) {
   return <div className="de-hint" data-testid="saved-earlier">Saved earlier: “{text}”. {what} to replace it.</div>;
 }
 
-// Mon to Sun as checkboxes; the value is the text the server stores ("Mon, Tue, Wed").
+// Mon to Sun in a dropdown, the chosen days shown as chips that can be removed; the value is the text the
+// server stores ("Mon, Tue, Wed").
 export function DaysPicker({ value, onChange }) {
   const parsed = parseDays(value);
   const days = parsed || [];
+  const [open, setOpen] = useState(false);
+  const [up, setUp] = useState(false);
+  const ref = useRef(null);
+  const toggleButton = useRef(null);
   const toggle = (day) => onChange(daysText(days.includes(day) ? days.filter((d) => d !== day) : [...days, day]));
+  const openMenu = () => {
+    // Seven short rows: opens upward only when the room below is smaller than the room above.
+    if (ref.current) {
+      const rect = ref.current.getBoundingClientRect();
+      const below = window.innerHeight - rect.bottom;
+      setUp(below < 270 && rect.top > below);
+    }
+    setOpen(true);
+  };
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (e) => { if (!ref.current?.contains(e.target)) setOpen(false); };
+    const onKey = (e) => {
+      if (e.key !== "Escape") return;
+      setOpen(false);
+      toggleButton.current?.focus();
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
   return (
     <>
-      <div className="de-days" role="group" aria-label="Available days">
-        {WEEK_DAYS.map((day) => (
-          <label key={day} className={`de-day${days.includes(day) ? " de-day-on" : ""}`}>
-            <input type="checkbox" checked={days.includes(day)} onChange={() => toggle(day)} />
-            {day}
-          </label>
-        ))}
+      <div className="de-chipsel" ref={ref}>
+        <div className="de-chipbox" onClick={(e) => { if (!e.target.closest("button")) (open ? setOpen(false) : openMenu()); }}>
+          {days.map((day) => (
+            <span key={day} className="de-chip">
+              {day}
+              <button type="button" aria-label={`Remove ${day}`} onClick={() => toggle(day)}><CloseIcon /></button>
+            </span>
+          ))}
+          <button
+            type="button" className="de-chip-toggle" ref={toggleButton} aria-haspopup="listbox" aria-expanded={open}
+            aria-label="Available days"
+            onClick={() => (open ? setOpen(false) : openMenu())}
+          >
+            {days.length ? "" : "Select days"}
+          </button>
+        </div>
+        {open && (
+          <div className={`de-chipmenu${up ? " de-chipmenu-up" : ""}`} role="listbox" aria-multiselectable="true" aria-label="Available days">
+            {WEEK_DAYS.map((day) => {
+              const on = days.includes(day);
+              return (
+                <button key={day} type="button" role="option" aria-selected={on} className={`de-chipopt${on ? " de-chipopt-on" : ""}`} onClick={() => toggle(day)}>
+                  <span className="de-chipopt-mark" aria-hidden="true">{on ? <CheckIcon /> : null}</span>{day}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
       {parsed === null && <SavedEarlier text={value} what="Pick days" />}
     </>
@@ -370,5 +422,28 @@ export function DocumentUpload({ label, value, onChange, onBusy, error, kind = "
         )}
       </div>
     </Field>
+  );
+}
+
+// One row of "Your Service Fees": a checkbox, what the service is, and its fee and currency.
+// Unticked, the fee and currency are disabled (and empty). `feeInput` and `currencyInput` are the controls.
+export function ServiceFeeRow({ id, icon, title, description, badge, checked, onToggle, feeError, currencyError, feeInput, currencyInput }) {
+  return (
+    <div className={`de-svc de-svc-${id}${checked ? " de-svc-on" : ""}`} data-testid={`service-${id}`}>
+      <div className="de-svc-main">
+        <label className="de-svc-check">
+          <input type="checkbox" checked={checked} onChange={onToggle} aria-label={`Offer ${title}`} />
+        </label>
+        <span className="de-svc-icon" aria-hidden="true">{icon}</span>
+        <div className="de-svc-text">
+          <div className="de-svc-title">{title}{badge && <span className="de-svc-badge">{badge}</span>}</div>
+          <div className="de-svc-desc">{description}</div>
+        </div>
+      </div>
+      <div className="de-svc-fields">
+        <Field label="Your Fee" required={checked} error={feeError}>{feeInput}</Field>
+        <Field label="Currency" required={checked} error={currencyError}>{currencyInput}</Field>
+      </div>
+    </div>
   );
 }

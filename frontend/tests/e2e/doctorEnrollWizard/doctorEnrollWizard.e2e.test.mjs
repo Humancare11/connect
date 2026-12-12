@@ -255,19 +255,24 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
   test("5. a fee needs a currency on Save, Continue and Submit; never USD by default", async () => {
     await open(READY);
     await goTo("Availability");
-    assert.equal(await input("Currency").inputValue(), "");
-    await input("Patient-facing consultation price").fill("500");
-    assert.ok((await field("Currency").innerText()).includes("*"), "currency marked required");
+    // "Your Service Fees": the Online Consultation row. A fee is typed only once its service is ticked.
+    const online = page.locator('[data-testid="service-online"]');
+    const onlineCurrency = online.locator("select");
+    const onlineCurrencyField = online.locator(".de-field").nth(1);
+    await online.locator('input[type="checkbox"]').check();
+    assert.equal(await onlineCurrency.inputValue(), "");
+    await online.locator('input[type="number"]').fill("500");
+    assert.ok((await onlineCurrencyField.innerText()).includes("*"), "currency marked required");
     await saveBtn().click();
-    await until(async () => (await field("Currency").innerText()).includes("Please select a currency"), "the Save error");
+    await until(async () => (await onlineCurrencyField.innerText()).includes("Please select a currency"), "the Save error");
     await continueBtn().click();
-    await until(async () => (await field("Currency").innerText()).includes("Please select a currency"), "the Continue error");
+    await until(async () => (await onlineCurrencyField.innerText()).includes("Please select a currency"), "the Continue error");
     assert.ok((await page.locator(".de-formcard h1").innerText()).includes("Availability"));
     const record = await stored();
     assert.ok(record.consultantFees === undefined || record.consultantFees === null, "the fee was not saved without a currency");
     // The server refuses it too (step save and final submit).
     assert.equal((await call("PATCH", "/api/doctor/enrollment/step", { doctorId: current.doctorId, step: "availability", data: { consultantFees: 500 } })).status, 400);
-    await input("Currency").selectOption("INR");
+    await onlineCurrency.selectOption("INR");
     await continueBtn().click();
     await page.waitForSelector('.de-formcard h1:has-text("Payout")');
     const saved = await stored();
@@ -355,31 +360,40 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
     await until(async () => (await stored()).experience === 12, "the experience autosaved");
   });
 
-  test("10. available days and hours: day checkboxes and time selects; old free text kept until replaced", async () => {
+  test("10. available days and hours: a days dropdown with removable chips and time selects; old free text kept until replaced", async () => {
     await open(READY);
     await goTo("Availability");
     const days = field("Available days");
-    for (const day of ["Fri", "Mon", "Wed"]) await days.getByLabel(day, { exact: true }).check();
+    await days.getByRole("button", { name: "Available days" }).click();
+    await shot("days-menu-open");
+    for (const day of ["Fri", "Mon", "Wed"]) await days.getByRole("option", { name: day, exact: true }).click();
     await until(async () => (await stored()).availableDaysText === "Mon, Wed, Fri", "the days saved in week order");
-    await days.getByLabel("Wed", { exact: true }).uncheck();
-    await until(async () => (await stored()).availableDaysText === "Mon, Fri", "an unticked day saved");
+    assert.equal(await days.getByRole("option", { name: "Wed", exact: true }).getAttribute("aria-selected"), "true");
+    await page.keyboard.press("Escape");
+    assert.equal(await days.getByRole("listbox").count(), 0, "Escape closes the menu");
+    await days.getByRole("button", { name: "Remove Wed" }).click();
+    await until(async () => (await stored()).availableDaysText === "Mon, Fri", "a removed chip saved");
 
     const start = page.getByLabel("Start time");
     const end = page.getByLabel("End time");
     await start.selectOption("09:00");
     await until(async () => (await field("Available hours").innerText()).includes("Choose an end time"), "the end-time hint");
     assert.equal((await stored()).availableHoursText ?? "", "", "nothing saved with only a start");
-    assert.equal(await end.locator('option[value="08:30"]').isDisabled(), true, "times before the start are disabled");
-    assert.equal(await end.locator('option[value="09:00"]').isDisabled(), true);
+    // Read the attribute from the DOM: Playwright's isDisabled() reports false for an <option> inside a <select>.
+    const optionDisabled = (time) => end.locator(`option[value="${time}"]`).evaluate((option) => option.disabled);
+    assert.equal(await optionDisabled("08:30"), true, "times before the start are disabled");
+    assert.equal(await optionDisabled("09:00"), true);
+    assert.equal(await optionDisabled("09:30"), false, "times after the start stay available");
     await end.selectOption("13:30");
     await until(async () => (await stored()).availableHoursText === "09:00-13:30", "the hours saved");
     await shot("availability-pickers");
 
-    // Old free text: a readable one ticks the boxes; an unreadable one is shown and kept until replaced.
+    // Old free text: a readable one shows its days as chips; an unreadable one is shown and kept until replaced.
     await open({ ...READY, availableDaysText: "Mon–Fri", availableHoursText: "9am-5pm" });
     await goTo("Availability");
-    for (const day of ["Mon", "Tue", "Wed", "Thu", "Fri"]) assert.equal(await field("Available days").getByLabel(day, { exact: true }).isChecked(), true, day);
-    assert.equal(await field("Available days").getByLabel("Sat", { exact: true }).isChecked(), false);
+    // A readable one shows each of its days as a chip with a Remove button.
+    for (const day of ["Mon", "Tue", "Wed", "Thu", "Fri"]) assert.equal(await field("Available days").getByRole("button", { name: `Remove ${day}` }).count(), 1, day);
+    assert.equal(await field("Available days").getByRole("button", { name: "Remove Sat" }).count(), 0);
     assert.ok((await field("Available hours").innerText()).includes("Saved earlier: “9am-5pm”. Choose times to replace it."));
     // Continue with the old values untouched: accepted.
     await continueBtn().click();
@@ -531,7 +545,9 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
   test("7. the default 15-minute duration is saved on reaching the availability step and on submit", async () => {
     await open(READY);
     await goTo("Availability");
-    assert.equal(await input("Consultation duration").inputValue(), "15");
+    // No duration selector any more: the badge shows the fixed 15 minutes and 15 is still saved.
+    assert.equal(await page.getByLabel("Consultation duration").count(), 0);
+    assert.match(await page.locator('[data-testid="service-online"]').innerText(), /15-minute consultation/);
     await until(async () => (await stored()).consultationDuration === 15, "15 saved without touching it");
 
     // Submitted without visiting the step: still saved.
@@ -546,13 +562,14 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
     await open();
     // Room below the page so the box can sit at the window's bottom edge, as on a longer real page.
     await page.evaluate(() => { document.body.style.paddingBottom = "900px"; });
+    // The Languages trigger itself: the first .de-multi-trigger on the page is the identity step's Country.
     const trigger = field("Languages Known").locator(".de-multi-trigger");
+    const triggerEl = await trigger.elementHandle();
     // Put the box at the bottom edge of the window (instant: the page scrolls smoothly by default).
-    await page.evaluate(() => {
-      const el = document.querySelector(".de-multi-trigger");
+    await page.evaluate((el) => {
       const y = window.scrollY + el.getBoundingClientRect().bottom - window.innerHeight + 4;
       window.scrollTo({ top: y, behavior: "instant" });
-    });
+    }, triggerEl);
     await sleep(300);
     // A real click: Playwright's own click could scroll the page first.
     const box = await trigger.boundingBox();
@@ -562,14 +579,14 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
     await list.waitFor();
     const lastOption = list.locator(".de-multi-option").last();
     assert.equal((await lastOption.innerText()).trim(), "Other");
-    const geometry = await page.evaluate(() => {
+    const geometry = await page.evaluate((t) => {
       const listEl = document.querySelector(".de-multi-list");
       listEl.scrollTop = listEl.scrollHeight;
       const r = listEl.getBoundingClientRect();
       const last = [...listEl.querySelectorAll(".de-multi-option")].pop().getBoundingClientRect();
-      const t = document.querySelector(".de-multi-trigger").getBoundingClientRect();
-      return { triggerBottom: t.bottom, top: r.top, bottom: r.bottom, lastTop: last.top, lastBottom: last.bottom, vh: window.innerHeight, scrollable: listEl.scrollHeight > listEl.clientHeight };
-    });
+      const triggerRect = t.getBoundingClientRect();
+      return { triggerBottom: triggerRect.bottom, top: r.top, bottom: r.bottom, lastTop: last.top, lastBottom: last.bottom, vh: window.innerHeight, scrollable: listEl.scrollHeight > listEl.clientHeight };
+    }, triggerEl);
     assert.ok(geometry.scrollable, "the list scrolls on its own");
     assert.ok(geometry.top >= 0 && geometry.bottom <= geometry.vh, `the list fits the window ${JSON.stringify(geometry)}`);
     assert.ok(geometry.lastBottom <= geometry.vh && geometry.lastTop >= 0, `the last item is visible ${JSON.stringify(geometry)}`);
@@ -628,6 +645,15 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
       assert.ok(await noSideScroll(), "no sideways scroll on the licence step");
       await shot(`licence-${width}`);
 
+      // The mandatory licence fields: council, registration number and certificate, so Continue is allowed.
+      await input("Medical council / authority").fill("TN Medical Council");
+      await input("Medical council / authority").blur();
+      await input("Registration number").fill("TN-123");
+      await input("Registration number").blur();
+      const cert = field("Registration certificate");
+      await cert.locator('input[type="file"]').setInputFiles({ name: "reg.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 test") });
+      await until(async () => /reg\.pdf$/.test((await stored()).medicalLicenseFile || ""), "the certificate autosaved");
+
       // Switching away from the US keeps nothing US-only in what is sent next.
       await goTo("Professional Profile");
       await input("Primary specialty").selectOption("Cardiology");
@@ -655,6 +681,84 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
       await until(async () => (await stored()).timezone === "Asia/Kolkata", "the bare zone name autosaved");
       assert.match(await tz.inputValue(), /Asia\/Kolkata/);
       assert.ok(await noSideScroll(), "no sideways scroll on the availability step");
+    });
+  }
+
+  test("17. service fees: a ticked service needs its fee and currency; House Call and Clinical Visit are saved; unticking clears", async () => {
+    await open(READY);
+    await goTo("Availability");
+    const row = (id) => page.locator(`[data-testid="service-${id}"]`);
+    for (const id of ["online", "house", "clinic"]) assert.equal(await row(id).locator('input[type="number"]').isDisabled(), true, `${id} fee is disabled until ticked`);
+    await row("online").locator('input[type="checkbox"]').check();
+    await row("online").locator('input[type="number"]').fill("100");
+    await row("online").locator("select").selectOption("USD");
+    await row("house").locator('input[type="checkbox"]').check();
+    await continueBtn().click();
+    await until(async () => (await row("house").innerText()).includes("Please enter your fee"), "the missing house call fee");
+    await row("house").locator('input[type="number"]').fill("150");
+    await row("house").locator("select").selectOption("USD");
+    if (process.env.E2E_SCREENSHOTS === "1") {
+      fs.mkdirSync(shotDir, { recursive: true });
+      await page.locator(".de-formcard").screenshot({ path: path.join(shotDir, "service-fees-card.png") });
+    }
+    await continueBtn().click();
+    await page.waitForSelector('.de-formcard h1:has-text("Payout")');
+    const saved = await stored();
+    assert.equal(saved.consultantFees, 100);
+    assert.equal(saved.houseCallFee, 150);
+    assert.equal(saved.houseCallCurrency, "USD");
+    assert.ok(saved.clinicVisitFee === undefined || saved.clinicVisitFee === null, "the unticked clinical visit has no fee");
+    await page.getByRole("button", { name: /Back/ }).click();
+    await page.waitForSelector('.de-formcard h1:has-text("Availability")');
+    assert.equal(await row("house").locator('input[type="checkbox"]').isChecked(), true, "a saved fee shows its service ticked");
+    assert.equal(await row("clinic").locator('input[type="checkbox"]').isChecked(), false);
+    await row("house").locator('input[type="checkbox"]').uncheck();
+    await until(async () => { const r = await stored(); return r.houseCallFee === null || r.houseCallFee === undefined; }, "the house call fee cleared");
+  });
+
+  for (const width of [320, 360, 390, 430, 768]) {
+    test(`18. availability and service fees at ${width}px: no sideways scroll, nothing outside the screen, days menu inside, touch targets 40px`, async () => {
+      await open({ ...READY, timezone: "America/Argentina/ComodRivadavia", availableDaysText: "Mon, Tue, Wed, Thu, Fri, Sat, Sun", availableHoursText: "09:00-17:00", feeAmount: 100, feeCurrency: "USD", houseCallFee: 150, houseCallCurrency: "USD", clinicVisitFee: 200, clinicVisitCurrency: "USD" }, { width, height: 800 });
+      await goTo("Availability");
+      await page.locator('[data-testid="service-clinic"]').waitFor();
+      if (process.env.E2E_SCREENSHOTS === "1") {
+        fs.mkdirSync(shotDir, { recursive: true });
+        await page.locator(".de-formcard").screenshot({ path: path.join(shotDir, `step4-${width}-card.png`) });
+      }
+      assert.ok(await noSideScroll(), "no sideways scroll");
+      // Everything visible stays inside the screen.
+      const outside = await page.evaluate(() => {
+        const w = window.innerWidth;
+        return [...document.querySelectorAll(".de-availability *")].filter((e) => {
+          const r = e.getBoundingClientRect();
+          if (!r.width || !r.height || getComputedStyle(e).visibility === "hidden") return false;
+          if (e.closest(".de-timebox-select") || e.classList.contains("de-timebox-select")) return false;
+          return r.left < -0.5 || r.right > w + 0.5;
+        }).map((e) => `${e.tagName}.${String(e.className).slice(0, 40)}`).slice(0, 8);
+      });
+      assert.deepEqual(outside, [], "elements outside the screen");
+      // Fee and currency sit side by side with equal width, or stacked full width on a small screen.
+      const fields = await page.evaluate(() => [...document.querySelectorAll('[data-testid="service-online"] .de-svc-fields > *')].map((e) => { const r = e.getBoundingClientRect(); return { l: r.left, w: r.width, t: r.top }; }));
+      assert.equal(fields.length, 2);
+      if (Math.abs(fields[0].t - fields[1].t) < 2) assert.ok(Math.abs(fields[0].w - fields[1].w) < 2, "fee and currency are equal columns");
+      else assert.ok(Math.abs(fields[0].w - fields[1].w) < 2, "stacked fee and currency have the same full width");
+      // Touch targets.
+      const small = await page.evaluate(() => [...document.querySelectorAll(".de-availability select, .de-availability input:not([type=checkbox]):not(.de-timebox-select), .de-footbuttons button, .de-timebox, .de-chipbox")]
+        .filter((e) => e.getBoundingClientRect().width > 0).filter((e) => e.getBoundingClientRect().height < 40).map((e) => `${e.tagName}.${String(e.className).slice(0, 30)}:${Math.round(e.getBoundingClientRect().height)}`));
+      assert.deepEqual(small, [], "controls shorter than 40px");
+      // The days menu opens inside the screen.
+      await page.getByRole("button", { name: "Available days" }).click();
+      const menu = page.locator(".de-chipmenu");
+      await menu.waitFor();
+      const box = await menu.evaluate((e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, w: window.innerWidth }; });
+      assert.ok(box.l >= 0 && box.r <= box.w, "the days menu is inside the screen");
+      await shot(`step4-${width}-days`);
+      await page.keyboard.press("Escape");
+      await page.locator(".de-footrow").scrollIntoViewIfNeeded();
+      const foot = await page.evaluate(() => [...document.querySelectorAll(".de-footrow button")].map((e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, w: window.innerWidth }; }));
+      assert.ok(foot.length >= 3 && foot.every((b) => b.l >= 0 && b.r <= b.w), "footer buttons inside the screen");
+      assert.ok(await noSideScroll(), "no sideways scroll after opening the menu");
+      await shot(`step4-${width}-footer`);
     });
   }
 

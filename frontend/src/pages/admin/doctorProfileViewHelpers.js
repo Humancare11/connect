@@ -118,6 +118,12 @@ export function describeFee(enrollment) {
     platform: formatMoney(split.platform, currency),
   };
 }
+// A service fee as the doctor entered it ("USD 150.00"); nothing when there is none.
+export function describeServiceFee(amount, currency) {
+  const price = Number(amount);
+  if (amount === null || amount === undefined || amount === "" || !Number.isFinite(price) || price <= 0) return "";
+  return formatMoney(price, text(currency) || "USD");
+}
 export const feeModeLabel = (mode) => (mode === "doctor" ? "Doctor's share" : "Patient-facing price");
 
 // ── Registration number vs NPI ──────────────────────────────────────────────────

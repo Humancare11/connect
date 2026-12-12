@@ -28,6 +28,12 @@ const enrollmentSchema = new mongoose.Schema({
   subSpecialization: String,
   consultantFees: Number,
   feeCurrency: { type: String, default: "USD" },
+  // Other services of the wizard's "Your Service Fees" (consultantFees / feeCurrency is the online consultation).
+  // No currency default: a fee is only valid with the currency the doctor chose.
+  houseCallFee: Number,
+  houseCallCurrency: String,
+  clinicVisitFee: Number,
+  clinicVisitCurrency: String,
   address: String,
   country: String,
   state: String,

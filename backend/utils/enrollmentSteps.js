@@ -20,6 +20,7 @@ const NAMED_STEP_ALLOWLIST = {
     availability: [
         "timezone", "consultationDuration", "availableDaysText", "availableHoursText",
         "feeInputMode", "consultantFees", "feeCurrency",
+        "houseCallFee", "houseCallCurrency", "clinicVisitFee", "clinicVisitCurrency",
     ],
     payout: ["payoutCountry", "accountHolderName", "payoutMethod", "bankName", "accountNumber"],
 };
@@ -41,7 +42,7 @@ const REQUIRED_FIELDS = {
 // An optional step counts as done once one of its main fields is filled.
 const OPTIONAL_STEP_FIELDS = {
     professional: ["specialization", "qualification", "experience", "aboutDoctor"],
-    availability: ["consultantFees", "availableDaysText", "availableHoursText"],
+    availability: ["consultantFees", "houseCallFee", "clinicVisitFee", "availableDaysText", "availableHoursText"],
     payout: ["accountHolderName", "payoutMethod", "bankName", "accountNumber"],
 };
 
@@ -87,6 +88,7 @@ const hasAvailabilityData = (record) => {
     const anyDay = week && typeof week === "object"
         && Object.values(week).some((day) => day && day.enabled === true);
     return Boolean(anyDay) || isPresent(record?.timezone) || isPresent(record?.consultantFees)
+        || isPresent(record?.houseCallFee) || isPresent(record?.clinicVisitFee)
         || isPresent(record?.availableDaysText) || isPresent(record?.availableHoursText);
 };
 const OLD_STEP_HAS_DATA = {

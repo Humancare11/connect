@@ -4,7 +4,7 @@ import api from "../../api";
 import { PAYOUT_METHOD_LABELS, SPECIALTIES } from "../doctors/enrollment/fieldRules";
 import {
   REFERRAL_LABELS, getCountryName, getStateName, isFilled, describeDob, licenceStatus, formatDay,
-  describeFee, feeModeLabel, splitRegistration, licenceDetails, earlierDetails, stepInfo, headerDates, headerSubtitle,
+  describeFee, describeServiceFee, feeModeLabel, splitRegistration, licenceDetails, earlierDetails, stepInfo, headerDates, headerSubtitle,
 } from "./doctorProfileViewHelpers";
 import { zoneWithAbbreviation } from "../../utils/timezones";
 import "./AdminDoctorProfile.css";
@@ -379,6 +379,8 @@ export default function AdminDoctorProfileView({
             <F label="Available hours" value={e.availableHoursText} optional />
             <F label="Fee entered as" value={fee ? feeModeLabel(e.feeInputMode) : ""} optional />
             <F label="Currency" value={fee ? fee.currency : ""} optional />
+            <F label="House call visit fee" value={describeServiceFee(e.houseCallFee, e.houseCallCurrency)} optional />
+            <F label="Clinical visit fee" value={describeServiceFee(e.clinicVisitFee, e.clinicVisitCurrency)} optional />
           </div>
           <div className="adpv-fee">
             <div className="adpv-lbl">Fee breakdown</div>
