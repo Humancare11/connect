@@ -93,6 +93,13 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
   };
   const field = (label) => page.locator(".de-field", { has: page.locator(".de-label", { hasText: label }) }).first();
   const input = (label) => field(label).locator("input, select").first();
+  // The identity step's Country has a search field: open it, type the name and choose the match.
+  const pickCountry = async (name) => {
+    await field("Country").locator("button.de-multi-trigger").click();
+    await page.getByPlaceholder("Search country").fill(name);
+    await page.getByRole("option", { name, exact: true }).click();
+  };
+  const shownCountry = async () => (await field("Country").locator("button.de-multi-trigger").innerText()).trim();
   const phoneCode = async () => `+${(await field("Mobile Number").locator(".pif-country-trigger").innerText()).replace(/\D/g, "")}`;
   const paste = (locator, text) => locator.evaluate((el, value) => {
     el.focus();
@@ -164,18 +171,18 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
   test("2. the phone code and the Country follow each other, also after a code was picked by hand; IP detection still runs first", async () => {
     await open({}, { geo: "GB" });
     await until(async () => (await phoneCode()) === "+44", "the IP-detected code");
-    await input("Country").selectOption("IN");
+    await pickCountry("India");
     await until(async () => (await phoneCode()) === "+91", "+91 after choosing India");
     await field("Mobile Number").locator("input").last().fill("9876543210");
-    await input("Country").selectOption("AU");
+    await pickCountry("Australia");
     await until(async () => (await phoneCode()) === "+61", "+61 after choosing Australia");
     // Pick a code by hand: the Country follows it ...
     await field("Mobile Number").locator(".pif-country-trigger").click();
     await page.locator('[role="option"]', { hasText: "Singapore" }).first().click();
     await until(async () => (await phoneCode()) === "+65", "+65 picked by hand");
-    await until(async () => (await input("Country").inputValue()) === "SG", "the Country follows the code");
+    await until(async () => (await shownCountry()) === "Singapore", "the Country follows the code");
     // ... and a later Country change moves the code again.
-    await input("Country").selectOption("FR");
+    await pickCountry("France");
     await until(async () => (await phoneCode()) === "+33", "+33 after choosing France, even after a hand pick");
 
     await open();
@@ -186,14 +193,14 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
     const number = field("Mobile Number").locator("input").last();
     await until(async () => (await phoneCode()) === "+91", "the saved +91");
     assert.equal(await number.inputValue(), "9876543210");
-    await input("Country").selectOption("GB");
+    await pickCountry("United Kingdom");
     await until(async () => (await phoneCode()) === "+44", "+44 after choosing the United Kingdom");
     assert.equal(await number.inputValue(), "9876543210", "the typed number is not changed");
     // The number is checked against the new code at once, and the valid saved pair is kept meanwhile.
     await until(async () => (await field("Mobile Number").innerText()).includes("Enter a valid mobile number"), "the phone error");
     await sleep(1800);
     assert.equal((await stored()).countryCode, "+91");
-    await input("Country").selectOption("IN");
+    await pickCountry("India");
     await until(async () => (await phoneCode()) === "+91", "+91 again");
     await until(async () => !(await field("Mobile Number").innerText()).includes("Enter a valid mobile number"), "the error cleared");
     await shot("phone-follows-country");
