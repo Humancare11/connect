@@ -181,9 +181,15 @@ function makeVerify(cookieName) {
 }
 
 const verifyToken = async (req, res, next) => {
+  // The role the page says it is acting as (X-Auth-Role): that role's own cookie is tried first, so a doctor working in
+  // a browser that also holds an admin session is identified as the doctor. It only changes the ORDER: the token
+  // still has to pass jwt.verify and the session check, and when the header is missing or unknown, or that role has
+  // no (valid) token, the order below applies exactly as before. The header never makes a token valid.
+  const askedCookie = ACCESS_COOKIE_BY_ROLE[String(req.headers?.["x-auth-role"] || "").toLowerCase()];
   // Try higher-privilege tokens first so an admin who also holds a userToken
   // cookie is correctly identified as admin, not as the user.
-  const candidates = [
+  const candidates = [...new Set([
+    askedCookie ? req.cookies?.[askedCookie] : undefined,
     req.cookies?.adminToken,
     req.cookies?.doctorToken,
     req.cookies?.userToken,
@@ -192,7 +198,7 @@ const verifyToken = async (req, res, next) => {
     // higher-privilege session held in the same browser.
     req.cookies?.partnerToken,
     extractBearerToken(req),
-  ].filter(Boolean);
+  ].filter(Boolean))];
 
   if (candidates.length === 0) {
     recordSecurityEvent(req, {

@@ -182,7 +182,7 @@ function useUpload(onChange, onBusy, purpose) {
     setState({ busy: true, error: "", name: file.name });
     onBusy(true);
     try {
-      const uploaded = await uploadFileDirectToS3(file, { purpose });
+      const uploaded = await uploadFileDirectToS3(file, { purpose, authRole: "doctor" }); // the doctor wizard acts as the doctor, whatever else the browser holds
       onChange(uploaded.key || uploaded.url);
       setState({ busy: false, error: "", name: uploaded.name || file.name });
     } catch (err) {
