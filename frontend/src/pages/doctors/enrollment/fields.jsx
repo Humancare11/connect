@@ -394,8 +394,22 @@ export function HoursPicker({ value, onChange }) {
   );
 }
 
+// The save status of an uploaded file, under its name: nothing once it is stored.
+function SaveNote({ state, onRetry }) {
+  if (state === "saving") return <div className="de-upstatus" role="status">Saving…</div>;
+  if (state === "failed" || state === "held") {
+    return (
+      <div className="de-upstatus de-upstatus-warn" role="status">
+        Not saved yet{state === "failed" && onRetry && <> · <button type="button" className="de-link" onClick={onRetry}>Retry</button></>}
+      </div>
+    );
+  }
+  return null;
+}
+
 // kind "id": a government ID may be a PDF, JPG or PNG; every other document is a PDF.
-export function DocumentUpload({ label, value, onChange, onBusy, error, kind = "pdf" }) {
+// `state`: "saving" / "failed" / "held" while the step save has not stored the file yet (see uploadStatus.js).
+export function DocumentUpload({ label, value, onChange, onBusy, error, kind = "pdf", state, onRetry }) {
   const isId = kind === "id";
   const upload = useUpload(onChange, onBusy, isId ? "idDocument" : "document");
   const input = useRef(null);
@@ -421,13 +435,14 @@ export function DocumentUpload({ label, value, onChange, onBusy, error, kind = "
           <button type="button" className="de-filepick" aria-label={`Choose file for ${plainLabel}`} onClick={() => input.current?.click()}>Choose file</button>
         )}
       </div>
+      {value && !upload.busy && <SaveNote state={state} onRetry={onRetry} />}
     </Field>
   );
 }
 
 // One licence document: the place, Required / Uploaded, and a PDF upload box. Uploads use the same signed path as the
 // registration certificate.
-function LicenceRow({ kind, place, file, onChange, onBusy, error }) {
+function LicenceRow({ kind, place, file, onChange, onBusy, error, state, onRetry }) {
   const upload = useUpload(onChange, onBusy, "document");
   const input = useRef(null);
   const pick = (chosen) => {
@@ -436,12 +451,15 @@ function LicenceRow({ kind, place, file, onChange, onBusy, error }) {
     else upload.upload(chosen);
   };
   const done = Boolean(file) && !upload.busy;
+  // Uploaded only once the record has the file; until then it says so (the chip and a Retry for a failed save).
+  const waiting = done && state === "saving";
+  const unsaved = done && (state === "failed" || state === "held");
   const shownError = upload.error || error;
   return (
     <div className={`de-lic${done ? " de-lic-done" : ""}${shownError ? " de-lic-err" : ""}`} data-testid={`licence-${kind}-${place.name}`}>
       <div className="de-lic-head">
         <span className="de-lic-name">{place.title || place.label}</span>
-        <span className={`de-lic-chip ${done ? "de-lic-chip-ok" : "de-lic-chip-req"}`}>{done ? "Uploaded" : "Required"}</span>
+        <span className={`de-lic-chip ${waiting ? "de-lic-chip-wait" : unsaved ? "de-lic-chip-warn" : done ? "de-lic-chip-ok" : "de-lic-chip-req"}`}>{waiting ? "Uploaded · saving…" : unsaved ? "Not saved yet" : done ? "Uploaded" : "Required"}</span>
       </div>
       <input ref={input} type="file" hidden accept=".pdf" aria-label={`Licence document for ${place.label}`} disabled={upload.busy} onChange={(e) => { pick(e.target.files[0]); e.target.value = ""; }} />
       <div className={`de-lic-box${done ? "" : " de-lic-box-empty"}`} data-testid="file-box">
@@ -459,6 +477,7 @@ function LicenceRow({ kind, place, file, onChange, onBusy, error }) {
         )}
       </div>
       <div className="de-hint">PDF · up to 10 MB</div>
+      {done && <SaveNote state={state} onRetry={onRetry} />}
       {shownError && <div className="de-error" role="alert">{shownError}</div>}
     </div>
   );
@@ -466,7 +485,7 @@ function LicenceRow({ kind, place, file, onChange, onBusy, error }) {
 
 // "Licence document for each one": a row for every listed state or country. `places` are the listed ones, `files`
 // the saved entries of both kinds; `onChange` gets the new entry of one place.
-export function LicenceFiles({ kind, places, files, onChange, onBusy, showErrors }) {
+export function LicenceFiles({ kind, places, files, onChange, onBusy, showErrors, stateOf, onRetry }) {
   if (!places.length) return null;
   const fileOf = (place) => (files.find((item) => item.kind === kind && item.name === place.name) || {}).file || "";
   return (
@@ -476,6 +495,7 @@ export function LicenceFiles({ kind, places, files, onChange, onBusy, showErrors
           <LicenceRow
             key={place.name} kind={kind} place={place} file={fileOf(place)} onBusy={onBusy}
             error={showErrors && !fileOf(place) ? `${place.label} is required` : ""}
+            state={stateOf ? stateOf(kind, place, fileOf(place)) : undefined} onRetry={onRetry}
             onChange={(file) => onChange(place, file)}
           />
         ))}

@@ -393,6 +393,11 @@
 .de-root .de-lic-chip{flex:none;font-size:11px;font-weight:700;border-radius:999px;padding:2px 10px}
 .de-root .de-lic-chip-req{background:#ffe7e9;color:#bd2539}
 .de-root .de-lic-chip-ok{background:#e7f6ec;color:#087a41}
+.de-root .de-lic-chip-wait{background:#eef1f6;color:#4a5a78;white-space:nowrap}
+.de-root .de-lic-chip-warn{background:#fff3d9;color:#8a5a00;white-space:nowrap}
+.de-root .de-upstatus{font-size:12px;color:#5c6f8f;margin-top:4px;overflow-wrap:anywhere}
+.de-root .de-upstatus-warn{color:#8a5a00}
+.de-root .de-upstatus .de-link{padding:2px 0;min-height:24px}
 .de-root .de-lic-box{display:flex;align-items:center;gap:8px;min-width:0;overflow:hidden;min-height:44px;box-sizing:border-box;padding:8px 12px;border:1px solid #d5e0ef;border-radius:9px;background:#fff}
 .de-root .de-lic-box-empty{border-style:dashed;background:#f8fafd}
 .de-root .de-lic-box svg{flex-shrink:0;color:#087a41}
