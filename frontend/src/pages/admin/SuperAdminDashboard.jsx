@@ -8,6 +8,7 @@ import HealthcareManagement from "./HealthcareManagement";
 import PaymentLinks from "./PaymentLinks";
 import PaymentLinkHistory from "./PaymentLinkHistory";
 import PartnerCompaniesTab from "./PartnerCompaniesTab";
+import WhiteLabelCompaniesTab from "./whiteLabel/WhiteLabelCompaniesTab";
 import BlogsManager from "./BlogsManager";
 import useModalA11y from "../../hooks/useModalA11y";
 
@@ -794,6 +795,12 @@ export default function SuperAdminDashboard() {
             Partner Companies
           </button>
           <button
+            className={`dash-nav-item${activeTab === "whiteLabel" ? " active" : ""}`}
+            onClick={() => setActiveTab("whiteLabel")}
+          >
+            White Label
+          </button>
+          <button
             className={`dash-nav-item${activeTab === "healthcareManagement" ? " active" : ""}`}
             onClick={() => setActiveTab("healthcareManagement")}
           >
@@ -850,6 +857,7 @@ export default function SuperAdminDashboard() {
           {activeTab === "admins" && <AdminsTab />}
           {activeTab === "employeeAdmins" && <EmployeeAdminsTab />}
           {activeTab === "partnerCompanies" && <PartnerCompaniesTab />}
+          {activeTab === "whiteLabel" && <WhiteLabelCompaniesTab />}
           {activeTab === "servicesPrices" && <ServicesPrices />}
           {activeTab === "blogs" && <BlogsManager />}
           {activeTab === "healthcareManagement" && <HealthcareManagement />}

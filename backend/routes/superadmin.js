@@ -8,6 +8,7 @@ const { verifyAdminToken, superAdminOnly } = require("../middleware/verifyToken"
 const { assertPasswordAllowed, rememberPassword } = require("../utils/passwordPolicy");
 const { revokeUserSessions } = require("../utils/tokenRevocation");
 const { generatePartnerCode } = require("../utils/idSequence");
+const { isWhiteLabelPartner } = require("../services/whiteLabel/partnerConfig");
 
 const MANAGED_ADMIN_ROLES = ["admin", "paymentadmin"];
 const MANAGED_EA_ROLES = ["employeeadmin"];
@@ -251,10 +252,14 @@ async function uniquePartnerSlug(companyName) {
   return slug;
 }
 
+// These routes are for standard Partner Companies. A white label company (Super Admin > White Label, see
+// routes/superadminWhiteLabel.js) is not found here (read and edit) or is refused (deactivate, delete).
+const WHITE_LABEL_ELSEWHERE = "This is a white label company. Manage it under White Label.";
+
 // GET /api/superadmin/partners — list companies with account + case counts
 router.get("/partners", verifyAdminToken, superAdminOnly, async (req, res) => {
   try {
-    const companies = await Partner.find().sort({ createdAt: -1 }).lean();
+    const companies = await Partner.find(Partner.STANDARD_FILTER).sort({ createdAt: -1 }).lean();
     const ids = companies.map((c) => c._id);
     const [userRows, caseRows] = await Promise.all([
       User.aggregate([
@@ -287,7 +292,7 @@ router.get("/partners", verifyAdminToken, superAdminOnly, async (req, res) => {
 router.get("/partners/:id", verifyAdminToken, superAdminOnly, async (req, res) => {
   try {
     const company = await Partner.findById(req.params.id).lean();
-    if (!company) return res.status(404).json({ msg: "Partner Company not found." });
+    if (!company || isWhiteLabelPartner(company)) return res.status(404).json({ msg: "Partner Company not found." });
     const users = await User.find({ role: "partner", partner: company._id })
       .select("-password")
       .sort({ createdAt: 1 })
@@ -335,6 +340,8 @@ router.post("/partners", verifyAdminToken, superAdminOnly, async (req, res) => {
       address: str(req.body.address),
       billingCurrency: str(req.body.billingCurrency).toLowerCase() || "usd",
       status: "active",
+      // Always a standard company, whatever the request says. White label companies are created under White Label only.
+      kind: "standard",
       createdBy: req.user.id,
     });
 
@@ -377,7 +384,7 @@ router.post("/partners", verifyAdminToken, superAdminOnly, async (req, res) => {
 router.put("/partners/:id", verifyAdminToken, superAdminOnly, async (req, res) => {
   try {
     const company = await Partner.findById(req.params.id);
-    if (!company) return res.status(404).json({ msg: "Partner Company not found." });
+    if (!company || isWhiteLabelPartner(company)) return res.status(404).json({ msg: "Partner Company not found." });
 
     const editable = [
       "companyName",
@@ -410,7 +417,7 @@ router.put("/partners/:id", verifyAdminToken, superAdminOnly, async (req, res) =
 router.put("/partners/:id/login", verifyAdminToken, superAdminOnly, async (req, res) => {
   try {
     const company = await Partner.findById(req.params.id).lean();
-    if (!company) return res.status(404).json({ msg: "Partner Company not found." });
+    if (!company || isWhiteLabelPartner(company)) return res.status(404).json({ msg: "Partner Company not found." });
 
     const account = await User.findOne({ role: "partner", partner: company._id }).sort({ createdAt: 1 });
     if (!account) return res.status(404).json({ msg: "Partner login account not found." });
@@ -458,6 +465,7 @@ router.put("/partners/:id/toggle-status", verifyAdminToken, superAdminOnly, asyn
   try {
     const company = await Partner.findById(req.params.id);
     if (!company) return res.status(404).json({ msg: "Partner Company not found." });
+    if (isWhiteLabelPartner(company)) return res.status(409).json({ msg: WHITE_LABEL_ELSEWHERE });
 
     company.status = company.status === "active" ? "inactive" : "active";
     company.deactivatedAt = company.status === "inactive" ? new Date() : null;
@@ -485,6 +493,7 @@ router.delete("/partners/:id", verifyAdminToken, superAdminOnly, async (req, res
   try {
     const company = await Partner.findById(req.params.id);
     if (!company) return res.status(404).json({ msg: "Partner Company not found." });
+    if (isWhiteLabelPartner(company)) return res.status(409).json({ msg: WHITE_LABEL_ELSEWHERE });
 
     if (await PartnerCase.exists({ partner: company._id })) {
       return res

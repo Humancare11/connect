@@ -23,6 +23,8 @@ export const DEFAULT_OG_IMAGE = "/og-default.jpg";
 // Non-public areas. A path is non-public when it equals an entry or sits below it.
 // Covers dynamic routes (/pay/:token, /user/*, /appointment-booking/:cat/...) that have no map entry.
 export const NOINDEX_PREFIXES = [
+  "/white-label",
+  "/white-label-company",
   "/user",
   "/doctor-dashboard",
   "/admin-dashboard",

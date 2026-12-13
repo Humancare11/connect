@@ -15,6 +15,18 @@ const directVideoRoomPublicStore = new Map();
 const registerDraftStore = new Map();
 const ticketCreateStore = new Map();
 const doctorSignatureStore = new Map();
+const whiteLabelSessionStore = new Map();
+const whiteLabelRefreshStore = new Map();
+const whiteLabelPublicStore = new Map();
+const whiteLabelBookingStore = new Map();
+const whiteLabelReadStore = new Map();
+const whiteLabelFileLinkStore = new Map();
+const wlCompanyLoginStore = new Map();
+const wlCompanyLoginIpStore = new Map();
+const wlCompanyForgotStore = new Map();
+const wlCompanyForgotIpStore = new Map();
+const wlCompanyTokenStore = new Map();
+const wlCompanyReadStore = new Map();
 
 function getEntry(store, key) {
   return store.get(key) || { count: 0, firstAttemptAt: Date.now() };
@@ -111,6 +123,88 @@ const ticketCreateLimiter = buildUserLimiter({
   windowMs: 60 * 60 * 1000,
   max:      5,
   message:  "You have raised too many tickets. Please wait {min} minutes, or reply to an existing ticket.",
+});
+
+// White label (partner customers opening the booking page). All three are per client address: the endpoints are
+// reached before any account exists, and a partner's WebView users are spread over many addresses.
+const byAddress = { keyFn: () => "", describeKey: (req, key) => `ip:${key}` };
+
+const whiteLabelSessionLimiter = buildKeyedLimiter({
+  ...byAddress,
+  store:    whiteLabelSessionStore,
+  windowMs: 5 * 60 * 1000,
+  max:      30,
+  message:  "Too many attempts. Please wait {min} minutes and try again.",
+});
+
+const whiteLabelRefreshLimiter = buildKeyedLimiter({
+  ...byAddress,
+  store:    whiteLabelRefreshStore,
+  windowMs: 5 * 60 * 1000,
+  max:      120,
+  message:  "Too many requests. Please wait {min} minutes and try again.",
+});
+
+
+// White label company login. Sign-in and "forgot password" are limited per email AND per address; the one-time
+// token endpoint per address; dashboard reads per signed-in company user.
+const wlCompanyLoginLimiter = buildEmailLimiter({
+  store: wlCompanyLoginStore, windowMs: 15 * 60 * 1000, max: 10,
+  message: "Too many sign-in attempts. Please wait {min} minutes and try again.",
+});
+const wlCompanyLoginIpLimiter = buildKeyedLimiter({
+  ...byAddress, store: wlCompanyLoginIpStore, windowMs: 15 * 60 * 1000, max: 30,
+  message: "Too many sign-in attempts. Please wait {min} minutes and try again.",
+});
+const wlCompanyForgotLimiter = buildEmailLimiter({
+  store: wlCompanyForgotStore, windowMs: 60 * 60 * 1000, max: 3,
+  message: "Too many requests. Please wait {min} minutes and try again.",
+});
+const wlCompanyForgotIpLimiter = buildKeyedLimiter({
+  ...byAddress, store: wlCompanyForgotIpStore, windowMs: 60 * 60 * 1000, max: 10,
+  message: "Too many requests. Please wait {min} minutes and try again.",
+});
+const wlCompanyTokenLimiter = buildKeyedLimiter({
+  ...byAddress, store: wlCompanyTokenStore, windowMs: 15 * 60 * 1000, max: 20,
+  message: "Too many attempts. Please wait {min} minutes and try again.",
+});
+const wlCompanyReadLimiter = buildKeyedLimiter({
+  store: wlCompanyReadStore, windowMs: 60 * 1000, max: 120,
+  keyFn: (req) => (req.wlCompany?.user?._id ? String(req.wlCompany.user._id) : ""),
+  describeKey: (req, key) => `wl-company-user:${key}`,
+  message: "Too many requests. Please wait {min} minutes and try again.",
+});
+
+// White label booking requests, per signed-in patient: a real customer makes a few; this stops a script filling slots.
+const whiteLabelBookingLimiter = buildUserLimiter({
+  store:    whiteLabelBookingStore,
+  windowMs: 60 * 60 * 1000,
+  max:      10,
+  message:  "Too many booking requests. Please wait {min} minutes and try again.",
+});
+
+// Every signed-in white label call, per patient: generous for a person, a ceiling for a script.
+const whiteLabelReadLimiter = buildUserLimiter({
+  store:    whiteLabelReadStore,
+  windowMs: 60 * 1000,
+  max:      300,
+  message:  "Too many requests. Please wait a moment and try again.",
+});
+
+// Signed file links, per patient: each one is a short-lived URL to a stored file.
+const whiteLabelFileLinkLimiter = buildUserLimiter({
+  store:    whiteLabelFileLinkStore,
+  windowMs: 60 * 1000,
+  max:      30,
+  message:  "Too many file requests. Please wait a moment and try again.",
+});
+
+const whiteLabelPublicLimiter = buildKeyedLimiter({
+  ...byAddress,
+  store:    whiteLabelPublicStore,
+  windowMs: 60 * 1000,
+  max:      120,
+  message:  "Too many requests. Please wait a moment and try again.",
 });
 
 const registrationLimiter = buildEmailLimiter({
@@ -399,6 +493,12 @@ const appVersionLimiter = buildKeyedLimiter({
 });
 
 module.exports = {
+  whiteLabelSessionLimiter,
+  whiteLabelRefreshLimiter,
+  whiteLabelPublicLimiter,
+  whiteLabelBookingLimiter,
+  whiteLabelReadLimiter,
+  whiteLabelFileLinkLimiter,
   doctorSignatureLimiter,
   liveChatUploadLimiter,
   liveChatContactLimiter,
@@ -427,4 +527,10 @@ module.exports = {
   emailSendLimiter,
   marketingTestLimiter,
   mailboxCheckLimiter,
+  wlCompanyLoginLimiter,
+  wlCompanyLoginIpLimiter,
+  wlCompanyForgotLimiter,
+  wlCompanyForgotIpLimiter,
+  wlCompanyTokenLimiter,
+  wlCompanyReadLimiter,
 };

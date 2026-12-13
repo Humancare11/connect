@@ -3,7 +3,7 @@ const mongoose = require("mongoose");
 const { verifyAdminToken, adminOnly, superAdminOnly } = require("../middleware/verifyToken");
 const User = require("../models/User");
 const { LifecycleError } = require("../utils/appointmentLifecycle");
-const { ListQueryError, listAdminBookings, loadAdminBookingRow, loadAdminBookingRowById } = require("../utils/adminBookingList");
+const { ListQueryError, listAdminBookings, listBookingPartners, loadAdminBookingRow, loadAdminBookingRowById } = require("../utils/adminBookingList");
 const actions = require("../utils/adminBookingActions");
 const { recordActivity } = require("../utils/activityLogger");
 const CategoryConsultation = require("../models/CategoryConsultation");
@@ -27,7 +27,7 @@ async function actorOf(req) {
 function create({ guard = [verifyAdminToken, adminOnly], superGuard = [verifyAdminToken, superAdminOnly] } = {}) {
   const router = express.Router();
 
-  // GET /api/admin/bookings?status=&source=web|app|unknown&hideTesting=&q=&page=&limit=&sort=
+  // GET /api/admin/bookings?status=&source=web|app|unknown&partner=all|direct|<id>&visitType=video|house-call|in-clinic&hideTesting=&q=&page=&limit=&sort=
   router.get("/", ...guard, async (req, res) => {
     try {
       res.status(200).json(await listAdminBookings(req.query));
@@ -35,6 +35,16 @@ function create({ guard = [verifyAdminToken, adminOnly], superGuard = [verifyAdm
       if (error instanceof ListQueryError) return res.status(400).json({ msg: error.message });
       console.error("listAdminBookings error:", error);
       res.status(500).json({ msg: "Failed to fetch appointments." });
+    }
+  });
+
+  // The white label partners for the Partner filter: [{ id, name }]. Registered before "/:id" so it is not read as an id.
+  router.get("/partners", ...guard, async (req, res) => {
+    try {
+      res.status(200).json({ items: await listBookingPartners() });
+    } catch (error) {
+      console.error("listBookingPartners error:", error);
+      res.status(500).json({ msg: "Failed to fetch partners." });
     }
   });
 
@@ -83,11 +93,11 @@ function create({ guard = [verifyAdminToken, adminOnly], superGuard = [verifyAdm
     },
   ];
 
-  // body: { doctorId: <Enrollment _id>, appointmentTime?: "05:30 PM" }
+  // body: { doctorId: <Enrollment _id>, appointmentTime?: "05:30 PM", specialty?, clinic?: { clinicId } | { clinicName, clinicAddress } }
   router.post("/:id/assign-doctor", ...action("ADMIN_ASSIGN_DOCTOR", "Doctor assigned.",
     (req, actor) => actions.assignDoctor(req.app, req.params.id, req.body, actor)));
 
-  // body: { doctorId: <Enrollment _id> }
+  // body: { doctorId: <Enrollment _id>, clinic? (covered clinic visit: change the clinic) }
   router.post("/:id/alternate-doctor", ...action("ADMIN_ALTERNATE_DOCTOR", "Doctor changed.",
     (req, actor) => actions.alternateDoctor(req.app, req.params.id, req.body, actor)));
 
@@ -116,6 +126,9 @@ function create({ guard = [verifyAdminToken, adminOnly], superGuard = [verifyAdm
       }
     },
   ];
+
+  // Listed clinics for a covered clinic visit (assign page): ?city= or the patient's city.
+  router.get("/:id/clinics", ...readEndpoint("ADMIN_BOOKING_CLINICS", (req) => actions.clinicsForBooking(req.params.id, typeof req.query.city === "string" ? req.query.city : "")));
 
   // The slot grid for ?date=YYYY-MM-DD (booked / past / current marked), or just the booking's state without a date.
   router.get("/:id/reschedule-slots", ...readEndpoint("reschedule-slots", (req) => reschedule.getSlots(req.params.id, req.query.date)));

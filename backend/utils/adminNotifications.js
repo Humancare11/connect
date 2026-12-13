@@ -49,6 +49,16 @@ async function createAdminNotification(
 // patient identity or contact details, free-text concerns, reports or payment
 // references. /admin-dashboard/appointments/:id opens either record kind:
 // getAppointmentById falls back from Appointment to CategoryConsultation.
+// Where a booking notification opens. A white label house call or clinic visit opens its own request list (the
+// Appointments list no longer shows them); everything else opens the booking's page, which also works for those two.
+function bookingLink(appointment, id) {
+  if (appointment?.billing?.type === "partner") {
+    if (appointment.consultationType === "house-call") return "/admin-dashboard/house-call-requests";
+    if (appointment.consultationType === "in-clinic") return "/admin-dashboard/clinic-visit-requests";
+  }
+  return `/admin-dashboard/appointments/${id}`;
+}
+
 const joinParts = (parts) => parts.map((p) => String(p ?? "").trim()).filter(Boolean).join(" · ");
 
 // Both wrappers never throw (the helper never does, and building is guarded),
@@ -69,7 +79,7 @@ async function notifyAdminAppointmentBooked({ appointment, doctor } = {}, option
         ]),
         refType: "appointment",
         refId: id,
-        link: `/admin-dashboard/appointments/${id}`,
+        link: bookingLink(appointment, id),
         dedupeKey: `appointment_created:${id}`,
       },
       options,
@@ -339,7 +349,7 @@ async function notifyAdminAppointmentDoctorAction({ appointment, isCategory, doc
         message: joinParts([doctorName ? `Dr. ${doctorName}` : "Doctor", ...details]),
         refType: "appointment",
         refId: id,
-        link: `/admin-dashboard/appointments/${id}`,
+        link: bookingLink(appointment, id),
         dedupeKey: `appointment_${completed ? "completed" : "confirmed"}_by_doctor:${id}:${Number(transitionFrom) || 0}`,
       },
       options,

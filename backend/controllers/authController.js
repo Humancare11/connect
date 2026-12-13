@@ -1,5 +1,6 @@
 // controllers/authController.js
 const bcrypt     = require("bcryptjs");
+const { isWhiteLabelPartner } = require("../services/whiteLabel/partnerConfig");
 const jwt        = require("jsonwebtoken");
 const User       = require("../models/User");
 const Doctor     = require("../models/Doctor");
@@ -1490,6 +1491,20 @@ const partnerLogin = async (req, res) => {
       });
       return res.status(403).json({ msg: "Your Partner Company is inactive. Please contact support." });
     }
+    // A white label company has its own login and read-only dashboard (routes/whiteLabelCompany.js); this portal can
+    // submit, cancel and message, so it is closed to such an account.
+    if (isWhiteLabelPartner(company)) {
+      await recordSecurityEvent(req, {
+        type: "unauthorized_access",
+        severity: "medium",
+        title: "White label company account used the partner portal login",
+        userId: user._id,
+        userEmail: user.email,
+        userRole: user.role,
+        metadata: { partnerId: String(company._id) },
+      });
+      return res.status(403).json({ msg: "This account must use the white label company login." });
+    }
 
     const session = await issueAuthCookies(res, user);
     const tokens = buildTokenPayload(user, session);
@@ -1524,6 +1539,7 @@ const partnerMe = async (req, res) => {
     if (!company || company.status !== "active") {
       return res.status(403).json({ msg: "Your Partner Company is inactive. Please contact support." });
     }
+    if (isWhiteLabelPartner(company)) return res.status(403).json({ msg: "This account must use the white label company login." });
 
     return res.json({ user: safeUser(user), partner: partnerCompanySummary(company) });
   } catch (err) {

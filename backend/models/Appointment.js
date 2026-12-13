@@ -57,6 +57,13 @@ const appointmentSchema = new mongoose.Schema(
 
     problem: { type: String, default: "" },
 
+    // White label bookings: where the patient said they are during the visit (the doctor must be licensed there), and
+    // whether they asked for "as soon as possible" (date/time then hold the earliest free slot).
+    patientCountry: { type: String, default: "" },
+    patientState: { type: String, default: "" },
+    patientCity: { type: String, default: "" },
+    asap: { type: Boolean, default: false },
+
     status: {
       type: String,
       enum: ["upcoming", "assigned", "pending", "confirmed", "complete", "requested", "completed", "cancelled"],
@@ -122,6 +129,49 @@ const appointmentSchema = new mongoose.Schema(
     doctorPayoutDate:   { type: Date },
     doctorPayoutRef:    { type: String, default: "" },
     doctorPayoutOverrideAmount: { type: Number, default: null },
+
+    // White label: who pays. Absent (old and normal bookings) reads as the patient paying. A partner-covered booking has
+    // type "partner", consultationPrice 0, no payment, and a linked PartnerCase (services/whiteLabel/bookingService.js).
+    billing: {
+      type: new mongoose.Schema(
+        {
+          type:        { type: String, enum: ["patient", "partner"], default: "patient" },
+          partner:     { type: mongoose.Schema.Types.ObjectId, ref: "Partner", default: null },
+          partnerCase: { type: mongoose.Schema.Types.ObjectId, ref: "PartnerCase", default: null },
+        },
+        { _id: false }
+      ),
+      default: undefined,
+    },
+    // White label: the two booking consents the patient ticked, and which wording they agreed to.
+    consent: {
+      type: new mongoose.Schema(
+        {
+          telehealth: { type: Boolean, default: false },
+          adult:      { type: Boolean, default: false },
+          version:    { type: String, default: "" },
+          acceptedAt: { type: Date, default: null },
+        },
+        { _id: false }
+      ),
+      default: undefined,
+    },
+    // White label (Q7): how the consultation happens. Absent on normal bookings, which are video. "house-call" and
+    // "in-clinic" are requests the admin confirms; `visit` holds where (address, or the chosen clinic's name/address).
+    consultationType: { type: String, enum: ["video", "house-call", "in-clinic"], default: undefined },
+    visit: {
+      type: new mongoose.Schema(
+        {
+          address:       { type: String, default: "" },
+          clinicId:      { type: mongoose.Schema.Types.ObjectId, ref: "ClinicListing", default: null },
+          clinicName:    { type: String, default: "" },
+          clinicAddress: { type: String, default: "" },
+          city:          { type: String, default: "" },
+        },
+        { _id: false }
+      ),
+      default: undefined,
+    },
   },
   { timestamps: true }
 );
@@ -148,6 +198,12 @@ appointmentSchema.index({ appointmentDateTimeUtc: 1, status: 1 });
 
 // Doctor availability conflict check by canonical UTC instant (timezone-safe)
 appointmentSchema.index({ doctorId: 1, appointmentDateTimeUtc: 1, status: 1 });
+
+// White label: one partner's covered bookings, and its slot counts (partial: normal bookings are not indexed).
+appointmentSchema.index(
+  { "billing.partner": 1, date: 1, time: 1, status: 1 },
+  { partialFilterExpression: { "billing.type": "partner" } }
+);
 
 // The booking source is written once, at creation (see utils/bookingSource.js).
 protectBookingSource(appointmentSchema);

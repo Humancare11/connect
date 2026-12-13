@@ -117,6 +117,18 @@ routes:
   # There is deliberately NO catch-all /* rewrite. Keep this list in sync with NOINDEX_PREFIXES /
   # NOINDEX_EXACT in src/seo/routes.js (scripts/check-seo.mjs enforces it).
   - type: rewrite
+    source: /white-label
+    destination: /200.html
+  - type: rewrite
+    source: /white-label/*
+    destination: /200.html
+  - type: rewrite
+    source: /white-label-company
+    destination: /200.html
+  - type: rewrite
+    source: /white-label-company/*
+    destination: /200.html
+  - type: rewrite
     source: /user
     destination: /200.html
   - type: rewrite

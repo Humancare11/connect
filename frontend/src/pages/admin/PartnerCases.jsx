@@ -40,7 +40,7 @@ export default function AdminPartnerCases() {
     <div className="pcs-page">
       <div className="pcs-inner">
         <div className="pcs-head">
-          <h1 className="pcs-title">Partners Cases</h1>
+          <h1 className="pcs-title">Partner Cases</h1>
           <p className="pcs-sub">Care cases submitted by Partner Companies</p>
         </div>
 
@@ -145,7 +145,13 @@ export default function AdminPartnerCases() {
                   >
                     <td className="pcs-num pcs-td--num">{c.caseNumber}</td>
                     <td className="pcs-td--partner">{c.partner?.companyName || "—"}</td>
-                    <td className="pcs-td--patient">{c.patient?.name}</td>
+                    <td className="pcs-td--patient">
+                      {c.patient?.name}
+                      {c.asap && <span className="adp-asap-badge">ASAP</span>}
+                      {[c.location?.city, c.location?.state, c.location?.country].filter(Boolean).length > 0 && (
+                        <div className="pcs-muted">{[c.location?.city, c.location?.state, c.location?.country].filter(Boolean).join(", ")}</div>
+                      )}
+                    </td>
                     <td className="pcs-muted pcs-td--service">
                       {SERVICE_META[c.serviceType]?.label || c.serviceType}
                     </td>
@@ -162,7 +168,9 @@ export default function AdminPartnerCases() {
                     <td className="pcs-muted pcs-td--date">
                       {c.createdAt ? new Date(c.createdAt).toLocaleDateString() : "—"}
                     </td>
-                    <td className="pcs-amount pcs-td--amount">{formatMoney(c.amountCents, c.currency)}</td>
+                    <td className="pcs-amount pcs-td--amount">
+                      {c.source === "white-label" ? `Covered (${c.partner?.companyName || "Partner"})` : formatMoney(c.amountCents, c.currency)}
+                    </td>
                   </tr>
                 );
               })}

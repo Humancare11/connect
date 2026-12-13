@@ -41,6 +41,9 @@
 
   <!-- Google Tag Manager -->
   <script>
+    // Not on the white label pages: their address carries the customer's sign-in token (after #) and the page shows
+    // health information, so no analytics tag may run there.
+    if (location.pathname.indexOf("/white-label") !== 0)
     (function (w, d, s, l, i) {
       w[l] = w[l] || [];
       w[l].push({

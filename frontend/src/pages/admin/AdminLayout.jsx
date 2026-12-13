@@ -8,6 +8,7 @@ import DirectCallAlertsBell from "./DirectCallAlertsBell";
 import { LiveChatAdminProvider } from "./livechat/LiveChatAdminProvider";
 import { useAdminRegistrationVoice } from "./useAdminRegistrationVoice";
 import { NAV_ITEMS, buildNav, pathMatches, targetOf } from "./adminNav";
+import { NavActiveContext } from "./adminNavActive";
 import { marketingApi } from "../../api/emailMarketingApi";
 
 const svg = (children) => (
@@ -322,6 +323,7 @@ export default function AdminLayout({ children }) {
   useAdminRegistrationVoice(user); // spoken "New patient registered" (admin + superadmin only)
   const [sideOpen, setSideOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(readCollapsed);
+  const [navOverride, setNavOverride] = useState(null);
   // Which submenu is open (a NavItem key), or undefined = "not chosen yet" (the
   // phone drawer then shows the group containing the current page).
   const [openKey, setOpenKey] = useState(undefined);
@@ -416,6 +418,9 @@ export default function AdminLayout({ children }) {
       activeTarget = leaf.target;
     }
   });
+  // A page can name the entry to highlight (a house call's detail page belongs to House Call Requests): used when that entry is visible.
+  const leaves = visibleItems.flatMap((item) => (item.links ? item.links : [{ ...item, target: targetOf(item, user.role) }]));
+  if (navOverride && leaves.some((leaf) => leaf.target === navOverride)) activeTarget = navOverride;
   const isLinkActive = (link) => link.target === activeTarget;
 
   const closeDrawer = () => setSideOpen(false);
@@ -544,7 +549,7 @@ export default function AdminLayout({ children }) {
           </div>
         </header>
 
-        <div className="ad-content"><ErrorBoundary resetKey={location.pathname}>{children}</ErrorBoundary></div>
+        <div className="ad-content"><NavActiveContext.Provider value={setNavOverride}><ErrorBoundary resetKey={location.pathname}>{children}</ErrorBoundary></NavActiveContext.Provider></div>
       </main>
     </div>
   );

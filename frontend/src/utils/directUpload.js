@@ -5,6 +5,8 @@ import { EMPTY_FILE_MESSAGE, NOT_ID_MESSAGE, NOT_PDF_MESSAGE, hasIdHeader, hasPd
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 
+// options.authRole picks the session that uploads (e.g. "whitelabel" on the white label pages); left out, api.js chooses
+// from the URL as before.
 export async function uploadFileDirectToS3(file, options = {}) {
   if (!file) throw new Error("No file selected.");
   if (file.size === 0) throw new Error(EMPTY_FILE_MESSAGE);
@@ -21,6 +23,8 @@ export async function uploadFileDirectToS3(file, options = {}) {
     ownerType: options.ownerType,
     ownerId: options.ownerId,
     purpose: options.purpose,
+    // White label call chat: the appointment the file is for (the server allows only the patient's own).
+    appointmentId: options.appointmentId,
   }, uploadRequestConfig(options));
 
   try {
@@ -43,6 +47,7 @@ export async function uploadFileDirectToS3(file, options = {}) {
     if (options.ownerId) form.append("ownerId", options.ownerId);
 
     if (options.purpose) form.append("purpose", options.purpose);
+    if (options.appointmentId) form.append("appointmentId", options.appointmentId);
 
     const fallback = await api.post("/api/upload", form, uploadRequestConfig(options));
     rememberUploadToken(fallback.data.key, fallback.data.uploadToken);

@@ -10,6 +10,8 @@ import useBookingActions from "./appointments/useBookingActions";
 import BookingActionModals from "./appointments/BookingActionModals";
 import RescheduleHistory from "./appointments/RescheduleHistory";
 import * as bookingApi from "./appointments/bookingApi";
+import { listKindOf, listLabelOf, listPathOf, listUrlFor } from "./appointments/assignPageLogic";
+import { useNavActive } from "./adminNavActive";
 import { canReschedule } from "./appointments/bookingFormat";
 import "./AdminAppointments.css";
 
@@ -151,6 +153,10 @@ export default function AdminAppointmentDetails() {
   // everything after a reschedule.
   const [row, setRow] = useState(null);
   const [tick, setTick] = useState(0);
+  // A white label house call or clinic visit belongs to its own request list: that is where Back goes and which menu entry stays lit.
+  const listBooking = row || appointment;
+  const backToList = listUrlFor("", listBooking);
+  useNavActive(listBooking ? listPathOf(listKindOf(listBooking)) : "");
   const actions = useBookingActions({ reload: () => setTick((n) => n + 1) });
 
   useEffect(() => {
@@ -221,7 +227,7 @@ export default function AdminAppointmentDetails() {
         <div className="adp-empty">
           <h3>Appointment unavailable</h3>
           <p>{error || "The appointment could not be found."}</p>
-          <Link className="adp-view-btn" to="/admin-dashboard/appointments">
+          <Link className="adp-view-btn" to={backToList}>
             Back to appointments
           </Link>
         </div>
@@ -250,7 +256,10 @@ export default function AdminAppointmentDetails() {
     appointment.doctorId?._id ||
     appointment.doctorId ||
     "-";
-  const userLocation = [
+  // A white label booking stores where the patient said they are (city, state, country as typed or chosen).
+  const userLocation = appointment.patientCountry
+    ? [appointment.patientCity, appointment.patientState, appointment.patientCountry].filter(Boolean).join(", ")
+    : [
     appointment.patientDetails?.city || appointment.patientId?.city,
     getCountryName(
       appointment.patientDetails?.country || appointment.patientId?.country,
@@ -280,8 +289,8 @@ export default function AdminAppointmentDetails() {
           <p className="adp-sub">{appointment.patientId?.name || "Patient"} - {appointment.category || "General care"} - {appointment.specialty || "Specialty pending"}</p>
         </div> */}
         <div className="adp-detail-actions">
-          <Link className="adp-back-button" to="/admin-dashboard/appointments">
-            Back to Appointments
+          <Link className="adp-back-button" to={backToList}>
+            Back to {listLabelOf(listKindOf(listBooking))}
           </Link>
           <Link
             className="adp-alt-btn"
@@ -336,7 +345,12 @@ export default function AdminAppointmentDetails() {
             />
             <InfoTile
               label="User Consultation Date & Time"
-              value={formatInTimezone(instant, patientTimezone)}
+              value={
+                <>
+                  {formatInTimezone(instant, patientTimezone)}
+                  {appointment.asap && <span className="adp-asap-badge" title="Asked for the earliest time">ASAP</span>}
+                </>
+              }
             />
             <InfoTile
               label="Doctor Consultation Date & Time"
@@ -375,7 +389,7 @@ export default function AdminAppointmentDetails() {
             <InfoTile label="Location" value={userLocation} />
             <InfoTile
               label="State / Province"
-              value={patientDetails.state || appointment.patientId?.state}
+              value={appointment.patientState || patientDetails.state || appointment.patientId?.state}
             />
             <InfoTile
               label="Phone Number"

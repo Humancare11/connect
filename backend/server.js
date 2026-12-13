@@ -74,6 +74,7 @@ const { scheduleSearchAnalyticsRollup } = require("./jobs/searchAnalyticsJobs");
 const { scheduleInvoiceReconciliation } = require("./jobs/invoiceReconciliationJob");
 const { schedulePendingReports } = require("./jobs/pendingReportsJob");
 const { scheduleEmailSync } = require("./jobs/emailSyncJob");
+const { scheduleWhiteLabelWebhooks } = require("./jobs/whiteLabelWebhookJob");
 const { startMarketingWorker } = require("./services/marketing/worker");
 const { mountLiveChat, seedLiveChatDefaults } = require("./services/liveChat");
 const { ensureDefaults: ensureRetentionDefaults } = require("./controllers/retentionController");
@@ -182,6 +183,7 @@ const startServer = async () => {
   scheduleInvoiceReconciliation();
   schedulePendingReports();
   scheduleEmailSync();
+  scheduleWhiteLabelWebhooks();
   startMarketingWorker(); // no-op unless MARKETING_ENABLED=true
   await seedLiveChatDefaults().catch((err) => console.error("[livechat] seed failed:", err.message));
 
@@ -260,6 +262,14 @@ function validateRuntimeConfig() {
 
   // Not fatal: everything except Google sign-in works without it.
   warnIfGoogleNotConfigured();
+
+  // The white label company login signs with its own key. Production refuses to start without it.
+  try {
+    require("./services/whiteLabelCompany/config").assertCompanyLoginConfigured();
+  } catch (err) {
+    console.error(`[config] FATAL: ${err.message}. Generate one with: openssl rand -base64 64`);
+    process.exit(1);
+  }
 
   // TURN is required (not just STUN) because STUN alone cannot relay media
   // for peers behind symmetric/restrictive NAT — see backend/routes/rtc.js
@@ -381,6 +391,8 @@ app.post("/api/razorpay/webhook", express.raw({ type: "*/*", limit: "1mb" }), re
 app.use("/api/admin/email-marketing", express.json({ limit: "3mb" }));
 app.use(express.json());
 app.use(require("cookie-parser")());
+// White label sessions may not reach the account and payment endpoints of the normal app (see the file for the list).
+app.use("/api", require("./middleware/blockWhiteLabelSessions").blockWhiteLabelSessions);
 
 // Every response carries an X-Request-Id so a user-reported error (or a
 // support ticket quoting the header) can be traced back to the matching
@@ -618,6 +630,9 @@ app.use("/api/admin", require("./routes/admin"));
 app.use("/api/superadmin", require("./routes/superadmin"));
 app.use("/api/employee-admin", require("./routes/employeeAdmin"));
 app.use("/api/partner", require("./routes/partner"));
+app.use("/api/white-label", require("./routes/whiteLabel"));
+app.use("/api/superadmin/white-label", require("./routes/superadminWhiteLabel"));
+app.use("/api/white-label-company", require("./routes/whiteLabelCompany"));
 app.use("/api/admin/bookings", require("./routes/adminBookings"));
 app.use("/api/admin/entries", require("./routes/adminEntries"));
 app.use("/api/admin/country-changes", require("./routes/adminCountryChanges"));

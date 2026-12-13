@@ -830,6 +830,8 @@ const AdminDeletionRequests = lazy(
   () => import("./pages/admin/AdminDeletionRequests"),
 );
 const AdminAppointments = lazy(() => import("./pages/admin/AdminAppointments"));
+const AdminHouseCalls = lazy(() => import("./pages/admin/AdminHouseCalls"));
+const AdminClinicVisits = lazy(() => import("./pages/admin/AdminClinicVisits"));
 const AdminEntries = lazy(() => import("./pages/admin/AdminEntries"));
 const AdminAssignDoctor = lazy(() => import("./pages/admin/AdminAssignDoctor"));
 const AdminAppointmentDetails = lazy(
@@ -929,6 +931,8 @@ const PaymentHistory = lazy(() => import("./pages/user/PaymentHistory"));
 const UserRaiseTicket = lazy(() => import("./pages/user/RaiseTicket"));
 
 const PaymentLinkCheckout = lazy(() => import("./pages/PaymentLinkCheckout"));
+const WhiteLabelApp = lazy(() => import("./pages/whiteLabel/WhiteLabelApp"));
+const WhiteLabelCompanyApp = lazy(() => import("./pages/whiteLabelCompany/CompanyApp"));
 
 //Main pages of categories, specialties and conditions
 const Specialties = lazy(() => import("./pages/Specialties"));
@@ -1279,6 +1283,32 @@ function SiteCookieBanner() {
 
 export function AppLayout() {
   const location = useLocation();
+
+  // White label pages are a partner's customer inside the partner's own app: no site header, footer, chat, trackers or cookie banner.
+  if (location.pathname.startsWith("/white-label/")) {
+    return (
+      <MotionConfig reducedMotion="user">
+        <Suspense fallback={<RouteFallback />}>
+          <Routes>
+            <Route path="/white-label/:partnerSlug/*" element={<WhiteLabelApp />} />
+          </Routes>
+        </Suspense>
+      </MotionConfig>
+    );
+  }
+
+  // The white label company dashboard is a plain app of its own too: no site header, footer, chat or cookie banner.
+  if (location.pathname.startsWith("/white-label-company")) {
+    return (
+      <MotionConfig reducedMotion="user">
+        <Suspense fallback={<RouteFallback />}>
+          <Routes>
+            <Route path="/white-label-company/*" element={<WhiteLabelCompanyApp />} />
+          </Routes>
+        </Suspense>
+      </MotionConfig>
+    );
+  }
 
   const hideLayout =
     location.pathname.startsWith("/doctor-dashboard") ||
@@ -2162,6 +2192,32 @@ export function AppLayout() {
                         <>
                           <PageH1>Appointments</PageH1>
                           <AdminAppointments />
+                        </>
+                      </AdminLayout>
+                    </PrivateRoute>
+                  }
+                />
+                <Route
+                  path="/admin-dashboard/house-call-requests"
+                  element={
+                    <PrivateRoute allowedRoles={["admin", "superadmin"]}>
+                      <AdminLayout>
+                        <>
+                          <PageH1>House Call Requests</PageH1>
+                          <AdminHouseCalls />
+                        </>
+                      </AdminLayout>
+                    </PrivateRoute>
+                  }
+                />
+                <Route
+                  path="/admin-dashboard/clinic-visit-requests"
+                  element={
+                    <PrivateRoute allowedRoles={["admin", "superadmin"]}>
+                      <AdminLayout>
+                        <>
+                          <PageH1>Clinic Visit Requests</PageH1>
+                          <AdminClinicVisits />
                         </>
                       </AdminLayout>
                     </PrivateRoute>

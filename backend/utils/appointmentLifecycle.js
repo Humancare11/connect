@@ -14,6 +14,7 @@ const Appointment = require("../models/Appointment");
 const CategoryConsultation = require("../models/CategoryConsultation");
 // Called through the module objects so tests can replace them.
 const push = require("./pushNotifications");
+const { syncBooking } = require("../services/whiteLabel/bookingSync");
 const notifications = require("./bookingNotifications");
 
 // Same set the booking flow uses to decide whether a doctor's slot is taken.
@@ -88,6 +89,7 @@ async function completeLoaded(app, loaded) {
 
   emitStatus(app, loaded, "complete");
   app.get("evictAllFromAppointmentRoom")?.(doc._id, { reason: "completed" });
+  if (!isCategory) void syncBooking(updated, "completed");
 
   // Testing bookings never message anyone.
   if (doc.isTesting !== true) {
@@ -191,6 +193,7 @@ async function reopenLoaded(app, loaded, actor) {
   // Lift the post-completion block so the doctor and patient can rejoin now.
   app.get("allowAppointmentRoomRejoin")?.(doc._id);
   emitStatus(app, loaded, "confirmed", { reopened: true });
+  if (!isCategory) void syncBooking(updated, "reopened", { ...actor, role: "admin" });
 
   // Testing bookings never message anyone.
   if (doc.isTesting !== true) {

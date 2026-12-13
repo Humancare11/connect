@@ -8,6 +8,7 @@ import {
   explainActionError, toTime12, toTime24,
 } from "./bookingFormat.js";
 import * as formatModule from "./bookingFormat.js";
+import { LIST_PAGES, PARTNER_FILTER_FIXED, partnerFromParam, partnerName, requestedWhen, visitPlace } from "./bookingFormat.js";
 
 test("tabs are in the agreed order and every one has a label", () => {
   assert.deepEqual(TAB_ORDER, ["all", "upcoming", "assigned", "pending", "confirmed", "complete", "cancelled", "testing"]);
@@ -238,4 +239,44 @@ test("the refund reminder names the amount and currency of a EUR / GBP booking; 
   assert.equal(B.refundWarning({ paymentGateway: "razorpay", currency: "inr" }), "This booking was paid (INR). Refund it in Razorpay.");
   assert.equal(B.refundWarning({ paymentGateway: "stripe", currency: "usd", fee: 99 }), "This booking was paid. Refund it in Stripe.");
   assert.equal(B.refundWarning({ paymentGateway: "stripe", fee: 99 }), "This booking was paid. Refund it in Stripe.");
+});
+
+test("the Partner filter reads the URL safely: All, Direct or a partner id, nothing else", () => {
+  assert.deepEqual(PARTNER_FILTER_FIXED, [["all", "All"], ["direct", "Direct"]]);
+  assert.equal(partnerFromParam("direct"), "direct");
+  assert.equal(partnerFromParam("64b7f0c2a1b2c3d4e5f60718"), "64b7f0c2a1b2c3d4e5f60718");
+  for (const bad of [null, undefined, "", "all", "acko", "<script>", "64b7f0c2a1b2c3d4e5f6071"]) assert.equal(partnerFromParam(bad), "all", String(bad));
+});
+
+test("a row names its partner, or Direct", () => {
+  assert.equal(partnerName({ partner: { id: "1", name: "Acko" } }), "Acko");
+  assert.equal(partnerName({ partner: null }), "Direct");
+  assert.equal(partnerName({}), "Direct");
+});
+
+test("the request pages open on Pending and ask for their own visit type; Appointments keeps its tab", () => {
+  assert.equal(LIST_PAGES.video.defaultTab, DEFAULT_TAB);
+  assert.equal(LIST_PAGES["house-call"].defaultTab, "pending");
+  assert.equal(LIST_PAGES["in-clinic"].defaultTab, "pending");
+  assert.deepEqual(Object.values(LIST_PAGES).map((p) => p.visitType), ["video", "house-call", "in-clinic"]);
+  assert.equal(tabFromParam("nope", "pending"), "pending");
+  assert.equal(tabFromParam("cancelled", "pending"), "cancelled");
+});
+
+test("requested time: the chosen slot, with ASAP when the earliest time was asked for", () => {
+  assert.equal(requestedWhen({}), null);
+  assert.deepEqual(requestedWhen({ covered: { asap: true } }), { asap: true, day: "", time: "" });
+  const slot = requestedWhen({ consultation: { date: "2026-11-01", time: "10:00 AM", timezone: "" }, covered: { asap: true } });
+  assert.equal(slot.asap, true);
+  assert.ok(slot.day.length > 0);
+  assert.equal(requestedWhen({ consultation: { date: "2026-11-01", time: "10:00 AM", timezone: "" } }).asap, false);
+});
+
+test("place: a house call's address; a clinic visit's clinic, or not assigned yet with the patient's city", () => {
+  const house = { covered: { consultationType: "house-call", visit: { address: "12 Test Road" }, location: { city: "Pune" } } };
+  assert.deepEqual(visitPlace(house), { text: "12 Test Road", assigned: true, city: "Pune" });
+  const open = { covered: { consultationType: "in-clinic", visit: { clinicName: "", clinicAddress: "", city: "Mumbai" }, location: { city: "Pune" } } };
+  assert.deepEqual(visitPlace(open), { text: "", assigned: false, city: "Mumbai" });
+  const chosen = { covered: { consultationType: "in-clinic", visit: { clinicName: "City Clinic", clinicAddress: "5 Main St", city: "Mumbai" } } };
+  assert.deepEqual(visitPlace(chosen), { text: "City Clinic, 5 Main St", assigned: true, city: "Mumbai" });
 });

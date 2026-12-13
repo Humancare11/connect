@@ -4,7 +4,9 @@
 // ── Coming from and going back to the Appointments list ──────────────────────
 
 const LIST_PATH = "/admin-dashboard/appointments";
-const LIST_KEYS = ["tab", "hideTesting", "page"];
+// White label house call and clinic visit bookings are listed on their own pages; saving goes back to the page the admin came from.
+const LIST_PATHS = { house: "/admin-dashboard/house-call-requests", clinic: "/admin-dashboard/clinic-visit-requests" };
+const LIST_KEYS = ["tab", "hideTesting", "page", "partner"];
 
 // The list's own URL query (tab, Hide testing, page), copied to the assign page as ?from=..., so saving goes back to the
 // same tab and page. Only those three keys are kept, whatever the address says.
@@ -13,19 +15,53 @@ export function safeListQuery(raw) {
   const kept = new URLSearchParams();
   for (const key of LIST_KEYS) {
     const value = incoming.get(key);
-    if (value && /^[a-z0-9]{1,20}$/i.test(value)) kept.set(key, value);
+    if (value && /^[a-z0-9]{1,24}$/i.test(value)) kept.set(key, value);
   }
   return kept.toString();
 }
 
-export const listUrl = (raw) => {
+// Which list the assign page came from: "house", "clinic", or "" for Appointments. Anything else is ignored.
+const listKind = (value) => (Object.hasOwn(LIST_PATHS, value) ? value : "");
+
+// Which request list a booking belongs to: "house" (white label house call), "clinic" (white label clinic visit) or ""
+// (Appointments). Reads either a list row (covered.consultationType) or an appointment record (billing + consultationType).
+export function listKindOf(booking) {
+  const type = booking?.covered?.consultationType || (booking?.billing?.type === "partner" ? booking.consultationType : "");
+  return type === "house-call" ? "house" : type === "in-clinic" ? "clinic" : "";
+}
+
+// The list page a kind goes back to (Appointments for "") and the sidebar entry that stays highlighted on its detail pages.
+export const listPathOf = (kind) => LIST_PATHS[listKind(kind)] || LIST_PATH;
+
+// The list's name, as the menu and the Back link say it.
+export const listLabelOf = (kind) => ({ house: "House Call Requests", clinic: "Clinic Visit Requests" })[listKind(kind)] || "Appointments";
+
+// Back to the list for this booking: its own list, keeping the tab, page and filters the admin came from. When the booking
+// is not known yet the `list` in the address decides.
+export function listUrlFor(raw, booking) {
+  return booking ? listUrlForKind(raw, listKindOf(booking)) : listUrl(raw);
+}
+
+// The same, when the kind is already known ("house", "clinic" or "").
+export function listUrlForKind(raw, kind) {
+  const path = listPathOf(kind);
   const query = safeListQuery(raw);
-  return query ? `${LIST_PATH}?${query}` : LIST_PATH;
+  return query ? `${path}?${query}` : path;
+}
+
+export const listUrl = (raw) => {
+  const incoming = new URLSearchParams(String(raw || "").replace(/^\?/, ""));
+  const path = LIST_PATHS[listKind(incoming.get("list"))] || LIST_PATH;
+  const query = safeListQuery(raw);
+  return query ? `${path}?${query}` : path;
 };
 
 // The link from a list row to its assign page; listSearch is the list's current location.search.
-export const assignUrl = (id, listSearch) => {
-  const from = safeListQuery(listSearch);
+// `list` is "house" or "clinic" for the two request pages (back goes there), "" for Appointments.
+export const assignUrl = (id, listSearch, list = "") => {
+  const query = new URLSearchParams(safeListQuery(listSearch));
+  if (listKind(list)) query.set("list", list);
+  const from = query.toString();
   return `${LIST_PATH}/${id}/assign${from ? `?from=${encodeURIComponent(from)}` : ""}`;
 };
 
@@ -160,6 +196,7 @@ export function buildView(row, appointment, detail) {
   const hasDoctor = Boolean(row.doctorName);
   const base = {
     kind: row.kind,
+    listKind: listKindOf(row),
     status: row.status,
     closed: row.status === "complete" || row.status === "cancelled",
     hasDoctor,
@@ -197,6 +234,12 @@ export function buildView(row, appointment, detail) {
     country,
     category: a.category || "",
     specialty: a.specialty || "",
+    // A white label booking has no specialty until the admin picks one here.
+    covered: row.covered || null,
+    needsSpecialty: Boolean(row.covered && !row.covered.specialty && !hasDoctor),
+    // A covered clinic visit: the admin picks the clinic here (the patient does not). Required when assigning.
+    isClinicVisit: row.covered?.consultationType === "in-clinic",
+    needsClinic: Boolean(row.covered?.consultationType === "in-clinic" && !row.covered?.visit?.clinicName && !hasDoctor),
     condition: a.condition || "",
     date: a.date || "",
     time: a.time || "",
@@ -222,3 +265,16 @@ export const savedMessage = (action, originalDoctorName) =>
     alternate: "Doctor changed. The new doctor needs to confirm the booking.",
     revert: `The booking is back with ${originalDoctorName || "the original doctor"}. They need to confirm it.`,
   })[action];
+
+// The clinic part of an assign / alternate request for a covered clinic visit, from the page's clinic field:
+// { mode: "list" | "typed", clinicId, name, address }. Returns { clinic } to send, {} when nothing is chosen, or
+// { error } when the choice is incomplete.
+export function clinicChoice(field) {
+  if (!field) return {};
+  if (field.mode === "list") return field.clinicId ? { clinic: { clinicId: field.clinicId } } : {};
+  const name = String(field.name || "").trim();
+  const address = String(field.address || "").trim();
+  if (!name && !address) return {};
+  if (!name || !address) return { error: "Enter both the clinic name and its address." };
+  return { clinic: { clinicName: name, clinicAddress: address } };
+}

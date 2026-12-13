@@ -15,6 +15,7 @@ const {
   DocumentSignatureError, isDoctorSignatureRequired, snapshotSignature, publicSignatureFields, streamDocumentSignature,
 } = require("../utils/documentSignature");
 const { loadAppointmentAny, completeLoaded } = require("../utils/appointmentLifecycle");
+const { documentsReady } = require("../services/whiteLabel/bookingSync");
 
 const isCancelled = (appointment) => String(appointment?.status || "").toLowerCase() === "cancelled";
 
@@ -267,6 +268,9 @@ const createPrescription = async (req, res) => {
       }),
     });
 
+    // White label: bell item (and partner webhook) for a partner-covered appointment; no-op otherwise.
+    void documentsReady({ appointmentId, type: "prescription" });
+
     // Notify patient in real-time
     const io = req.app.get("io");
     if (io) {
@@ -374,6 +378,8 @@ const createMedicalCertificate = async (req, res) => {
       // PHI at rest — see the matching comment in createPrescription above.
       ...encryptPHI(cleanCert),
     });
+
+    void documentsReady({ appointmentId, type: "certificate" });
 
     // Notify patient in real-time
     const io = req.app.get("io");

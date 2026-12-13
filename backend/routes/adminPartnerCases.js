@@ -82,13 +82,27 @@ async function loadCase(req, res, next) {
   }
 }
 
+// White label bookings are driven by their linked Appointment: assignDoctor,
+// doctor confirm, complete and cancel keep the case status in step
+// (services/whiteLabel/bookingSync). Moving the case by hand here would make
+// the two disagree, so only the billing step (completed -> invoiced) is left.
+function blockWhiteLabelCase(req, res, next) {
+  const doc = req.partnerCase;
+  if (doc.source !== "white-label") return next();
+  if (req.path.endsWith("/status") && req.body?.status === "invoiced") return next();
+  return res.status(409).json({
+    code: "white_label_case",
+    msg: "This case is a white label booking. Assign the doctor and change its status from Admin → Appointments.",
+  });
+}
+
 // GET /api/admin/partner-cases/:id
 router.get("/:id", loadCase, (req, res) => {
   res.json(req.partnerCase);
 });
 
 // PATCH /api/admin/partner-cases/:id/status — advance through the flow
-router.patch("/:id/status", loadCase, async (req, res) => {
+router.patch("/:id/status", loadCase, blockWhiteLabelCase, async (req, res) => {
   try {
     const doc = req.partnerCase;
     const next = req.body.status;
@@ -116,7 +130,7 @@ router.patch("/:id/status", loadCase, async (req, res) => {
 });
 
 // PATCH /api/admin/partner-cases/:id/assign — assign a doctor
-router.patch("/:id/assign", loadCase, async (req, res) => {
+router.patch("/:id/assign", loadCase, blockWhiteLabelCase, async (req, res) => {
   try {
     const doc = req.partnerCase;
     const { doctorId } = req.body;
