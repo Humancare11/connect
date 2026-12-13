@@ -4,7 +4,9 @@
 // ── Coming from and going back to the Appointments list ──────────────────────
 
 const LIST_PATH = "/admin-dashboard/appointments";
-const LIST_KEYS = ["tab", "hideTesting", "page"];
+// White label house call and clinic visit bookings are listed on their own pages; saving goes back to the page the admin came from.
+const LIST_PATHS = { house: "/admin-dashboard/house-call-requests", clinic: "/admin-dashboard/clinic-visit-requests" };
+const LIST_KEYS = ["tab", "hideTesting", "page", "partner"];
 
 // The list's own URL query (tab, Hide testing, page), copied to the assign page as ?from=..., so saving goes back to the
 // same tab and page. Only those three keys are kept, whatever the address says.
@@ -13,19 +15,27 @@ export function safeListQuery(raw) {
   const kept = new URLSearchParams();
   for (const key of LIST_KEYS) {
     const value = incoming.get(key);
-    if (value && /^[a-z0-9]{1,20}$/i.test(value)) kept.set(key, value);
+    if (value && /^[a-z0-9]{1,24}$/i.test(value)) kept.set(key, value);
   }
   return kept.toString();
 }
 
+// Which list the assign page came from: "house", "clinic", or "" for Appointments. Anything else is ignored.
+const listKind = (value) => (Object.hasOwn(LIST_PATHS, value) ? value : "");
+
 export const listUrl = (raw) => {
+  const incoming = new URLSearchParams(String(raw || "").replace(/^\?/, ""));
+  const path = LIST_PATHS[listKind(incoming.get("list"))] || LIST_PATH;
   const query = safeListQuery(raw);
-  return query ? `${LIST_PATH}?${query}` : LIST_PATH;
+  return query ? `${path}?${query}` : path;
 };
 
 // The link from a list row to its assign page; listSearch is the list's current location.search.
-export const assignUrl = (id, listSearch) => {
-  const from = safeListQuery(listSearch);
+// `list` is "house" or "clinic" for the two request pages (back goes there), "" for Appointments.
+export const assignUrl = (id, listSearch, list = "") => {
+  const query = new URLSearchParams(safeListQuery(listSearch));
+  if (listKind(list)) query.set("list", list);
+  const from = query.toString();
   return `${LIST_PATH}/${id}/assign${from ? `?from=${encodeURIComponent(from)}` : ""}`;
 };
 

@@ -164,3 +164,14 @@ test("a covered clinic visit needs a clinic from the admin: a listed one or a ty
   assert.ok(clinicChoice({ mode: "typed", name: "City Clinic", address: "" }).error);
   assert.deepEqual(clinicChoice({ mode: "typed", name: "", address: "" }), {});
 });
+
+test("the assign page goes back to the request list a house call or clinic visit came from", () => {
+  const house = assignUrl("abc", "?tab=pending&partner=64b7f0c2a1b2c3d4e5f60718", "house");
+  const from = new URLSearchParams(house.split("?")[1]).get("from");
+  assert.equal(listUrl(from), "/admin-dashboard/house-call-requests?tab=pending&partner=64b7f0c2a1b2c3d4e5f60718");
+  assert.equal(listUrl(new URLSearchParams(assignUrl("abc", "?tab=pending", "clinic").split("?")[1]).get("from")), "/admin-dashboard/clinic-visit-requests?tab=pending");
+  // Anything else falls back to Appointments.
+  assert.equal(listUrl("list=evil&tab=pending"), "/admin-dashboard/appointments?tab=pending");
+  assert.equal(listUrl("list=__proto__"), "/admin-dashboard/appointments");
+  assert.equal(assignUrl("abc", "", "video"), "/admin-dashboard/appointments/abc/assign");
+});

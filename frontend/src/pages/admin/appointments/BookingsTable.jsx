@@ -85,6 +85,9 @@ function BookingIdCell({ row }) {
 
 // "Assign doctor" and "Alternate doctor" open the full-page assign screen (the same page for both), which brings the
 // admin back to this tab and page after saving.
+// The request list a covered house call or clinic visit belongs to, so saving on the assign page goes back to it.
+const LIST_OF_TYPE = { "house-call": "house", "in-clinic": "clinic" };
+
 function DoctorLink({ row, allowed, busy, className, children }) {
   const [searchParams] = useSearchParams();
   if (busy || !allowed) {
@@ -95,7 +98,7 @@ function DoctorLink({ row, allowed, busy, className, children }) {
     );
   }
   return (
-    <Link className={className} to={assignUrl(row.id, searchParams.toString())}>
+    <Link className={className} to={assignUrl(row.id, searchParams.toString(), LIST_OF_TYPE[row.covered?.consultationType] || "")}>
       {children}
     </Link>
   );
