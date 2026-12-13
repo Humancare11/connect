@@ -5,13 +5,13 @@ import api, { normalizeFileUrl } from "../../api";
 import { useDoctorAuth } from "../../context/DoctorAuthContext";
 import { uploadFileDirectToS3 } from "../../utils/directUpload";
 import { editableSchedule } from "./scheduleForm";
-import { feeText, pendingFee, rejectedFeeText, withPendingChanges } from "./pendingChanges";
-import { cleanSchedule } from "./enrollment/fieldRules";
+import { rejectedFeeText, withPendingChanges } from "./pendingChanges";
 import { withUploadTokens } from "../../utils/uploadTokens";
 import { FEE_CURRENCIES, GENDERS as ALLOWED_GENDERS } from "./enrollment/fieldRules";
 import { Country, State } from "country-state-city";
 import { PAYOUT_METHODS, PAYOUT_METHOD_LABELS, keepChosenLicences, licenceLabel, licencePlaces, stateCode, stateName } from "./enrollment/fieldRules";
 import { LicenceFiles } from "./enrollment/fields";
+import DoctorProfileView from "./DoctorProfileView";
 import "./DoctorEnrollments.css";
 import "./DoctorProfile.css";
 import ChangeEmailPanel from "../../components/ChangeEmailPanel";
@@ -956,12 +956,6 @@ function MultiSelect({
 }
 
 /* ─── helpers ─── */
-function slugifyDoctorName(name) {
-  return (name || "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-}
 function displayValue(value) {
   if (value === undefined || value === null || value === "") return "";
   if (Array.isArray(value)) return value.join(", ");
@@ -1386,6 +1380,25 @@ export default function DoctorProfile() {
       .finally(() => setLoading(false));
   }, [doctorId]);
 
+  // View mode keeps itself fresh: about every 15 s and when the tab gets focus. Never while editing.
+  useEffect(() => {
+    if (!doctorId || editMode) return undefined;
+    const reload = () => {
+      if (document.hidden) return;
+      api.get(`/api/doctor/enrollment/${doctorId}`)
+        .then((res) => { if (res.data) setEnrollment(res.data); })
+        .catch(() => {});
+    };
+    const timer = setInterval(reload, 15000);
+    document.addEventListener("visibilitychange", reload);
+    window.addEventListener("focus", reload);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", reload);
+      window.removeEventListener("focus", reload);
+    };
+  }, [doctorId, editMode]);
+
   // ── NEW: On mount, read the previously seen status key from localStorage.
   //         This tells us which approved/rejected event the doctor already saw.
   useEffect(() => {
@@ -1684,16 +1697,6 @@ export default function DoctorProfile() {
   const location = [source.city, displayState, displayCountry]
     .filter(Boolean)
     .join(", ");
-  const publicSlug = doctor?.doctorId
-    ? `${doctor.doctorId}-${slugifyDoctorName(fullName)}`
-    : "";
-  const savedSchedule = cleanSchedule(e.availability);
-  const languages = Array.isArray(e.languagesKnown)
-    ? e.languagesKnown.join(", ")
-    : e.languagesKnown;
-  const editStateIso = editMode
-    ? COUNTRY_NAME_TO_ISO[form.country] || null
-    : null;
   const editStateConfig =
     editMode && (form.country === "US" || form.country === "CA")
       ? STATE_LICENSING_COUNTRIES[form.country]
@@ -1736,6 +1739,47 @@ export default function DoctorProfile() {
     setSeenStatusKey(currentStatusEventKey);
   };
   // ────────────────────────────────────────────────────────────────────────
+
+  // Read mode: the new look. Pending changes are listed by the view itself, so only the result banners show here.
+  if (!editMode) {
+    const resultBanner = shouldShowStatusBanner && e.profileUpdateRequestStatus !== "pending" && (
+      <div style={{ position: "relative" }}>
+        <ProfileUpdateStatus enrollment={e} />
+        <button
+          type="button"
+          onClick={markStatusSeen}
+          aria-label="Dismiss notification"
+          title="Dismiss"
+          style={{ position: "absolute", top: 15, right: 18, background: "none", border: "none", cursor: "pointer", fontSize: 20, lineHeight: 1, color: "#94a3b8", padding: "2px 4px", borderRadius: 4, zIndex: 1 }}
+        >
+          ×
+        </button>
+      </div>
+    );
+    return (
+      <>
+        <style>{CSS}</style>
+        <div className="drprofile__wrap">
+          {toast && (
+            <div className="drprofile__notice" style={{ background: toast.ok ? "#f0fdf4" : "#fff1f2", borderColor: toast.ok ? "#bbf7d0" : "#fecdd3", color: toast.ok ? "#166534" : "#991b1b" }}>
+              <p className="drprofile__notice-text" style={{ fontWeight: 800 }}>{toast.text}</p>
+            </div>
+          )}
+          <DoctorProfileView
+            enrollment={e}
+            doctorId={doctorId}
+            fullName={fullName}
+            initials={initials}
+            banners={resultBanner || null}
+            onEdit={beginEdit}
+            onContinue={() => navigate("/doctor-dashboard/enrollments")}
+            SignedImage={SignedImage}
+          />
+          <MySignatureCard />
+        </div>
+      </>
+    );
+  }
 
   return (
     <>
@@ -2305,417 +2349,7 @@ export default function DoctorProfile() {
               </div>
             </EditSection>
           </>
-        ) : (
-          /* ══════════ READ MODE ══════════ */
-          <>
-            {/* Personal & Contact Details */}
-            <Section icon="👤" title="Personal & Contact Details">
-              {e.profilePhoto ? (
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 16,
-                    padding: "14px 18px",
-                    background: "#f0fdf4",
-                    border: "1px solid #86efac",
-                    borderRadius: 10,
-                    marginBottom: 24,
-                  }}
-                >
-                  <div
-                    className="drprofile__avatar"
-                    style={{
-                      width: 64,
-                      height: 64,
-                      border: "2.5px solid #16a34a",
-                      background: "#e2e8f0",
-                    }}
-                  >
-                    <SignedImage
-                      doctorId={doctorId}
-                      field="profilePhoto"
-                      alt={fullName}
-                      fallback={<span>{initials}</span>}
-                    />
-                  </div>
-                  <div>
-                    <div
-                      style={{
-                        fontSize: 13,
-                        fontWeight: 800,
-                        color: "#166534",
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 6,
-                      }}
-                    >
-                      <span>✅</span> Profile Photo Uploaded
-                    </div>
-                    <button
-                      className="drprofile__btn drprofile__btn-secondary"
-                      style={{ marginTop: 8 }}
-                      type="button"
-                      onClick={async () =>
-                        window.open(
-                          await getDoctorDocumentUrl(doctorId, "profilePhoto"),
-                          "_blank",
-                          "noopener,noreferrer",
-                        )
-                      }
-                    >
-                      View full size
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div
-                  style={{
-                    padding: "12px 16px",
-                    background: "#fafafa",
-                    border: "1px dashed #e2e8f0",
-                    borderRadius: 10,
-                    marginBottom: 24,
-                    fontSize: 13,
-                    color: "#94a3b8",
-                  }}
-                >
-                  No profile photo uploaded.
-                </div>
-              )}
-              <div
-                className="drprofile__grid-read"
-                style={{ marginBottom: 20 }}
-              >
-                <ReadField label="First Name" value={e.firstName} />
-                <ReadField label="Surname" value={e.surname} />
-                <ReadField label="Email" value={e.email || doctor?.email} />
-                <ReadField
-                  label="Mobile"
-                  value={[e.countryCode, e.phoneNumber]
-                    .filter(Boolean)
-                    .join(" ")}
-                />
-              </div>
-              <div className="drprofile__grid-read">
-                <ReadField label="Gender" value={e.gender} />
-                <ReadField label="Date of Birth" value={e.dob} />
-                <ReadField label="Languages" value={languages} span2 />
-              </div>
-            </Section>
-
-            {/* Location */}
-            <Section icon="📍" title="Location">
-              <div
-                className="drprofile__grid-read"
-                style={{ marginBottom: 20 }}
-              >
-                <ReadField label="Country" value={getCountryName(e.country)} />
-                <ReadField
-                  label="State"
-                  value={getStateName(e.state, e.country)}
-                />
-                <ReadField label="City" value={e.city} />
-                <ReadField label="ZIP / Postal" value={e.zip} />
-              </div>
-              <div className="drprofile__grid-read">
-                <ReadField label="Street Address" value={e.address} full />
-              </div>
-            </Section>
-
-            {/* Professional Details */}
-            <Section icon="🩺" title="Professional Details">
-              <div
-                className="drprofile__grid-read"
-                style={{ marginBottom: 20 }}
-              >
-                <ReadField label="Specialization" value={e.specialization} />
-                <ReadField
-                  label="Sub-Specialization"
-                  value={e.subSpecialization}
-                />
-                <ReadField label="Qualification" value={e.qualification} />
-                <ReadField
-                  label="Experience"
-                  value={e.experience ? `${e.experience} years` : ""}
-                />
-              </div>
-              <div
-                className="drprofile__grid-read"
-                style={{ marginBottom: 20 }}
-              >
-                <ReadField label="Medical School" value={e.medicalSchool} />
-                <ReadField label="Graduation Year" value={e.registrationYear} />
-                <ReadField
-                  label="Medical Council"
-                  value={e.medicalCouncilName}
-                />
-                <ReadField label="NPI" value={e.medicalRegistrationNumber} />
-              </div>
-              <div
-                className="drprofile__grid-read"
-                style={{ marginBottom: 20 }}
-              >
-                <ReadField
-                  label="Medical License No."
-                  value={e.medicalLicense}
-                />
-                {/* <ReadField label="ID Proof Type" value={e.idProofType} /> */}
-                {/* <ReadField
-                  label="Consultation Mode"
-                  value={e.consultationMode}
-                /> */}
-                <ReadField
-                  label="Consultation Fee"
-                  value={feeText(e)}
-                  note={pendingFee(e) && `${pendingFee(e)} – Pending approval`}
-                />
-              </div>
-              {(e.country === "US" || e.country === "CA") &&
-                (Array.isArray(e.licensedStates)
-                  ? e.licensedStates
-                  : e.state
-                    ? [e.state]
-                    : []
-                ).length > 0 && (
-                  <div style={{ marginTop: 6, marginBottom: 16 }}>
-                    <div
-                      style={{
-                        fontSize: 11,
-                        fontWeight: 800,
-                        color: "#64748b",
-                        textTransform: "uppercase",
-                        letterSpacing: "0.05em",
-                        marginBottom: 8,
-                      }}
-                    >
-                      State/Territory Licensing
-                    </div>
-                    <div
-                      style={{
-                        display: "flex",
-                        flexWrap: "wrap",
-                        gap: 8,
-                      }}
-                    >
-                      {(Array.isArray(e.licensedStates)
-                        ? e.licensedStates
-                        : e.state
-                          ? [e.state]
-                          : []
-                      ).map((licensed) => (
-                        <span
-                          key={licensed}
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            padding: "4px 12px",
-                            background: "#f8fafc",
-                            border: "1px solid #cbd5e1",
-                            borderRadius: 20,
-                            fontSize: 13,
-                            color: "#334155",
-                            fontWeight: 600,
-                          }}
-                        >
-                          {getStateName(licensed, e.country)}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              {Array.isArray(e.internationalLicenses) &&
-                e.internationalLicenses.length > 0 && (
-                  <div style={{ marginTop: 6, marginBottom: 16 }}>
-                    <div
-                      style={{
-                        fontSize: 11,
-                        fontWeight: 800,
-                        color: "#64748b",
-                        textTransform: "uppercase",
-                        letterSpacing: "0.05em",
-                        marginBottom: 8,
-                      }}
-                    >
-                      International Medical Licenses
-                    </div>
-                    <div
-                      style={{
-                        display: "flex",
-                        flexWrap: "wrap",
-                        gap: 8,
-                      }}
-                    >
-                      {e.internationalLicenses.map((country) => (
-                        <span
-                          key={country}
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            padding: "4px 12px",
-                            background: "#eff6ff",
-                            border: "1px solid #bfdbfe",
-                            borderRadius: 20,
-                            fontSize: 13,
-                            color: "#1d4ed8",
-                            fontWeight: 600,
-                          }}
-                        >
-                          {licenceCountryName(country)}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              <div className="drprofile__subsec">Clinic / Practice</div>
-              <div className="drprofile__grid-read">
-                <ReadField label="Clinic Name" value={e.clinicName} />
-                <ReadField
-                  label="Clinic Address"
-                  value={e.clinicAddress}
-                  span2
-                />
-              </div>
-              {e.aboutDoctor && (
-                <p
-                  style={{
-                    margin: "20px 0 0",
-                    paddingTop: 16,
-                    borderTop: "1px solid #f1f5f9",
-                    fontSize: 14,
-                    color: "#334155",
-                    lineHeight: 1.7,
-                  }}
-                >
-                  {e.aboutDoctor}
-                </p>
-              )}
-            </Section>
-
-            {/* Submitted Documents */}
-            <Section icon="📋" title="Submitted Documents">
-              <div className="drprofile__grid">
-                <DocumentCard
-                  label="Government ID / Nationality Proof"
-                  value={e.idProof}
-                  doctorId={doctorId}
-                  field="idProof"
-                />
-                <DocumentCard
-                  label="Medical Degree Certificate"
-                  value={e.degreeFile}
-                  doctorId={doctorId}
-                  field="degreeFile"
-                />
-                <DocumentCard
-                  label="Medical License Document"
-                  value={e.medicalLicenseFile}
-                  doctorId={doctorId}
-                  field="medicalLicenseFile"
-                />
-                <DocumentCard
-                  label="Malpractice Insurance License"
-                  value={e.malpracticeInsuranceFile}
-                  doctorId={doctorId}
-                  field="malpracticeInsuranceFile"
-                />
-              </div>
-            </Section>
-
-            {/* Availability Schedule */}
-            <Section icon="🗓️" title="Availability Schedule">
-              {e.timezone && (
-                <div
-                  style={{
-                    marginBottom: 14,
-                    fontSize: 13,
-                    fontWeight: 700,
-                    color: "#1d4ed8",
-                  }}
-                >
-                  Timezone: {e.timezone}
-                </div>
-              )}
-              {savedSchedule ? (
-                <div className="drprofile__grid">
-                  {DAYS.map((day) => {
-                    const d = savedSchedule[day];
-                    if (!d) return null;
-                    return (
-                      <div
-                        key={day}
-                        style={{
-                          padding: "12px 16px",
-                          borderRadius: 10,
-                          border: `1.5px solid ${d.enabled ? "#bfdbfe" : "#e2e8f0"}`,
-                          background: d.enabled ? "#eff6ff" : "#f8fafc",
-                        }}
-                      >
-                        <div
-                          style={{
-                            fontWeight: 800,
-                            fontSize: 13,
-                            color: d.enabled ? "#1d4ed8" : "#94a3b8",
-                            marginBottom: d.enabled ? 8 : 0,
-                          }}
-                        >
-                          {day}
-                        </div>
-                        {d.enabled &&
-                          Array.isArray(d.blocks) &&
-                          d.blocks.map((b, i) => (
-                            <div
-                              key={`${b.start}-${b.end}-${i}`}
-                              style={{
-                                fontSize: 12,
-                                color: "#334155",
-                                fontWeight: 600,
-                              }}
-                            >
-                              {b.start} - {b.end}
-                            </div>
-                          ))}
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                <p
-                  style={{
-                    color: "#94a3b8",
-                    fontSize: 14,
-                    fontStyle: "italic",
-                  }}
-                >
-                  No availability schedule submitted.
-                </p>
-              )}
-            </Section>
-
-            {/* Payout Information */}
-            <Section icon="💳" title="Payout Information">
-              <div className="drprofile__grid-read">
-                <ReadField label="Payment Method" value={PAYOUT_METHOD_LABELS[e.payoutMethod] || ""} />
-                <ReadField label="Bank Name" value={e.bankName} />
-                {/* <ReadField label="Account Holder" value={e.accountHolderName} /> */}
-
-                <ReadField label="Account Number" value={e.accountNumber} />
-
-                {/* <ReadField
-                  label="Account Number"
-                  value={
-                    e.accountNumber
-                      ? `****${String(e.accountNumber).slice(-4)}`
-                      : ""
-                  }
-                /> */}
-                <ReadField label="SWIFT / BIC" value={e.ifscCode} />
-                <ReadField label="PayPal ID" value={e.paypalId} />
-                {/* <ReadField label="Payout Email" value={e.payoutEmail} /> */}
-              </div>
-            </Section>
-          </>
-        )}
+        ) : null}
 
         <MySignatureCard />
       </div>
