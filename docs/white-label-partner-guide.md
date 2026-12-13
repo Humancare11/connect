@@ -221,7 +221,7 @@ Home shows the customer's name, their policy card and any visit in progress. Und
 - **House call**: a doctor visits the customer at home. Shown only if house calls are switched on for you.
 - **Clinic visit**: we book a clinic near the customer. Shown only if clinic visits are switched on for you.
 
-Which services you offer is set by us (Super Admin, your White Label settings). Tell us which ones you want.
+Which services you offer is set by us (Super Admin, Super Admin > White Label, your company's settings). Tell us which ones you want.
 
 ### Booking
 The tile the customer taps decides the type of visit; they are not asked again. The steps are: Location, Need, When,

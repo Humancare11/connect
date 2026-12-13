@@ -9,7 +9,7 @@ Naming: `whiteLabel` in code, `white-label` in URLs, files and folders. The word
 
 ## 0. Findings that shape the plan
 
-1. **`Partner` already has `slug`, `status`, `billingCurrency`** and a superadmin "Partner Companies" tab. White label is added as one nested `whiteLabel` object on it. No new partner collection.
+1. **`Partner` already has `slug`, `status`, `billingCurrency`** and a superadmin "Partner Companies" tab. White label is added as one nested `whiteLabel` object on it. No new partner collection. **Update (December 2026):** a Partner now has an immutable `kind`, `"standard"` (Super Admin > Partner Companies) or `"white-label"` (Super Admin > White Label, the only place one is created). Nothing is a white label company unless `isWhiteLabelPartner()` (`services/whiteLabel/partnerConfig.js`) says so: `kind: "white-label"`, or no `kind` at all but a `whiteLabel` object (a partner saved before `kind` existed; `scripts/classifyPartners.js` can write the kind, dry run first). A standard partner is refused for tokens, the public page, sessions, bookings, webhooks and patient notifications even if `whiteLabel.enabled` is forced on.
 2. **Doctor confirm and the video room already work for a booking with no payment.** I grepped every `paymentStatus` use. `confirmAppointment` and `appointmentRoomAccess.js` only check `status`, not payment. The only payment checks are in booking creation and in reporting (`paid` flags in admin lists, entries list, country-change log). So the "unpaid blocker" risk is smaller than the prompt feared, but I will re-check reminders and cleanup jobs in Phase 3 and write a test per place.
 3. **`confirmAppointment` needs `appointment.doctorId`** (it calls `.toString()` on it). A white label booking has no doctor until admin assigns one, which is the existing assign flow (`POST /api/admin/bookings/:id/assign-doctor`). Phase 3 will verify that flow works on a `pending` appointment with `doctorId: null`.
 4. **The one-time `jti` conflicts with "re-call the session endpoint instead of refresh".** Access tokens last 15 minutes and a partner JWT can be used once, so the page cannot silently re-mint a session from the same JWT. See question Q1.
@@ -107,8 +107,10 @@ styles/whiteLabel/
   whiteLabel.css               All styles, class prefix wl-, design tokens copied from app_design_system.dart, container queries.
   whiteLabelFonts.css          Plus Jakarta Sans / Inter / IBM Plex Mono declarations (only if not already loaded by fonts.css).
 pages/admin/
-  PartnerWhiteLabelTab.jsx     "White Label" tab inside the existing Partner Companies screen.
   whiteLabel/
+    WhiteLabelCompaniesTab.jsx  Super Admin > White Label: the list, the create form, Enable/Disable (no delete).
+    WhiteLabelCompanyPanel.jsx  The settings of one company (opens from the list): settings form, keys, webhook, test link.
+    whiteLabelCompany.js        Pure helpers for the create form and the list.
     WhiteLabelSettingsForm.jsx Slug/branding, services, specialties, eligibility, price display, invoice details, status.
     WhiteLabelKeysPanel.jsx    List keys with kid, add key, rotate, retire.
     WhiteLabelTestLink.jsx     Generates a test link for a draft/test partner.
@@ -173,6 +175,9 @@ Reused as is (they already work with the white label token because it is a norma
 
 | Method + path | Request | Response |
 |---|---|---|
+| `GET /partners` | none | `{ items }`: white label companies only (code, name, slug, active, enabled, status, active keys, webhook set, visit types, bookings). |
+| `POST /partners` | `{ companyName, slug?, contactPersonName?, contactEmail?, contactPhone?, country?, address?, billingCurrency? }` | Creates a company with `kind: "white-label"`, off, `draft`, no keys, **no login account** (one can be linked later: a `User` with role `partner` and `partner: <id>`). The slug is the token issuer and is fixed after creation. |
+| `PUT /partners/:id/active` | `{ active: boolean, reason? }` | Disable or re-enable the company (`Partner.status`). There is no delete. |
 | `GET /partners/:id` | none | Full `whiteLabel` object (secrets masked: only last 4 of webhook secret, public keys, never private keys). |
 | `PUT /partners/:id` | any of `{ enabled, theme{ primary, logoKey }, allowedOrigins[], services[], specialties[], eligibility{ mode, verifyUrl }, priceDisplay{ amount, currency }, invoice{...}, sharedDocuments[], status }` | Updated object. Validates origins (https only), colours, URLs. Slug changes go through the existing partner edit route and are blocked while status is `live`. |
 | `POST /partners/:id/keys` | `{ publicKey (PEM, RS256) }` | `{ kid }` |
@@ -242,7 +247,7 @@ No data migration. No existing field changes meaning.
 | `frontend/src/socket.js` | none expected | reuse |
 | `frontend/src/seo/routes.js` | `"/white-label"` added to `NOINDEX_PREFIXES` | keep out of search and sitemap |
 | `frontend/render.yaml` | rewrite rules `/white-label` and `/white-label/*` -> `/200.html` (required by `check:seo`) | SPA route |
-| `frontend/src/pages/admin/PartnerCompaniesTab.jsx` | a "White Label" tab entry rendering `PartnerWhiteLabelTab` | superadmin editing |
+| `frontend/src/pages/admin/SuperAdminDashboard.jsx` | a "White Label" menu entry under Partner Companies, rendering `WhiteLabelCompaniesTab` | superadmin editing (Partner Companies itself has no white label settings) |
 | `frontend/index.html` | none | the meta CSP stays |
 
 Each row above is an addition; no existing line is removed or reworded. Roles, cookies, login, refresh and the normal booking/payment flow are untouched.

@@ -19,7 +19,10 @@ const { routeEmailRecipients } = require("../services/whiteLabel/notificationGat
 let env, admin, standard, standardKey, white, whiteKey;
 
 before(async () => {
-  env = await kit.start({ replSet: true, mount: (app) => app.use("/api/superadmin", require("../routes/superadmin")) });
+  env = await kit.start({ replSet: true, mount: (app) => {
+      app.use("/api/superadmin", require("../routes/superadmin"));
+      app.use("/api/admin/manual-invoices", require("../routes/manualInvoices"));
+    } });
   process.env.WHITE_LABEL_ENV = "staging";
   admin = await kit.makeAdminToken();
   // A standard partner with white label forced fully on: enabled, test status, a signing key, a webhook.
@@ -285,5 +288,15 @@ describe("scripts/classifyPartners.js (the rules, not the database)", () => {
     assert.equal(odd.change, false);
     assert.equal(odd.next, "standard");
     assert.match(odd.note, /REVIEW/);
+  });
+});
+
+describe("the manual invoice partner picker", () => {
+  test("keeps white label companies, tagged, next to standard ones", async () => {
+    const res = await kit.call(env.base, "GET", "/api/admin/manual-invoices/partners", { token: admin });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    const tag = Object.fromEntries(res.body.partners.map((p) => [p._id, p.whiteLabel]));
+    assert.equal(tag[String(white._id)], true);
+    assert.equal(tag[String(standard._id)], false);
   });
 });
