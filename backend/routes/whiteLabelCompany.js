@@ -15,7 +15,10 @@ router.use(requestContext);
 router.use(requireClientHeader);
 
 const ctxOf = (req) => ({ ip: getClientIp(req), userAgent: req.get("user-agent") || "", requestId: req.wlRequestId });
-const publicUser = (u, partner) => ({ id: String(u._id), name: u.name, email: u.email, company: { name: partner?.companyName || "" } });
+const { getConfig } = require("../services/whiteLabel/partnerConfig");
+// Brand colours only (three hex values the page validates again); nothing else of the company's settings.
+const brandOf = (partner) => { let b = null; try { b = partner ? getConfig(partner).brand : null; } catch { b = null; } return b ? { main: b.main, dark: b.dark, soft: b.soft } : null; };
+const publicUser = (u, partner) => ({ id: String(u._id), name: u.name, email: u.email, company: { name: partner?.companyName || "", brand: brandOf(partner) } });
 const strField = (v, max) => typeof v === "string" && v.length > 0 && v.length <= max;
 
 router.post("/v1/auth/login", limiters.wlCompanyLoginIpLimiter, limiters.wlCompanyLoginLimiter, async (req, res, next) => {

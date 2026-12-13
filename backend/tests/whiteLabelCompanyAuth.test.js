@@ -61,6 +61,8 @@ describe("white label company login", () => {
     assert.equal(r.status, 200);
     assert.equal(r.body.user.email, u.email);
     assert.equal(JSON.stringify(r.body).includes("passwordHash"), false);
+    assert.match(r.body.user.company.brand.main, /^#[0-9a-f]{6}$/i);
+    assert.deepEqual(Object.keys(r.body.user.company).sort(), ["brand", "name"]);
     const access = r.setCookie.find((c) => c.startsWith("wlc_access="));
     const refresh = r.setCookie.find((c) => c.startsWith("wlc_refresh="));
     for (const c of [access, refresh]) { assert.match(c, /HttpOnly/i); assert.match(c, /SameSite=Lax/i); }
