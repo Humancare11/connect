@@ -616,16 +616,17 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
       await field("NPI number").waitFor();
       assert.ok(await field("US states").count());
 
-      // NPI: digits only, ten of them, Luhn check; a bad one is not saved.
+      // NPI: digits only, exactly ten of them (no check digit); a wrong length is not saved.
       const npi = input("NPI number");
-      await npi.pressSequentially("12ab34567890");
-      assert.equal(await npi.inputValue(), "1234567890");
+      await npi.pressSequentially("12ab3456789");
+      assert.equal(await npi.inputValue(), "123456789");
       await npi.blur();
       await until(async () => /NPI/i.test(await field("NPI number").innerText()) && (await field("NPI number").locator(".de-error").count()) === 1, "the NPI error");
       assert.ok(!(await stored()).npiNumber, "a wrong NPI is not stored");
-      await npi.fill("1234567893");
+      // Any ten digits are accepted, also one whose Luhn check digit would be wrong.
+      await npi.fill("1234567890");
       await npi.blur();
-      await until(async () => (await stored()).npiNumber === "1234567893", "the NPI autosaved");
+      await until(async () => (await stored()).npiNumber === "1234567890", "the NPI autosaved");
 
       // States and countries are saved as codes.
       await field("US states").locator(".de-multi-trigger").click();

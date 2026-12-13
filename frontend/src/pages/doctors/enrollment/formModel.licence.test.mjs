@@ -5,13 +5,17 @@ import { isValidNpi, isUsCountry } from "./fieldRules.js";
 
 const us = () => ({ ...toForm({ country: "US", registrationCountry: "US" }), medicalCouncilName: "Board", medicalRegistrationNumber: "A-1", medicalLicenseFile: "doctors/x/r.pdf" });
 
-test("NPI: Luhn check, required for a US registration only", () => {
+test("NPI: exactly ten digits, required for a US registration only", () => {
   assert.equal(isValidNpi("1234567893"), true);
-  assert.equal(isValidNpi("1234567890"), false);
+  assert.equal(isValidNpi("1497758545"), true, "no check digit is verified");
+  assert.equal(isValidNpi("123456789"), false);
+  assert.equal(isValidNpi("12345678901"), false);
+  assert.equal(isValidNpi("12345abcde"), false);
   assert.equal(isUsCountry("US"), true);
   assert.ok(stepErrors("licence", us(), {}).npiNumber);
   assert.equal(stepErrors("licence", { ...us(), npiNumber: "1234567893" }, {}).npiNumber, undefined);
-  assert.ok(stepErrors("licence", { ...us(), npiNumber: "1234567890" }, {}).npiNumber);
+  assert.equal(stepErrors("licence", { ...us(), npiNumber: "1234567890" }, {}).npiNumber, undefined, "ten digits are enough");
+  assert.ok(stepErrors("licence", { ...us(), npiNumber: "123456789" }, {}).npiNumber);
   assert.equal(stepErrors("licence", { ...us(), registrationCountry: "IN" }, {}).npiNumber, undefined);
 });
 

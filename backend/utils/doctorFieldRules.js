@@ -229,18 +229,8 @@ const isValidTimezone = (value) => {
   }
 };
 
-// A US National Provider Identifier: 10 digits whose last digit is the Luhn check digit of "80840" + the first nine.
-const isValidNpi = (value) => {
-  const text = asText(value) || "";
-  if (!/^\d{10}$/.test(text)) return false;
-  let sum = 0;
-  [...`80840${text}`].reverse().forEach((digit, index) => {
-    let n = Number(digit);
-    if (index % 2 === 1) { n *= 2; if (n > 9) n -= 9; }
-    sum += n;
-  });
-  return sum % 10 === 0;
-};
+// A US National Provider Identifier: exactly 10 digits, nothing else (the check digit is not verified).
+const isValidNpi = (value) => /^\d{10}$/.test(asText(value) || "");
 const isUsStateList = (value) => {
   const states = State.getStatesOfCountry("US");
   return Array.isArray(value) && value.length <= LIMITS.listItems && value.every((s) => typeof s === "string" && Boolean(findByCodeOrName(states, s)));

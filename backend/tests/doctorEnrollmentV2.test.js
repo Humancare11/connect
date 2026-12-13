@@ -391,9 +391,11 @@ describe("doctor onboarding v2 (real routes, in-memory MongoDB)", () => {
     assert.equal(doc.malpracticeInsuranceFile, "doctors/jane/mal.pdf");
     assert.equal((await save(d, "professional", { specialization: "Cardiology", subSpecialization: "Interventional" })).status, 200);
     assert.equal((await stored(d)).subSpecialization, "Interventional");
-    for (const data of [{ npiNumber: "1234567890" }, { licensedStates: ["ZZ"] }, { internationalLicenses: ["XX"] }]) {
+    for (const data of [{ npiNumber: "123456789" }, { npiNumber: "12345678901" }, { npiNumber: "12345abcde" }, { licensedStates: ["ZZ"] }, { internationalLicenses: ["XX"] }]) {
       assert.equal((await save(d, "licence", data)).status, 400, JSON.stringify(data));
     }
+    // Ten digits are enough: the check digit is not verified.
+    assert.equal((await save(d, "licence", { npiNumber: "1234567890" })).status, 200);
     assert.equal((await save(d, "professional", { subSpecialization: "<b>x" })).status, 400);
     // The optional fields left empty do not stop a submit.
     const e = await newDoctor();

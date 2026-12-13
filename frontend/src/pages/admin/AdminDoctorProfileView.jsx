@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import api from "../../api";
-import { PAYOUT_METHOD_LABELS, SPECIALTIES, isUsCountry, isValidNpi } from "../doctors/enrollment/fieldRules";
+import { PAYOUT_METHOD_LABELS, SPECIALTIES, isUsCountry } from "../doctors/enrollment/fieldRules";
 import {
   REFERRAL_LABELS, getCountryName, getStateName, isFilled, describeDob, licenceStatus, formatDay,
   describeFee, describeServiceFee, splitRegistration, licenceDetails, licenceDocuments, stepInfo, headerDates, headerSubtitle,
@@ -398,10 +398,7 @@ export default function AdminDoctorProfileView({
           {showNpi && (
             <K label="NPI number" req={isUs} tag="US only">
               {isFilled(extra.npi) ? (
-                <>
-                  <div className="adpv3-val adpv3-npi">{extra.npi}</div>
-                  <div className="adpv3-chiprow"><span className={`adpv3-chip adpv3-chip--sm ${isValidNpi(extra.npi) ? "adpv3-chip--green" : "adpv3-chip--red"}`}>{isValidNpi(extra.npi) ? "Check digit valid" : "Check digit not valid"}</span></div>
-                </>
+                <div className="adpv3-val adpv3-npi">{extra.npi}</div>
               ) : <div className="adpv3-empty">Not provided</div>}
             </K>
           )}
