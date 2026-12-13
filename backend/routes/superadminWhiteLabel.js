@@ -180,11 +180,15 @@ router.put("/partners/:id/active", loadPartner, async (req, res) => {
         : { $set: { status: "inactive", deactivatedAt: new Date(), deactivatedReason: text(req.body.reason, 200) || "Disabled by Super Admin" } },
       { returnDocument: "after" }
     );
+    if (!active) await require("../services/whiteLabelCompany/sessionService").revokePartnerSessions(saved._id, "company_disabled");
     return res.json({ msg: active ? "Company enabled." : "Company disabled.", company: listRow(saved.toObject()) });
   } catch (err) {
     return serverError(res, err, "set active");
   }
 });
+
+// People who may sign in to the company's read-only dashboard (routes/superadminWhiteLabelUsers.js).
+router.use("/partners/:id/users", loadPartner, require("./superadminWhiteLabelUsers"));
 
 router.get("/partners/:id", loadPartner, (req, res) => res.json(view(req.partner)));
 
