@@ -238,3 +238,18 @@ Symptoms, Review. Every visit is covered: the customer pays ₹0.
   900 pixels or wider it shows a desktop layout with a menu at the top (Home, Visits, Records, Notes, notifications) and
   wider screens. Resizing the window switches between them without losing a booking in progress.
 - Both layouts use your three brand colours, send the same messages to your app (section 5) and show the same data.
+
+## 12. The company dashboard (for your staff)
+
+Besides the booking pages your customers use, your company gets a read-only dashboard where your own staff can follow the cases your customers booked.
+
+- **Address:** `https://<our site>/white-label-company/login`
+- **Who can sign in:** the people you name to us (up to 10 per company). We email each one a link to choose their own password. We never see or send passwords.
+- **What it shows:** for each case, the patient's name, **your** customer reference and policy number, the visit type (video, house call or clinic), the status, when it was booked, the doctor's name once assigned, and a status timeline. It does not show the reason for the visit, messages, documents, prices or invoices.
+- **What it cannot do:** it is read only. No one can create, change or cancel a case from it. Staff only ever see their own company's cases.
+- **Statuses:** Submitted, Doctor assigned, In progress, Completed, Cancelled.
+- **Forgot your password?** Use "Forgot your password?" on the sign-in page. The reset link works once and expires after 1 hour.
+- **Sessions:** a session ends after 30 minutes without use, or 8 hours after signing in. Five wrong passwords lock the account for 15 minutes.
+- **Leavers:** ask us to disable the user. It takes effect at once.
+
+This login is separate from the customer sign-in and from the older partner portal. White label companies cannot use the older partner portal.

@@ -348,3 +348,47 @@ Total about 21-27 working days. Phases 1+2 alone give you a signed-in white labe
 - **Webhook secret and the test private key** use the existing AES helper (`utils/phiCrypto.js`), no new environment variable.
 - **CORS:** nothing changes in Phase 1 (the page is loaded top-level in app WebViews on our own domain). Partner `allowedOrigins` are stored now and used in Phase 6 for the iframe subdomain.
 - **Not done in Phase 1 (by design):** `Appointment` / `PartnerCase` fields (Phase 3), webhook routes and log model (Phase 5), logo upload (the Logo field is a file key text box for now).
+
+## 10. Company login and read-only dashboard
+
+People at a white label company sign in at `/white-label-company/login` and see their company's cases. It is a separate login, not a `User` and not the partner portal (`/api/partner/*` now answers 403 for a white label company).
+
+### Why it is separate
+- Its own collection (`WhiteLabelCompanyUser`), so no role, cookie or token of another login can be mistaken for it.
+- Its own signing key `WL_COMPANY_JWT_SECRET`, plus `typ: "wl-company"` and `aud: "humancare-wl-company"` in every token. A token signed with `JWT_SECRET` never verifies here, and the reverse. In production the key is required (the server refuses to start without it; at least 32 characters; must differ from `JWT_SECRET`). Outside production a key derived from `JWT_SECRET` is used.
+- Its own cookies: `wlc_access` (15 min, path `/api/white-label-company`) and `wlc_refresh` (path `/api/white-label-company/v1/auth`, rotating, 8 h absolute). Both HttpOnly; Secure and SameSite=None in production, Lax elsewhere; cleared on logout.
+- The company is always the signed-in user's own (`user.partner`), loaded on every request together with the session. Nothing about the company comes from the request or the token. A user, session or company that is disabled or closed stops working on the next request.
+
+### Backend files
+`models/WhiteLabelCompanyUser.js`, `WhiteLabelCompanySession.js`, `WhiteLabelCompanyAudit.js`; `services/whiteLabelCompany/` (`config`, `tokenService`, `sessionService`, `authService`, `cookies`, `audit`, `mailService`, `validators`, `serializers`, `caseService`); `middleware/whiteLabelCompanyAuth.js`; `routes/whiteLabelCompany.js`; `routes/superadminWhiteLabelUsers.js`; `scripts/migrateWhiteLabelPartnerLogins.js`.
+
+### Company routes (`/api/white-label-company/v1`)
+| Route | Notes |
+|---|---|
+| `POST /auth/login` | Same answer for unknown email, wrong password, locked, disabled, closed company. Limited per email and per address. Five failures lock 15 minutes (longer on repeats). |
+| `POST /auth/refresh` | Rotates the refresh token. An old token used after a 10 s grace revokes the session. |
+| `POST /auth/logout` | Revokes the session and clears both cookies. |
+| `GET /auth/me` | Name, email, company name and the three brand colours. |
+| `POST /auth/set-password` `{token, password}` | One-time token (invite 48 h, reset 1 h). Password policy and last-5 history apply. Signs out every other session. |
+| `POST /auth/forgot` `{email}` | Always 202. Only a real active user at an open company gets an email. |
+| `GET /summary` | Counts by status. |
+| `GET /cases` | `status`, `visitType`, `from`, `to`, `q`, `page` (max 1000), `limit` (max 50, default 20). Newest first. |
+| `GET /cases/:id` | 404 for another company's case, a case that is not a white label booking, or a bad id. |
+
+Every write needs the header `X-Client: wl-company` and a JSON body (cookie CSRF guard). Responses carry `Cache-Control: no-store`, `Referrer-Policy: no-referrer` and `X-Request-Id`.
+
+### What a case shows
+Built field by field in `serializers.js`: id, case number, the partner's `externalId` (reference), `policyNumber`, patient name, visit type, status, urgency, ASAP flag, requested date and time, doctor name and specialty, scheduled date and time, created and updated times, and `timeline` of `{status, at}`. Never: reason for visit, messages, attachments, admin notes, video link, amounts and invoices, who changed a status, addresses, phone, date of birth, gender. Data comes from `PartnerCase` with `{partner, source: "white-label"}`; the doctor and appointment are read in two batched queries.
+
+### Super Admin routes (`/api/superadmin/white-label/partners/:id/users`)
+`GET` (list), `POST {name,email}` (create and invite, max 10), `POST /:uid/resend-invite`, `POST /:uid/reset-password`, `PUT /:uid/active {active}`. A standard company answers 404. There is no delete. Disabling a user, or disabling the company, revokes sessions. Links are only emailed, never returned.
+
+### Database
+- `whitelabelcompanyusers`: unique `email`; `{partner, status}`; unique sparse `tokenHash` (SHA-256 of the one-time token; the token itself is never stored).
+- `whitelabelcompanysessions`: `user`; `refreshHash` (hash only); TTL on `expiresAt`.
+- `whitelabelcompanyaudits`: `event`, `user`, `partner`, `at`; TTL one year. Holds ids and event names only.
+- `partnercases`: new `{partner, source, status, createdAt:-1}` and `{partner, externalId}`.
+- `passwordhistories`: `userType` accepts `white-label-company`.
+
+### Frontend
+`pages/whiteLabelCompany/` (`CompanyApp`, `CompanyAuthPages`, `CompanyDashboard`, `CompanyCaseDetail`, `CompanyContext`, `companyApi`, `companyLogic`, `company.css`); `pages/admin/whiteLabel/WhiteLabelUsersPanel.jsx` and `whiteLabelUsers.js`. The set-password page reads the token from the URL fragment and removes it with `history.replaceState` straight away. The dashboard has its own axios client (it does not use `src/api.js`). The routes are no-index and listed in `render.yaml` and `seo/routes.js`.
