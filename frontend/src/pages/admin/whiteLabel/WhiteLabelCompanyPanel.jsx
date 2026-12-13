@@ -1,14 +1,16 @@
 import { useEffect, useState } from "react";
-import api from "../../api";
-import WhiteLabelSettingsForm from "./whiteLabel/WhiteLabelSettingsForm";
-import WhiteLabelKeysPanel from "./whiteLabel/WhiteLabelKeysPanel";
-import WhiteLabelTestLink from "./whiteLabel/WhiteLabelTestLink";
-import WhiteLabelWebhookPanel from "./whiteLabel/WhiteLabelWebhookPanel";
-import "./whiteLabel/PartnerWhiteLabel.css";
+import api from "../../../api";
+import WhiteLabelSettingsForm from "./WhiteLabelSettingsForm";
+import WhiteLabelKeysPanel from "./WhiteLabelKeysPanel";
+import WhiteLabelTestLink from "./WhiteLabelTestLink";
+import WhiteLabelWebhookPanel from "./WhiteLabelWebhookPanel";
+import "./PartnerWhiteLabel.css";
 
-// The "White Label" panel of a Partner Company: everything that makes this partner's booking page behave, edited here
-// instead of in code. Opened from the Partner Companies list, which remounts it (key) for each partner.
-export default function PartnerWhiteLabelTab({ partner, onClose }) {
+// The settings of one white label company: everything that makes its booking page behave, edited here instead of in
+// code. Opened from the White Label list, which remounts it (key) for each company. `company` is a list row
+// ({ partnerId, companyName, slug }); `onChanged` is told after a save so the list can refresh.
+export default function WhiteLabelCompanyPanel({ company, onClose, onChanged }) {
+  const partner = { _id: company.partnerId, companyName: company.companyName, slug: company.slug };
   const [settings, setSettings] = useState(null);
   const [options, setOptions] = useState(null);
   const [error, setError] = useState("");
@@ -48,8 +50,8 @@ export default function PartnerWhiteLabelTab({ partner, onClose }) {
           {!settings.environment.staging && settings.status === "test" && (
             <div className="sa-wl__notice sa-wl__notice--warn">This server is not the staging server, so Test partners cannot open sessions here.</div>
           )}
-          <WhiteLabelSettingsForm key={settings.status + settings.partnerId} settings={settings} options={options} onSaved={setSettings} />
-          <WhiteLabelKeysPanel settings={settings} onChange={setSettings} />
+          <WhiteLabelSettingsForm key={settings.status + settings.partnerId} settings={settings} options={options} onSaved={(next) => { setSettings(next); onChanged?.(); }} />
+          <WhiteLabelKeysPanel settings={settings} onChange={(next) => { setSettings(next); onChanged?.(); }} />
           <WhiteLabelWebhookPanel key={`wh-${settings.partnerId}`} settings={settings} options={options} onChange={setSettings} />
           <WhiteLabelTestLink settings={settings} onChange={setSettings} />
         </>

@@ -2,7 +2,6 @@ import { useEffect, useState, useRef } from "react";
 import api from "../../api";
 import { useConfirm } from "../../components/ui/ConfirmDialog";
 import useModalA11y from "../../hooks/useModalA11y";
-import PartnerWhiteLabelTab from "./PartnerWhiteLabelTab";
 
 const EMPTY_CREATE = {
   companyName: "",
@@ -27,7 +26,6 @@ export default function PartnerCompaniesTab() {
   const [showPassword, setShowPassword] = useState(false);
   const [busyId, setBusyId] = useState(null);
   const [editTarget, setEditTarget] = useState(null);
-  const [whiteLabelTarget, setWhiteLabelTarget] = useState(null);
 
   const flash = (msg) => {
     setFormSuccess(msg);
@@ -206,12 +204,6 @@ export default function PartnerCompaniesTab() {
         </form>
       </div>
 
-      {whiteLabelTarget && (
-        <div style={{ marginTop: 24 }}>
-          <PartnerWhiteLabelTab key={whiteLabelTarget._id} partner={whiteLabelTarget} onClose={() => setWhiteLabelTarget(null)} />
-        </div>
-      )}
-
       <div className="dash-section" style={{ marginTop: 24 }}>
         <h2 className="dash-section-title">All Partner Companies ({partners.length})</h2>
         {loading ? (
@@ -261,13 +253,6 @@ export default function PartnerCompaniesTab() {
                           onClick={() => setEditTarget(p)}
                         >
                           Manage
-                        </button>
-                        <button
-                          className="btn-approve"
-                          style={{ fontSize: 12, padding: "4px 12px" }}
-                          onClick={() => setWhiteLabelTarget(p)}
-                        >
-                          White Label
                         </button>
                         <button
                           disabled={busyId === p._id}
