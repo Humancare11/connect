@@ -165,7 +165,7 @@ describe("the guard cannot be forgotten", () => {
     "POST /api/auth/send-register-otp", "POST /api/auth/register", "POST /api/auth/register-draft", "POST /api/auth/login",
     "POST /api/auth/refresh", "POST /api/auth/logout", "POST /api/auth/admin-login", "POST /api/auth/payment-admin-login",
     "POST /api/auth/admin-logout", "POST /api/auth/employee-admin-login", "POST /api/auth/employee-admin-logout",
-    "POST /api/auth/partner-login", "POST /api/auth/partner-logout", "POST /api/auth/doctor-register", "POST /api/auth/doctor-login",
+    "POST /api/auth/partner-login", "POST /api/auth/partner-logout", "_ALL /api/auth/doctor-register", "_ALL /api/auth/doctor-login", // retired on uat: they answer 410 to any method
     "POST /api/payments/admin/payment-links", "POST /api/payments/admin/payment-links/:id/invoice/send-email", "POST /api/payments/admin/payment-links/:id/invoice",
     "PUT /api/appointments/:id/confirm", "PUT /api/appointments/:id/complete", "PUT /api/appointments/:id/admin-complete", "PUT /api/appointments/:id/reopen",
     "PUT /api/appointments/:id/cancel", "PUT /api/appointments/:id/change-doctor",
