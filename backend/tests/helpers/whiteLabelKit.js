@@ -70,7 +70,7 @@ async function call(base, method, path, { body, token, ip } = {}) {
 }
 
 let counter = 0;
-async function makePartner({ status = "test", enabled = true, withKey = true, whiteLabel = {}, slug } = {}) {
+async function makePartner({ status = "test", enabled = true, withKey = true, whiteLabel = {}, slug, kind = "white-label" } = {}) {
   counter += 1;
   const key = newKeyPair();
   const creator = await User.create({ name: "Admin", email: `creator${counter}-${Date.now()}@example.com`, password: "x", role: "superadmin" });
@@ -79,6 +79,7 @@ async function makePartner({ status = "test", enabled = true, withKey = true, wh
     companyName: `Test Partner ${counter}`,
     slug: slug || `test-partner-${counter}-${Date.now()}`,
     createdBy: creator._id,
+    ...(kind ? { kind } : {}),
     whiteLabel: {
       enabled,
       status,

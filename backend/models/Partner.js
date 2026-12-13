@@ -116,7 +116,13 @@ const partnerSchema = new mongoose.Schema(
     deactivatedAt: { type: Date, default: null },
     deactivatedReason: { type: String, default: "" },
 
-    // White label settings. Absent on old partners; read through services/whiteLabel/partnerConfig.js.
+    // What kind of company this is. Set once at creation and never changed: "standard" (Partner Companies) or
+    // "white-label" (Super Admin > White Label). No schema default on purpose: a partner saved before this field existed
+    // has none, and is read as white label when it has a `whiteLabel` object (see isWhiteLabelPartner).
+    kind: { type: String, enum: ["standard", "white-label"], default: undefined, immutable: true, index: true },
+
+    // White label settings. Only on white label companies (and on old partners saved before `kind`); read through
+    // services/whiteLabel/partnerConfig.js.
     whiteLabel: { type: whiteLabelSchema, default: undefined },
 
     // The Super Admin who created the company.
@@ -125,4 +131,14 @@ const partnerSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-module.exports = mongoose.model("Partner", partnerSchema);
+// Query halves for the two kinds. A white label company has kind "white-label", or has no kind but a whiteLabel object
+// (saved before `kind` existed). Everything else is standard. Keep in step with isWhiteLabelPartner (partnerConfig.js).
+const WHITE_LABEL_FILTER = {
+  $or: [{ kind: "white-label" }, { kind: null, whiteLabel: { $exists: true, $ne: null } }],
+};
+const STANDARD_FILTER = { $nor: [WHITE_LABEL_FILTER] };
+
+const Partner = mongoose.model("Partner", partnerSchema);
+module.exports = Partner;
+module.exports.WHITE_LABEL_FILTER = WHITE_LABEL_FILTER;
+module.exports.STANDARD_FILTER = STANDARD_FILTER;

@@ -101,9 +101,18 @@ function getConfig(partner) {
   };
 }
 
-// Throws unless this partner may open sessions right now.
+// True for a white label company: kind "white-label", or no kind at all but a whiteLabel object (a partner saved before
+// `kind` existed). A partner marked "standard" is never one, whatever its whiteLabel object says. Keep in step with
+// WHITE_LABEL_FILTER (models/Partner.js).
+function isWhiteLabelPartner(partner) {
+  if (!partner) return false;
+  if (partner.kind === "white-label") return true;
+  return (partner.kind === undefined || partner.kind === null) && partner.whiteLabel != null;
+}
+
+// Throws unless this partner may open sessions right now. A standard partner never may, even with whiteLabel.enabled set.
 function assertPartnerOpen(partner, config = getConfig(partner)) {
-  if (!partner || partner.status !== "active" || !config.enabled) throw fail("partner_disabled", 403);
+  if (!isWhiteLabelPartner(partner) || partner.status !== "active" || !config.enabled) throw fail("partner_disabled", 403);
   if (config.status === "live") return config;
   if (config.status === "test" && isStaging()) return config;
   throw fail("partner_not_live", 403);
@@ -307,6 +316,7 @@ module.exports = {
   getConfig,
   brandColours,
   assertPartnerOpen,
+  isWhiteLabelPartner,
   sanitizeSettings,
   cleanOrigin,
   cleanHttpsUrl,

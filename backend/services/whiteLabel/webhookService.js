@@ -23,7 +23,7 @@ const Appointment = require("../../models/Appointment");
 const PartnerCase = require("../../models/PartnerCase");
 const User = require("../../models/User");
 const WhiteLabelWebhookDelivery = require("../../models/WhiteLabelWebhookDelivery");
-const { getConfig, WEBHOOK_EVENTS } = require("./partnerConfig");
+const { getConfig, WEBHOOK_EVENTS, isWhiteLabelPartner } = require("./partnerConfig");
 const { postJson } = require("./safeHttp");
 const { encryptPHI, decryptPHI } = require("../../utils/phiCrypto");
 
@@ -93,8 +93,8 @@ async function buildPayload({ event, eventId, partner, appointment, extra = {}, 
 
 // One attempt for a claimed row. Updates the row with the result.
 async function attempt(row, { post = postJson, now = () => Date.now() } = {}) {
-  const partner = await Partner.findById(row.partner).select("slug whiteLabel").lean();
-  const config = partner ? getConfig(partner) : null;
+  const partner = await Partner.findById(row.partner).select("slug kind whiteLabel").lean();
+  const config = partner && isWhiteLabelPartner(partner) ? getConfig(partner) : null;
   const secret = secretOf(partner);
   const url = config?.webhook?.url || "";
   const at = now();
@@ -173,8 +173,8 @@ async function enqueue(event, appointmentId, extra = {}, opts = {}) {
       .select("patientId billing status consultationType appointmentDateTimeUtc bookedAt createdAt updatedAt")
       .lean();
     if (appointment?.billing?.type !== "partner" || !appointment.billing.partner) return null;
-    const partner = await Partner.findById(appointment.billing.partner).select("slug whiteLabel").lean();
-    if (!partner) return null;
+    const partner = await Partner.findById(appointment.billing.partner).select("slug kind whiteLabel").lean();
+    if (!partner || !isWhiteLabelPartner(partner)) return null;
     const config = getConfig(partner);
     if (!config.webhook.url || !secretOf(partner) || !config.webhook.events.includes(event)) return null;
 

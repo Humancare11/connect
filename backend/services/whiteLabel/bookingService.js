@@ -19,6 +19,7 @@ const { generatePartnerCaseNumber } = require("../../utils/idSequence");
 const { snapshotForBooking } = require("../../utils/patientProfile");
 const { bookingSourceFor } = require("../../utils/bookingSource");
 const { WhiteLabelError } = require("./errors");
+const { isWhiteLabelPartner } = require("./partnerConfig");
 const { knownState } = require("./indianStates");
 
 // An expected failure the page shows as is: (HTTP status, stable code, plain message).
@@ -249,6 +250,8 @@ function bookingNote(input) {
 
 // Creates the booking. Returns { appointment, partnerCase, warning }. `req` is only read for the booking source.
 async function createBooking({ req, partner, config, user, body, now = Date.now() }) {
+  // Last guard: only a white label company can have covered bookings (the route's gate has already checked this).
+  if (!isWhiteLabelPartner(partner)) throw bad(403, "partner_disabled", "This partner cannot take white label bookings.");
   const input = readBookingInput(body, config);
   if (input.asap) Object.assign(input, await pickAsapSlot({ partner, config, timezone: input.timezone, now }));
   checkDate(input.date, input.timezone, now);

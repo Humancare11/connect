@@ -8,7 +8,7 @@ const HealthcareSpecialty = require("../models/HealthcareSpecialty");
 const { verifyAdminToken, superAdminOnly } = require("../middleware/verifyToken");
 const { buildAllowedOrigins, normalizeOrigin, parseOriginList } = require("../utils/allowedOrigins");
 const {
-  SERVICES, DOCUMENT_TYPES, WEBHOOK_EVENTS, STATUSES, CURRENCIES, getConfig, sanitizeSettings, isStaging,
+  SERVICES, DOCUMENT_TYPES, WEBHOOK_EVENTS, STATUSES, CURRENCIES, getConfig, sanitizeSettings, isStaging, isWhiteLabelPartner,
 } = require("../services/whiteLabel/partnerConfig");
 const { parsePublicKey, generateTestKeyPair, signTestToken, MAX_ACTIVE_KEYS } = require("../services/whiteLabel/keyService");
 const webhooks = require("../services/whiteLabel/webhookService");
@@ -53,10 +53,11 @@ function view(partner) {
 }
 
 async function loadPartner(req, res, next) {
-  if (!mongoose.isValidObjectId(req.params.id)) return fail(res, 404, "Partner Company not found.");
+  if (!mongoose.isValidObjectId(req.params.id)) return fail(res, 404, "White label company not found.");
   try {
     const partner = await Partner.findById(req.params.id);
-    if (!partner) return fail(res, 404, "Partner Company not found.");
+    // A standard Partner Company has no white label settings and cannot be given any here.
+    if (!partner || !isWhiteLabelPartner(partner)) return fail(res, 404, "White label company not found.");
     req.partner = partner;
     return next();
   } catch (err) {

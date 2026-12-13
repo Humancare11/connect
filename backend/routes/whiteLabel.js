@@ -38,7 +38,7 @@ const { syncBooking } = require("../services/whiteLabel/bookingSync");
 const { notifyAppointmentBooked } = require("../utils/bookingNotifications");
 const { notifyAdminAppointmentBooked } = require("../utils/adminNotifications");
 const { WhiteLabelError } = require("../services/whiteLabel/errors");
-const { getConfig } = require("../services/whiteLabel/partnerConfig");
+const { getConfig, isWhiteLabelPartner } = require("../services/whiteLabel/partnerConfig");
 const { verifyPartnerToken, sentFields } = require("../services/whiteLabel/tokenVerifier");
 const { assertEligible } = require("../services/whiteLabel/eligibilityService");
 const { consumeToken, startSession, refreshSession, endSession } = require("../services/whiteLabel/sessionService");
@@ -63,7 +63,7 @@ router.get(
   wrap(async (req, res) => {
     const slug = String(req.params.slug || "").toLowerCase();
     const partner = SLUG_RE.test(slug) ? await Partner.findOne({ slug, status: "active" }) : null;
-    if (!partner || !getConfig(partner).enabled) return res.status(404).json({ msg: "Not found." });
+    if (!partner || !isWhiteLabelPartner(partner) || !getConfig(partner).enabled) return res.status(404).json({ msg: "Not found." });
     return res.json(serializePartnerPublic(partner));
   })
 );

@@ -9,7 +9,7 @@
 //   - utils/pushNotifications.js sendPushToUser(): skipped for a white label account unless patientPush is on.
 const User = require("../../models/User");
 const Partner = require("../../models/Partner");
-const { getConfig } = require("./partnerConfig");
+const { getConfig, isWhiteLabelPartner } = require("./partnerConfig");
 
 const INTERNAL_EMAIL_DOMAIN = "wl.humancareconnect.invalid";
 
@@ -26,8 +26,8 @@ function splitRecipients(to) {
 
 async function partnerSwitches(partnerId) {
   if (!partnerId) return null;
-  const partner = await Partner.findById(partnerId).select("whiteLabel").lean();
-  return partner ? getConfig(partner).notifications : null;
+  const partner = await Partner.findById(partnerId).select("kind whiteLabel").lean();
+  return partner && isWhiteLabelPartner(partner) ? getConfig(partner).notifications : null;
 }
 
 // The real address for one internal address, or "" when the patient must not be emailed.

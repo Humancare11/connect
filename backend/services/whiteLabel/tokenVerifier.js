@@ -4,7 +4,7 @@
 const jwt = require("jsonwebtoken");
 const Partner = require("../../models/Partner");
 const { fail } = require("./errors");
-const { getConfig, assertPartnerOpen } = require("./partnerConfig");
+const { getConfig, assertPartnerOpen, isWhiteLabelPartner } = require("./partnerConfig");
 const { findVerificationKey, AUDIENCE } = require("./keyService");
 
 const MAX_TOKEN_CHARS = 8192;
@@ -93,7 +93,7 @@ async function verifyPartnerToken(token, { now = Date.now() } = {}) {
 
   // An unknown partner and a wrong key look the same to the caller, so partner slugs cannot be probed.
   const partner = await Partner.findOne({ slug: issuer.toLowerCase().slice(0, 100) });
-  if (!partner) throw fail("token_invalid", 401);
+  if (!partner || !isWhiteLabelPartner(partner)) throw fail("token_invalid", 401);
   const config = getConfig(partner);
   const publicKey = findVerificationKey(config, header.kid, now);
   if (!publicKey) throw fail("token_invalid", 401);
