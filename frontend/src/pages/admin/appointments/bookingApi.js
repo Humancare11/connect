@@ -30,3 +30,6 @@ export const getRescheduleSlots = (id, date) =>
 export const getRescheduleHistory = (id) => api.get(`/api/admin/bookings/${id}/reschedule-history`);
 // One booking as a list row.
 export const getBookingRow = (id) => api.get(`/api/admin/bookings/${id}`);
+
+// The white label companies for the Partner filter: { items: [{ id, name }] }.
+export const getBookingPartners = () => api.get("/api/admin/bookings/partners");

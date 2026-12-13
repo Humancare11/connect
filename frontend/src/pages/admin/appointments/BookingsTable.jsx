@@ -10,7 +10,7 @@ import { copyText } from "./copyText";
 import { assignUrl } from "./assignPageLogic";
 import {
   CARD_BELOW, assignedByHint, canAlternate, canAssign, canReschedule, formatBookedOn, formatConsultation, formatFee, originalDoctorHint, rowActions, rowNumber,
-  shortBookingId, sourcePageText,
+  shortBookingId, sourcePageText, partnerName, requestedWhen, visitPlace,
 } from "./bookingFormat";
 import { consultationTypeLabel, coveredPlace, visitLine } from "../../../utils/whiteLabel/consultationType";
 
@@ -203,7 +203,46 @@ function useIsNarrow(ref, max = CARD_BELOW) {
   return narrow;
 }
 
-export default function BookingsTable({ rows, page, callSummaries = {}, actions, selection, bulk, isSuperAdmin = false }) {
+// The company a white label booking came from, as a small badge; "Direct" (grey) for every other booking.
+function PartnerCell({ row }) {
+  const name = partnerName(row);
+  return (
+    <span className={`adp-partner-badge${row.partner ? "" : " adp-partner-badge--direct"}`} title={row.partner ? `White label partner: ${name}` : "Booked directly on Humancare"}>
+      {name}
+    </span>
+  );
+}
+
+// Where a house call or clinic visit happens. A house call shows the address; a clinic visit shows the clinic the admin
+// chose, or "Not assigned yet" (with the patient's city, which the admin picks a clinic near) until then.
+function PlaceCell({ row }) {
+  const place = visitPlace(row);
+  const near = coveredPlace(row.covered?.location);
+  const clinic = row.covered?.consultationType === "in-clinic";
+  return (
+    <div className="adp-bk-place" title={[place.text, near].filter(Boolean).join(" · ") || undefined}>
+      {place.text ? <strong>{place.text}</strong> : <span className="adp-bk-muted">{clinic ? "Clinic not assigned yet" : "No address"}</span>}
+      {near && <small>{clinic ? `Patient in ${near}` : near}</small>}
+    </div>
+  );
+}
+
+function RequestedCell({ row }) {
+  const when = requestedWhen(row);
+  if (!when) return <span className="adp-bk-muted">Not scheduled</span>;
+  return (
+    <span className="adp-bk-when">
+      {when.day}
+      {when.time && <span className="adp-bk-time">{when.time}</span>}
+      {when.asap && <span className="adp-asap-badge" title="Asked for the earliest time">ASAP</span>}
+    </span>
+  );
+}
+
+// `variant`: "video" (the Appointments list), "house-call" or "in-clinic" (the two request lists, which swap the Source
+// page, Fee and Call columns for the place and the requested time).
+export default function BookingsTable({ rows, page, callSummaries = {}, actions, selection, bulk, isSuperAdmin = false, variant = "video" }) {
+  const visit = variant !== "video";
   const block = useRef(null);
   const narrow = useIsNarrow(block);
 
@@ -224,13 +263,15 @@ export default function BookingsTable({ rows, page, callSummaries = {}, actions,
             <col className="adp-bk-col-num" />
             <col className="adp-bk-col-id" />
             <col />
+            <col className="adp-bk-col-partner" />
+            {visit && <col />}
             <col />
-            <col className="adp-bk-c-src" />
+            {!visit && <col className="adp-bk-c-src" />}
             <col className="adp-bk-col-booked adp-bk-c-booked" />
             <col className="adp-bk-col-consult" />
-            <col className="adp-bk-col-fee" />
+            {!visit && <col className="adp-bk-col-fee" />}
             <col className="adp-bk-col-status" />
-            <col className="adp-bk-col-call adp-bk-c-call" />
+            {!visit && <col className="adp-bk-col-call adp-bk-c-call" />}
             <col className="adp-bk-col-actions" />
           </colgroup>
           <thead>
@@ -240,13 +281,15 @@ export default function BookingsTable({ rows, page, callSummaries = {}, actions,
               </th>
               <th>Booking ID</th>
               <th>Patient</th>
+              <th>Partner</th>
+              {visit && <th>{variant === "in-clinic" ? "Clinic" : "Address"}</th>}
               <th>Doctor</th>
-              <th className="adp-bk-c-src">Source page</th>
+              {!visit && <th className="adp-bk-c-src">Source page</th>}
               <th className="adp-bk-c-booked">Booked</th>
-              <th>Consultation</th>
-              <th className="adp-bk-fee">Fee</th>
+              <th>{visit ? "Requested time" : "Consultation"}</th>
+              {!visit && <th className="adp-bk-fee">Fee</th>}
               <th className="adp-bk-status">Status</th>
-              <th className="adp-bk-c-call">Call</th>
+              {!visit && <th className="adp-bk-c-call">Call</th>}
               <th>Actions</th>
             </tr>
           </thead>
@@ -279,13 +322,17 @@ export default function BookingsTable({ rows, page, callSummaries = {}, actions,
                       <span>{country || "—"}</span>
                     </div>
                   </td>
+                  <td data-label="Partner" className="adp-bk-partner"><PartnerCell row={row} /></td>
+                  {visit && <td data-label={variant === "in-clinic" ? "Clinic" : "Address"} className="adp-bk-cut"><PlaceCell row={row} /></td>}
                   <td data-label="Doctor" className="adp-bk-cut"><DoctorCell row={row} busy={busy} /></td>
-                  <td data-label="Source page" className="adp-bk-cut adp-bk-c-src">
-                    <SourcePageCell row={row} />
-                  </td>
+                  {!visit && (
+                    <td data-label="Source page" className="adp-bk-cut adp-bk-c-src">
+                      <SourcePageCell row={row} />
+                    </td>
+                  )}
                   <td data-label="Booked" className="adp-bk-nowrap adp-bk-date adp-bk-c-booked">{formatBookedOn(row.bookedAt)}</td>
-                  <td data-label="Consultation" className="adp-bk-nowrap adp-bk-date">
-                    {consultation ? (
+                  <td data-label={visit ? "Requested time" : "Consultation"} className="adp-bk-nowrap adp-bk-date">
+                    {visit ? <RequestedCell row={row} /> : consultation ? (
                       <span className="adp-bk-when">
                         {consultation.day}
                         {consultation.time && <span className="adp-bk-time">{consultation.time}</span>}
@@ -294,7 +341,7 @@ export default function BookingsTable({ rows, page, callSummaries = {}, actions,
                       <span className="adp-bk-muted">Not scheduled</span>
                     )}
                   </td>
-                  <td data-label="Fee" className="adp-bk-fee">{row.covered ? (
+                  {!visit && <td data-label="Fee" className="adp-bk-fee">{row.covered ? (
                     <>
                       Covered ({row.covered.partnerName})
                       {row.covered.asap && <span className="adp-asap-badge" title="Asked for the earliest time">ASAP</span>}
@@ -309,9 +356,9 @@ export default function BookingsTable({ rows, page, callSummaries = {}, actions,
                         </span>
                       )}
                     </>
-                  ) : formatFee(row.fee, row.currency)}</td>
+                  ) : formatFee(row.fee, row.currency)}</td>}
                   <td data-label="Status" className="adp-bk-status"><StatusCell row={row} actions={actions} /></td>
-                  <td data-label="Call" className="adp-bk-c-call"><CallBadge summary={callSummaries[row.id]} row={row} /></td>
+                  {!visit && <td data-label="Call" className="adp-bk-c-call"><CallBadge summary={callSummaries[row.id]} row={row} /></td>}
                   <td data-label="Actions" className="adp-bk-actions-cell"><ActionsCell row={row} actions={actions} busy={busy} isSuperAdmin={isSuperAdmin} /></td>
                 </tr>
               );
