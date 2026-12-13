@@ -19,7 +19,7 @@ const { routeEmailRecipients } = require("../services/whiteLabel/notificationGat
 let env, admin, standard, standardKey, white, whiteKey;
 
 before(async () => {
-  env = await kit.start({ replSet: true });
+  env = await kit.start({ replSet: true, mount: (app) => app.use("/api/superadmin", require("../routes/superadmin")) });
   process.env.WHITE_LABEL_ENV = "staging";
   admin = await kit.makeAdminToken();
   // A standard partner with white label forced fully on: enabled, test status, a signing key, a webhook.
@@ -110,5 +110,67 @@ describe("a standard partner with white label forced on is refused everywhere", 
     assert.equal(res.status, 404);
     const put = await kit.call(env.base, "PUT", `/api/superadmin/white-label/partners/${standard._id}`, { token: admin, body: { enabled: true } });
     assert.equal(put.status, 404);
+  });
+});
+
+describe("the old Partner Companies endpoints", () => {
+  const old = (method, path, body, token = admin) => kit.call(env.base, method, `/api/superadmin/partners${path}`, { token, body });
+
+  test("the list holds standard companies only", async () => {
+    const res = await old("GET", "");
+    assert.equal(res.status, 200);
+    const ids = res.body.map((p) => p._id);
+    assert.ok(ids.includes(String(standard._id)));
+    assert.ok(!ids.includes(String(white._id)));
+  });
+
+  test("a legacy partner (whiteLabel object, no kind) is also left out of it", async () => {
+    const creator = await User.create({ name: "SA", email: `sa-${crypto.randomUUID()}@example.com`, password: "x", role: "superadmin" });
+    const legacy = await Partner.collection.insertOne({
+      partnerCode: "PTR-LEGACY", companyName: "Legacy Acko", slug: "legacy-acko", status: "active", createdBy: creator._id,
+      whiteLabel: { enabled: true, status: "test" },
+    });
+    const ids = (await old("GET", "")).body.map((p) => p._id);
+    assert.ok(!ids.includes(String(legacy.insertedId)));
+    assert.equal((await old("GET", `/${legacy.insertedId}`)).status, 404);
+  });
+
+  test("a white label company is not found for read, edit or login", async () => {
+    assert.equal((await old("GET", `/${white._id}`)).status, 404);
+    assert.equal((await old("PUT", `/${white._id}`, { companyName: "Renamed" })).status, 404);
+    assert.equal((await old("PUT", `/${white._id}/login`, { name: "x" })).status, 404);
+    assert.equal((await Partner.findById(white._id).lean()).companyName, white.companyName);
+  });
+
+  test("it cannot be deactivated or deleted there", async () => {
+    const t = await old("PUT", `/${white._id}/toggle-status`, {});
+    assert.equal(t.status, 409);
+    assert.match(t.body.msg, /White Label/);
+    assert.equal((await old("DELETE", `/${white._id}`)).status, 409);
+    const after = await Partner.findById(white._id).lean();
+    assert.equal(after.status, "active");
+  });
+
+  test("a standard company is still managed there", async () => {
+    assert.equal((await old("GET", `/${standard._id}`)).status, 200);
+    assert.equal((await old("PUT", `/${standard._id}`, { contactPersonName: "Meera" })).status, 200);
+  });
+
+  test("creating one always makes a standard company, whatever the request says", async () => {
+    const res = await old("POST", "", {
+      companyName: "Plain Insurer", loginEmail: "plain@insurer.example", password: "Str0ng!Passw0rd#2026", kind: "white-label",
+      whiteLabel: { enabled: true, status: "live" },
+    });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    const saved = await Partner.findById(res.body.partner._id).lean();
+    assert.equal(saved.kind, "standard");
+    assert.equal(saved.whiteLabel, undefined);
+    assert.equal(isWhiteLabelPartner(saved), false);
+  });
+
+  test("only a super admin reaches them", async () => {
+    assert.equal((await old("GET", "", undefined, "")).status, 401);
+    const plainAdmin = await kit.makeAdminToken("admin");
+    assert.equal((await old("GET", "", undefined, plainAdmin)).status, 403);
   });
 });
