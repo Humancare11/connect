@@ -5,7 +5,7 @@ import { PAYOUT_METHOD_LABELS, SPECIALTIES, isUsCountry } from "../doctors/enrol
 import {
   REFERRAL_LABELS, getCountryName, getStateName, isFilled, describeDob, licenceStatus, formatDay,
   describeFee, describeServiceFee, splitRegistration, licenceDetails, licenceDocuments, stepInfo, headerDates, headerSubtitle,
-  describeHours, dayChips, zoneOffset, priceEnteredAs, progressStrip, earlierRows, earlierSchedule, missingLicenceNote,
+  describeHours, dayChips, zoneOffset, progressStrip, earlierRows, earlierSchedule, missingLicenceNote,
 } from "./doctorProfileViewHelpers";
 import { zoneWithAbbreviation } from "../../utils/timezones";
 import "./AdminDoctorProfile.css";
@@ -461,7 +461,6 @@ export default function AdminDoctorProfileView({
               </>
             ) : <div className="adpv3-empty">Not provided</div>}
           </K>
-          <K label="Consultation duration" value={Number(e.consultationDuration) > 0 ? `${e.consultationDuration} minutes` : ""} />
           <K label="Available hours" span={2}>
             {hours ? (
               <div className="adpv3-hours">
@@ -478,7 +477,6 @@ export default function AdminDoctorProfileView({
             ) : isFilled(e.availableDaysText) ? <div className="adpv3-val">{e.availableDaysText}</div> : <div className="adpv3-empty">Not provided</div>}
           </K>
           <Sub>Fees</Sub>
-          <K label="Price entered as" value={fee ? priceEnteredAs(e.feeInputMode) : ""} />
           <K label="Currency" value={fee ? fee.currency : ""} />
           <div className="adpv3-full adpv3-feegrid">
             <FeeCard icon="video" title="Video consultation" amount={fee ? fee.patient : ""} />

@@ -211,7 +211,7 @@ describe("admin View Profile page in a real browser", { skip: skipReason || fals
     }
     assert.match(await card("Step 3").getByRole("link", { name: /Open Clinic Listings/ }).getAttribute("href"), /\/admin-dashboard\/clinic-listings$/);
     const s4 = await text(card("Step 4"));
-    for (const expected of ["Asia/Kolkata (IST)", "UTC+05:30", "30 minutes", "09:00 AM", "01:00 PM", "4 hours a day", "Total price (patient pays)", "INR", "Video consultation", "1,000.00"]) {
+    for (const expected of ["Asia/Kolkata (IST)", "UTC+05:30", "09:00 AM", "01:00 PM", "4 hours a day", "INR", "Video consultation", "1,000.00"]) {
       assert.ok(s4.includes(expected), `step 4 shows ${expected}`);
     }
     // the fee appears once
@@ -305,10 +305,12 @@ describe("admin View Profile page in a real browser", { skip: skipReason || fals
     assert.ok((await text(card("Step 2"))).includes("Completed"));
   });
 
-  test("Step 4 shows the default 15-minute duration; Step 2 shows every licence detail", async () => {
+  test("Step 4 no longer lists the consultation duration or the price mode; Step 2 shows every licence detail", async () => {
     const id = (await api.makeDoctor({ ...MIN_V2, consultationDuration: 15, degreeFile: "doctors/c/degree.pdf", licenseExpiryDate: new Date("2030-06-30") })).enrollmentId;
     await open(id);
-    assert.match(await text(card("Step 4")), /CONSULTATION DURATION 15 minutes/i);
+    const step4 = await text(card("Step 4"));
+    assert.doesNotMatch(step4, /CONSULTATION DURATION|PRICE ENTERED AS/i);
+    assert.match(step4, /VIDEO CONSULTATION/i, "the fee cards are still there");
     const s2 = await text(card("Step 2"));
     for (const expected of [/COUNTRY OF REGISTRATION \* India/i, /MEDICAL COUNCIL \/ AUTHORITY \* Kerala Council/i, /REGISTRATION NUMBER \* KL-1/i, /LICENCE EXPIRY .*2030.*Valid/i, /Registration certificate \* reg\.pdf Open/, /Primary qualification certificate degree\.pdf Open/]) {
       assert.match(s2, expected);
