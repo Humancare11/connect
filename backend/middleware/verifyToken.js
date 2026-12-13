@@ -6,6 +6,7 @@ const Doctor = require("../models/Doctor");
 const Partner = require("../models/Partner");
 const { recordSecurityEvent } = require("../utils/securityMonitor");
 const { canViewEntries } = require("../utils/bookingEntry");
+const { isWhiteLabelPartner } = require("../services/whiteLabel/partnerConfig");
 
 // Test-only override so the e2e suite can exercise the refresh flow in
 // seconds instead of waiting out the real 15-minute window. Accepts a plain
@@ -364,7 +365,19 @@ const attachPartnerCompany = async (req, res, next) => {
     if (!account || account.accountDisabled || !account.partner) {
       return res.status(403).json({ msg: "Partner account is not linked to an active company." });
     }
-    const company = await Partner.findById(account.partner).select("status companyName").lean();
+    const company = await Partner.findById(account.partner).select("status companyName kind whiteLabel").lean();
+    // A white label company never uses the partner portal (it can submit, cancel and message): it has its own
+    // read-only login, routes/whiteLabelCompany.js. Checked on every request, so an old session stops at once.
+    if (company && isWhiteLabelPartner(company)) {
+      recordSecurityEvent(req, {
+        type: "unauthorized_access",
+        severity: "medium",
+        title: "White label company account reached the partner portal",
+        resource: req.originalUrl,
+        metadata: { partnerId: String(account.partner) },
+      });
+      return res.status(403).json({ msg: "This account must use the white label company login." });
+    }
     if (!company || company.status !== "active") {
       recordSecurityEvent(req, {
         type: "unauthorized_access",
