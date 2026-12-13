@@ -18,6 +18,12 @@ const whiteLabelPublicStore = new Map();
 const whiteLabelBookingStore = new Map();
 const whiteLabelReadStore = new Map();
 const whiteLabelFileLinkStore = new Map();
+const wlCompanyLoginStore = new Map();
+const wlCompanyLoginIpStore = new Map();
+const wlCompanyForgotStore = new Map();
+const wlCompanyForgotIpStore = new Map();
+const wlCompanyTokenStore = new Map();
+const wlCompanyReadStore = new Map();
 
 function getEntry(store, key) {
   return store.get(key) || { count: 0, firstAttemptAt: Date.now() };
@@ -122,6 +128,36 @@ const whiteLabelRefreshLimiter = buildKeyedLimiter({
   windowMs: 5 * 60 * 1000,
   max:      120,
   message:  "Too many requests. Please wait {min} minutes and try again.",
+});
+
+
+// White label company login. Sign-in and "forgot password" are limited per email AND per address; the one-time
+// token endpoint per address; dashboard reads per signed-in company user.
+const wlCompanyLoginLimiter = buildEmailLimiter({
+  store: wlCompanyLoginStore, windowMs: 15 * 60 * 1000, max: 10,
+  message: "Too many sign-in attempts. Please wait {min} minutes and try again.",
+});
+const wlCompanyLoginIpLimiter = buildKeyedLimiter({
+  ...byAddress, store: wlCompanyLoginIpStore, windowMs: 15 * 60 * 1000, max: 30,
+  message: "Too many sign-in attempts. Please wait {min} minutes and try again.",
+});
+const wlCompanyForgotLimiter = buildEmailLimiter({
+  store: wlCompanyForgotStore, windowMs: 60 * 60 * 1000, max: 3,
+  message: "Too many requests. Please wait {min} minutes and try again.",
+});
+const wlCompanyForgotIpLimiter = buildKeyedLimiter({
+  ...byAddress, store: wlCompanyForgotIpStore, windowMs: 60 * 60 * 1000, max: 10,
+  message: "Too many requests. Please wait {min} minutes and try again.",
+});
+const wlCompanyTokenLimiter = buildKeyedLimiter({
+  ...byAddress, store: wlCompanyTokenStore, windowMs: 15 * 60 * 1000, max: 20,
+  message: "Too many attempts. Please wait {min} minutes and try again.",
+});
+const wlCompanyReadLimiter = buildKeyedLimiter({
+  store: wlCompanyReadStore, windowMs: 60 * 1000, max: 120,
+  keyFn: (req) => (req.wlCompany?.user?._id ? String(req.wlCompany.user._id) : ""),
+  describeKey: (req, key) => `wl-company-user:${key}`,
+  message: "Too many requests. Please wait {min} minutes and try again.",
 });
 
 // White label booking requests, per signed-in patient: a real customer makes a few; this stops a script filling slots.
@@ -461,4 +497,10 @@ module.exports = {
   emailSendLimiter,
   marketingTestLimiter,
   mailboxCheckLimiter,
+  wlCompanyLoginLimiter,
+  wlCompanyLoginIpLimiter,
+  wlCompanyForgotLimiter,
+  wlCompanyForgotIpLimiter,
+  wlCompanyTokenLimiter,
+  wlCompanyReadLimiter,
 };

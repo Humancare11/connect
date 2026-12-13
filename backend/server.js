@@ -255,6 +255,14 @@ function validateRuntimeConfig() {
     process.exit(1);
   }
 
+  // The white label company login signs with its own key. Production refuses to start without it.
+  try {
+    require("./services/whiteLabelCompany/config").assertCompanyLoginConfigured();
+  } catch (err) {
+    console.error(`[config] FATAL: ${err.message}. Generate one with: openssl rand -base64 64`);
+    process.exit(1);
+  }
+
   // TURN is required (not just STUN) because STUN alone cannot relay media
   // for peers behind symmetric/restrictive NAT — see backend/routes/rtc.js
   // and backend/utils/turnCredentials.js for how these are consumed. Unlike
@@ -616,6 +624,7 @@ app.use("/api/employee-admin", require("./routes/employeeAdmin"));
 app.use("/api/partner", require("./routes/partner"));
 app.use("/api/white-label", require("./routes/whiteLabel"));
 app.use("/api/superadmin/white-label", require("./routes/superadminWhiteLabel"));
+app.use("/api/white-label-company", require("./routes/whiteLabelCompany"));
 app.use("/api/admin/bookings", require("./routes/adminBookings"));
 app.use("/api/admin/entries", require("./routes/adminEntries"));
 app.use("/api/admin/country-changes", require("./routes/adminCountryChanges"));
