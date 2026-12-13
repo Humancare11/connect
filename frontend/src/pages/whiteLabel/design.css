@@ -1,4 +1,4 @@
-/* Rules copied from docs/design/white-label-embedded-prototype.html (the phone screen), scoped under .wlx. */
+/* Rules copied from docs/design/white-label-prototype.html (the phone screen), scoped under .wlx. */
 .wlx .ab {background:var(--b);color:#fff;display:flex;align-items:center;gap:10px;padding:8px 14px 14px;min-height:54px}
 .wlx .ab b {font-family:var(--display);font-size:18px;flex:1}
 .wlx .ab button {border:0;background:rgba(255,255,255,.18);color:#fff;width:40px;height:40px;border-radius:12px;font-size:18px;line-height:1}

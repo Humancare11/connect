@@ -1,6 +1,6 @@
 # White label: the new "Virtual visit" UI
 
-Design references: `docs/design/white-label-embedded-prototype.html` (the phone screen) and
+Design references: `docs/design/white-label-prototype.html` (the phone screen) and
 `docs/design/White label UI - desktop view (Acko theme).html` (the desktop layout; not committed). The white label pages
 replace the earlier sidebar/dashboard look. The normal patient dashboard is unchanged.
 

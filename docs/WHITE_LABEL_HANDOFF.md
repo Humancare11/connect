@@ -529,7 +529,7 @@ Notes:
   Visits, Records, Notes.
   - It is **untracked**, and `docs/design/` must never be committed.
   - The original is at `D:\Humancare connect\wl-tools\design\white-label-ui-2026-12-11.html`.
-- `docs/design/white-label-embedded-prototype.html` is the earlier reference named in `docs/white-label-new-ui.md`.
+- `docs/design/white-label-prototype.html` is the earlier reference named in `docs/white-label-new-ui.md`.
   It **is committed**: added in `63a0544b`. That goes against the owner's rule "never commit `docs/design/`"; ask the
   owner whether to remove it from git.
 
@@ -602,7 +602,7 @@ Older commits: `046215ae` and `13572d83` (Phase 2 shell), `1e681917` (Phase 1 fi
 **Uncommitted now:** only the untracked `docs/design/white-label-ui-2026-12-11.html` (never to be committed) and this
 handoff file (not to be committed, by request).
 
-**Committed although it should not be:** `docs/design/white-label-embedded-prototype.html` (in `63a0544b`). See
+**Committed although it should not be:** `docs/design/white-label-prototype.html` (in `63a0544b`). See
 section 7.
 
 ---

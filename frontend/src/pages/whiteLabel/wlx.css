@@ -1,5 +1,5 @@
 /* White label pages, new design. design.css holds the rules copied from the phone screen of
-   docs/design/white-label-embedded-prototype.html; this file is the page around them (no phone frame, no fake status
+   docs/design/white-label-prototype.html; this file is the page around them (no phone frame, no fake status
    bar), the pieces the prototype did not need on a real page, and the look of the reused record/note pages.
    Everything is scoped under .wlx so nothing touches, or is touched by, the rest of the site. */
 @font-face {
