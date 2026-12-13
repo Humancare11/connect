@@ -829,6 +829,8 @@ const AdminDeletionRequests = lazy(
   () => import("./pages/admin/AdminDeletionRequests"),
 );
 const AdminAppointments = lazy(() => import("./pages/admin/AdminAppointments"));
+const AdminHouseCalls = lazy(() => import("./pages/admin/AdminHouseCalls"));
+const AdminClinicVisits = lazy(() => import("./pages/admin/AdminClinicVisits"));
 const AdminEntries = lazy(() => import("./pages/admin/AdminEntries"));
 const AdminAssignDoctor = lazy(() => import("./pages/admin/AdminAssignDoctor"));
 const AdminAppointmentDetails = lazy(
@@ -2165,6 +2167,32 @@ export function AppLayout() {
                         <>
                           <PageH1>Appointments</PageH1>
                           <AdminAppointments />
+                        </>
+                      </AdminLayout>
+                    </PrivateRoute>
+                  }
+                />
+                <Route
+                  path="/admin-dashboard/house-call-requests"
+                  element={
+                    <PrivateRoute allowedRoles={["admin", "superadmin"]}>
+                      <AdminLayout>
+                        <>
+                          <PageH1>House Call Requests</PageH1>
+                          <AdminHouseCalls />
+                        </>
+                      </AdminLayout>
+                    </PrivateRoute>
+                  }
+                />
+                <Route
+                  path="/admin-dashboard/clinic-visit-requests"
+                  element={
+                    <PrivateRoute allowedRoles={["admin", "superadmin"]}>
+                      <AdminLayout>
+                        <>
+                          <PageH1>Clinic Visit Requests</PageH1>
+                          <AdminClinicVisits />
                         </>
                       </AdminLayout>
                     </PrivateRoute>
