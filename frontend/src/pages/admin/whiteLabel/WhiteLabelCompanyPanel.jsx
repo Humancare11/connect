@@ -4,6 +4,7 @@ import WhiteLabelSettingsForm from "./WhiteLabelSettingsForm";
 import WhiteLabelKeysPanel from "./WhiteLabelKeysPanel";
 import WhiteLabelTestLink from "./WhiteLabelTestLink";
 import WhiteLabelWebhookPanel from "./WhiteLabelWebhookPanel";
+import WhiteLabelUsersPanel from "./WhiteLabelUsersPanel";
 import "./PartnerWhiteLabel.css";
 
 // The settings of one white label company: everything that makes its booking page behave, edited here instead of in
@@ -53,6 +54,7 @@ export default function WhiteLabelCompanyPanel({ company, onClose, onChanged }) 
           <WhiteLabelSettingsForm key={settings.status + settings.partnerId} settings={settings} options={options} onSaved={(next) => { setSettings(next); onChanged?.(); }} />
           <WhiteLabelKeysPanel settings={settings} onChange={(next) => { setSettings(next); onChanged?.(); }} />
           <WhiteLabelWebhookPanel key={`wh-${settings.partnerId}`} settings={settings} options={options} onChange={setSettings} />
+          <WhiteLabelUsersPanel key={`users-${settings.partnerId}`} settings={settings} />
           <WhiteLabelTestLink settings={settings} onChange={setSettings} />
         </>
       )}
