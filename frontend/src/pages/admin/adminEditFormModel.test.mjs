@@ -87,3 +87,22 @@ test("licence expiry, available days and hours: read from the record, sent only 
   const old = buildInitial({ ...rec, licenseExpiryDate: "2019-01-01" });
   assert.deepEqual(computeErrors({ ...old, city: "Albany" }, old, { ...rec, licenseExpiryDate: "2019-01-01" }), {});
 });
+
+test("the three fee currencies are independent: a currency alone, a fee with its currency, and the stored duration and price mode are never sent", () => {
+  const rec = { ...RECORD, consultationDuration: 15, feeInputMode: "doctor", clinicVisitFee: 60, clinicVisitCurrency: "EUR" };
+  const base = buildInitial(rec);
+  const next = (changes) => ({ ...base, ...changes });
+  // Nothing changed: the form sends neither the duration nor the price mode.
+  assert.deepEqual(buildPayload(base, base), {});
+  assert.equal(base.feeInputMode, "doctor", "the stored price mode is kept as it is");
+  // A currency chosen while the fee is empty (the dropdown is always there): sent with the empty fee, no error.
+  const alone = next({ houseCallFee: "", houseCallCurrency: "GBP" });
+  assert.deepEqual(buildPayload(alone, base), { houseCallFee: "", houseCallCurrency: "GBP" });
+  assert.deepEqual(computeErrors(alone, base, rec), {});
+  // The video currency changes with its fee group; the price mode stays out of the payload.
+  assert.deepEqual(buildPayload(next({ feeCurrency: "EUR" }), base), { consultantFees: "80", feeCurrency: "EUR" });
+  // A fee typed without any currency still asks for one (house call has no stored currency here).
+  const noCurrency = next({ houseCallFee: "120", houseCallCurrency: "" });
+  assert.ok(computeErrors(noCurrency, base, rec).houseCallCurrency || computeErrors(noCurrency, base, rec).houseCallFee);
+  assert.deepEqual(computeErrors(next({ clinicVisitFee: "75" }), base, rec), {});
+});
