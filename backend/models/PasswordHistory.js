@@ -3,7 +3,7 @@ const mongoose = require("mongoose");
 const passwordHistorySchema = new mongoose.Schema(
   {
     userId: { type: String, required: true, index: true },
-    userType: { type: String, enum: ["user", "doctor"], required: true, index: true },
+    userType: { type: String, enum: ["user", "doctor", "white-label-company"], required: true, index: true },
     passwordHash: { type: String, required: true },
     createdAt: { type: Date, default: Date.now, index: true },
   },
