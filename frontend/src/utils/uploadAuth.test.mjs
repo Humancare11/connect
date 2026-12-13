@@ -18,3 +18,12 @@ test("both upload requests use it, and the doctor wizard's one upload hook passe
   const admin = readFileSync(new URL("../pages/admin/AdminDoctorEditForm.jsx", import.meta.url), "utf8");
   assert.ok(!/authRole/.test(admin), "the admin edit form does not pass a role");
 });
+
+test("one upload function serves the doctor wizard (header checks, authRole) and the white label call chat (authRole, appointmentId)", () => {
+  const direct = readFileSync(new URL("./directUpload.js", import.meta.url), "utf8");
+  assert.match(direct, /purpose === "document" && !\(await hasPdfHeader\(file\)\)/, "PDF header check kept");
+  assert.match(direct, /purpose === "idDocument" && !\(await hasIdHeader\(file\)\)/, "ID document check kept");
+  assert.match(direct, /appointmentId: options\.appointmentId,\s*\n?\s*\}, uploadRequestConfig\(options\)\)/, "presign sends appointmentId and the role");
+  assert.match(direct, /form\.append\("appointmentId", options\.appointmentId\)/, "fallback upload sends appointmentId");
+  assert.equal(/const config\b/.test(direct), false, "no second, local copy of the role config");
+});
