@@ -6,7 +6,8 @@ import { useToast } from "../../components/ui/Toast";
 import "./AdminAssignDoctor.css";
 import { alternateDoctor, assignDoctor, revertDoctor } from "./appointments/bookingApi";
 import { toTime12, toTime24 } from "./appointments/bookingFormat";
-import { buildView, clinicChoice, doctorDisplayName, isCurrentDoctor, listUrl, rankDoctors, savedMessage } from "./appointments/assignPageLogic";
+import { buildView, clinicChoice, doctorDisplayName, isCurrentDoctor, listPathOf, listUrl, listUrlForKind, rankDoctors, savedMessage } from "./appointments/assignPageLogic";
+import { useNavActive } from "./adminNavActive";
 import AssignClinicField from "./appointments/AssignClinicField";
 import { consultationTypeLabel, coveredPlace, visitLine } from "../../utils/whiteLabel/consultationType";
 
@@ -56,7 +57,7 @@ export default function AdminAssignDoctor() {
   const navigate = useNavigate();
   const toast = useToast();
   const [searchParams] = useSearchParams();
-  const backTo = listUrl(searchParams.get("from"));
+  const from = searchParams.get("from");
 
   const [view, setView] = useState(null);
   const [doctors, setDoctors] = useState([]);
@@ -71,6 +72,11 @@ export default function AdminAssignDoctor() {
   const [specialty, setSpecialty] = useState("");
   // Only for a covered clinic visit: the clinic the admin picks (see AssignClinicField).
   const [clinic, setClinic] = useState({ mode: "list", clinicId: "", name: "", address: "" });
+
+  // Back and the lit menu entry follow the booking's own list once it is loaded (a house call goes to House Call Requests);
+  // until then the list the admin came from (?from=...&list=) decides.
+  const backTo = view ? listUrlForKind(from, view.listKind) : listUrl(from);
+  useNavActive(view ? listPathOf(view.listKind) : listUrl(from).split("?")[0]);
 
   useEffect(() => {
     let alive = true;

@@ -75,3 +75,13 @@ test("every entry names an icon, and no entry carries a count unless the app sup
     assert.equal(entry.count, undefined, `${entry.label}: counts come from the app, not the menu list`);
   }
 });
+
+test("the menu entries a house call or clinic visit page lights are real, visible entries", async () => {
+  const { listPathOf } = await import("./appointments/assignPageLogic.js");
+  for (const role of ["admin", "superadmin"]) {
+    const targets = buildNav(role, { liveChat: false }).flatMap((i) => (i.links ? i.links : [i])).map((i) => i.target || i.path);
+    for (const kind of ["", "house", "clinic"]) assert.ok(targets.includes(listPathOf(kind)), `${role} ${kind || "video"}`);
+  }
+  // Each of the three is its own entry, so only one is lit at a time.
+  assert.equal(new Set(["", "house", "clinic"].map(listPathOf)).size, 3);
+});

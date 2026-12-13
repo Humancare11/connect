@@ -23,6 +23,32 @@ export function safeListQuery(raw) {
 // Which list the assign page came from: "house", "clinic", or "" for Appointments. Anything else is ignored.
 const listKind = (value) => (Object.hasOwn(LIST_PATHS, value) ? value : "");
 
+// Which request list a booking belongs to: "house" (white label house call), "clinic" (white label clinic visit) or ""
+// (Appointments). Reads either a list row (covered.consultationType) or an appointment record (billing + consultationType).
+export function listKindOf(booking) {
+  const type = booking?.covered?.consultationType || (booking?.billing?.type === "partner" ? booking.consultationType : "");
+  return type === "house-call" ? "house" : type === "in-clinic" ? "clinic" : "";
+}
+
+// The list page a kind goes back to (Appointments for "") and the sidebar entry that stays highlighted on its detail pages.
+export const listPathOf = (kind) => LIST_PATHS[listKind(kind)] || LIST_PATH;
+
+// The list's name, as the menu and the Back link say it.
+export const listLabelOf = (kind) => ({ house: "House Call Requests", clinic: "Clinic Visit Requests" })[listKind(kind)] || "Appointments";
+
+// Back to the list for this booking: its own list, keeping the tab, page and filters the admin came from. When the booking
+// is not known yet the `list` in the address decides.
+export function listUrlFor(raw, booking) {
+  return booking ? listUrlForKind(raw, listKindOf(booking)) : listUrl(raw);
+}
+
+// The same, when the kind is already known ("house", "clinic" or "").
+export function listUrlForKind(raw, kind) {
+  const path = listPathOf(kind);
+  const query = safeListQuery(raw);
+  return query ? `${path}?${query}` : path;
+}
+
 export const listUrl = (raw) => {
   const incoming = new URLSearchParams(String(raw || "").replace(/^\?/, ""));
   const path = LIST_PATHS[listKind(incoming.get("list"))] || LIST_PATH;
@@ -170,6 +196,7 @@ export function buildView(row, appointment, detail) {
   const hasDoctor = Boolean(row.doctorName);
   const base = {
     kind: row.kind,
+    listKind: listKindOf(row),
     status: row.status,
     closed: row.status === "complete" || row.status === "cancelled",
     hasDoctor,
