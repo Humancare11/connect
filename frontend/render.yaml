@@ -123,6 +123,12 @@ routes:
     source: /white-label/*
     destination: /200.html
   - type: rewrite
+    source: /white-label-company
+    destination: /200.html
+  - type: rewrite
+    source: /white-label-company/*
+    destination: /200.html
+  - type: rewrite
     source: /user
     destination: /200.html
   - type: rewrite

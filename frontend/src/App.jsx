@@ -931,6 +931,7 @@ const UserRaiseTicket = lazy(() => import("./pages/user/RaiseTicket"));
 
 const PaymentLinkCheckout = lazy(() => import("./pages/PaymentLinkCheckout"));
 const WhiteLabelApp = lazy(() => import("./pages/whiteLabel/WhiteLabelApp"));
+const WhiteLabelCompanyApp = lazy(() => import("./pages/whiteLabelCompany/CompanyApp"));
 
 //Main pages of categories, specialties and conditions
 const Specialties = lazy(() => import("./pages/Specialties"));
@@ -1289,6 +1290,19 @@ export function AppLayout() {
         <Suspense fallback={<RouteFallback />}>
           <Routes>
             <Route path="/white-label/:partnerSlug/*" element={<WhiteLabelApp />} />
+          </Routes>
+        </Suspense>
+      </MotionConfig>
+    );
+  }
+
+  // The white label company dashboard is a plain app of its own too: no site header, footer, chat or cookie banner.
+  if (location.pathname.startsWith("/white-label-company")) {
+    return (
+      <MotionConfig reducedMotion="user">
+        <Suspense fallback={<RouteFallback />}>
+          <Routes>
+            <Route path="/white-label-company/*" element={<WhiteLabelCompanyApp />} />
           </Routes>
         </Suspense>
       </MotionConfig>
