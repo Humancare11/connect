@@ -135,6 +135,9 @@ const partnerCaseSchema = new mongoose.Schema(
 partnerCaseSchema.index({ partner: 1, createdAt: -1 });
 partnerCaseSchema.index({ status: 1, createdAt: -1 });
 partnerCaseSchema.index({ partner: 1, status: 1 });
+// White label company dashboard: list by company + source, filtered by status, newest first; and lookup by the partner's customer id.
+partnerCaseSchema.index({ partner: 1, source: 1, status: 1, createdAt: -1 });
+partnerCaseSchema.index({ partner: 1, externalId: 1 });
 partnerCaseSchema.index({ partner: 1, source: 1, createdAt: -1 });
 
 partnerCaseSchema.statics.CASE_STATUSES = CASE_STATUSES;

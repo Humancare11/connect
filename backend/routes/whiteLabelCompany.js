@@ -5,6 +5,8 @@ const auth = require("../services/whiteLabelCompany/authService");
 const sessions = require("../services/whiteLabelCompany/sessionService");
 const { setAuthCookies, clearAuthCookies, REFRESH_COOKIE, SESSION_MS } = require("../services/whiteLabelCompany/cookies");
 const { audit } = require("../services/whiteLabelCompany/audit");
+const cases = require("../services/whiteLabelCompany/caseService");
+const { parseListQuery } = require("../services/whiteLabelCompany/validators");
 const { getClientIp } = require("../utils/clientIp");
 
 // Read-only dashboard for white label companies. Thin routes: everything real is in services/whiteLabelCompany.
@@ -72,6 +74,29 @@ router.post("/v1/auth/forgot", limiters.wlCompanyForgotIpLimiter, limiters.wlCom
     console.error(JSON.stringify({ at: "wl-company-forgot-error", requestId: req.wlRequestId, error: e.message }));
   }
   res.status(202).json({ message: "If that email has an account, a reset link is on its way." });
+});
+
+
+// ── Cases (read only) ──
+router.get("/v1/cases", requireCompanyUser, limiters.wlCompanyReadLimiter, async (req, res, next) => {
+  try {
+    const parsed = parseListQuery(req.query);
+    if (!parsed.ok) return res.status(400).json({ message: parsed.message });
+    res.json(await cases.listCases(req.wlCompany.partnerId, parsed.value));
+  } catch (e) { next(e); }
+});
+
+router.get("/v1/cases/:id", requireCompanyUser, limiters.wlCompanyReadLimiter, async (req, res, next) => {
+  try {
+    const c = await cases.getCase(req.wlCompany.partnerId, req.params.id);
+    if (!c) return res.status(404).json({ message: "Case not found." });
+    await audit("case_viewed", { user: req.wlCompany.user, partner: req.wlCompany.partnerId, caseId: c.id, ip: ctxOf(req).ip, requestId: req.wlRequestId });
+    res.json({ case: c });
+  } catch (e) { next(e); }
+});
+
+router.get("/v1/summary", requireCompanyUser, limiters.wlCompanyReadLimiter, async (req, res, next) => {
+  try { res.json(await cases.summary(req.wlCompany.partnerId)); } catch (e) { next(e); }
 });
 
 router.use((err, req, res, next) => {
