@@ -67,9 +67,9 @@ function Fld({ id, label, req, opt, tag, span, full, error, hint, children }) {
 }
 const Sub = ({ children }) => <div className="adpv3-sub">{children}</div>;
 
-function Select({ id, value, onChange, children, invalid, disabled }) {
+function Select({ id, value, onChange, children, invalid, disabled, label }) {
   return (
-    <select id={id} className="adpe-in adpe-sel" value={value} onChange={(ev) => onChange(ev.target.value)} aria-invalid={invalid ? "true" : undefined} disabled={disabled}>
+    <select id={id} className="adpe-in adpe-sel" value={value} onChange={(ev) => onChange(ev.target.value)} aria-invalid={invalid ? "true" : undefined} disabled={disabled} aria-label={label}>
       {children}
     </select>
   );
@@ -558,7 +558,6 @@ export default function AdminDoctorEditForm({ enrollment: e, onSaved, onCancel, 
         <Fld id="adpe-tz" label="Timezone" span={2} error={shown("timezone")} hint="Type to search: city, country or IST/EST">
           <TimezoneSelect id="adpe-tz" value={v.timezone} onChange={set("timezone")} className="adpe-in" />
         </Fld>
-        <Fld label="Consultation duration"><Locked note="Always 15 minutes">{Number(e.consultationDuration) > 0 ? `${e.consultationDuration} minutes` : "15 minutes"}</Locked></Fld>
         <Fld label="Available days" full error={shown("availableDaysText")} hint={v.availableDaysText && !parseDays(v.availableDaysText) ? `Saved as "${v.availableDaysText}": choose days to replace it` : undefined}>
           <DayChips value={v.availableDaysText} onChange={set("availableDaysText")} invalid={shown("availableDaysText")} />
         </Fld>
@@ -566,33 +565,23 @@ export default function AdminDoctorEditForm({ enrollment: e, onSaved, onCancel, 
           <HourBoxes value={v.availableHoursText} onChange={set("availableHoursText")} invalid={shown("availableHoursText")} />
         </Fld>
         <Sub>Fees</Sub>
-        <Fld id="adpe-mode" label="Price entered as">
-          <Select id="adpe-mode" value={v.feeInputMode} onChange={set("feeInputMode")}><option value="patient">Total price (patient pays)</option><option value="doctor">Doctor's share</option></Select>
-        </Fld>
-        <Fld id="adpe-cur" label="Currency" error={shown("feeCurrency")}>
-          <Select id="adpe-cur" value={v.feeCurrency} onChange={set("feeCurrency")}>
+        <Fld id="adpe-fv" label="Video consultation fee" error={shown("consultantFees") || shown("feeCurrency")}>
+          <div className="adpe-money"><span aria-hidden="true">{symbol(v.feeCurrency)}</span><Text id="adpe-fv" value={v.consultantFees} onChange={set("consultantFees")} invalid={shown("consultantFees")} inputMode="decimal" placeholder="Not offered" /></div>
+          <Select id="adpe-cur" label="Video consultation currency" value={v.feeCurrency} onChange={set("feeCurrency")} invalid={shown("feeCurrency")}>
             {[...new Set([...FEE_CURRENCIES, v.feeCurrency].filter(Boolean))].map((c) => <option key={c} value={c}>{c}</option>)}
           </Select>
         </Fld>
-        <div className="adpv3-span2" />
-        <Fld id="adpe-fv" label="Video consultation fee" error={shown("consultantFees")}>
-          <div className="adpe-money"><span aria-hidden="true">{symbol(v.feeCurrency)}</span><Text id="adpe-fv" value={v.consultantFees} onChange={set("consultantFees")} invalid={shown("consultantFees")} inputMode="decimal" placeholder="Not offered" /></div>
-        </Fld>
         <Fld id="adpe-fh" label="House call fee" error={shown("houseCallFee") || shown("houseCallCurrency")}>
           <div className="adpe-money"><span aria-hidden="true">{symbol(v.houseCallCurrency || v.feeCurrency)}</span><Text id="adpe-fh" value={v.houseCallFee} onChange={set("houseCallFee")} invalid={shown("houseCallFee")} inputMode="decimal" placeholder="Not offered" /></div>
-          {!blank(v.houseCallFee) && (
-            <Select id="adpe-fhc" value={v.houseCallCurrency} onChange={set("houseCallCurrency")} invalid={shown("houseCallCurrency")}>
-              <option value="">Currency…</option>{[...new Set([...FEE_CURRENCIES, v.houseCallCurrency].filter(Boolean))].map((c) => <option key={c} value={c}>{c}</option>)}
-            </Select>
-          )}
+          <Select id="adpe-fhc" label="House call currency" value={v.houseCallCurrency} onChange={set("houseCallCurrency")} invalid={shown("houseCallCurrency")}>
+            <option value="">Currency…</option>{[...new Set([...FEE_CURRENCIES, v.houseCallCurrency].filter(Boolean))].map((c) => <option key={c} value={c}>{c}</option>)}
+          </Select>
         </Fld>
         <Fld id="adpe-fc" label="Clinic visit fee" error={shown("clinicVisitFee") || shown("clinicVisitCurrency")}>
           <div className="adpe-money"><span aria-hidden="true">{symbol(v.clinicVisitCurrency || v.feeCurrency)}</span><Text id="adpe-fc" value={v.clinicVisitFee} onChange={set("clinicVisitFee")} invalid={shown("clinicVisitFee")} inputMode="decimal" placeholder="Not offered" /></div>
-          {!blank(v.clinicVisitFee) && (
-            <Select id="adpe-fcc" value={v.clinicVisitCurrency} onChange={set("clinicVisitCurrency")} invalid={shown("clinicVisitCurrency")}>
-              <option value="">Currency…</option>{[...new Set([...FEE_CURRENCIES, v.clinicVisitCurrency].filter(Boolean))].map((c) => <option key={c} value={c}>{c}</option>)}
-            </Select>
-          )}
+          <Select id="adpe-fcc" label="Clinic visit currency" value={v.clinicVisitCurrency} onChange={set("clinicVisitCurrency")} invalid={shown("clinicVisitCurrency")}>
+            <option value="">Currency…</option>{[...new Set([...FEE_CURRENCIES, v.clinicVisitCurrency].filter(Boolean))].map((c) => <option key={c} value={c}>{c}</option>)}
+          </Select>
         </Fld>
       </Card>
 

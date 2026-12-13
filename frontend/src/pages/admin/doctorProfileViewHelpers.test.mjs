@@ -150,7 +150,7 @@ test("names from codes keep unknown values as typed", () => {
 
 // ── View page v3 ──
 import {
-  describeHours, dayChips, zoneOffset, priceEnteredAs, progressStrip, earlierRows, earlierSchedule, missingLicenceNote,
+  describeHours, dayChips, zoneOffset, progressStrip, earlierRows, earlierSchedule, missingLicenceNote,
 } from "./doctorProfileViewHelpers.js";
 
 test("available hours read as 12-hour times with the length of the day", () => {
@@ -170,12 +170,10 @@ test("available days become seven chips with the chosen ones on, from a list or 
   assert.equal(dayChips(""), null);
 });
 
-test("the timezone offset, the price label and the progress strip", () => {
+test("the timezone offset and the progress strip", () => {
   assert.equal(zoneOffset("Asia/Kolkata (IST)"), "UTC+05:30");
   assert.equal(zoneOffset(""), "");
   assert.equal(zoneOffset("Not/AZone"), "");
-  assert.equal(priceEnteredAs("patient"), "Total price (patient pays)");
-  assert.equal(priceEnteredAs("doctor"), "Doctor's share");
   const strip = progressStrip({ steps: [{ key: "identity", status: "completed" }, { key: "licence", status: "completed" }, { key: "professional", status: "filled" }, { key: "availability", status: "not_filled" }] });
   assert.deepEqual(strip.map((s) => s.label + ":" + s.done), ["Personal:true", "Licence:true", "Professional:true", "Availability:false", "Payout:false"]);
   assert.ok(progressStrip(undefined).every((s) => !s.done));

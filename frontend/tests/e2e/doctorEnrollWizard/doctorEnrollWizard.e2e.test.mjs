@@ -464,11 +464,11 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
     await context.clearCookies();
     await context.addCookies([{ name: "doctorToken", value: current.token, url: harnessUrl }]);
     await page.goto(`${harnessUrl}/tests/e2e/doctorEnrollWizard/harness/profile.html?doctorId=${current.doctorId}`);
-    await page.getByRole("button", { name: "Edit Profile" }).click();
-    const phone = page.locator(".de-phone-input");
+    await page.getByRole("button", { name: "Edit profile" }).click();
+    const phone = page.locator(".adpe-phone");
     const code = async () => `+${(await phone.locator(".pif-country-trigger").innerText()).replace(/\D/g, "")}`;
     const number = phone.locator("input").last();
-    const country = page.locator(".drprofile__field", { has: page.locator("label", { hasText: /^Country$/ }) }).locator("select");
+    const country = page.locator("#adpe-co");
     await until(async () => (await code()) === "+91", "the saved +91");
     await country.selectOption("GB");
     await until(async () => (await code()) === "+44", "+44 after choosing the United Kingdom");
@@ -481,8 +481,8 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
     await sleep(500);
     assert.equal(await code(), "+65");
     // The payment method is offered here too.
-    const methods = await page.locator(".drprofile__field", { has: page.locator("label", { hasText: "Payment Method" }) }).locator("option").allInnerTexts();
-    assert.deepEqual(methods, ["Select...", "Bank transfer", "PayPal", "UPI", "Wise", "Other"]);
+    const methods = await page.locator("#adpe-pm option").allInnerTexts();
+    assert.deepEqual(methods, ["Select…", "Bank transfer", "PayPal", "UPI", "Wise", "Other"]);
     await shot("dashboard-phone");
   });
 
@@ -494,17 +494,16 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
     await context.clearCookies();
     await context.addCookies([{ name: "doctorToken", value: current.token, url: harnessUrl }]);
     await page.goto(`${harnessUrl}/tests/e2e/doctorEnrollWizard/harness/profile.html?doctorId=${current.doctorId}`);
-    await page.getByRole("button", { name: "Edit Profile" }).waitFor();
+    await page.getByRole("button", { name: "Edit profile" }).waitFor();
   };
 
   test("13. a broken saved schedule crashes neither the dashboard profile, its edit form nor the public profile", async () => {
     const broken = { Monday: { enabled: true, blocks: { not: "array" } }, Tuesday: { enabled: true, blocks: [null, { start: "20:00", end: "02:00" }] }, Friday: 5 };
     await openProfile({ availability: broken });
-    await page.getByText("20:00 - 02:00").waitFor();
-    await page.getByRole("button", { name: "Edit Profile" }).click();
-    await page.getByRole("button", { name: "Toggle Friday" }).click();
-    assert.equal(await page.locator(".drprofile__avail-day").count(), 7);
-    assert.equal(await page.locator(".drprofile__avail-day-on").count(), 3);
+    await page.getByText(/20:00.02:00/).first().waitFor();
+    await page.getByRole("button", { name: "Edit profile" }).click();
+    // The edit form has no weekly-schedule editor any more: it opens without a crash.
+    await page.getByRole("heading", { name: "Edit profile" }).waitFor();
 
     // An API that still sends the raw value: the page protects itself too.
     const { _id } = await stored();
@@ -516,24 +515,24 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
 
   test("14. a new fee waits for approval: the old fee stays, the new one is marked, a second edit adds to it, a refusal is explained", async () => {
     await openProfile({ consultantFees: 50, feeCurrency: "USD" });
-    const fee = () => page.locator(".drprofile__read", { has: page.locator("label", { hasText: "Consultation Fee" }) });
-    await fee().getByText("USD 50").waitFor();
-    assert.equal(await fee().getByText("Pending approval").count(), 0);
+    const fee = () => page.locator(".adpv3-fee", { hasText: "Video consultation" });
+    await fee().getByText("$50.00").waitFor();
+    assert.equal(await fee().getByText(/Pending:/).count(), 0);
 
     const token = current.token;
     const put = (consultantFees) => fetch(`${api.url}/api/doctor/enrollment/${current.doctorId}/consultation-fee`, {
       method: "PATCH", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: JSON.stringify({ consultantFees }) });
     assert.equal((await put(80)).status, 200);
     await page.reload();
-    await fee().getByText("USD 50").waitFor();
-    await fee().getByText("USD 80 – Pending approval").waitFor();
+    await fee().getByText("$50.00").waitFor();
+    await fee().getByText("Pending: $80.00").waitFor();
 
     // The edit form starts from the waiting fee, and saving another field keeps it waiting.
-    await page.getByRole("button", { name: "Edit Profile" }).click();
-    const feeBox = page.locator(".drprofile__field", { has: page.locator("label", { hasText: /^Consultation Fee$/ }) }).locator("input");
+    await page.getByRole("button", { name: "Edit profile" }).click();
+    const feeBox = page.locator("#adpe-fv");
     assert.equal(await feeBox.inputValue(), "80");
-    await page.locator(".drprofile__field", { has: page.locator("label", { hasText: /^City$/ }) }).locator("input").fill("Pune");
-    await page.getByRole("button", { name: "Save Changes" }).click();
+    await page.locator("#adpe-city").fill("Pune");
+    await page.getByRole("button", { name: "Save changes" }).click();
     await page.getByText(/pending admin approval/i).first().waitFor();
     const saved = await stored();
     const fields = saved.pendingProfileChanges.map((c) => c.field);
@@ -545,7 +544,7 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
     await api.Enrollment.updateOne({ doctorId: current.doctorId }, { profileUpdateRequestStatus: "rejected", pendingRequestType: "none", pendingProfileChanges: [], rejectedFee: { amount: 80, currency: "USD" } });
     await page.reload();
     await page.getByText("Your new consultation fee (USD 80) was not approved. Your current fee is still USD 50.").waitFor();
-    await fee().getByText("USD 50").waitFor();
+    await fee().getByText("$50.00").waitFor();
   });
 
   test("7. the default 15-minute duration is saved on reaching the availability step and on submit", async () => {
@@ -616,16 +615,17 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
       await field("NPI number").waitFor();
       assert.ok(await field("US states").count());
 
-      // NPI: digits only, ten of them, Luhn check; a bad one is not saved.
+      // NPI: digits only, exactly ten of them (no check digit); a wrong length is not saved.
       const npi = input("NPI number");
-      await npi.pressSequentially("12ab34567890");
-      assert.equal(await npi.inputValue(), "1234567890");
+      await npi.pressSequentially("12ab3456789");
+      assert.equal(await npi.inputValue(), "123456789");
       await npi.blur();
       await until(async () => /NPI/i.test(await field("NPI number").innerText()) && (await field("NPI number").locator(".de-error").count()) === 1, "the NPI error");
       assert.ok(!(await stored()).npiNumber, "a wrong NPI is not stored");
-      await npi.fill("1234567893");
+      // Any ten digits are accepted, also one whose Luhn check digit would be wrong.
+      await npi.fill("1234567890");
       await npi.blur();
-      await until(async () => (await stored()).npiNumber === "1234567893", "the NPI autosaved");
+      await until(async () => (await stored()).npiNumber === "1234567890", "the NPI autosaved");
 
       // States and countries are saved as codes.
       await field("US states").locator(".de-multi-trigger").click();

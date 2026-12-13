@@ -78,7 +78,7 @@ describe("Change Email from the doctor dashboard profile", { skip: skipReason ||
     const res = await context.request.post(`${harnessUrl}/api/doctor/login`, { data: { email, password: PASSWORD } });
     assert.equal(res.status(), 200, "the test doctor can sign in");
     await page.goto(`${harnessUrl}${HARNESS}/profile.html`);
-    await page.getByRole("button", { name: "Edit Profile", exact: true }).waitFor();
+    await page.getByRole("button", { name: "Edit profile", exact: true }).waitFor();
     return { context, page, email, id: seeded.id };
   }
 
@@ -94,7 +94,7 @@ describe("Change Email from the doctor dashboard profile", { skip: skipReason ||
   // Profile page open in edit mode, ready for the Change Email panel.
   async function openProfileEditor() {
     const d = await openProfile();
-    await d.page.getByRole("button", { name: "Edit Profile", exact: true }).click();
+    await d.page.getByRole("button", { name: "Edit profile", exact: true }).click();
     await d.page.getByRole("button", { name: "Change Email", exact: true }).waitFor();
     return d;
   }
@@ -107,7 +107,7 @@ describe("Change Email from the doctor dashboard profile", { skip: skipReason ||
     await p.text(/An OTP has been sent to your new email address/).waitFor();
     return p;
   }
-  const emailBox = (page) => page.locator('.drprofile__field:has(label:text-is("Email")) input[type="email"]').first();
+  const emailBox = (page) => page.locator('.adpe-fld:has(label:text-is("Email (login)")) input[type="email"]').first();
 
   before(async () => {
     api = await startApiServer();
@@ -143,7 +143,7 @@ describe("Change Email from the doctor dashboard profile", { skip: skipReason ||
 
   test("an approved doctor reaches Change Email from the profile editor; the email box cannot be edited", async () => {
     const d = await openProfile();
-    await d.page.getByRole("button", { name: "Edit Profile", exact: true }).click();
+    await d.page.getByRole("button", { name: "Edit profile", exact: true }).click();
     const box = emailBox(d.page);
     assert.equal(await box.inputValue(), d.email, "the current email is shown");
     assert.equal(await box.getAttribute("readonly"), "", "the email box is read-only");
@@ -156,8 +156,8 @@ describe("Change Email from the doctor dashboard profile", { skip: skipReason ||
 
   test("saving other fields works, never sends the email, and a stale form cannot restore the old email", async () => {
     const d = await openProfile();
-    await d.page.getByRole("button", { name: "Edit Profile", exact: true }).click();
-    const firstName = d.page.locator('.drprofile__field:has(label:text-is("First Name")) input').first();
+    await d.page.getByRole("button", { name: "Edit profile", exact: true }).click();
+    const firstName = d.page.locator("#adpe-fn");
     await firstName.fill("Renamed");
 
     // The email changes elsewhere while this form (holding the OLD email) is still open; the session stays valid.
@@ -167,7 +167,7 @@ describe("Change Email from the doctor dashboard profile", { skip: skipReason ||
     const [request, response] = await Promise.all([
       d.page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/doctor/enrollment")),
       d.page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/api/doctor/enrollment")),
-      d.page.getByRole("button", { name: "Save Changes", exact: true }).click(),
+      d.page.getByRole("button", { name: "Save changes", exact: true }).click(),
     ]);
     assert.ok(!("email" in JSON.parse(request.postData())), "the save request carries no email");
     assert.ok([200, 201].includes(response.status()), "the save succeeded");
@@ -190,7 +190,7 @@ describe("Change Email from the doctor dashboard profile", { skip: skipReason ||
       localStorage.setItem("hc-livechat-theme", "dark");
     }, d.id);
 
-    await d.page.getByRole("button", { name: "Edit Profile", exact: true }).click();
+    await d.page.getByRole("button", { name: "Edit profile", exact: true }).click();
     const p = panel(d.page);
     await p.open();
 
@@ -260,7 +260,7 @@ describe("Change Email from the doctor dashboard profile", { skip: skipReason ||
     const other = unique("other");
     await call("POST", "/__seed", { body: { email: other, password: PASSWORD, name: "Dr Someone Else" } });
     const d = await openProfile();
-    await d.page.getByRole("button", { name: "Edit Profile", exact: true }).click();
+    await d.page.getByRole("button", { name: "Edit profile", exact: true }).click();
     const p = panel(d.page);
     await p.open();
     await p.newEmail.fill(other);

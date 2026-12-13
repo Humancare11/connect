@@ -574,13 +574,14 @@ router.post("/enrollment", verifyDoctorToken, async (req, res) => {
         });
         if (invalid) return res.status(400).json(invalid);
 
-        // ZIP / Postal Code is a mandatory enrollment field. Enforce it on the
+        // ZIP / Postal Code is a mandatory field of the OLD enrollment form. Enforce it on the
         // initial submission and on resubmission after rejection (mirrors
-        // validateS1() on the frontend). Approved doctors' profile edits are
-        // staged through the diff flow below and keep their existing value, so
-        // they are intentionally excluded here — this guard never touches the
-        // autosave, progress, or admin-approval paths.
-        if (!enrollment || enrollment.approvalStatus !== "approved") {
+        // validateS1() of that form). The wizard (v2) has ZIP optional, like its step saves and
+        // the admin approval check (REQUIRED_FIELDS), so v2 is not held to it here. Approved
+        // doctors' profile edits are staged through the diff flow below and keep their
+        // existing value, so they are intentionally excluded here — this guard never touches
+        // the autosave, progress, or admin-approval paths.
+        if (!isV2 && (!enrollment || enrollment.approvalStatus !== "approved")) {
             const submittedZip =
                 typeof enrollmentData.zip === "string" ? enrollmentData.zip.trim() : "";
             if (!submittedZip) {

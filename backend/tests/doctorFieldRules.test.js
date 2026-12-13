@@ -69,10 +69,16 @@ test("choices", () => {
   assertInvalid("timezone", ["asia/kolkata", "Asia/Kolkata; drop", "Asia", "<b>/x", "Asia/Nowhere"]);
 });
 
-test("NPI: ten digits with the Luhn check, optional until required", () => {
-  assertValid("npiNumber", ["1234567893", "1245319599"]);
-  assertInvalid("npiNumber", ["1234567890", "123456789", "12345678931", "12345abcde", "1234 567893"]);
+test("NPI: exactly ten digits (no check digit), optional until required", () => {
+  // Any ten digits are accepted, also one whose Luhn check digit is wrong.
+  assertValid("npiNumber", ["1234567893", "1245319599", "1234567890", "1497758545", "0000000000"]);
+  assertInvalid("npiNumber", ["123456789", "12345678931", "12345abcde", "1234 567893", "1234567890a", "-123456789"]);
   assert.equal(rules.isValidNpi("1234567893"), true);
+  assert.equal(rules.isValidNpi("1497758545"), true);
+  assert.equal(rules.isValidNpi("123456789"), false);
+  assert.equal(rules.isValidNpi("12345678901"), false);
+  assert.equal(rules.isValidNpi("12345ABCDE"), false);
+  assert.equal(rules.isValidNpi(1234567890), true, "a number from an older record");
   assert.equal(rules.isUsCountry("US"), true);
   assert.equal(rules.isUsCountry("United States"), true);
   assert.equal(rules.isUsCountry("IN"), false);

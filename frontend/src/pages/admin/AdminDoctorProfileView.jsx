@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import api from "../../api";
-import { PAYOUT_METHOD_LABELS, SPECIALTIES, isUsCountry, isValidNpi } from "../doctors/enrollment/fieldRules";
+import { PAYOUT_METHOD_LABELS, SPECIALTIES, isUsCountry } from "../doctors/enrollment/fieldRules";
 import {
   REFERRAL_LABELS, getCountryName, getStateName, isFilled, describeDob, licenceStatus, formatDay,
   describeFee, describeServiceFee, splitRegistration, licenceDetails, licenceDocuments, stepInfo, headerDates, headerSubtitle,
-  describeHours, dayChips, zoneOffset, priceEnteredAs, progressStrip, earlierRows, earlierSchedule, missingLicenceNote,
+  describeHours, dayChips, zoneOffset, progressStrip, earlierRows, earlierSchedule, missingLicenceNote,
 } from "./doctorProfileViewHelpers";
 import { zoneWithAbbreviation } from "../../utils/timezones";
 import "./AdminDoctorProfile.css";
@@ -398,10 +398,7 @@ export default function AdminDoctorProfileView({
           {showNpi && (
             <K label="NPI number" req={isUs} tag="US only">
               {isFilled(extra.npi) ? (
-                <>
-                  <div className="adpv3-val adpv3-npi">{extra.npi}</div>
-                  <div className="adpv3-chiprow"><span className={`adpv3-chip adpv3-chip--sm ${isValidNpi(extra.npi) ? "adpv3-chip--green" : "adpv3-chip--red"}`}>{isValidNpi(extra.npi) ? "Check digit valid" : "Check digit not valid"}</span></div>
-                </>
+                <div className="adpv3-val adpv3-npi">{extra.npi}</div>
               ) : <div className="adpv3-empty">Not provided</div>}
             </K>
           )}
@@ -464,7 +461,6 @@ export default function AdminDoctorProfileView({
               </>
             ) : <div className="adpv3-empty">Not provided</div>}
           </K>
-          <K label="Consultation duration" value={Number(e.consultationDuration) > 0 ? `${e.consultationDuration} minutes` : ""} />
           <K label="Available hours" span={2}>
             {hours ? (
               <div className="adpv3-hours">
@@ -481,7 +477,6 @@ export default function AdminDoctorProfileView({
             ) : isFilled(e.availableDaysText) ? <div className="adpv3-val">{e.availableDaysText}</div> : <div className="adpv3-empty">Not provided</div>}
           </K>
           <Sub>Fees</Sub>
-          <K label="Price entered as" value={fee ? priceEnteredAs(e.feeInputMode) : ""} />
           <K label="Currency" value={fee ? fee.currency : ""} />
           <div className="adpv3-full adpv3-feegrid">
             <FeeCard icon="video" title="Video consultation" amount={fee ? fee.patient : ""} />

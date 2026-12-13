@@ -142,8 +142,11 @@ describe("doctor onboarding v2 (real routes, in-memory MongoDB)", () => {
     await call("PATCH", "/api/doctor/enrollment/progress", { token: d.token, body: { doctorId: d.doctorId, completedSteps: 4, currentStep: 4 } });
     assert.equal((await stored(d)).completedSteps, 2);
 
+    // Languages are optional: emptying them leaves the step done. City is required: emptying it does not.
     await save(d, "identity", { languagesKnown: [] });
-    assert.equal((await stored(d)).stepsDone.identity, false, "required languages emptied");
+    assert.equal((await stored(d)).stepsDone.identity, true, "languages are optional");
+    await save(d, "identity", { city: "" });
+    assert.equal((await stored(d)).stepsDone.identity, false, "required city emptied");
   });
 
   test("autosave: a partial payload changes only its own fields, and a blank is stored", async () => {
@@ -160,6 +163,11 @@ describe("doctor onboarding v2 (real routes, in-memory MongoDB)", () => {
     doc = await stored(d);
     assert.equal(doc.zip, "");
     assert.equal(doc.surname, "Roe");
+    assert.equal(doc.stepsDone.identity, true, "ZIP is optional: a blank ZIP leaves the step done");
+    // A required value emptied does make the step not done.
+    assert.equal((await save(d, "identity", { city: "" })).status, 200);
+    doc = await stored(d);
+    assert.equal(doc.city, "");
     assert.equal(doc.stepsDone.identity, false);
     assert.equal(doc.formCompleted, false);
   });
@@ -391,9 +399,11 @@ describe("doctor onboarding v2 (real routes, in-memory MongoDB)", () => {
     assert.equal(doc.malpracticeInsuranceFile, "doctors/jane/mal.pdf");
     assert.equal((await save(d, "professional", { specialization: "Cardiology", subSpecialization: "Interventional" })).status, 200);
     assert.equal((await stored(d)).subSpecialization, "Interventional");
-    for (const data of [{ npiNumber: "1234567890" }, { licensedStates: ["ZZ"] }, { internationalLicenses: ["XX"] }]) {
+    for (const data of [{ npiNumber: "123456789" }, { npiNumber: "12345678901" }, { npiNumber: "12345abcde" }, { licensedStates: ["ZZ"] }, { internationalLicenses: ["XX"] }]) {
       assert.equal((await save(d, "licence", data)).status, 400, JSON.stringify(data));
     }
+    // Ten digits are enough: the check digit is not verified.
+    assert.equal((await save(d, "licence", { npiNumber: "1234567890" })).status, 200);
     assert.equal((await save(d, "professional", { subSpecialization: "<b>x" })).status, 400);
     // The optional fields left empty do not stop a submit.
     const e = await newDoctor();
@@ -432,11 +442,34 @@ describe("doctor onboarding v2 (real routes, in-memory MongoDB)", () => {
 
   test("last name and city are required to submit; photo, gender, ZIP and languages are not", async () => {
     const d = await newDoctor();
+    // Registering fills the last name from the signup name; clear it so that it is really missing.
+    await Enrollment.updateOne({ doctorId: d.doctorId }, { surname: "" });
     const { surname, city, profilePhoto, gender, zip, languagesKnown, ...rest } = IDENTITY;
     const bad = await submit(d, { ...rest, ...LICENCE });
     assert.equal(bad.status, 400);
     assert.deepEqual([...bad.body.missing].sort(), ["city", "surname"]);
-    assert.equal((await submit(d, { ...rest, surname, city, ...LICENCE })).status, 201);
+    const ok = await submit(d, { ...rest, surname, city, ...LICENCE }); assert.equal(ok.status, 201, JSON.stringify(ok.body));
+  });
+
+  test("ZIP is optional at the final submit for a v2 doctor, and still required for an old-form record", async () => {
+    // v2: only the required fields, no ZIP, photo, gender or languages.
+    const d = await newDoctor();
+    const { profilePhoto, gender, zip, languagesKnown, ...required } = IDENTITY;
+    const res = await submit(d, { ...required, ...LICENCE });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    const row = await stored(d);
+    assert.equal(row.formCompleted, true);
+    assert.ok(!row.zip, "no ZIP was stored");
+
+    // An old-form record (no onboardingVersion 2) keeps the old rule.
+    const o = await newDoctor();
+    await save(o, "identity", IDENTITY);
+    await save(o, "licence", LICENCE);
+    await Enrollment.updateOne({ doctorId: o.doctorId }, { approvalStatus: "rejected", onboardingVersion: 1 });
+    const noZip = await post(o, { zip: "" });
+    assert.equal(noZip.status, 400);
+    assert.equal(noZip.body.message, "ZIP / Postal Code is required.");
+    assert.equal((await post(o, { zip: "600001" })).status, 201);
   });
 
   test("access-url refuses keys outside the doctor upload folders", async () => {

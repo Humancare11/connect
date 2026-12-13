@@ -334,7 +334,6 @@ export function zoneOffset(zone) {
   return minutes === null ? "" : offsetText(minutes);
 }
 
-export const priceEnteredAs = (mode) => (mode === "doctor" ? "Doctor's share" : "Total price (patient pays)");
 
 // The five steps of the progress strip: done when the step is completed or filled.
 const STRIP = [["identity", "Personal"], ["licence", "Licence"], ["professional", "Professional"], ["availability", "Availability"], ["payout", "Payout"]];
