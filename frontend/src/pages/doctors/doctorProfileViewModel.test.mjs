@@ -102,3 +102,23 @@ test("old-form extras appear only for v1 and only when filled", () => {
   assert.deepEqual(v1Extras({ ...old, onboardingVersion: 2 }), { clinic: [], schedule: [], payout: [] });
   assert.deepEqual(v1Extras({}), { clinic: [], schedule: [], payout: [] });
 });
+
+import { stagedFile, stagedLicenceFile } from "./doctorProfileViewModel.js";
+test("a document that only waits for approval is named; a live or unchanged one is not", () => {
+  const e = {
+    approvalStatus: "approved", medicalLicenseFile: "doctors/a/old.pdf", degreeFile: "doctors/a/deg.pdf",
+    additionalLicences: [{ kind: "us_state", name: "NJ", file: "doctors/a/nj.pdf" }],
+    pendingRequestType: "profile_update", profileUpdateRequestStatus: "pending",
+    pendingProfileChanges: [
+      { field: "medicalLicenseFile", previousValue: "doctors/a/old.pdf", newValue: "doctors/a/new.pdf" },
+      { field: "degreeFile", previousValue: "doctors/a/deg.pdf", newValue: "/api/uploads/doctors/a/deg.pdf" },
+      { field: "additionalLicences", previousValue: [], newValue: [{ kind: "us_state", name: "NJ", file: "doctors/a/nj.pdf" }, { kind: "country", name: "GB", file: "doctors/a/gb.pdf" }] },
+    ],
+  };
+  assert.equal(stagedFile(e, "medicalLicenseFile"), "new.pdf");
+  assert.equal(stagedFile(e, "degreeFile"), "");
+  assert.equal(stagedFile(e, "idProof"), "");
+  assert.equal(stagedLicenceFile(e, "country", "GB"), "gb.pdf");
+  assert.equal(stagedLicenceFile(e, "us_state", "NJ"), "");
+  assert.equal(stagedFile({ ...e, profileUpdateRequestStatus: "approved" }, "medicalLicenseFile"), "");
+});

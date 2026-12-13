@@ -7,6 +7,7 @@ import DateField from "../../components/DateField";
 import { todayIso } from "../../utils/dateField";
 import TimezoneSelect from "../../components/TimezoneSelect";
 import PhoneInputField, { COUNTRIES as PHONE_COUNTRIES } from "../../components/PhoneInputField";
+import { phoneAfterCountryPick } from "./enrollment/phoneCountrySync";
 import {
   GENDERS, LANGUAGES, SPECIALTIES, FEE_CURRENCIES, LIMITS, PAYOUT_METHODS, PAYOUT_METHOD_LABELS,
   WEEK_DAYS, hasStates, isUsCountry, licenceLabel, licencePlaces, keepChosenLicences,
@@ -19,7 +20,7 @@ import { DocButton } from "./DoctorProfileView";
 import { maskAccount } from "./doctorProfileViewModel";
 import { ALL_COUNTRIES, US_STATES, sameText } from "../admin/adminEditFormModel";
 import {
-  MODE_NOTE, SAVE_TEXT, blank, buildDoctorPayload, changedGroups, doctorErrors, groupKeys, initialValues, mapServerErrors, saveMode,
+  MODE_NOTE, SAVE_TEXT, blank, buildDoctorPayload, changedGroups, doctorErrors, groupKeys, initialValues, isStagedFile, isV1, mapServerErrors, saveMode,
 } from "./doctorProfileEditModel";
 import "../admin/AdminDoctorProfile.css";
 
@@ -173,7 +174,7 @@ function useUploader() {
 }
 
 // One document line: its file with View (once saved) and Replace, or an "Upload" box.
-function FileRow({ doctorId, label, req, opt, value, savedValue, field, params, onChange, nameRule, purpose, message, missingText, error, fieldKey }) {
+function FileRow({ doctorId, label, req, opt, value, savedValue, live, field, params, onChange, nameRule, purpose, message, missingText, error, fieldKey }) {
   const uploader = useUploader();
   const input = useRef(null);
   const pick = async (file) => {
@@ -185,14 +186,16 @@ function FileRow({ doctorId, label, req, opt, value, savedValue, field, params, 
   );
   const accept = nameRule === ID_NAME ? ".pdf,.jpg,.jpeg,.png" : ".pdf";
   const shown = uploader.error || error;
+  // A file that only waits for an admin cannot be opened yet: the live one can.
+  const staged = value === savedValue && isStagedFile(live, value);
   return (
     <div className="adpv3-span2 adpe-filewrap" data-testid={fieldKey ? `file-${fieldKey}` : undefined}>
       <input ref={input} type="file" hidden accept={accept} aria-label={`File for ${label}`} onChange={(ev) => { pick(ev.target.files[0]); ev.target.value = ""; }} />
       {value ? (
         <div className="adpe-up">
           <div className="adpv3-fi"><Svg stroke="#078849">{FILE_PATH}</Svg></div>
-          <div className="adpv3-doc-main">{title}<div className="adpv3-fn" title={fileNameOf(value)}>{uploader.busy ? "Uploading…" : fileNameOf(value)}{value !== savedValue && !uploader.busy ? " · not saved yet" : ""}</div></div>
-          {value === savedValue && <DocButton doctorId={doctorId} field={field} params={params} label="View" style={LINK_BUTTON_STYLE} />}
+          <div className="adpv3-doc-main">{title}<div className="adpv3-fn" title={fileNameOf(value)}>{uploader.busy ? "Uploading…" : staged ? `Waiting for approval · ${fileNameOf(value)}` : fileNameOf(value)}{value !== savedValue && !uploader.busy ? " · not saved yet" : ""}</div></div>
+          {value === savedValue && !staged && <DocButton doctorId={doctorId} field={field} params={params} label="View" style={LINK_BUTTON_STYLE} />}
           <button type="button" className="adpv3-btn adpe-btn-sm" disabled={uploader.busy} onClick={() => input.current?.click()}>Replace</button>
         </div>
       ) : missingText ? (
@@ -250,6 +253,7 @@ function AccountField({ saved, value, onChange, error }) {
 export default function DoctorProfileEditForm(props) {
   const { enrollment: e, doctorId, onSaved, onCancel, fullName, initials, SignedImage } = props;
   const mode = saveMode(e);
+  const v1 = isV1(e);
   const initial = useMemo(() => initialValues(e), [e]);
   const [v, setV] = useState(initial);
   const [serverErrors, setServerErrors] = useState({});
@@ -294,7 +298,15 @@ export default function DoctorProfileEditForm(props) {
   };
 
   // The country decides the state list; a state that does not belong is cleared.
-  const setCountry = (code) => setV((prev) => ({ ...prev, country: code, state: hasStates(code) && prev.country === code ? prev.state : "" }));
+  // Choosing a Country moves the phone code to match (the typed digits stay), until the doctor picks a code themselves.
+  const [followIso, setFollowIso] = useState("");
+  const phoneIso = useRef("");
+  const codeByHand = useRef(false);
+  const setCountry = (code) => {
+    setV((prev) => ({ ...prev, country: code, state: hasStates(code) && prev.country === code ? prev.state : "" }));
+    const { iso } = phoneAfterCountryPick(code, phoneIso.current, PHONE_COUNTRIES);
+    if (iso && !codeByHand.current) setFollowIso(iso);
+  };
   const states = hasStates(v.country) ? State.getStatesOfCountry(v.country) : [];
   const phoneCountry = useMemo(() => {
     const dial = String(initial.countryCode).replace(/\D/g, "");
@@ -438,6 +450,7 @@ export default function DoctorProfileEditForm(props) {
             <PhoneInputField
               value={(v.countryCode || "") + (v.phoneNumber || "")}
               defaultCountry={phoneCountry}
+              forceCountryCode={followIso || undefined}
               placeholder="Mobile number"
               showCountryNameInDropdown
               onChange={(full, meta) => {
@@ -446,7 +459,7 @@ export default function DoctorProfileEditForm(props) {
                 setV((prev) => ({ ...prev, countryCode: dial ? `+${dial}` : prev.countryCode, phoneNumber: dial && digits.startsWith(dial) ? digits.slice(dial.length) : digits }));
                 setServerErrors((prev) => (prev.phoneNumber ? { ...prev, phoneNumber: undefined } : prev));
               }}
-              onCountryChange={(meta) => { if (meta?.dialCode) setV((prev) => ({ ...prev, countryCode: meta.dialCode })); }}
+              onCountryChange={(meta) => { phoneIso.current = meta?.code || phoneIso.current; if (meta?.byUser) codeByHand.current = true; if (meta?.dialCode) setV((prev) => ({ ...prev, countryCode: meta.dialCode })); }}
             />
           </div>
         </Fld>
@@ -515,17 +528,17 @@ export default function DoctorProfileEditForm(props) {
           <FileRow
             key={`${kind}:${name}`} doctorId={doctorId} fieldKey={`${kind}-${name}`}
             label={licenceLabel(kind, name).replace(/^Licence for /, "")} req
-            value={fileOfPlace(kind, name)} savedValue={savedLicence(kind, name)} field="additionalLicences" params={{ kind, name }}
+            value={fileOfPlace(kind, name)} savedValue={initial.additionalLicences.find((x) => x.kind === kind && x.name === name)?.file || ""} live={savedLicence(kind, name)} field="additionalLicences" params={{ kind, name }}
             onChange={(file) => setLicenceFile(kind, name, file)} nameRule={PDF_NAME} purpose="document"
             missingText="Licence required · PDF · up to 10 MB"
             error={shown("additionalLicences") && !fileOfPlace(kind, name) ? shown("additionalLicences") : ""}
           />
         ))}
         <Sub>Documents</Sub>
-        <FileRow doctorId={doctorId} label="Registration certificate" req fieldKey="medicalLicenseFile" value={v.medicalLicenseFile} savedValue={initial.medicalLicenseFile} field="medicalLicenseFile" onChange={set("medicalLicenseFile")} nameRule={PDF_NAME} purpose="document" error={shown("medicalLicenseFile")} />
-        <FileRow doctorId={doctorId} label="Primary qualification certificate" fieldKey="degreeFile" value={v.degreeFile} savedValue={initial.degreeFile} field="degreeFile" onChange={set("degreeFile")} nameRule={PDF_NAME} purpose="document" error={shown("degreeFile")} />
-        <FileRow doctorId={doctorId} label="Government ID" opt fieldKey="idProof" value={v.idProof} savedValue={initial.idProof} field="idProof" onChange={set("idProof")} nameRule={ID_NAME} purpose="idDocument" message="Only PDF, JPG and PNG files are allowed." error={shown("idProof")} />
-        <FileRow doctorId={doctorId} label="Malpractice insurance" opt fieldKey="malpracticeInsuranceFile" value={v.malpracticeInsuranceFile} savedValue={initial.malpracticeInsuranceFile} field="malpracticeInsuranceFile" onChange={set("malpracticeInsuranceFile")} nameRule={PDF_NAME} purpose="document" error={shown("malpracticeInsuranceFile")} />
+        <FileRow doctorId={doctorId} label="Registration certificate" req fieldKey="medicalLicenseFile" value={v.medicalLicenseFile} savedValue={initial.medicalLicenseFile} live={e.medicalLicenseFile} field="medicalLicenseFile" onChange={set("medicalLicenseFile")} nameRule={PDF_NAME} purpose="document" error={shown("medicalLicenseFile")} />
+        <FileRow doctorId={doctorId} label="Primary qualification certificate" fieldKey="degreeFile" value={v.degreeFile} savedValue={initial.degreeFile} live={e.degreeFile} field="degreeFile" onChange={set("degreeFile")} nameRule={PDF_NAME} purpose="document" error={shown("degreeFile")} />
+        <FileRow doctorId={doctorId} label="Government ID" opt fieldKey="idProof" value={v.idProof} savedValue={initial.idProof} live={e.idProof} field="idProof" onChange={set("idProof")} nameRule={ID_NAME} purpose="idDocument" message="Only PDF, JPG and PNG files are allowed." error={shown("idProof")} />
+        <FileRow doctorId={doctorId} label="Malpractice insurance" opt fieldKey="malpracticeInsuranceFile" value={v.malpracticeInsuranceFile} savedValue={initial.malpracticeInsuranceFile} live={e.malpracticeInsuranceFile} field="malpracticeInsuranceFile" onChange={set("malpracticeInsuranceFile")} nameRule={PDF_NAME} purpose="document" error={shown("malpracticeInsuranceFile")} />
       </Card>
 
       <Card id="adpe-s3" num={3} title="Professional profile" subtitle="Specialty, qualification and bio">
@@ -544,6 +557,13 @@ export default function DoctorProfileEditForm(props) {
         <Fld id="adpe-bio" label="Professional bio" full error={shown("aboutDoctor")} hint={<span className="adpe-count">{v.aboutDoctor.length} / {LIMITS.aboutDoctor}</span>}>
           <textarea id="adpe-bio" className="adpe-in adpe-ta" value={v.aboutDoctor} maxLength={LIMITS.aboutDoctor} onChange={(ev) => set("aboutDoctor")(ev.target.value)} aria-invalid={shown("aboutDoctor") ? "true" : undefined} />
         </Fld>
+        {v1 && (
+          <>
+            <Sub>Clinic · from the old form</Sub>
+            <Fld id="adpe-cn" label="Clinic name" opt error={shown("clinicName")}><Text id="adpe-cn" value={v.clinicName} onChange={set("clinicName")} invalid={shown("clinicName")} maxLength={100} /></Fld>
+            <Fld id="adpe-ca" label="Clinic address" opt span={2} error={shown("clinicAddress")}><Text id="adpe-ca" value={v.clinicAddress} onChange={set("clinicAddress")} invalid={shown("clinicAddress")} maxLength={300} /></Fld>
+          </>
+        )}
       </Card>
 
       <Card id="adpe-s4" num={4} title="Availability & consultation fees" subtitle="Schedule and pricing">
@@ -596,6 +616,13 @@ export default function DoctorProfileEditForm(props) {
         <Fld id="adpe-account" label="Account / payout details" span={2} error={shown("accountNumber")} hint="Only the last four digits are shown. Change asks for the full number again.">
           <AccountField saved={e.accountNumber} value={v.accountNumber} onChange={set("accountNumber")} error={shown("accountNumber")} />
         </Fld>
+        {v1 && (
+          <>
+            <Sub>Other payout details · from the old form</Sub>
+            <Fld id="adpe-sw" label="SWIFT / BIC" opt error={shown("ifscCode")} hint="8–11 letters and digits"><Text id="adpe-sw" value={v.ifscCode} onChange={set("ifscCode")} invalid={shown("ifscCode")} maxLength={11} /></Fld>
+            <Fld id="adpe-pp" label="PayPal ID" opt error={shown("paypalId")}><Text id="adpe-pp" value={v.paypalId} onChange={set("paypalId")} invalid={shown("paypalId")} /></Fld>
+          </>
+        )}
       </Card>
 
       <div className="adpe-bar" role="region" aria-label="Save changes">

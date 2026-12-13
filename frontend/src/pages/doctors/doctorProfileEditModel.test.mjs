@@ -82,3 +82,31 @@ test("a valid rejected record has no errors; server errors map to form keys", ()
   assert.deepEqual(doctorErrors(v, initial, e, "resubmit"), {});
   assert.deepEqual(mapServerErrors({ medicalRegistrationNumber: "bad", city: "x" }), { registrationNumber: "bad", city: "x" });
 });
+
+import { isStagedFile, isV1, V1_FIELDS } from "./doctorProfileEditModel.js";
+test("v1 only: clinic, SWIFT and PayPal are in the form, sent when changed, staged like the rest", () => {
+  const v1 = { ...RECORD, onboardingVersion: 1, approvalStatus: "approved", clinicName: "Care", paypalId: "" };
+  const initial = initialValues(v1);
+  for (const f of V1_FIELDS) assert.ok(f in initial);
+  const payload = buildDoctorPayload({ ...initial, paypalId: "a@b.c" }, initial, "staged");
+  assert.deepEqual(payload, { paypalId: "a@b.c" });
+  assert.equal(isV1(v1), true);
+  const v2 = initialValues({ ...RECORD, clinicName: "Hidden" });
+  for (const f of V1_FIELDS) assert.equal(f in v2, false);
+  assert.equal("clinicName" in buildDoctorPayload({ ...v2 }, v2, "resubmit"), false);
+});
+
+test("v1 rejected sends the four fields; SWIFT is checked by the shared rule, empty is allowed", () => {
+  const e = { ...RECORD, onboardingVersion: 1, approvalStatus: "rejected", zip: "411001", medicalLicense: "R123" };
+  const initial = initialValues(e);
+  assert.ok(V1_FIELDS.every((f) => f in buildDoctorPayload(initial, initial, "resubmit")));
+  assert.deepEqual(doctorErrors(initial, initial, e, "resubmit"), {});
+  assert.ok(doctorErrors({ ...initial, ifscCode: "abc" }, initial, e, "resubmit").ifscCode);
+  assert.equal(doctorErrors({ ...initial, ifscCode: "ABCD0123456" }, initial, e, "resubmit").ifscCode, undefined);
+});
+
+test("a staged file is told from a live one", () => {
+  assert.equal(isStagedFile("doctors/a/old.pdf", "doctors/a/new.pdf"), true);
+  assert.equal(isStagedFile("doctors/a/old.pdf", "/api/uploads/doctors/a/old.pdf"), false);
+  assert.equal(isStagedFile("", ""), false);
+});

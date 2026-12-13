@@ -110,6 +110,22 @@ export function waitingRows(e) {
   });
 }
 
+// Name of a document that only waits for approval ("" when none, or when it is the live file).
+const keyOf = (value) => text(value).split("?")[0].replace(/^.*?\/api\/uploads\//, "");
+export function stagedFile(e, field) {
+  const change = waitingChanges(e).find((c) => c.field === field);
+  const next = change ? keyOf(change.newValue) : "";
+  return next && next !== keyOf(e?.[field]) ? fileNameOf(next) : "";
+}
+// The same for the licence document of one state or country.
+export function stagedLicenceFile(e, kind, name) {
+  const change = waitingChanges(e).find((c) => c.field === "additionalLicences");
+  const item = (Array.isArray(change?.newValue) ? change.newValue : []).find((x) => x && x.kind === kind && x.name === name);
+  const live = (Array.isArray(e?.additionalLicences) ? e.additionalLicences : []).find((x) => x && x.kind === kind && x.name === name);
+  const next = keyOf(item?.file);
+  return next && next !== keyOf(live?.file) ? fileNameOf(next) : "";
+}
+
 const money = (currency, amount) => formatMoney(Number(amount), text(currency) || "USD");
 // "$80.00" when a new value of this fee waits for approval, otherwise "".
 export function pendingAmount(e, fee) {

@@ -8,7 +8,7 @@ import {
 } from "../admin/doctorProfileViewHelpers";
 import {
   EDIT_NOTE, STATE_CHIP, STATE_MESSAGE, computeStepStatus, doctorState, lastUpdated,
-  maskAccount, pendingAmount, v1Extras, waitingRows,
+  maskAccount, pendingAmount, stagedFile, stagedLicenceFile, v1Extras, waitingRows,
 } from "./doctorProfileViewModel";
 import { zoneWithAbbreviation } from "../../utils/timezones";
 import "../admin/AdminDoctorProfile.css";
@@ -102,13 +102,14 @@ export function DocButton({ doctorId, field, params, label, style }) {
   );
 }
 
-function DocCard({ label, req, opt, icon, filename, doctorId, field }) {
+function DocCard({ label, req, opt, icon, filename, staged, doctorId, field }) {
   const title = <div className="adpv3-doc-title">{label}{req && <> <span className="adpv3-rq">*</span></>}{opt && <> <span className="adpv3-op">optional</span></>}</div>;
+  const waiting = staged ? <div className="adpv3-fn" data-testid="staged-file" style={{ color: "#92400e", fontWeight: 600 }}>Waiting for approval · {staged}</div> : null;
   if (!isFilled(filename)) {
     return (
       <div className="adpv3-doc adpv3-doc--none adpv3-span2">
         <div className="adpv3-fi adpv3-fi--grey"><Svg stroke="#7b8aa3">{icon}</Svg></div>
-        <div className="adpv3-doc-main">{title}<div className="adpv3-empty adpv3-empty--sm">{req ? "Required · not uploaded" : "Not uploaded"}</div></div>
+        <div className="adpv3-doc-main">{title}{waiting || <div className="adpv3-empty adpv3-empty--sm">{req ? "Required · not uploaded" : "Not uploaded"}</div>}</div>
       </div>
     );
   }
@@ -119,22 +120,23 @@ function DocCard({ label, req, opt, icon, filename, doctorId, field }) {
       <div className="adpv3-doc-main">
         {title}
         <div className="adpv3-fn" title={name}>{name}</div>
+        {waiting}
       </div>
       <DocButton doctorId={doctorId} field={field} label="Open" style={DOC_BUTTON_STYLE} />
     </div>
   );
 }
 
-function LicenceRow({ row, doctorId }) {
+function LicenceRow({ row, doctorId, staged }) {
   const testId = `licence-doc-${row.kind}-${row.name}`;
   if (row.status === "missing") {
     return (
       <div className="adpv3-miss adpv3-span2" data-testid={testId}>
         <div className="adpv3-doc-main">
           <div className="adpv3-doc-name">{row.label}</div>
-          <div className="adpv3-miss-text">Required · not uploaded</div>
+          {staged ? <div className="adpv3-miss-text" data-testid="staged-file" style={{ color: "#92400e" }}>Waiting for approval · {staged}</div> : <div className="adpv3-miss-text">Required · not uploaded</div>}
         </div>
-        <span className="adpv3-chip adpv3-chip--red adpv3-chip--sm">Required</span>
+        <span className={`adpv3-chip adpv3-chip--sm ${staged ? "adpv3-chip--amber" : "adpv3-chip--red"}`}>{staged ? "Waiting" : "Required"}</span>
       </div>
     );
   }
@@ -156,6 +158,7 @@ function LicenceRow({ row, doctorId }) {
       <div className="adpv3-doc-main">
         <div className="adpv3-doc-name">{row.label}</div>
         <div className="adpv3-fn" title={row.fileName}>{row.fileName}</div>
+        {staged && <div className="adpv3-fn" data-testid="staged-file" style={{ color: "#92400e", fontWeight: 600 }}>Waiting for approval · {staged}</div>}
       </div>
       <span className="adpv3-chip adpv3-chip--green adpv3-chip--sm"><Svg size={14} stroke="#087a41" width={3}><path d="M5 12l5 5 9-10" /></Svg>Uploaded</span>
       <DocButton doctorId={doctorId} field="additionalLicences" params={{ kind: row.kind, name: row.name }} label="View" style={LINK_BUTTON_STYLE} />
@@ -327,12 +330,12 @@ export default function DoctorProfileView(props) {
               {isFilled(extra.countries) && <K label="Other licensed countries" full value={extra.countries} />}
             </>
           )}
-          {licenceDocs.map((row) => <LicenceRow key={`${row.kind}:${row.name}`} row={row} doctorId={doctorId} />)}
+          {licenceDocs.map((row) => <LicenceRow key={`${row.kind}:${row.name}`} row={row} doctorId={doctorId} staged={stagedLicenceFile(e, row.kind, row.name)} />)}
           <Sub>Documents</Sub>
-          <DocCard label="Registration certificate" req icon={FILE_PATH} filename={e.medicalLicenseFile} doctorId={doctorId} field="medicalLicenseFile" />
-          <DocCard label="Primary qualification certificate" icon={FILE_PATH} filename={e.degreeFile} doctorId={doctorId} field="degreeFile" />
-          <DocCard label="Government ID" opt icon={ICON_PHOTO_ID} filename={e.idProof} doctorId={doctorId} field="idProof" />
-          <DocCard label="Malpractice insurance" opt icon={ICON_SHIELD} filename={e.malpracticeInsuranceFile} doctorId={doctorId} field="malpracticeInsuranceFile" />
+          <DocCard label="Registration certificate" req icon={FILE_PATH} filename={e.medicalLicenseFile} staged={stagedFile(e, "medicalLicenseFile")} doctorId={doctorId} field="medicalLicenseFile" />
+          <DocCard label="Primary qualification certificate" icon={FILE_PATH} filename={e.degreeFile} staged={stagedFile(e, "degreeFile")} doctorId={doctorId} field="degreeFile" />
+          <DocCard label="Government ID" opt icon={ICON_PHOTO_ID} filename={e.idProof} staged={stagedFile(e, "idProof")} doctorId={doctorId} field="idProof" />
+          <DocCard label="Malpractice insurance" opt icon={ICON_SHIELD} filename={e.malpracticeInsuranceFile} staged={stagedFile(e, "malpracticeInsuranceFile")} doctorId={doctorId} field="malpracticeInsuranceFile" />
         </div>
       </StepCard>
 
