@@ -4,6 +4,8 @@
 const express = require("express");
 const mongoose = require("mongoose");
 const Partner = require("../models/Partner");
+const Appointment = require("../models/Appointment");
+const { generatePartnerCode } = require("../utils/idSequence");
 const HealthcareSpecialty = require("../models/HealthcareSpecialty");
 const { verifyAdminToken, superAdminOnly } = require("../middleware/verifyToken");
 const { buildAllowedOrigins, normalizeOrigin, parseOriginList } = require("../utils/allowedOrigins");
@@ -82,6 +84,105 @@ router.get("/options", async (req, res) => {
     });
   } catch (err) {
     serverError(res, err, "options");
+  }
+});
+
+// ── Companies: list, create, activate ────────────────────────────────────────
+// The only place a white label company is created. It is a Partner with kind "white-label" (immutable) and no login
+// account: a login (User role "partner" linked by `partner`) can be added later without changing this shape. A normal
+// Partner Company is created under Partner Companies (routes/superadmin.js) and can never be given white label settings.
+
+const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,99}$/;
+const text = (v, max = 200) => String(v == null ? "" : v).trim().slice(0, max);
+const slugOf = (name) => text(name, 200).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+
+// One row of the White Label list.
+function listRow(p, bookings) {
+  const c = getConfig(p);
+  return {
+    partnerId: String(p._id),
+    partnerCode: p.partnerCode,
+    companyName: p.companyName,
+    slug: p.slug,
+    active: p.status === "active",
+    enabled: c.enabled,
+    status: c.status,
+    activeKeys: activeKeys(c).length,
+    webhookSet: !!c.webhook.url,
+    services: c.services,
+    bookings: bookings || 0,
+    createdAt: p.createdAt,
+  };
+}
+
+// GET /api/superadmin/white-label/partners — white label companies only (including disabled ones)
+router.get("/partners", async (req, res) => {
+  try {
+    const companies = await Partner.find(Partner.WHITE_LABEL_FILTER).sort({ createdAt: -1 }).lean();
+    const counts = await Appointment.aggregate([
+      { $match: { "billing.type": "partner", "billing.partner": { $in: companies.map((p) => p._id) } } },
+      { $group: { _id: "$billing.partner", n: { $sum: 1 } } },
+    ]);
+    const byId = Object.fromEntries(counts.map((r) => [String(r._id), r.n]));
+    res.json({ items: companies.map((p) => listRow(p, byId[String(p._id)])) });
+  } catch (err) {
+    serverError(res, err, "list companies");
+  }
+});
+
+// POST /api/superadmin/white-label/partners — create a white label company (off, draft, no keys yet)
+// body: { companyName, slug?, contactPersonName?, contactEmail?, contactPhone?, country?, address?, billingCurrency? }
+router.post("/partners", async (req, res) => {
+  try {
+    const body = req.body || {};
+    const companyName = text(body.companyName, 120);
+    if (!companyName) return fail(res, 400, "Company name is required.");
+    const slug = body.slug === undefined || body.slug === "" ? slugOf(companyName) : String(body.slug).trim().toLowerCase();
+    if (!SLUG_RE.test(slug)) return fail(res, 400, "The address name may only have lower-case letters, numbers and hyphens, and must start with a letter or number.");
+    const contactEmail = text(body.contactEmail, 254).toLowerCase();
+    if (contactEmail && !/^\S+@\S+\.\S+$/.test(contactEmail)) return fail(res, 400, "Enter a valid contact email.");
+    const billingCurrency = text(body.billingCurrency, 3).toLowerCase() || "inr";
+    if (!CURRENCIES.includes(billingCurrency)) return fail(res, 400, `Billing currency must be one of ${CURRENCIES.join(", ")}.`);
+    if (await Partner.exists({ slug })) return fail(res, 409, "That address name is already used by another company.");
+
+    const partner = await Partner.create({
+      partnerCode: await generatePartnerCode(),
+      companyName,
+      slug,
+      contactPersonName: text(body.contactPersonName, 120),
+      contactEmail,
+      contactPhone: text(body.contactPhone, 40),
+      country: text(body.country, 100),
+      address: text(body.address, 300),
+      billingCurrency,
+      status: "active",
+      kind: "white-label",
+      whiteLabel: { enabled: false, status: "draft" },
+      createdBy: req.user.id,
+    });
+    return res.status(201).json({ msg: "White label company created.", company: listRow(partner.toObject(), 0), settings: view(partner) });
+  } catch (err) {
+    if (err?.code === 11000) return fail(res, 409, "That address name is already used by another company.");
+    return serverError(res, err, "create company");
+  }
+});
+
+// PUT /api/superadmin/white-label/partners/:id/active — disable or re-enable a company. There is no delete: a disabled
+// company is refused for new sessions, bookings and webhooks, and its history stays.
+router.put("/partners/:id/active", loadPartner, async (req, res) => {
+  try {
+    if (typeof req.body?.active !== "boolean") return fail(res, 400, "active must be true or false.");
+    const active = req.body.active;
+    const saved = await Partner.findByIdAndUpdate(
+      req.partner._id,
+      active
+        ? { $set: { status: "active", deactivatedAt: null, deactivatedReason: "" } }
+        : { $set: { status: "inactive", deactivatedAt: new Date(), deactivatedReason: text(req.body.reason, 200) || "Disabled by Super Admin" } },
+      { returnDocument: "after" }
+    );
+    return res.json({ msg: active ? "Company enabled." : "Company disabled.", company: listRow(saved.toObject()) });
+  } catch (err) {
+    return serverError(res, err, "set active");
   }
 });
 
