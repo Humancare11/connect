@@ -265,3 +265,25 @@ describe("White Label: list, create, disable", () => {
     assert.equal(String(account.partner), made.partnerId);
   });
 });
+
+describe("scripts/classifyPartners.js (the rules, not the database)", () => {
+  const { classify } = require("../scripts/classifyPartners");
+  test("a partner with a whiteLabel object and no kind becomes white label; one without becomes standard", () => {
+    assert.equal(classify({ whiteLabel: { enabled: true, keys: [{ active: true }] } }).next, "white-label");
+    assert.equal(classify({ whiteLabel: { enabled: false } }).next, "white-label");
+    assert.equal(classify({}).next, "standard");
+  });
+  test("one that looks unused is still classified white label, and flagged for review", () => {
+    const r = classify({ whiteLabel: { enabled: false, status: "draft", keys: [] } });
+    assert.equal(r.next, "white-label");
+    assert.match(r.note, /REVIEW/);
+    assert.doesNotMatch(classify({ whiteLabel: { enabled: false } }, { bookings: 2 }).note, /REVIEW/);
+  });
+  test("a partner that already has a kind is never changed (nothing is demoted)", () => {
+    assert.deepEqual(classify({ kind: "white-label" }), { current: "white-label", next: "white-label", change: false, note: "" });
+    const odd = classify({ kind: "standard", whiteLabel: { enabled: true } });
+    assert.equal(odd.change, false);
+    assert.equal(odd.next, "standard");
+    assert.match(odd.note, /REVIEW/);
+  });
+});

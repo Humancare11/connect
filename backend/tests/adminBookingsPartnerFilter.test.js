@@ -114,6 +114,16 @@ describe("admin bookings: partner and visit-type filters", () => {
     assert.equal((await get("?visitType=hospital")).status, 400);
   });
 
+  test("the partner list holds white label companies only: on ones, and disabled ones that have bookings", async () => {
+    const mk = (code, name, extra) => Partner.create({ partnerCode: code, companyName: name, slug: code.toLowerCase(), createdBy: patient._id, ...extra });
+    await mk("PTR-S1", "Plain Standard", { kind: "standard", whiteLabel: { enabled: true, status: "live" } }); // standard: never listed
+    await mk("PTR-W1", "Off No Bookings", { kind: "white-label", whiteLabel: { enabled: false, status: "draft" } }); // off, no bookings: not listed
+    const off = await mk("PTR-W2", "Off With Bookings", { kind: "white-label", whiteLabel: { enabled: false, status: "draft" } });
+    await appt(covered(off, { consultationType: "video" }));
+    const names = (await get("/partners")).body.items.map((p) => p.name);
+    assert.deepEqual(names, ["Acko", "Off With Bookings", "Zeta Care"]);
+  });
+
   test("the partner list: guarded, sorted, and not read as a booking id", async () => {
     assert.equal((await get("/partners", "")).status, 401);
     assert.equal((await get("/partners", "user")).status, 403);

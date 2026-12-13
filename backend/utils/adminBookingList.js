@@ -476,18 +476,18 @@ async function listAdminBookings(query) {
   };
 }
 
-// The partners that can have bookings in the list (white label enabled or with at least one booking), for the Partner filter.
+// The white label companies for the Partner filter: those switched on, and any that has bookings even if it was disabled
+// since. A standard Partner Company is never listed (it has no covered bookings).
 async function listBookingPartners() {
-  const [enabled, used] = await Promise.all([
-    Partner.find({ "whiteLabel.enabled": true }).select("companyName").lean(),
-    Appointment.distinct("billing.partner", { "billing.type": "partner" }),
-  ]);
-  const known = new Map(enabled.map((p) => [String(p._id), p.companyName || "Partner"]));
-  const missing = used.filter((id) => id && !known.has(String(id)));
-  if (missing.length) {
-    for (const p of await Partner.find({ _id: { $in: missing } }).select("companyName").lean()) known.set(String(p._id), p.companyName || "Partner");
-  }
-  return [...known].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
+  const used = await Appointment.distinct("billing.partner", { "billing.type": "partner" });
+  const companies = await Partner.find({
+    $and: [Partner.WHITE_LABEL_FILTER, { $or: [{ "whiteLabel.enabled": true }, { _id: { $in: used.filter(Boolean) } }] }],
+  })
+    .select("companyName")
+    .lean();
+  return companies
+    .map((p) => ({ id: String(p._id), name: p.companyName || "Partner" }))
+    .sort((x, y) => x.name.localeCompare(y.name));
 }
 
 module.exports = {
