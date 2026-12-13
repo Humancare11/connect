@@ -465,10 +465,10 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
     await context.addCookies([{ name: "doctorToken", value: current.token, url: harnessUrl }]);
     await page.goto(`${harnessUrl}/tests/e2e/doctorEnrollWizard/harness/profile.html?doctorId=${current.doctorId}`);
     await page.getByRole("button", { name: "Edit profile" }).click();
-    const phone = page.locator(".de-phone-input");
+    const phone = page.locator(".adpe-phone");
     const code = async () => `+${(await phone.locator(".pif-country-trigger").innerText()).replace(/\D/g, "")}`;
     const number = phone.locator("input").last();
-    const country = page.locator(".drprofile__field", { has: page.locator("label", { hasText: /^Country$/ }) }).locator("select");
+    const country = page.locator("#adpe-co");
     await until(async () => (await code()) === "+91", "the saved +91");
     await country.selectOption("GB");
     await until(async () => (await code()) === "+44", "+44 after choosing the United Kingdom");
@@ -481,8 +481,8 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
     await sleep(500);
     assert.equal(await code(), "+65");
     // The payment method is offered here too.
-    const methods = await page.locator(".drprofile__field", { has: page.locator("label", { hasText: "Payment Method" }) }).locator("option").allInnerTexts();
-    assert.deepEqual(methods, ["Select...", "Bank transfer", "PayPal", "UPI", "Wise", "Other"]);
+    const methods = await page.locator("#adpe-pm option").allInnerTexts();
+    assert.deepEqual(methods, ["Select…", "Bank transfer", "PayPal", "UPI", "Wise", "Other"]);
     await shot("dashboard-phone");
   });
 
@@ -502,9 +502,8 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
     await openProfile({ availability: broken });
     await page.getByText(/20:00.02:00/).first().waitFor();
     await page.getByRole("button", { name: "Edit profile" }).click();
-    await page.getByRole("button", { name: "Toggle Friday" }).click();
-    assert.equal(await page.locator(".drprofile__avail-day").count(), 7);
-    assert.equal(await page.locator(".drprofile__avail-day-on").count(), 3);
+    // The edit form has no weekly-schedule editor any more: it opens without a crash.
+    await page.getByRole("heading", { name: "Edit profile" }).waitFor();
 
     // An API that still sends the raw value: the page protects itself too.
     const { _id } = await stored();
@@ -530,10 +529,10 @@ describe("doctor enrollment wizard in a real browser", { skip: skipReason || fal
 
     // The edit form starts from the waiting fee, and saving another field keeps it waiting.
     await page.getByRole("button", { name: "Edit profile" }).click();
-    const feeBox = page.locator(".drprofile__field", { has: page.locator("label", { hasText: /^Consultation Fee$/ }) }).locator("input");
+    const feeBox = page.locator("#adpe-fv");
     assert.equal(await feeBox.inputValue(), "80");
-    await page.locator(".drprofile__field", { has: page.locator("label", { hasText: /^City$/ }) }).locator("input").fill("Pune");
-    await page.getByRole("button", { name: "Save Changes" }).click();
+    await page.locator("#adpe-city").fill("Pune");
+    await page.getByRole("button", { name: "Save changes" }).click();
     await page.getByText(/pending admin approval/i).first().waitFor();
     const saved = await stored();
     const fields = saved.pendingProfileChanges.map((c) => c.field);

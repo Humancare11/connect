@@ -75,7 +75,7 @@ function StepCard({ id, num, title, subtitle, info, children }) {
 }
 
 // Opens one of the doctor's own documents in a new tab through a short-lived signed link.
-function DocButton({ doctorId, field, params, label, style }) {
+export function DocButton({ doctorId, field, params, label, style }) {
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState("");
   const open = async () => {

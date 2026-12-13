@@ -107,7 +107,7 @@ describe("Change Email from the doctor dashboard profile", { skip: skipReason ||
     await p.text(/An OTP has been sent to your new email address/).waitFor();
     return p;
   }
-  const emailBox = (page) => page.locator('.drprofile__field:has(label:text-is("Email")) input[type="email"]').first();
+  const emailBox = (page) => page.locator('.adpe-fld:has(label:text-is("Email (login)")) input[type="email"]').first();
 
   before(async () => {
     api = await startApiServer();
@@ -157,7 +157,7 @@ describe("Change Email from the doctor dashboard profile", { skip: skipReason ||
   test("saving other fields works, never sends the email, and a stale form cannot restore the old email", async () => {
     const d = await openProfile();
     await d.page.getByRole("button", { name: "Edit profile", exact: true }).click();
-    const firstName = d.page.locator('.drprofile__field:has(label:text-is("First Name")) input').first();
+    const firstName = d.page.locator("#adpe-fn");
     await firstName.fill("Renamed");
 
     // The email changes elsewhere while this form (holding the OLD email) is still open; the session stays valid.
@@ -167,7 +167,7 @@ describe("Change Email from the doctor dashboard profile", { skip: skipReason ||
     const [request, response] = await Promise.all([
       d.page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/doctor/enrollment")),
       d.page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/api/doctor/enrollment")),
-      d.page.getByRole("button", { name: "Save Changes", exact: true }).click(),
+      d.page.getByRole("button", { name: "Save changes", exact: true }).click(),
     ]);
     assert.ok(!("email" in JSON.parse(request.postData())), "the save request carries no email");
     assert.ok([200, 201].includes(response.status()), "the save succeeded");
