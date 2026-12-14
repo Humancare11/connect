@@ -2,6 +2,7 @@
 // page container, the visits table and the footer. Used only when useDesktop() is true; the phone screen never sees them.
 import { Link, useLocation } from "react-router-dom";
 import { useWhiteLabel } from "../../context/WhiteLabelContext";
+import { visitLine } from "../../utils/whiteLabel/consultationType";
 import { initials } from "../../utils/whiteLabel/brand";
 import { DESK_NAV, navSection, statusPill, visitAction, visitCare, visitTypeText } from "../../utils/whiteLabel/desktopLayout";
 import { detectHost } from "../../utils/whiteLabel/hostBridge";
@@ -84,6 +85,7 @@ export function VisitsTable({ items }) {
                 </td>
                 <td data-l="When">{whenText(card)}</td>
                 <td data-l="Type">{visitTypeText(card)}</td>
+                {visitLine(card.consultationType, card.visit) && <td data-l="Address" className="wh-addr">{visitLine(card.consultationType, card.visit)}</td>}
                 <td data-l="Status"><span className={`dk-st s-${tone}`}>{pill}</span></td>
                 <td className="dk-act">
                   <Link className="dk-sm" to={`${base}/${action.to}`} state={action.call ? { role: "user" } : undefined}>
