@@ -9,7 +9,7 @@ import { toTime12, toTime24 } from "./appointments/bookingFormat";
 import { buildView, clinicChoice, doctorDisplayName, isCurrentDoctor, listPathOf, listUrl, listUrlForKind, rankDoctors, savedMessage } from "./appointments/assignPageLogic";
 import { useNavActive } from "./adminNavActive";
 import AssignClinicField from "./appointments/AssignClinicField";
-import { consultationTypeLabel, coveredPlace, visitLine } from "../../utils/whiteLabel/consultationType";
+import { consultationTypeLabel, coveredPlace, patientPlaceText, visitLine } from "../../utils/whiteLabel/consultationType";
 
 function getCountryName(isoCode) {
   if (!isoCode) return "";
@@ -317,6 +317,13 @@ export default function AdminAssignDoctor() {
                     {visitLine(view.covered.consultationType, view.covered.visit) && ` · ${visitLine(view.covered.consultationType, view.covered.visit)}`}
                   </span>
                 </div>
+                {patientPlaceText(view.covered.consultationType, view.covered.visit) && <div className="aad-appt-sep" />}
+                {patientPlaceText(view.covered.consultationType, view.covered.visit) && (
+                  <div className="aad-appt-field">
+                    <span className="aad-appt-label">Patient address</span>
+                    <span className="aad-appt-val">{patientPlaceText(view.covered.consultationType, view.covered.visit)}</span>
+                  </div>
+                )}
                 <div className="aad-appt-sep" />
               </>
             )}

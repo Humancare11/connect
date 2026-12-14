@@ -25,7 +25,7 @@ test("the top menu lights Home for booking, status and Visit complete", () => {
 });
 
 test("every booking step has a step bar label", () => {
-  assert.deepEqual(STEPS.map((s) => DESK_STEP_LABEL[s]), ["Location", "Need", "When", "Symptoms", "Review"]);
+  assert.deepEqual(STEPS.map((s) => DESK_STEP_LABEL[s]), ["Location", "Symptoms", "Need", "When", "Review"]);
 });
 
 test("the summary starts with only the patient, the default time and the cost", () => {
@@ -39,16 +39,17 @@ test("the summary starts with only the patient, the default time and the cost", 
   ]);
 });
 
-test("the summary fills in as the patient goes, with the address only for a house call", () => {
-  const draft = { ...emptyDraft("house-call"), locationCountry: "India", locationState: "Karnataka", locationCity: " Bengaluru ", specialty: "General Physician", reason: "Fever", when: "later", address: " 12 MG Road " };
+test("the summary fills in as the patient goes, with the address and ZIP for a house call and a clinic visit", () => {
+  const draft = { ...emptyDraft("house-call"), locationCountry: "India", locationState: "Karnataka", locationCity: " Bengaluru ", specialty: "General Physician", reason: "Fever", when: "later", address: " 12 MG Road ", zip: "560038" };
   const rows = Object.fromEntries(summaryRows(draft, { memberName: "", partnerName: "", whenLabel: "Sat 12 Dec · 10:00 AM" }));
   assert.equal(rows.Patient, "You");
   assert.equal(rows.Location, "Bengaluru, Karnataka, India");
   assert.equal(rows.Care, "Fever · General Physician");
   assert.equal(rows.When, "Sat 12 Dec · 10:00 AM");
-  assert.equal(rows.Address, "12 MG Road");
+  assert.equal(rows.Address, "12 MG Road · ZIP 560038");
   assert.equal(rows["Your cost"], "₹0 · Covered by your plan");
-  assert.equal("Address" in Object.fromEntries(summaryRows(emptyDraft("in-clinic"), {})), false);
+  assert.equal("Address" in Object.fromEntries(summaryRows(emptyDraft("in-clinic"), {})), true, "a clinic visit shows it too");
+  assert.equal("Address" in Object.fromEntries(summaryRows(emptyDraft("video"), {})), false, "video has none");
   assert.equal(Object.fromEntries(summaryRows({ ...emptyDraft(), when: "later" }, {})).When, "");
 });
 

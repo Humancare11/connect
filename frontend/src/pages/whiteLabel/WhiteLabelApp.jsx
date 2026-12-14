@@ -16,6 +16,7 @@ import { brandStyle } from "../../utils/whiteLabel/brand";
 import "./design.css";
 import "./wlx.css";
 import "./wlx-desk.css";
+import "./wlx-home.css";
 import WhiteLabelAuthError from "./WhiteLabelAuthError";
 import WhiteLabelCall from "./WhiteLabelCall";
 import WlBoot from "./WlBoot";

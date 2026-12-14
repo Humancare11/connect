@@ -1,7 +1,7 @@
 // The desktop layout of the white label page (docs/design "desktop view"), as plain functions so they can be tested
 // with `node --test` (desktopLayout.test.mjs). The desktop layout is used only in a browser window at least 900px wide
 // and never inside a partner's app WebView, so a phone and an app always get the phone screen.
-import { VISIT_LABEL } from "./visitFlow.js";
+import { VISIT_LABEL, addressWithZip, needsAddress } from "./visitFlow.js";
 import { visitPhase } from "./visitStatus.js";
 
 export const DESKTOP_MIN_WIDTH = 900;
@@ -31,7 +31,7 @@ export function navSection(pathname, base) {
 }
 
 // The step bar's labels for the five booking steps (visitFlow.STEPS).
-export const DESK_STEP_LABEL = { location: "Location", need: "Need", mode: "When", who: "Symptoms", review: "Review" };
+export const DESK_STEP_LABEL = { location: "Location", who: "Symptoms", need: "Need", mode: "When", review: "Review" };
 
 // "Pediatrics", or "Fever · General Physician" when a search result chose a condition of a specialty.
 export const careText = (draft) =>
@@ -45,7 +45,7 @@ export function summaryRows(draft, { memberName, partnerName, whenLabel = "" }) 
     ["Care", careText(draft)],
     ["When", draft.when === "asap" ? "As soon as possible" : whenLabel],
   ];
-  if (draft.consultationType === "house-call") rows.push(["Address", draft.address.trim()]);
+  if (needsAddress(draft.consultationType)) rows.push(["Address", addressWithZip(draft)]);
   rows.push(["Your cost", `₹0 · Covered by ${partnerName || "your plan"}`]);
   return rows;
 }

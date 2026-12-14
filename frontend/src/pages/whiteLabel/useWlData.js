@@ -1,6 +1,7 @@
 // The page's two live feeds, shared by its screens: the patient's visits (refreshed on a timer, so a status change shows
 // without a reload) and the bell (notifications, which also raise the in-app toast).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import api from "../../api";
 import { fetchAppointments, fetchNotifications, markNotificationsRead } from "../../api/whiteLabelApi";
 import { useWhiteLabel } from "../../context/WhiteLabelContext";
 
@@ -93,4 +94,23 @@ export function useWlNotifications() {
   const refresh = useCallback(() => setTick((n) => n + 1), []);
 
   return useMemo(() => ({ ...data, toast, dismissToast, markRead, refresh }), [data, toast, dismissToast, markRead, refresh]);
+}
+
+// Does the patient have any signed visit note (or a note still being written)? Read from the same list the Notes page
+// shows (/api/consultation-reports/mine), so the white label wrapper can draw its own empty state without touching the
+// shared Visit Notes component. { loading, empty }; an error counts as "not empty", so the shared list shows its own error.
+export function useWlNotesEmpty() {
+  const { version } = useWhiteLabel();
+  const [state, setState] = useState({ loading: true, empty: false });
+  useEffect(() => {
+    let live = true;
+    api.get("/api/consultation-reports/mine", { authRole: "whitelabel" }).then(
+      (res) => live && setState({ loading: false, empty: !(res.data?.reports || []).length && !(res.data?.pending || []).length }),
+      () => live && setState({ loading: false, empty: false })
+    );
+    return () => {
+      live = false;
+    };
+  }, [version]);
+  return state;
 }
