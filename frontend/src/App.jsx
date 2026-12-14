@@ -799,6 +799,7 @@ const DoctorMessages = lazy(() => import("./pages/doctors/DoctorMessages"));
 const DoctorNotes = lazy(() => import("./pages/doctors/DoctorNotes"));
 const MyClinics = lazy(() => import("./pages/doctors/clinics/MyClinics"));
 const ClinicListingView = lazy(() => import("./pages/doctors/clinics/ClinicListingView"));
+const ClinicListingEdit = lazy(() => import("./pages/doctors/clinics/ClinicListingEdit"));
 const VisitNoteDraft = lazy(() => import("./pages/doctors/VisitNoteDraft"));
 const VisitNoteReview = lazy(() => import("./pages/doctors/VisitNoteReview"));
 const VisitNotePreview = lazy(() => import("./pages/doctors/VisitNotePreview"));
@@ -1606,6 +1607,22 @@ export function AppLayout() {
                   element={
                     <DoctorLayout>
                       <MyClinics />
+                    </DoctorLayout>
+                  }
+                />
+                <Route
+                  path="/doctor-dashboard/clinics/new"
+                  element={
+                    <DoctorLayout>
+                      <ClinicListingEdit />
+                    </DoctorLayout>
+                  }
+                />
+                <Route
+                  path="/doctor-dashboard/clinics/:id/edit"
+                  element={
+                    <DoctorLayout>
+                      <ClinicListingEdit />
                     </DoctorLayout>
                   }
                 />

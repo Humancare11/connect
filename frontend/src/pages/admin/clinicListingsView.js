@@ -66,3 +66,11 @@ export function formatDateTime(value) {
   if (Number.isNaN(date.getTime())) return "";
   return date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
+
+// "Updated by doctor 10 Dec 2026", only when the doctor has changed the listing since sending it.
+export function doctorUpdatedText(listing) {
+  if (!listing?.doctorUpdatedAt) return "";
+  const date = new Date(listing.doctorUpdatedAt);
+  if (Number.isNaN(date.getTime())) return "";
+  return `Updated by doctor ${date.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}`;
+}

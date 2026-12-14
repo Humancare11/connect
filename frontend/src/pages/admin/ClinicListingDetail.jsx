@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import api from "../../api";
 import {
-  countryOf, formatDateTime, isMailtoSafe, phoneOf, placeLine, servicesOf, stateOf, statusLabel, websiteHref, websiteLabel,
+  countryOf, doctorUpdatedText, formatDateTime, isMailtoSafe, phoneOf, placeLine, servicesOf, stateOf, statusLabel, websiteHref, websiteLabel,
 } from "./clinicListingsView";
 import "./ClinicListings.css";
 
@@ -101,7 +101,7 @@ export default function ClinicListingDetail() {
             {l.duplicateCount > 1 && <span className="cl-chip cl-chip--dup" style={{ marginLeft: 0 }}>Possible duplicate ×{l.duplicateCount}</span>}
           </div>
           <h1>{l.clinicName || "Unnamed clinic"}</h1>
-          <div className="cl-hero-sub">{[place, l.createdAt && `Submitted ${formatDateTime(l.createdAt)}`].filter(Boolean).join(" · ")}</div>
+          <div className="cl-hero-sub">{[place, l.createdAt && `Submitted ${formatDateTime(l.createdAt)}`, doctorUpdatedText(l)].filter(Boolean).join(" · ")}</div>
         </div>
         {profilePath
           ? <Link to={profilePath} className="cl-btn">Open doctor profile</Link>
