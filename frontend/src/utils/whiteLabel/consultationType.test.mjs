@@ -32,3 +32,8 @@ test("the admin line says Not provided for older bookings, and nothing for video
   assert.equal(patientPlaceText("house-call", null), "Not provided");
   assert.equal(patientPlaceText("video", { patientAddress: "x" }), "");
 });
+
+test("a house call's visit line has the address and ZIP on one line", () => {
+  assert.equal(visitLine("house-call", { address: "12 MG Road", patientAddress: "12 MG Road", zip: "411001" }), "12 MG Road · ZIP 411001");
+  assert.equal(visitLine("house-call", { address: "12 MG Road" }), "12 MG Road");
+});

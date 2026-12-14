@@ -7,7 +7,8 @@ export const consultationTypeLabel = (type) => CONSULTATION_TYPE_LABEL[type] || 
 // Where a house call or clinic visit happens, as one line; "" for video or when nothing is known.
 export function visitLine(type, visit) {
   if (!visit) return "";
-  if (type === "house-call") return visit.address || "";
+  // The address and ZIP on one line (a house call booked before the ZIP existed has just its address).
+  if (type === "house-call") return [visit.patientAddress || visit.address, visit.zip && `ZIP ${visit.zip}`].filter(Boolean).join(" · ");
   if (type === "in-clinic") return [visit.clinicName, visit.clinicAddress].filter(Boolean).join(", ");
   return "";
 }

@@ -92,3 +92,8 @@
 .wlx.wlx-desk .wh-wtxt { padding-right: 118px; }
 .wlx.wlx-desk .wh-wtxt h3 { font-size: 24px; }
 .wlx.wlx-desk .wh-addr { display: none; }
+
+/* Booking: required marks and the Location step's address row. */
+.wlx .wh-rq { color: #c62828; margin-left: 2px; font-weight: 800; }
+.wlx .wh-optl { font-weight: 500; color: var(--mut); font-size: 14px; }
+.wlx.wlx-desk .dk-g2 { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 14px; margin-top: 14px; }

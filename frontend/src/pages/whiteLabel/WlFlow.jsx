@@ -1,5 +1,5 @@
-// The booking steps for the type tapped on Home (Virtual visit, House call or Clinic visit): Location, Need, Where and
-// when, Patient, Review. One draft is kept while the patient moves back and forth; "Request visit" creates the same Appointment + PartnerCase as before (POST /api/white-label/
+// The booking steps for the type tapped on Home (Virtual visit, House call or Clinic visit): Location (with the address
+// and ZIP of a house call or clinic visit), Symptoms, Need, When, Review. One draft is kept while the patient moves back and forth; "Request visit" creates the same Appointment + PartnerCase as before (POST /api/white-label/
 // appointments, ₹0, the partner covers it) and opens the visit's Status screen.
 import { useEffect, useMemo, useState } from "react";
 import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
@@ -11,7 +11,7 @@ import { INDIAN_STATES, knownState } from "../../utils/whiteLabel/indianStates";
 import { searchCare } from "../../utils/whiteLabel/careSearch";
 import { categories as indexCategories, conditions as indexConditions, specialties as indexSpecialties } from "../../data/searchIndex.js";
 import { initials } from "../../utils/whiteLabel/brand";
-import { BACK, NEXT, STEPS, SYMPTOMS_MAX, SYMPTOMS_MIN, VISIT_LABEL, buildBookingBody, canContinue, careTiles, dayChips, emptyDraft, hasStateList, modeText, reviewRows, stepNumber, typeOffered, visitTypeFrom, whenLabel } from "../../utils/whiteLabel/visitFlow";
+import { ADDRESS_MAX, BACK, NEXT, STEPS, isValidZip, needsAddress, SYMPTOMS_MAX, SYMPTOMS_MIN, VISIT_LABEL, buildBookingBody, canContinue, careTiles, dayChips, emptyDraft, hasStateList, modeText, reviewRows, stepNumber, typeOffered, visitTypeFrom, whenLabel } from "../../utils/whiteLabel/visitFlow";
 import { DESK_STEP_LABEL, careText, summaryRows } from "../../utils/whiteLabel/desktopLayout";
 import Icon from "./WlIcons";
 import { DeskFoot, DeskMain } from "./WlDesk";
@@ -94,25 +94,34 @@ function StepFrame({ desk, n, action = null, children }) {
 }
 
 function LocationStep({ draft, set, next, desk }) {
-  const countryLabel = <label className="lab" htmlFor="wl-country">Country</label>;
+  const full = needsAddress(draft.consultationType);
+  const star = <span className="wh-rq" aria-hidden="true">*</span>;
+  const countryLabel = <label className="lab" htmlFor="wl-country">Country {star}</label>;
   const country = <CountryPicker value={draft.locationCountry} onPick={(name) => set({ locationCountry: name, locationState: "" })} />;
-  const stateLabel = <label className="lab" htmlFor="wl-state">State / Region</label>;
+  const stateLabel = <label className="lab" htmlFor="wl-state">State / Province {star}</label>;
   const state = hasStateList(draft.locationCountry) ? (
     <select id="wl-state" className="field" value={draft.locationState} onChange={(e) => set({ locationState: knownState(e.target.value) })}>
-      <option value="">Pick your state…</option>
+      <option value="">Select state or province</option>
       {INDIAN_STATES.map((s) => (
         <option key={s} value={s}>{s}</option>
       ))}
     </select>
   ) : (
-    <input id="wl-state" className="field" maxLength={100} autoComplete="off" value={draft.locationState} placeholder="State, province or region" onChange={(e) => set({ locationState: e.target.value })} />
+    <input id="wl-state" className="field" maxLength={100} autoComplete="off" value={draft.locationState} placeholder="State or province" onChange={(e) => set({ locationState: e.target.value })} />
   );
-  const cityLabel = <label className="lab" htmlFor="wl-loc-city">City</label>;
+  const cityLabel = <label className="lab" htmlFor="wl-loc-city">City {full ? star : <span className="wh-optl">(optional)</span>}</label>;
   const city = <input id="wl-loc-city" className="field" maxLength={100} autoComplete="off" value={draft.locationCity} placeholder="Your city" onChange={(e) => set({ locationCity: e.target.value })} />;
+  // House call and clinic visit also ask for the full address and the ZIP / PIN code (all required).
+  const addressLabel = <label className="lab" htmlFor="wl-address">Full address {star}</label>;
+  const address = <textarea id="wl-address" className="field" rows={3} maxLength={ADDRESS_MAX} autoComplete="street-address" value={draft.address} placeholder="Flat, building, street, area" aria-required="true" onChange={(e) => set({ address: e.target.value })} />;
+  const zipLabel = <label className="lab" htmlFor="wl-zip">ZIP / PIN code {star}</label>;
+  const zip = <input id="wl-zip" className="field" maxLength={10} autoComplete="postal-code" inputMode="text" value={draft.zip} placeholder="e.g. 560001" aria-required="true" onChange={(e) => set({ zip: e.target.value })} />;
+  const zipBad = draft.zip.trim().length > 0 && !isValidZip(draft.zip);
+  const zipHint = zipBad ? <p className="fielderr">Use 3 to 10 letters, digits, spaces or hyphens.</p> : null;
   const heading = (
     <>
-      <h2>Where are you right now?</h2>
-      <p className="sub">We use this to match you with the right doctor.</p>
+      <h2>{full ? (draft.consultationType === "house-call" ? "Where should the doctor come?" : "Where are you located?") : "Where are you right now?"}</h2>
+      <p className="sub">{full ? "We use this to match you with the right doctor and to arrange your visit. Fields marked * are required." : "We use this to match you with the right doctor. Fields marked * are required."}</p>
     </>
   );
   if (desk) {
@@ -124,6 +133,12 @@ function LocationStep({ draft, set, next, desk }) {
           <div>{stateLabel}{state}</div>
           <div>{cityLabel}{city}</div>
         </div>
+        {full && (
+          <div className="dk-g2">
+            <div>{addressLabel}{address}</div>
+            <div>{zipLabel}{zip}{zipHint}</div>
+          </div>
+        )}
       </>
     );
   }
@@ -137,6 +152,15 @@ function LocationStep({ draft, set, next, desk }) {
       {state}
       {cityLabel}
       {city}
+      {full && (
+        <>
+          {addressLabel}
+          {address}
+          {zipLabel}
+          {zip}
+          {zipHint}
+        </>
+      )}
     </StepFrame>
   );
 }
@@ -155,7 +179,7 @@ function NeedStep({ draft, set, specialties, pick, desk }) {
   // On the desktop a tile is chosen (and lit) and Continue moves on, as in the design; the phone moves on at the tap.
   const lit = (specialty, reason) => (desk ? draft.specialty === specialty && (draft.reason || "") === (reason || "") : undefined);
   return (
-    <StepFrame desk={desk} n={2}>
+    <StepFrame desk={desk} n={3}>
       <h2>What do you need help with?</h2>
       <p className="sub">Pick one. You won&apos;t need to choose a doctor.</p>
       <div className="sos"><b>Emergency?</b> Call 112. Mental health support: Tele-MANAS 14416.</div>
@@ -195,7 +219,7 @@ function NeedStep({ draft, set, specialties, pick, desk }) {
   );
 }
 
-// Step 3. The visit type was chosen on Home, so this step only asks where (a house call's address) and when.
+// Step 4 (When). The visit type was chosen on Home and the address is asked on the Location step, so this step only asks when.
 function ModeStep({ draft, set, partnerName, timezone, next, desk }) {
   const type = draft.consultationType;
   const text = modeText(type, draft.locationCity.trim());
@@ -221,7 +245,7 @@ function ModeStep({ draft, set, partnerName, timezone, next, desk }) {
   const chooseWhen = (when) => set(when === "asap" ? { when, date: "", time: "" } : { when });
 
   return (
-    <StepFrame desk={desk} n={3} action={<button type="button" className="btn" disabled={!canContinue("mode", draft)} onClick={next}>Continue</button>}>
+    <StepFrame desk={desk} n={4} action={<button type="button" className="btn" disabled={!canContinue("mode", draft)} onClick={next}>Continue</button>}>
       <h2>{text.heading}</h2>
       {desk ? (
         <p className="sub">{careText(draft)} · {VISIT_LABEL[type]} · ₹0 · Covered by {partnerName}</p>
@@ -229,12 +253,6 @@ function ModeStep({ draft, set, partnerName, timezone, next, desk }) {
         <p className="sub">{draft.specialty} · {text.sub} · ₹0 · Covered by {partnerName}</p>
       )}
 
-      {type === "house-call" && (
-        <>
-          <label className="lab" htmlFor="wl-address">Home address <span aria-hidden="true">*</span></label>
-          <textarea id="wl-address" className="field" rows={desk ? 2 : 3} maxLength={300} value={draft.address} placeholder="Flat, building, street, area, PIN" aria-required="true" onChange={(e) => set({ address: e.target.value })} />
-        </>
-      )}
       {type === "in-clinic" && (
         <p className="note" style={{ marginTop: 0 }}>Our care team picks a clinic near {draft.locationCity.trim() || "you"} and confirms it with you.</p>
       )}
@@ -287,7 +305,7 @@ const CONSENTS = [
 
 function WhoStep({ draft, set, memberName, next, desk }) {
   return (
-    <StepFrame desk={desk} n={4} action={<button type="button" className="btn" disabled={!canContinue("who", draft)} onClick={next}>Review</button>}>
+    <StepFrame desk={desk} n={2} action={<button type="button" className="btn" disabled={!canContinue("who", draft)} onClick={next}>Review</button>}>
       {desk ? (
         <>
           <h2>Tell us about your symptoms</h2>
@@ -415,12 +433,12 @@ export default function WlFlow() {
   const partnerName = session?.partner?.name || "your plan";
   const timezone = useMemo(browserZone, []);
   const specialties = session?.partner?.specialties || [];
-  // The Home tile sets the type for the whole booking; the address of a house call starts from the token's address.
+  // The Home tile sets the type for the whole booking; the address of a house call or clinic visit starts from the token's address (the patient can edit it).
   const [params] = useSearchParams();
   const type = visitTypeFrom(params.get("type"));
 
   const [step, setStep] = useState("location");
-  const [draft, setDraft] = useState(() => ({ ...emptyDraft(type), address: type === "house-call" ? session?.user?.address || "" : "" }));
+  const [draft, setDraft] = useState(() => ({ ...emptyDraft(type), address: needsAddress(type) ? session?.user?.address || "" : "" }));
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const desk = useDesktop();
@@ -448,8 +466,8 @@ export default function WlFlow() {
       setError(err?.response?.data?.msg || err?.message || "Could not send your request. Please try again.");
       // The slot filled up or passed, or the clinic went away: send the patient back to choose again.
       if (code === "slot_unavailable" || code === "invalid_time") setDraft((d) => ({ ...d, time: "" }));
-      if (["slot_unavailable", "invalid_time", "invalid_address"].includes(code)) setStep("mode");
-      if (["invalid_country", "invalid_state", "invalid_city"].includes(code)) setStep("location");
+      if (["slot_unavailable", "invalid_time"].includes(code)) setStep("mode");
+      if (["invalid_country", "invalid_state", "invalid_city", "invalid_address", "invalid_zip"].includes(code)) setStep("location");
     } finally {
       setSending(false);
     }

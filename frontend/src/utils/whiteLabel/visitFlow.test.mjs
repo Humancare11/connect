@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BACK, STEPS, canContinue, emptyDraft, buildBookingBody, reviewRows, careTiles, dayChips, whenLabel, stepNumber, visitTypeFrom, typeOffered, modeText } from "./visitFlow.js";
+import { BACK, NEXT, STEPS, isValidZip, needsAddress, canContinue, emptyDraft, buildBookingBody, reviewRows, careTiles, dayChips, whenLabel, stepNumber, visitTypeFrom, typeOffered, modeText } from "./visitFlow.js";
 import { searchCare, mappedSpecialty } from "./careSearch.js";
 import { brandStyle, normalizeBrand, initials, DEFAULT_BRAND } from "./brand.js";
 import { timelineFor, visitPhase, activeVisit, visitCardText, doctorLabel } from "./visitStatus.js";
@@ -18,10 +18,10 @@ const filled = () => ({
 });
 
 test("back goes one step back, and from the first step to Home", () => {
-  assert.deepEqual(STEPS, ["location", "need", "mode", "who", "review"]);
-  assert.equal(BACK.location, "home");
-  assert.equal(BACK.need, "location");
-  assert.equal(BACK.review, "who");
+  // Location, Symptoms ("who"), Need, When ("mode"), Review. The keys are the ones the host page has always been sent.
+  assert.deepEqual(STEPS, ["location", "who", "need", "mode", "review"]);
+  assert.deepEqual(BACK, { location: "home", who: "location", need: "who", mode: "need", review: "mode" });
+  assert.deepEqual(NEXT, { location: "who", who: "need", need: "mode", mode: "review" });
   assert.equal(stepNumber("location"), 1);
   assert.equal(stepNumber("review"), 5);
 });
@@ -38,7 +38,7 @@ test("each step asks for what it needs", () => {
   const d = filled();
   assert.equal(canContinue("location", { ...d, locationState: "" }), false);
   assert.equal(canContinue("location", { ...d, locationCountry: "" }), false);
-  assert.equal(canContinue("location", { ...d, locationCity: "  " }), false);
+  assert.equal(canContinue("location", { ...d, locationCity: "  " }), true, "video: the city is optional");
   assert.equal(canContinue("location", { ...d, locationState: "Atlantis" }), false, "India needs a listed state");
   assert.equal(canContinue("location", d), true);
   const abroad = { ...d, locationCountry: "France", locationState: "Île-de-France", locationCity: "Paris" };
@@ -49,9 +49,24 @@ test("each step asks for what it needs", () => {
   assert.equal(canContinue("mode", d), true, "video, as soon as possible");
   assert.equal(canContinue("mode", { ...d, when: "later" }), false, "a time must be picked");
   assert.equal(canContinue("mode", { ...d, when: "later", date: "2026-12-12", time: "10:00 AM" }), true);
-  assert.equal(canContinue("mode", { ...d, consultationType: "house-call" }), false);
-  assert.equal(canContinue("mode", { ...d, consultationType: "house-call", address: " 12 MG Road " }), true);
-  assert.equal(canContinue("mode", { ...d, consultationType: "in-clinic" }), true, "the care team picks the clinic");
+  assert.equal(canContinue("mode", { ...d, consultationType: "house-call" }), true, "the address is no longer asked on this step");
+});
+
+test("house call and clinic visit need city, full address and ZIP on the Location step", () => {
+  for (const consultationType of ["house-call", "in-clinic"]) {
+    const d = { ...filled(), consultationType, address: " 12 MG Road ", zip: " 560038 " };
+    assert.equal(canContinue("location", d), true, consultationType);
+    assert.equal(canContinue("location", { ...d, locationCity: " " }), false, "city required");
+    assert.equal(canContinue("location", { ...d, address: "  " }), false, "address required");
+    assert.equal(canContinue("location", { ...d, zip: "" }), false, "ZIP required");
+    assert.equal(canContinue("location", { ...d, zip: "12" }), false, "ZIP too short");
+  }
+  assert.equal(needsAddress("video"), false);
+});
+
+test("the ZIP rule: 3 to 10 letters, digits, spaces or hyphens (the same as the server)", () => {
+  for (const ok of ["560", "560038", "SW1A 1AA", "10001-1234", "K1A 0B1", " 560038 "]) assert.equal(isValidZip(ok), true, ok);
+  for (const bad of ["", "12", "12345678901", "56@038", "<b>", "-560", "560-", "  "]) assert.equal(isValidZip(bad), false, JSON.stringify(bad));
 });
 
 test("the Home tile sets the visit type; house calls and clinic visits only when the partner offers them", () => {
@@ -85,7 +100,7 @@ test("the booking body carries the tile, place and timing, and nothing about som
   assert.ok(!("date" in body) && !("time" in body) && !("reason" in body));
   assert.equal(body.consultationType, "video");
   assert.deepEqual(body.consent, { telehealth: true, version: "v1" });
-  for (const key of ["forSomeone", "medicalReports", "address"]) assert.ok(!(key in body), key);
+  for (const key of ["forSomeone", "medicalReports", "address", "zip"]) assert.ok(!(key in body), key);
   const later = buildBookingBody(
     { ...filled(), reason: "Acne", when: "later", date: "2026-12-12", time: "10:00 AM", consultationType: "house-call", address: " 1 Road ", locationCountry: "France", locationState: " Bretagne ", locationCity: " Rennes " },
     { timezone: "Asia/Kolkata", consentVersion: "v1" }
@@ -93,6 +108,11 @@ test("the booking body carries the tile, place and timing, and nothing about som
   assert.equal(later.asap, false);
   assert.equal(later.date, "2026-12-12");
   assert.equal(later.address, "1 Road");
+  assert.ok("zip" in later, "a house call sends the ZIP");
+  const noCity = buildBookingBody({ ...filled(), locationCity: " " }, { timezone: "Asia/Kolkata", consentVersion: "v1" });
+  assert.equal(noCity.locationCity, "", "video: an empty city is sent as empty");
+  const clinicBody = buildBookingBody({ ...filled(), consultationType: "in-clinic", address: " 5 Lake Rd ", zip: " 411001 " }, { timezone: "Asia/Kolkata", consentVersion: "v1" });
+  assert.deepEqual([clinicBody.address, clinicBody.zip], ["5 Lake Rd", "411001"]);
   assert.equal(later.reason, "Acne");
   assert.deepEqual([later.locationState, later.locationCity], ["Bretagne", "Rennes"]);
 });
@@ -106,7 +126,10 @@ test("the review shows the cost as covered by the partner, never a dollar copay"
   assert.equal(rows[3][1], "As soon as possible");
   assert.ok(!JSON.stringify(rows).includes("$"));
   assert.equal(rows[4][1], "Bengaluru, Karnataka, India");
-  const clinic = reviewRows({ ...filled(), reason: "Acne", consultationType: "in-clinic" }, { memberName: "R", partnerName: "Acko" });
+  const house = reviewRows({ ...filled(), consultationType: "house-call", address: "12 MG Road", zip: "560038" }, { memberName: "R", partnerName: "Acko" });
+  assert.ok(house.some((r) => r[0] === "Address" && r[1] === "12 MG Road · ZIP 560038"), "address and ZIP on one line");
+  const clinic = reviewRows({ ...filled(), reason: "Acne", consultationType: "in-clinic", address: "5 Lake Rd", zip: "411001" }, { memberName: "R", partnerName: "Acko" });
+  assert.ok(clinic.some((r) => r[0] === "Address" && r[1] === "5 Lake Rd · ZIP 411001"));
   assert.ok(clinic.some((r) => r[0] === "Clinic" && r[1] === "Near Bengaluru · our care team confirms it with you"));
   const body = buildBookingBody({ ...filled(), consultationType: "in-clinic", clinicId: "abc" }, { timezone: "Asia/Kolkata", consentVersion: "v1" });
   assert.ok(!("clinicId" in body), "the patient never sends a clinic");

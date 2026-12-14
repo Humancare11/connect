@@ -5,15 +5,25 @@ import { knownState } from "./indianStates.js";
 
 export const INDIA = "India";
 
-export const STEPS = ["location", "need", "mode", "who", "review"];
+// The step keys stay the same as before (the host page is sent these names); only their order changed. Shown to the
+// patient as Location, Symptoms ("who"), Need, When ("mode"), Review.
+export const STEPS = ["location", "who", "need", "mode", "review"];
 // Back goes to the previous step; from the first step it returns to Home (like the design).
-export const BACK = { location: "home", need: "location", mode: "need", who: "mode", review: "who" };
-export const NEXT = { location: "need", need: "mode", mode: "who", who: "review" };
+export const BACK = { location: "home", who: "location", need: "who", mode: "need", review: "mode" };
+export const NEXT = { location: "who", who: "need", need: "mode", mode: "review" };
 
 export const SYMPTOMS_MIN = 3;
 export const SYMPTOMS_MAX = 1000;
 export const VISIT_LABEL = { video: "Virtual visit", "house-call": "House call", "in-clinic": "Clinic visit" };
 export const VISIT_TYPES = ["video", "house-call", "in-clinic"];
+
+// ZIP / PIN code: free text for every country, 3 to 10 letters, digits, spaces or hyphens. Same rule as the server.
+const ZIP_RE = /^[A-Za-z0-9][A-Za-z0-9 -]{1,8}[A-Za-z0-9]$/;
+export const isValidZip = (value) => ZIP_RE.test(String(value || "").trim());
+export const ADDRESS_MAX = 300;
+
+// A house call and a clinic visit need the patient's full address and ZIP; a video visit does not.
+export const needsAddress = (type) => type === "house-call" || type === "in-clinic";
 
 // The visit type the patient chose on Home (the ?type= of /visit/new); video when missing or unknown.
 export const visitTypeFrom = (value) => (VISIT_TYPES.includes(value) ? value : "video");
@@ -40,6 +50,7 @@ export function emptyDraft(consultationType = "video") {
     query: "",
     consultationType: visitTypeFrom(consultationType),
     address: "",
+    zip: "",
     when: "asap",
     date: "",
     time: "",
@@ -61,15 +72,15 @@ export function canContinue(step, draft) {
       return (
         Boolean(draft.locationCountry) &&
         (hasStateList(draft.locationCountry) ? Boolean(knownState(draft.locationState)) : draft.locationState.trim().length > 0) &&
-        draft.locationCity.trim().length > 0
+        // Video: the city is optional. House call and clinic visit: city, full address and ZIP are all required.
+        (!needsAddress(draft.consultationType) ||
+          (draft.locationCity.trim().length > 0 && draft.address.trim().length > 0 && isValidZip(draft.zip)))
       );
     case "need":
       return Boolean(draft.specialty);
-    case "mode": {
-      // A clinic visit needs nothing more: the care team picks the clinic.
-      const typeOk = draft.consultationType !== "house-call" || draft.address.trim().length > 0;
-      return typeOk && (draft.when === "asap" || (Boolean(draft.date) && Boolean(draft.time)));
-    }
+    case "mode":
+      // As soon as possible, or a picked day and time. The address is asked on the Location step.
+      return draft.when === "asap" || (Boolean(draft.date) && Boolean(draft.time));
     case "who":
       return (
         draft.symptoms.trim().length >= SYMPTOMS_MIN &&
@@ -95,9 +106,12 @@ export function buildBookingBody(draft, { timezone, consentVersion }) {
     patientTimezone: timezone,
     consent: { telehealth: true, version: consentVersion },
     consultationType: draft.consultationType,
-    ...(draft.consultationType === "house-call" ? { address: draft.address.trim() } : {}),
+    ...(needsAddress(draft.consultationType) ? { address: draft.address.trim(), zip: draft.zip.trim() } : {}),
   };
 }
+
+// "12 MG Road · ZIP 411001": the address and ZIP on one line.
+export const addressWithZip = (draft) => [draft.address.trim(), draft.zip.trim() && `ZIP ${draft.zip.trim()}`].filter(Boolean).join(" · ");
 
 // The Review step's rows: [label, value]. `whenLabel` is the readable date+time.
 export function reviewRows(draft, { memberName, partnerName, whenLabel = "" }) {
@@ -109,7 +123,7 @@ export function reviewRows(draft, { memberName, partnerName, whenLabel = "" }) {
     ["When", draft.when === "asap" ? "As soon as possible" : whenLabel],
     ["Your location", [draft.locationCity.trim(), draft.locationState.trim(), draft.locationCountry].filter(Boolean).join(", ")],
   ];
-  if (draft.consultationType === "house-call") rows.push(["Address", draft.address.trim()]);
+  if (needsAddress(draft.consultationType)) rows.push(["Address", addressWithZip(draft)]);
   if (draft.consultationType === "in-clinic") rows.push(["Clinic", `Near ${draft.locationCity.trim()} · our care team confirms it with you`]);
   rows.push(["Your cost", `₹0 · Covered by ${partnerName || "your plan"}`]);
   return rows;
