@@ -60,6 +60,25 @@
 .wlx .wh-empty h3 { font-size: 19px; font-weight: 800; }
 .wlx .wh-empty p { margin: 0 0 var(--space-2); color: var(--mut); font-size: 15px; max-width: 34em; }
 
+/* Visits table on the phone layout: each visit is a stacked row, label on the left and value on the right. The same
+   VisitsTable (WlDesk.jsx) draws the desktop table; these rules apply only outside .wlx-desk. */
+.wlx .wh-gap { margin-top: var(--space-3); }
+.wlx:not(.wlx-desk) .wh-vt { background: #fff; border: 1px solid var(--line); border-radius: var(--radius-card); box-shadow: var(--shadow); overflow: hidden; }
+.wlx:not(.wlx-desk) .wh-vt table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.wlx:not(.wlx-desk) .wh-vt thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.wlx:not(.wlx-desk) .wh-vt tr { display: grid; padding: 10px 16px; border-bottom: 1px solid var(--rule); }
+.wlx:not(.wlx-desk) .wh-vt tr:last-child { border-bottom: 0; }
+.wlx:not(.wlx-desk) .wh-vt td { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3); border: 0; padding: 4px 0; text-align: right; }
+.wlx:not(.wlx-desk) .wh-vt td::before { content: attr(data-l); color: var(--mut); font-size: 13px; font-weight: 700; text-align: left; flex: none; }
+.wlx:not(.wlx-desk) .wh-vt td:not([data-l]) { justify-content: flex-end; padding-top: var(--space-2); }
+.wlx:not(.wlx-desk) .wh-vt .dk-st { font-size: 12px; font-weight: 800; padding: 4px 10px; border-radius: 20px; white-space: nowrap; }
+.wlx:not(.wlx-desk) .wh-vt .s-c { background: var(--bs); color: var(--bd); }
+.wlx:not(.wlx-desk) .wh-vt .s-d { background: #e3f6ec; color: #0a5b3e; }
+.wlx:not(.wlx-desk) .wh-vt .s-p { background: #fff0c7; color: #6d4a00; }
+.wlx:not(.wlx-desk) .wh-vt .dk-sm { border: 0; background: var(--ink); color: #fff; border-radius: 30px; padding: 8px 14px; font-weight: 700; font-size: 13px; display: inline-flex; align-items: center; min-height: 36px; text-decoration: none; white-space: nowrap; }
+.wlx:not(.wlx-desk) .wh-vt .dk-mut, .wlx:not(.wlx-desk) .wh-vt .dk-e { color: var(--mut); }
+.wlx:not(.wlx-desk) .wh-vt .dk-small { font-size: 13px; }
+
 /* Desktop layout: larger cards, three across. */
 .wlx.wlx-desk .wh-sh { margin-top: 34px; }
 .wlx.wlx-desk .wh-sh h2 { font-size: 24px; }

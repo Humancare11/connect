@@ -50,11 +50,11 @@ export function DeskNav() {
   );
 }
 
-// Visits as the design's table: Care, Doctor (and specialty), When, Type, Status, and the row's button.
+// Visits as the design's table (on the phone layout wlx-home.css stacks each row: label left, value right): Care, Doctor (and specialty), When, Type, Status, and the row's button.
 export function VisitsTable({ items }) {
   const base = useBase();
   return (
-    <div className="dk-card dk-scroll">
+    <div className="dk-card dk-scroll wh-vt">
       <table className="dk-table">
         <thead>
           <tr>
@@ -72,19 +72,19 @@ export function VisitsTable({ items }) {
             const action = visitAction(card);
             return (
               <tr key={card.id}>
-                <td><b>{visitCare(card)}</b></td>
-                <td>
+                <td data-l="Care"><b>{visitCare(card)}</b></td>
+                <td data-l="Doctor"><span>
                   {card.doctorName ? doctorLabel(card.doctorName) : <span className="dk-e">Not yet</span>}
                   {card.specialty && (
                     <>
                       <br />
                       <span className="dk-mut dk-small">{card.specialty}</span>
                     </>
-                  )}
+                  )}</span>
                 </td>
-                <td>{whenText(card)}</td>
-                <td>{visitTypeText(card)}</td>
-                <td><span className={`dk-st s-${tone}`}>{pill}</span></td>
+                <td data-l="When">{whenText(card)}</td>
+                <td data-l="Type">{visitTypeText(card)}</td>
+                <td data-l="Status"><span className={`dk-st s-${tone}`}>{pill}</span></td>
                 <td className="dk-act">
                   <Link className="dk-sm" to={`${base}/${action.to}`} state={action.call ? { role: "user" } : undefined}>
                     {action.label}

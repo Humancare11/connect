@@ -1,36 +1,10 @@
-// "Visits": every visit as a card (open ones first, then completed ones). Tapping one opens its status, or its
-// Visit complete screen once it is done.
-import { Link } from "react-router-dom";
-import { visitLine, consultationTypeLabel } from "../../utils/whiteLabel/consultationType";
-import { VISIT_LABEL } from "../../utils/whiteLabel/visitFlow";
-import { doctorLabel, visitPhase } from "../../utils/whiteLabel/visitStatus";
+// "Visits": every visit as a table row (open ones first, then completed ones), stacked rows on the phone layout. The row's button opens its status, or its Visit complete screen once it is done.
+import { visitPhase } from "../../utils/whiteLabel/visitStatus";
 import { DeskFoot, DeskMain, VisitsTable } from "./WlDesk";
 import { Bar, Footer, Tabs, WlEmpty } from "./WlParts";
 import { EMPTY_STATES } from "../../utils/whiteLabel/emptyStates";
-import { useBase, useDesktop, whenText } from "./wlShared";
+import { useDesktop } from "./wlShared";
 import { useWlVisits } from "./useWlData";
-
-const PILL = { matching: ["Matching a doctor", "wait"], assigned: ["Waiting for doctor", "wait"], confirmed: ["Confirmed", "ok"], done: ["Completed", ""] };
-
-function VisitCard({ card }) {
-  const base = useBase();
-  const phase = visitPhase(card);
-  const [label, tone] = PILL[phase];
-  const where = visitLine(card.consultationType, card.visit);
-  return (
-    <Link className="card" to={phase === "done" ? `${base}/complete/${card.id}` : `${base}/visit/${card.id}`}>
-      <span className="top">
-        <span>
-          <b>{doctorLabel(card.doctorName) || card.specialty || "Virtual visit"}</b>
-          <small>{[card.doctorName ? card.specialty : "", VISIT_LABEL[card.consultationType] || consultationTypeLabel(card.consultationType)].filter(Boolean).join(" · ")}</small>
-        </span>
-        <span className={`pill ${tone}`}>{label}</span>
-      </span>
-      <small>{whenText(card)}</small>
-      {where && <small>{where}</small>}
-    </Link>
-  );
-}
 
 export default function WlVisits() {
   const { items, loading, error } = useWlVisits();
@@ -69,20 +43,7 @@ export default function WlVisits() {
           ) : items.length === 0 ? (
             <WlEmpty state={EMPTY_STATES.visits} />
           ) : (
-            <>
-              {open.length > 0 && (
-                <>
-                  <h3 className="sec2">Upcoming</h3>
-                  <div className="list">{open.map((c) => <VisitCard key={c.id} card={c} />)}</div>
-                </>
-              )}
-              {past.length > 0 && (
-                <>
-                  <h3 className="sec2">Past visits</h3>
-                  <div className="list">{past.map((c) => <VisitCard key={c.id} card={c} />)}</div>
-                </>
-              )}
-            </>
+            <VisitsTable items={[...open, ...past]} />
           )}
           <Footer />
         </div>

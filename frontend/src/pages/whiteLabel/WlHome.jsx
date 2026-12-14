@@ -44,6 +44,7 @@ function DeskHome({ session, items, active, partner, first, valid, services, new
 }
 
 export default function WlHome() {
+  const base = useBase();
   const { session } = useWhiteLabel();
   const { items, loading, error } = useWlVisits();
   const newVisitor = isNewVisitor({ items, loading, error });
@@ -88,6 +89,11 @@ export default function WlHome() {
 
           {newVisitor ? <WelcomeCard partner={partner} /> : <TopCard card={active} items={items} />}
           <CareCards services={services} partner={partner} />
+          <div className="wh-sh">
+            <h2>Recent visits</h2>
+            {items.length > 0 && <Link className="wh-pill wh-pill--ghost" to={`${base}/visits`}>All visits</Link>}
+          </div>
+          <div className="wh-gap">{items.length ? <VisitsTable items={items.slice(0, 2)} /> : <WlEmpty state={EMPTY_STATES.homeVisits} />}</div>
           <Footer />
         </div>
       </div>
