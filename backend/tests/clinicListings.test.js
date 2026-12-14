@@ -232,6 +232,86 @@ describe("clinic listings: routes (real routes, in-memory MongoDB)", () => {
     assert.equal((await call("GET", "/api/doctor/clinic-listing/not-an-id", { token: d.token })).status, 404);
   });
 
+  test("my clinics: the list holds only the doctor's own listings, newest first, with no admin-only fields", async () => {
+    const d = await doctor();
+    const other = await doctor("Other Doc");
+    const first = (await submit(d, VALID())).body.listing;
+    const second = (await submit(d, { ...VALID(), clinicName: "Second Clinic" })).body.listing;
+    await submit(other, { ...VALID(), clinicName: "Not Mine Clinic" });
+    await ClinicListing.updateOne({ _id: first._id }, { internalNote: "secret", statusUpdatedBy: new mongoose.Types.ObjectId(), status: "contacted" });
+    const res = await call("GET", "/api/doctor/clinic-listings", { token: d.token });
+    assert.equal(res.status, 200, res.text);
+    assert.deepEqual(res.body.listings.map((l) => l._id), [second._id, first._id]);
+    assert.equal(res.body.listings[1].status, "contacted");
+    for (const l of res.body.listings) {
+      for (const hidden of ["internalNote", "statusUpdatedBy", "clinicNameKey", "submittedByDoctorId"]) assert.equal(hidden in l, false, hidden);
+    }
+    assert.doesNotMatch(res.text, /secret|Not Mine/);
+    assert.equal((await call("GET", "/api/doctor/clinic-listings")).status, 401);
+    const none = await doctor("No Clinics");
+    assert.deepEqual((await call("GET", "/api/doctor/clinic-listings", { token: none.token })).body.listings, []);
+  });
+
+  test("edit: a closed listing goes back to new; new and contacted keep their status", async () => {
+    const d = await doctor();
+    const a = (await submit(d, VALID())).body.listing;
+    const adminId = new mongoose.Types.ObjectId();
+    const before = new Date(Date.now() - 86400e3);
+    await ClinicListing.updateOne({ _id: a._id }, { status: "closed", internalNote: "done", statusUpdatedAt: before, statusUpdatedBy: adminId });
+    const edited = await call("PUT", `/api/doctor/clinic-listing/${a._id}`, { token: d.token, body: { ...VALID(), city: "Mumbai", zip: "400001" } });
+    assert.equal(edited.status, 200, edited.text);
+    assert.equal(edited.body.listing.status, "new");
+    const stored = await ClinicListing.findById(a._id).lean();
+    assert.equal(stored.status, "new");
+    assert.ok(stored.statusUpdatedAt > before);
+    assert.equal(stored.statusUpdatedBy, undefined);
+    assert.ok(stored.doctorUpdatedAt);
+    assert.equal(stored.internalNote, "done");
+    for (const status of ["new", "contacted"]) {
+      await ClinicListing.updateOne({ _id: a._id }, { status, statusUpdatedAt: before });
+      const again = await call("PUT", `/api/doctor/clinic-listing/${a._id}`, { token: d.token, body: { ...VALID(), city: "Pune" } });
+      assert.equal(again.status, 200, again.text);
+      const kept = await ClinicListing.findById(a._id).lean();
+      assert.equal(kept.status, status);
+      assert.equal(kept.statusUpdatedAt.getTime(), before.getTime());
+      assert.ok(kept.doctorUpdatedAt);
+    }
+  });
+
+  test("edit: a refused edit (duplicate name or bad services) leaves a closed listing closed", async () => {
+    const d = await doctor();
+    const a = (await submit(d, VALID())).body.listing;
+    const b = (await submit(d, { ...VALID(), clinicName: "Second Clinic" })).body.listing;
+    await ClinicListing.updateOne({ _id: b._id }, { status: "closed" });
+    const clash = await call("PUT", `/api/doctor/clinic-listing/${b._id}`, { token: d.token, body: VALID() });
+    assert.equal(clash.status, 409);
+    assert.equal(clash.body.existingId, String(a._id));
+    const bad = await call("PUT", `/api/doctor/clinic-listing/${b._id}`, { token: d.token, body: { ...VALID(), clinicName: "Second Clinic", serviceList: ["Cardio 24/7"] } });
+    assert.equal(bad.status, 400);
+    assert.ok(bad.body.errors.serviceList);
+    const stored = await ClinicListing.findById(b._id).lean();
+    assert.equal(stored.status, "closed");
+    assert.equal(stored.doctorUpdatedAt, undefined);
+  });
+
+  test("edit: an older listing (services text only, no key) is upgraded on save", async () => {
+    const d = await doctor();
+    const old = await ClinicListing.collection.insertOne({
+      clinicName: "Old Town Clinic", contactPerson: "Ravi", email: "old@town.example", phone: "+91 98200 11223", country: "India", city: "Pune",
+      address: "1 Old Road, Pune", services: "Cardiology, ENT", submittedByDoctorId: new mongoose.Types.ObjectId(d.id), status: "closed", createdAt: new Date(), updatedAt: new Date(),
+    });
+    const listed = (await call("GET", "/api/doctor/clinic-listings", { token: d.token })).body.listings;
+    assert.equal(listed.length, 1);
+    assert.equal(listed[0].services, "Cardiology, ENT");
+    assert.equal(listed[0].serviceList, undefined);
+    const edited = await call("PUT", `/api/doctor/clinic-listing/${old.insertedId}`, { token: d.token, body: { ...VALID(), clinicName: "Old Town Clinic" } });
+    assert.equal(edited.status, 200, edited.text);
+    const stored = await ClinicListing.findById(old.insertedId).lean();
+    assert.deepEqual(stored.serviceList, ["GP", "Paediatrics"]);
+    assert.equal(stored.clinicNameKey, "old town clinic");
+    assert.equal(stored.status, "new");
+  });
+
   describe("admin", () => {
     async function seed() {
       const satish = await doctor("Satish Dalvi");

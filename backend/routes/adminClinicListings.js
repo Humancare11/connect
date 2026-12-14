@@ -86,7 +86,7 @@ router.get("/", verifyAdminToken, adminOnly, async (req, res) => {
     const [total, items, byStatus, countries] = await Promise.all([
       ClinicListing.countDocuments(filter),
       ClinicListing.find(filter)
-        .select("clinicName contactPerson email country countryIso clinicType status createdAt submittedByDoctorId")
+        .select("clinicName contactPerson email country countryIso clinicType status createdAt doctorUpdatedAt submittedByDoctorId")
         .sort({ createdAt: -1, _id: -1 })
         .skip((page - 1) * limit)
         .limit(limit)

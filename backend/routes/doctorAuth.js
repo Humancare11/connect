@@ -1153,6 +1153,24 @@ router.post("/clinic-listing", verifyDoctorToken, contactLimiter, async (req, re
     }
 });
 
+// All of the doctor's own listings, newest first, for the dashboard "My Clinics" page. A whitelist, so a field added to
+// the model later is never sent to the doctor by accident (no internalNote, no admin ids).
+const DOCTOR_LISTING_LIST_FIELDS =
+    "clinicName clinicType serviceList services website contactPerson email phoneCode phone countryIso country state city zip street address additionalInfo status statusUpdatedAt doctorUpdatedAt createdAt";
+router.get("/clinic-listings", verifyDoctorToken, async (req, res) => {
+    try {
+        const listings = await ClinicListing.find({ submittedByDoctorId: req.user.id })
+            .select(DOCTOR_LISTING_LIST_FIELDS)
+            .sort({ createdAt: -1, _id: -1 })
+            .limit(200)
+            .lean();
+        return res.json({ listings });
+    } catch (err) {
+        console.error("getClinicListings error:", err);
+        return res.status(500).json({ message: "Server error." });
+    }
+});
+
 // The doctor's latest listing (the form opens it for editing).
 router.get("/clinic-listing", verifyDoctorToken, async (req, res) => {
     try {
@@ -1177,7 +1195,7 @@ router.get("/clinic-listing/:id", verifyDoctorToken, async (req, res) => {
     }
 });
 
-// Edit one of the doctor's own listings. The admin status and note are kept.
+// Edit one of the doctor's own listings. The admin note is kept; the status is kept too, except that a closed listing goes back to new.
 router.put("/clinic-listing/:id", verifyDoctorToken, contactLimiter, async (req, res) => {
     try {
         if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: "Listing not found." });
@@ -1187,7 +1205,14 @@ router.put("/clinic-listing/:id", verifyDoctorToken, contactLimiter, async (req,
         if (Object.keys(errors).length) return invalidReply(res, errors);
         const existing = await ownDuplicateListing(req.user.id, data.clinicNameKey, listing._id);
         if (existing) return duplicateReply(res, existing);
-        listing.set({ ...data, doctorUpdatedAt: new Date() });
+        const now = new Date();
+        listing.set({ ...data, doctorUpdatedAt: now });
+        // A closed listing that the doctor changes goes back to the admin as new. New and contacted keep their status.
+        if (listing.status === "closed") {
+            listing.status = "new";
+            listing.statusUpdatedAt = now;
+            listing.statusUpdatedBy = undefined;
+        }
         await listing.save();
         const saved = await ClinicListing.findById(listing._id).select(DOCTOR_LISTING_FIELDS).lean();
         return res.json({ message: "Clinic listing updated.", listing: saved });
