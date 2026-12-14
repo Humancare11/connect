@@ -1,0 +1,28 @@
+/* My Clinics (doctor dashboard). Most of the look is the doctor-profile View / Edit classes; only what they lack is here. */
+.mc-state { padding: 28px 24px; font-size: 14.5px; color: #4a5d7e; display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: space-between; }
+.mc-state--err { background: #fff5f6; border-color: #f2c2c9; color: #bd2539; font-weight: 600; }
+.mc-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.mc-notice { padding: 12px 18px; font-size: 13.5px; font-weight: 600; background: #f0fbf5; border-color: #bfe8d1; color: #087a41; }
+.mc-msg { padding: 12px 18px; font-size: 14px; }
+.mc-msg small { display: block; margin-top: 4px; font-size: 13px; }
+.mc-msg--submitted { background: #f4f8ff; color: #17345e; }
+.mc-msg--contacted { background: #fffbeb; color: #92400e; }
+.mc-msg--closed { background: #f4f8ff; color: #17345e; }
+.mc-foot { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; padding: 14px 20px; border-top: 1px solid #edf1f7; background: #fbfcfe; }
+.mc-fnote { font-size: 12.5px; color: #5c6f8f; }
+.mc-link { color: #1546b5; font-weight: 700; text-decoration: none; }
+.mc-link:hover { text-decoration: underline; }
+.mc-website { color: #1546b5; font-weight: 600; }
+.mc-hero-actions { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
+.mc-hero-actions .adpv3-offset { text-align: right; }
+.mc-tok--bad { background: #ffe7e9; color: #bd2539; box-shadow: inset 0 0 0 1px #e48a96; }
+.mc-tok--bad .adpe-tok-x { color: #bd2539; }
+.mc-tok--bad .adpe-tok-x:hover { background: #ffd0d5; }
+.mc-bad-note { font-size: 12px; color: #bd2539; font-weight: 600; margin-top: 5px; }
+.mc-add { cursor: text; color: #14264b; }
+@media (max-width: 700px) {
+  .mc-hero-actions, .mc-hero-actions .adpv3-btn { width: 100%; align-items: stretch; }
+  .mc-hero-actions .adpv3-offset { text-align: left; }
+  .mc-foot { padding: 12px 16px; }
+  .mc-foot .adpv3-btn { flex: 1 1 140px; }
+}
