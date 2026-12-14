@@ -39,7 +39,7 @@ export function websiteHref(value) {
 }
 export const websiteLabel = (value) => text(value).replace(/^https?:\/\//i, "").replace(/\/$/, "");
 
-export const STATUS_LABELS = { new: "New", contacted: "Contacted", closed: "Closed" };
+export const STATUS_LABELS = { new: "New", contacted: "Contacted", approved: "Approved", closed: "Closed" };
 export const statusLabel = (status) => STATUS_LABELS[status] || text(status) || "New";
 
 // Services as chips: the list on new records, the text of older ones split on commas, semicolons or lines.

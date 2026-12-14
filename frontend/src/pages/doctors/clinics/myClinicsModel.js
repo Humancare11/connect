@@ -8,7 +8,7 @@ export { placeLine, countryOf, phoneOf, servicesOf, websiteHref, websiteLabel };
 
 const text = (value) => (value === undefined || value === null ? "" : String(value).trim());
 
-// Admin status (new / contacted / closed) as the doctor reads it.
+// Admin status (new / contacted / approved / closed) as the doctor reads it.
 export const STATUS = {
   new: {
     label: "Submitted", chip: "blue",
@@ -21,6 +21,12 @@ export const STATUS = {
     line: "Our team has been in touch about this listing.",
     view: ["Our team has been in touch about this listing.", "You can still update your details. Our team will see the change."],
     edit: "Our team has been in touch about this listing. Saving updates it, and our team will see the change.",
+  },
+  approved: {
+    label: "Approved", chip: "green",
+    line: "Our team has approved this listing.",
+    view: ["Our team has approved this listing.", "You can still update your details. Our team will see the change."],
+    edit: "This listing is Approved. Saving updates it, and our team will see the change.",
   },
   closed: {
     label: "Closed", chip: "green",

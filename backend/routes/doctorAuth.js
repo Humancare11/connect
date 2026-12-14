@@ -1209,7 +1209,8 @@ router.put("/clinic-listing/:id", verifyDoctorToken, contactLimiter, async (req,
         if (existing) return duplicateReply(res, existing);
         const now = new Date();
         listing.set({ ...dropRemovedPin(data), doctorUpdatedAt: now });
-        // A closed listing that the doctor changes goes back to the admin as new. New and contacted keep their status.
+        // A closed listing that the doctor changes goes back to the admin as new. New, contacted and approved keep their status
+        // (the doctor can never set one: the validator returns no status).
         if (listing.status === "closed") {
             listing.status = "new";
             listing.statusUpdatedAt = now;

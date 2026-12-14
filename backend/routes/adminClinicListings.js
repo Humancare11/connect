@@ -10,7 +10,7 @@ const { recordActivity } = require("../utils/activityLogger");
 const { clinicNameKey, CLINIC_TYPES } = require("../utils/clinicListing");
 
 const router = express.Router();
-const STATUSES = ["new", "contacted", "closed"];
+const STATUSES = ["new", "contacted", "approved", "closed"];
 const PAGE_SIZES = [10, 20, 50, 100];
 const NOTE_MAX = 1000;
 const DAY = 24 * 60 * 60 * 1000;
@@ -64,7 +64,7 @@ async function duplicateCounts(items) {
 
 // GET /api/admin/clinic-listings
 //   Without ?page: the earlier answer, an array of the latest 500 listings (kept for older screens).
-//   With ?page: { items, total, page, limit, counts: { all, new, contacted, closed }, countries, clinicTypes }.
+//   With ?page: { items, total, page, limit, counts: { all, new, contacted, approved, closed }, countries, clinicTypes }.
 //   Filters: q, status, clinicType, country, days | from, to.
 router.get("/", verifyAdminToken, adminOnly, async (req, res) => {
   try {
@@ -86,7 +86,7 @@ router.get("/", verifyAdminToken, adminOnly, async (req, res) => {
     const [total, items, byStatus, countries] = await Promise.all([
       ClinicListing.countDocuments(filter),
       ClinicListing.find(filter)
-        .select("clinicName contactPerson email country countryIso clinicType status createdAt doctorUpdatedAt submittedByDoctorId")
+        .select("clinicName contactPerson email phoneCode phone country countryIso clinicType status createdAt doctorUpdatedAt submittedByDoctorId")
         .sort({ createdAt: -1, _id: -1 })
         .skip((page - 1) * limit)
         .limit(limit)
@@ -94,7 +94,7 @@ router.get("/", verifyAdminToken, adminOnly, async (req, res) => {
       ClinicListing.aggregate([{ $match: base }, { $group: { _id: "$status", n: { $sum: 1 } } }]),
       ClinicListing.distinct("country"),
     ]);
-    const counts = { all: 0, new: 0, contacted: 0, closed: 0 };
+    const counts = { all: 0, new: 0, contacted: 0, approved: 0, closed: 0 };
     for (const row of byStatus) {
       counts.all += row.n;
       if (STATUSES.includes(row._id)) counts[row._id] = row.n;
@@ -176,7 +176,7 @@ router.patch("/:id", verifyAdminToken, adminOnly, async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ msg: "Clinic listing not found" });
     const { status, internalNote } = req.body || {};
     const errors = {};
-    if (status !== undefined && !STATUSES.includes(status)) errors.status = "Choose New, Contacted or Closed.";
+    if (status !== undefined && !STATUSES.includes(status)) errors.status = "Choose New, Contacted, Approved or Closed.";
     if (internalNote !== undefined && (typeof internalNote !== "string" || [...internalNote.trim()].length > NOTE_MAX)) {
       errors.internalNote = `The note can be up to ${NOTE_MAX} characters.`;
     }

@@ -7,6 +7,7 @@
 .mc-msg small { display: block; margin-top: 4px; font-size: 13px; }
 .mc-msg--submitted { background: #f4f8ff; color: #17345e; }
 .mc-msg--contacted { background: #fffbeb; color: #92400e; }
+.mc-msg--approved { background: #f0fbf5; color: #087a41; }
 .mc-msg--closed { background: #f4f8ff; color: #17345e; }
 .mc-ptitle h1 { margin: 0; font-family: "Satoshi", "Inter", system-ui, sans-serif; font-size: 26px; font-weight: 800; letter-spacing: -0.01em; line-height: 1.2; color: #14264b; }
 .mc-ptitle p { margin: 4px 0 0; max-width: 640px; font-size: 13.5px; line-height: 1.55; color: #4a5d7e; }

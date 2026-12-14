@@ -41,6 +41,7 @@ test("new and older listings read the same way", () => {
   assert.deepEqual(servicesOf({}), []);
   assert.equal(statusLabel("contacted"), "Contacted");
   assert.equal(statusLabel(undefined), "New");
+  assert.equal(statusLabel("approved"), "Approved");
 });
 
 test("Updated by doctor marker: only when doctorUpdatedAt exists", () => {

@@ -270,7 +270,7 @@ describe("clinic listings: routes (real routes, in-memory MongoDB)", () => {
     assert.deepEqual((await call("GET", "/api/doctor/clinic-listings", { token: none.token })).body.listings, []);
   });
 
-  test("edit: a closed listing goes back to new; new and contacted keep their status", async () => {
+  test("edit: a closed listing goes back to new; new, contacted and approved keep their status", async () => {
     const d = await doctor();
     const a = (await submit(d, VALID())).body.listing;
     const adminId = new mongoose.Types.ObjectId();
@@ -285,7 +285,7 @@ describe("clinic listings: routes (real routes, in-memory MongoDB)", () => {
     assert.equal(stored.statusUpdatedBy, undefined);
     assert.ok(stored.doctorUpdatedAt);
     assert.equal(stored.internalNote, "done");
-    for (const status of ["new", "contacted"]) {
+    for (const status of ["new", "contacted", "approved"]) {
       await ClinicListing.updateOne({ _id: a._id }, { status, statusUpdatedAt: before });
       const again = await call("PUT", `/api/doctor/clinic-listing/${a._id}`, { token: d.token, body: { ...VALID(), city: "Pune" } });
       assert.equal(again.status, 200, again.text);
@@ -421,12 +421,13 @@ describe("clinic listings: routes (real routes, in-memory MongoDB)", () => {
       const page1 = await call("GET", "/api/admin/clinic-listings?page=1&limit=10", { token: admin });
       assert.equal(page1.status, 200);
       assert.equal(page1.body.total, 5);
-      assert.deepEqual(page1.body.counts, { all: 5, new: 3, contacted: 1, closed: 1 });
+      assert.deepEqual(page1.body.counts, { all: 5, new: 3, contacted: 1, approved: 0, closed: 1 });
       const heart = page1.body.items.filter((i) => clinicNameKey(i.clinicName) === "city heart centre");
       assert.equal(heart.length, 2);
       assert.ok(heart.every((i) => i.duplicateCount === 2));
       assert.equal(page1.body.items.find((i) => i.clinicName === "Sunrise Family Clinic").duplicateCount, 1);
-      assert.deepEqual(Object.keys(page1.body.items[0]).sort().filter((k) => ["internalNote", "phone", "address"].includes(k)), [], "the list carries no detail fields");
+      assert.deepEqual(Object.keys(page1.body.items[0]).sort().filter((k) => ["internalNote", "address", "zip", "street"].includes(k)), [], "the list carries no detail fields");
+      assert.ok(page1.body.items.every((i) => i.phoneCode && i.phone || i.clinicName === "City  Heart Centre"), "the mobile number, with its code");
       assert.ok(page1.body.countries.includes("India") && page1.body.countries.includes("United Kingdom"));
 
       // 5 listings, 2 per page... the smallest page size is 10, so add more.
@@ -464,7 +465,44 @@ describe("clinic listings: routes (real routes, in-memory MongoDB)", () => {
       assert.equal((await names(`from=${today}`)).length, 4);
       // The cards count every status within the other filters.
       const counts = (await call("GET", "/api/admin/clinic-listings?page=1&status=new&q=priya", { token: admin })).body.counts;
-      assert.deepEqual(counts, { all: 2, new: 0, contacted: 1, closed: 1 });
+      assert.deepEqual(counts, { all: 2, new: 0, contacted: 1, approved: 0, closed: 1 });
+    });
+
+    test("approve: only an admin can set it; the doctor cannot, and editing keeps it", async () => {
+      const { satish, listings } = await seed();
+      const id = String(listings.sunrise._id);
+      const user = await User.create({ name: "Approving Admin", email: `approve${unique()}@test.co`, password: "x", role: "admin" });
+      const session = await Session.create({ userId: String(user._id), role: "admin", expiresAt: new Date(Date.now() + 3600e3) });
+      const admin = signAccessToken(user, session._id);
+
+      // The doctor's own endpoints ignore a status, on submit and on edit; the admin endpoint refuses a doctor.
+      const made = await submit(satish, { ...VALID(), clinicName: "Approve Me Not", status: "approved" });
+      assert.equal(made.body.listing.status, "new");
+      const tried = await call("PUT", `/api/doctor/clinic-listing/${id}`, { token: satish.token, body: { ...VALID(), clinicName: "Sunrise Family Clinic", status: "approved" } });
+      assert.equal(tried.status, 200, tried.text);
+      assert.equal(tried.body.listing.status, "new");
+      assert.ok([401, 403].includes((await call("PATCH", `/api/admin/clinic-listings/${id}`, { token: satish.token, body: { status: "approved" } })).status));
+      assert.equal((await ClinicListing.findById(id).lean()).status, "new");
+
+      const before = Date.now();
+      const res = await call("PATCH", `/api/admin/clinic-listings/${id}`, { token: admin, body: { status: "approved" } });
+      assert.equal(res.status, 200, res.text);
+      const stored = await ClinicListing.findById(id).lean();
+      assert.equal(stored.status, "approved");
+      assert.ok(stored.statusUpdatedAt.getTime() >= before);
+      assert.equal(String(stored.statusUpdatedBy), String(user._id));
+      const list = await call("GET", "/api/admin/clinic-listings?page=1&status=approved", { token: admin });
+      assert.deepEqual(list.body.items.map((i) => i._id), [id]);
+      assert.equal(list.body.counts.approved, 1);
+
+      const edited = await call("PUT", `/api/doctor/clinic-listing/${id}`, { token: satish.token, body: { ...VALID(), clinicName: "Sunrise Family Clinic", city: "Pune", status: "new" } });
+      assert.equal(edited.status, 200, edited.text);
+      assert.equal(edited.body.listing.status, "approved");
+      assert.equal("internalNote" in edited.body.listing, false);
+      const kept = await ClinicListing.findById(id).lean();
+      assert.equal(kept.status, "approved");
+      assert.equal(kept.statusUpdatedAt.getTime(), stored.statusUpdatedAt.getTime());
+      assert.ok(kept.doctorUpdatedAt > stored.doctorUpdatedAt);
     });
 
     test("list without ?page keeps the earlier answer (an array)", async () => {
@@ -499,7 +537,7 @@ describe("clinic listings: routes (real routes, in-memory MongoDB)", () => {
       assert.equal(ok.body.listing.internalNote, "Called on 10 Dec");
       assert.equal(ok.body.listing.statusUpdatedBy.name, "admin person");
       assert.ok(ok.body.listing.statusUpdatedAt);
-      for (const body of [{ status: "approved" }, { internalNote: "x".repeat(1001) }, { internalNote: 5 }, {}]) {
+      for (const body of [{ status: "rejected" }, { internalNote: "x".repeat(1001) }, { internalNote: 5 }, {}]) {
         assert.equal((await call("PATCH", url, { token: admin, body })).status, 400, JSON.stringify(body).slice(0, 40));
       }
       // The doctor's own fields are untouched by an admin save.

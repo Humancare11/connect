@@ -8,6 +8,7 @@ test("status: the admin's new / contacted / closed read as Submitted / Contacted
   assert.equal(statusOf({ status: "new" }).label, "Submitted");
   assert.equal(statusOf({ status: "contacted" }).label, "Contacted");
   assert.equal(statusOf({ status: "closed" }).label, "Closed");
+  assert.equal(statusOf({ status: "approved" }).label, "Approved");
   assert.equal(statusOf({}).label, "Submitted", "an older listing without a status");
   assert.equal(statusOf({ status: "bogus" }).label, "Submitted");
   assert.equal(statusOf({ status: "closed" }).chip, "green");
