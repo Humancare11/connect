@@ -4,6 +4,7 @@ import { Country, State } from "country-state-city";
 import api from "../../../api";
 import { fetchVisitorCountry } from "../../../utils/visitorCountry";
 import PhoneInputField, { COUNTRIES as PHONE_COUNTRIES } from "../../../components/PhoneInputField";
+import LocationPicker from "../../../components/clinicPin/LocationPicker";
 import { CLINIC_LIMITS, CLINIC_TYPES, serviceProblem, validateClinicListing } from "../enrollment/clinicRules";
 import { hasStates } from "../enrollment/fieldRules";
 import { splitServiceText, stripTo } from "../enrollment/inputFilters";
@@ -129,6 +130,7 @@ export default function ClinicListingEdit() {
       const copy = { ...current };
       for (const key of Object.keys(changes)) delete copy[key];
       if ("phoneIso" in changes || "phone" in changes) delete copy.phoneCode;
+      if ("latitude" in changes) delete copy.pin;
       return copy;
     });
   };
@@ -184,7 +186,7 @@ export default function ClinicListingEdit() {
     document.getElementById(SECTION_IDS[index])?.scrollIntoView?.({ behavior: "smooth", block: "start" });
   };
   const focusFirstError = (found) => {
-    const order = ["clinicName", "clinicType", "serviceList", "website", "contactPerson", "email", "phone", "phoneCode", "countryIso", "state", "city", "zip", "street", "additionalInfo"];
+    const order = ["clinicName", "clinicType", "serviceList", "website", "contactPerson", "email", "phone", "phoneCode", "countryIso", "state", "city", "zip", "street", "pin", "additionalInfo"];
     const first = order.find((k) => found[k]);
     if (first) document.getElementById(FIELD_ID(first === "phoneCode" ? "phone" : first))?.scrollIntoView?.({ behavior: "smooth", block: "center" });
   };
@@ -375,6 +377,7 @@ export default function ClinicListingEdit() {
         {text("city", "City", { placeholder: "City", maxLength: 25 })}
         {text("zip", "ZIP / Postal code", { placeholder: "ZIP or postal code", maxLength: 10 })}
         {text("street", "Street address", { placeholder: "Building, street, area", maxLength: 200, full: true })}
+        <div className="adpv3-full" id={FIELD_ID("pin")}><LocationPicker form={form} onChange={update} error={errors.pin} /></div>
       </Card>
 
       <Card n={4}>
