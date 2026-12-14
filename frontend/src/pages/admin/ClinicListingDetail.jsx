@@ -2,9 +2,10 @@ import { useEffect, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import api from "../../api";
 import {
-  countryOf, formatDateTime, isMailtoSafe, phoneOf, placeLine, servicesOf, stateOf, statusLabel, websiteHref, websiteLabel,
+  countryOf, doctorUpdatedText, formatDateTime, isMailtoSafe, phoneOf, placeLine, servicesOf, stateOf, statusLabel, websiteHref, websiteLabel,
 } from "./clinicListingsView";
 import "./ClinicListings.css";
+import { hasPin, mapsLink } from "../../components/clinicPin/pinModel";
 
 const NOTE_MAX = 1000;
 
@@ -101,7 +102,7 @@ export default function ClinicListingDetail() {
             {l.duplicateCount > 1 && <span className="cl-chip cl-chip--dup" style={{ marginLeft: 0 }}>Possible duplicate ×{l.duplicateCount}</span>}
           </div>
           <h1>{l.clinicName || "Unnamed clinic"}</h1>
-          <div className="cl-hero-sub">{[place, l.createdAt && `Submitted ${formatDateTime(l.createdAt)}`].filter(Boolean).join(" · ")}</div>
+          <div className="cl-hero-sub">{[place, l.createdAt && `Submitted ${formatDateTime(l.createdAt)}`, doctorUpdatedText(l)].filter(Boolean).join(" · ")}</div>
         </div>
         {profilePath
           ? <Link to={profilePath} className="cl-btn">Open doctor profile</Link>
@@ -140,6 +141,11 @@ export default function ClinicListingDetail() {
               <F label="ZIP / Postal code" value={l.zip} />
               <F label="Full address" value={l.address || l.street} wide />
             </div>
+            {hasPin(l) && (
+              <div className="cl-val" style={{ marginTop: 14 }}>
+                <a href={mapsLink(l.latitude, l.longitude)} target="_blank" rel="noopener noreferrer" data-testid="admin-maps-link">Open in Google Maps ↗</a>
+              </div>
+            )}
           </section>
 
           <section className="cl-card cl-pad" aria-labelledby="cl-extra">

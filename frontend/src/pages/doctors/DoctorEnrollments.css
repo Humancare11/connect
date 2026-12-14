@@ -361,6 +361,9 @@
 .de-root .de-chip{display:inline-flex;align-items:center;gap:6px;padding:3px 6px 3px 9px;border:1px solid #d5e0ef;border-radius:6px;background:#eef3fd;color:#14264b;font-size:12.5px;font-weight:600}
 .de-root .de-chip button{display:grid;place-items:center;width:16px;height:16px;padding:0;border:0;border-radius:4px;background:none;color:#607393;cursor:pointer}
 .de-root .de-chip button:hover{background:#d5e0ef;color:#14264b}
+.de-root .de-chip.de-chip-bad{border-color:#bd2539;background:#fdecee;color:#8f1a2b}
+.de-root .de-chipbox.de-chipbox-plain{padding:5px 8px;cursor:text}
+.de-root .de-chipbox.de-chipbox-plain::after{content:none}
 .de-root .de-chip button:focus-visible,.de-root .de-chip-toggle:focus-visible,.de-root .de-chipopt:focus-visible{outline:2px solid #1546b5;outline-offset:1px}
 .de-root .de-chip .de-icon{width:10px;height:10px}
 .de-root .de-chip-toggle{flex:1 1 60px;min-width:60px;min-height:30px;padding:0 4px;border:0;background:none;text-align:left;color:#9aa9c0;font-size:14px;cursor:pointer}

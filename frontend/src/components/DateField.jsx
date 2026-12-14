@@ -1,7 +1,7 @@
 // One date field for the doctor forms: a box showing "03 Dec 1984" with a calendar icon, a calendar of our own
 // (month and year dropdowns, Sunday first), and typing as DD/MM/YYYY. The value is always "YYYY-MM-DD" text.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { MONTH_NAMES, addDays, addMonths, clampDate, displayDate, inRange, parseIso, parseTyped, toIso, daysInMonth, todayIso } from "../utils/dateField";
+import { MONTH_NAMES, addDays, addMonths, clampDate, commitAction, displayDate, inRange, parseIso, parseTyped, toIso, daysInMonth, textOnFocus, todayIso } from "../utils/dateField";
 import "./DateField.css";
 
 const WEEKDAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
@@ -23,6 +23,10 @@ export default function DateField({ id, value, onChange, onBlur, min = "", max =
   const input = useRef(null);
   const grid = useRef(null);
   const commitRef = useRef(() => {});
+  const valueRef = useRef(value); // the latest value, for handlers that run before the next render
+  const pickingRef = useRef(false); // true while pick() moves the focus back to the box
+  const typedRef = useRef(false); // true once the person has typed in the box
+  valueRef.current = value;
   const startAt = () => clampDate(parseIso(value) ? value : parseIso(openAt) ? openAt : today, min, max);
 
   const view = parseIso(focus || startAt());
@@ -34,8 +38,10 @@ export default function DateField({ id, value, onChange, onBlur, min = "", max =
     if (!inRange(iso, min, max)) return;
     setText(null);
     setProblem("");
+    typedRef.current = false;
     onChange(iso);
-    close(true);
+    pickingRef.current = true;
+    try { close(true); } finally { pickingRef.current = false; }
     onBlur?.();
   };
 
@@ -62,12 +68,13 @@ export default function DateField({ id, value, onChange, onBlur, min = "", max =
 
   const commitText = () => {
     if (text === null) return;
-    if (!text.trim()) { setText(null); setProblem(""); onChange(""); return; }
-    const iso = parseTyped(text);
-    if (!iso) { setProblem("Enter the date as DD/MM/YYYY"); return; }
+    const action = commitAction({ text, typed: typedRef.current });
+    if (action === "problem") { setProblem("Enter the date as DD/MM/YYYY"); return; }
+    typedRef.current = false;
     setText(null);
     setProblem("");
-    onChange(iso); // outside the allowed dates it still goes on, so the form's own rule explains it
+    if (action === "clear") onChange("");
+    else if (action !== "keep") onChange(action.set); // outside the allowed dates it still goes on, so the form's own rule explains it
   };
   commitRef.current = commitText;
   const onInputKey = (e) => {
@@ -101,8 +108,8 @@ export default function DateField({ id, value, onChange, onBlur, min = "", max =
           aria-invalid={problem ? "true" : undefined}
           aria-expanded={open}
           value={text !== null ? text : displayDate(value) || (value ? String(value) : "")}
-          onFocus={() => { if (text === null) setText(displayDate(value) ? displayDate(value) : String(value || "")); }}
-          onChange={(e) => { setText(e.target.value); setProblem(""); const iso = parseTyped(e.target.value); if (iso && open) setFocus(clampDate(iso, min, max)); }}
+          onFocus={() => { if (pickingRef.current) return; const shown = textOnFocus({ picking: false, text, value: valueRef.current }); if (shown !== null) { typedRef.current = false; setText(shown); } }}
+          onChange={(e) => { typedRef.current = true; setText(e.target.value); setProblem(""); const iso = parseTyped(e.target.value); if (iso && open) setFocus(clampDate(iso, min, max)); }}
           onBlur={() => { if (!open) { commitText(); onBlur?.(); } }}
           onKeyDown={onInputKey}
           onClick={() => { if (!open) show(); }}

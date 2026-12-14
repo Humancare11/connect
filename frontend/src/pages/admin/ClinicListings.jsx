@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import api from "../../api";
-import { isMailtoSafe, listingQuery, showingText } from "./clinicListingsView";
+import { doctorUpdatedText, isMailtoSafe, listingQuery, showingText } from "./clinicListingsView";
 import "./ClinicListings.css";
 
 const STATUS_CARDS = [
@@ -157,6 +157,7 @@ export default function ClinicListings() {
                   <tr key={c._id}>
                     <td>
                       <span className="cl-name">{c.clinicName || "—"}</span>
+                      {doctorUpdatedText(c) && <span className="cl-chip cl-chip--type" style={{ marginLeft: 8 }} data-testid="doctor-updated">{doctorUpdatedText(c)}</span>}
                       {c.duplicateCount > 1 && <span className="cl-chip cl-chip--dup" title="The same doctor submitted this clinic name more than once">Possible duplicate ×{c.duplicateCount}</span>}
                     </td>
                     <td>{c.contactPerson || "—"}</td>

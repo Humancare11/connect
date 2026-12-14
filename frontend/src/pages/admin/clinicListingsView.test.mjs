@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  countryOf, isMailtoSafe, listingQuery, phoneOf, placeLine, servicesOf, showingText, stateOf, statusLabel, websiteHref, websiteLabel,
+  countryOf, doctorUpdatedText, isMailtoSafe, listingQuery, phoneOf, placeLine, servicesOf, showingText, stateOf, statusLabel, websiteHref, websiteLabel,
 } from "./clinicListingsView.js";
 
 test("the list request follows the filters in the address", () => {
@@ -41,4 +41,12 @@ test("new and older listings read the same way", () => {
   assert.deepEqual(servicesOf({}), []);
   assert.equal(statusLabel("contacted"), "Contacted");
   assert.equal(statusLabel(undefined), "New");
+});
+
+test("Updated by doctor marker: only when doctorUpdatedAt exists", () => {
+  assert.equal(doctorUpdatedText({ doctorUpdatedAt: "2026-12-10T10:00:00Z" }), "Updated by doctor 10 Dec 2026");
+  assert.equal(doctorUpdatedText({}), "");
+  assert.equal(doctorUpdatedText({ doctorUpdatedAt: null }), "");
+  assert.equal(doctorUpdatedText({ doctorUpdatedAt: "nonsense" }), "");
+  assert.equal(doctorUpdatedText(undefined), "");
 });

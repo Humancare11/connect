@@ -64,3 +64,20 @@ export function yearsFromToday(years, now = new Date()) {
   const m = now.getMonth() + 1;
   return toIso(y, m, Math.min(now.getDate(), daysInMonth(y, m)));
 }
+
+// What leaving the box does with its text. `typed` is true only when the person typed in it: text that was
+// merely copied from the date on focus is never committed, so it cannot clear or revert the date.
+// Returns "keep" (nothing to do), "clear", "problem", or { set: "YYYY-MM-DD" }.
+export function commitAction({ text, typed }) {
+  if (text === null || text === undefined || !typed) return "keep";
+  if (!String(text).trim()) return "clear";
+  const iso = parseTyped(text);
+  return iso ? { set: iso } : "problem";
+}
+
+// The text the box takes on focus: null when nothing changes (the focus came from picking a day, or the
+// person is already typing), else the date as shown.
+export function textOnFocus({ picking, text, value }) {
+  if (picking || text !== null) return null;
+  return displayDate(value) || String(value || "");
+}
