@@ -19,7 +19,7 @@ replace the earlier sidebar/dashboard look. The normal patient dashboard is unch
 - The page is the phone screen itself: no phone frame, no fake status bar. Full width on a phone or in a WebView;
   in a browser window or iframe narrower than 900px it is a centred column about 420px wide on a light background.
   From 900px the desktop layout is shown instead (see "Desktop layout").
-- Fonts Figtree + Sora, self-hosted (`frontend/src/assets/fonts`). CSS: `pages/whiteLabel/design.css` (rules copied from the
+- Fonts Satoshi (primary) + Inter (secondary), self-hosted in `frontend/src/fonts.css`. CSS: `pages/whiteLabel/design.css` (rules copied from the
   prototype, scoped under `.wlx`) and `wlx.css` (page layout, extra pieces, the look of the reused record pages).
 - Brand colours come from the partner (Super Admin, partner White Label settings): main `--b` (default `#12467A`), dark `--bd`
   (`#0A2A4D`), soft `--bs` (`#E8F0FA`). A missing dark/soft colour of a custom main colour is worked out from it
@@ -44,8 +44,8 @@ booking in progress is kept.
 
 **How it is built:** the same routes and data. Each screen checks `useDesktop()` (`wlShared.js`, rule in
 `utils/whiteLabel/desktopLayout.js`) and shows its desktop version. Shared parts are in `WlDesk.jsx`; all styles are in
-`wlx-desk.css`, under `.wlx.wlx-desk`. Colours come only from the partner's three brand colours. The font is Manrope
-(self-hosted, `assets/fonts/manrope-latin.woff2`), used only on desktop; the phone layout keeps Sora and Figtree.
+`wlx-desk.css`, under `.wlx.wlx-desk`. Colours come only from the partner's three brand colours. The fonts are Satoshi and Inter
+(both self-hosted in `src/fonts.css`, the same as the phone layout).
 
 ## Screens and addresses (`/white-label/:slug/...`)
 | Address | Screen |

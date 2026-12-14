@@ -1,19 +1,11 @@
 /* White label desktop layout: docs/design "White label UI - desktop view (Acko theme)". Applies only when the page
    renders .wlx.wlx-desk (useDesktop: a browser window at least 900px wide, never an app WebView), so the phone screen
    is untouched. Every rule is scoped under .wlx.wlx-desk. Colours come from the partner's --b / --bd / --bs only; the
-   design's purple shades are mixed from them. Manrope (self-hosted) is the desktop layout's only typeface. */
-@font-face {
-  font-family: "Manrope";
-  font-style: normal;
-  font-weight: 200 800;
-  font-display: swap;
-  src: url("../../assets/fonts/manrope-latin.woff2") format("woff2");
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
+   design's purple shades are mixed from them. Satoshi (primary) and Inter (secondary), both self-hosted in src/fonts.css. */
 
 .wlx.wlx-desk {
-  --display: "Manrope", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --body: "Manrope", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --display: "Satoshi", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --body: "Satoshi", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --ink: #121212; --mut: #5f5f6b; --line: #e8e6ef; --rule: #efedf3;
   --shadow: 0 12px 30px -26px rgba(0, 0, 0, 0.5);
   display: block;

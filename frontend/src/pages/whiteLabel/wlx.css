@@ -2,28 +2,15 @@
    docs/design/white-label-prototype.html; this file is the page around them (no phone frame, no fake status
    bar), the pieces the prototype did not need on a real page, and the look of the reused record/note pages.
    Everything is scoped under .wlx so nothing touches, or is touched by, the rest of the site. */
-@font-face {
-  font-family: "Figtree";
-  font-style: normal;
-  font-weight: 300 900;
-  font-display: swap;
-  src: url("../../assets/fonts/figtree-latin.woff2") format("woff2");
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: "Sora";
-  font-style: normal;
-  font-weight: 100 800;
-  font-display: swap;
-  src: url("../../assets/fonts/sora-latin.woff2") format("woff2");
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
 
 /* ── The page: full width on a phone or in a WebView; a centred 420px column on a desktop browser or iframe ── */
 .wlx {
   --b: #12467a; --bd: #0a2a4d; --bs: #e8f0fa; --bpulse: rgba(18, 70, 122, 0.15);
-  --display: "Sora", system-ui, sans-serif;
-  --body: "Figtree", system-ui, sans-serif;
+  --display: "Satoshi", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --body: "Inter", "Satoshi", system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* Design variables (new styles use these). Colours come from the partner brand above. */
+  --radius-card: 24px; --radius-field: 14px; --radius-pill: 40px;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 22px; --space-6: 30px;
   min-height: 100vh;
   min-height: 100dvh;
   display: flex;
