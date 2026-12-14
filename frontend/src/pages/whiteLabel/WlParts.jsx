@@ -5,6 +5,7 @@ import { useWhiteLabel } from "../../context/WhiteLabelContext";
 import { detectHost } from "../../utils/whiteLabel/hostBridge";
 import { timeAgo } from "../../utils/whiteLabel/dashboardFormat";
 import { STEPS } from "../../utils/whiteLabel/visitFlow";
+import { NO_NOTIFICATIONS, bellBadge } from "../../utils/whiteLabel/emptyStates";
 import Icon from "./WlIcons";
 import { useBase, useNotify } from "./wlShared";
 
@@ -50,13 +51,13 @@ export function Bell() {
     <span ref={box}>
       <button type="button" className="bell" onClick={toggle} aria-haspopup="true" aria-expanded={open} aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"}>
         <Icon name="bell" />
-        {unread > 0 && <i>{unread > 9 ? "9+" : unread}</i>}
+        {bellBadge(unread) && <i>{bellBadge(unread)}</i>}
       </button>
       {open && (
         <div className="panel" role="region" aria-label="Notifications">
           <h3>Notifications</h3>
           {items.length === 0 ? (
-            <p>No notifications yet. Updates about your visits will appear here.</p>
+            <p>{NO_NOTIFICATIONS}</p>
           ) : (
             <ul>
               {items.map((n) => (
@@ -154,6 +155,20 @@ export function Toast() {
         <b>{session?.partner?.name || "Humancare"}</b>
         <p>{toast.text}</p>
       </button>
+    </div>
+  );
+}
+
+// The shared empty state: icon, title, short text and, where the design has one, a button. `state` is one of
+// EMPTY_STATES (utils/whiteLabel/emptyStates.js). Styles: wlx-home.css (.wh-empty).
+export function WlEmpty({ state }) {
+  const base = useBase();
+  return (
+    <div className="wh-empty">
+      <span className="wh-ic" aria-hidden="true"><Icon name={state.icon} /></span>
+      <h3>{state.title}</h3>
+      <p>{state.text}</p>
+      {state.button && <Link className="wh-pill" to={`${base}/${state.button.to}`}>{state.button.label}</Link>}
     </div>
   );
 }

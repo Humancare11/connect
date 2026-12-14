@@ -3,19 +3,20 @@
 import { Link } from "react-router-dom";
 import { useWhiteLabel } from "../../context/WhiteLabelContext";
 import { greeting, formatPolicyDate } from "../../utils/whiteLabel/dashboardFormat";
+import { EMPTY_STATES, isNewVisitor } from "../../utils/whiteLabel/emptyStates";
 import { activeVisit, homeCardState } from "../../utils/whiteLabel/visitStatus";
 import { DeskFoot, DeskMain, VisitsTable } from "./WlDesk";
-import { Bar, Footer, Tabs } from "./WlParts";
+import { Bar, Footer, Tabs, WlEmpty } from "./WlParts";
 import { useBase, useDesktop } from "./wlShared";
-import { CareCards, TopCard } from "./WlHomeParts";
+import { CareCards, TopCard, WelcomeCard } from "./WlHomeParts";
 import { useWlVisits } from "./useWlData";
 
-function DeskHome({ session, items, active, partner, first, valid, services }) {
+function DeskHome({ session, items, active, partner, first, valid, services, newVisitor }) {
   const base = useBase();
   const card = homeCardState(active, items);
   return (
     <DeskMain>
-      <div className={card ? "dk-hero" : "dk-hero dk-hero--one"}>
+      <div className={card || newVisitor ? "dk-hero" : "dk-hero dk-hero--one"}>
         <div className="dk-greet">
           <p className="dk-hi">{greeting()}</p>
           <h1>{first ? `${first}, how` : "How"} can we help you today?</h1>
@@ -26,16 +27,16 @@ function DeskHome({ session, items, active, partner, first, valid, services }) {
             <div><small>You pay</small><b>₹0</b></div>
           </div>
         </div>
-        {card && <TopCard card={active} items={items} />}
+        {newVisitor ? <WelcomeCard partner={partner} /> : card && <TopCard card={active} items={items} />}
       </div>
 
       <CareCards services={services} partner={partner} />
       <div className="dk-sh">
         <h2>Recent visits</h2>
-        <Link className="dk-pill ghost" to={`${base}/visits`}>All visits</Link>
+        {items.length > 0 && <Link className="dk-pill ghost" to={`${base}/visits`}>All visits</Link>}
       </div>
       <div className="dk-gap">
-        {items.length ? <VisitsTable items={items.slice(0, 2)} /> : <div className="dk-card dk-empty">No visits yet. Choose a type of care above to see a doctor.</div>}
+        {items.length ? <VisitsTable items={items.slice(0, 2)} /> : <WlEmpty state={EMPTY_STATES.homeVisits} />}
       </div>
       <DeskFoot />
     </DeskMain>
@@ -44,7 +45,8 @@ function DeskHome({ session, items, active, partner, first, valid, services }) {
 
 export default function WlHome() {
   const { session } = useWhiteLabel();
-  const { items } = useWlVisits();
+  const { items, loading, error } = useWlVisits();
+  const newVisitor = isNewVisitor({ items, loading, error });
   const partner = session?.partner?.name || "Your plan";
   const first = String(session?.user?.name || "").trim().split(/\s+/)[0];
   const active = activeVisit(items);
@@ -52,7 +54,7 @@ export default function WlHome() {
   // House call and Clinic visit tiles show only when the partner has them switched on.
   const services = session?.partner?.services;
   const desk = useDesktop();
-  if (desk) return <DeskHome session={session} items={items} active={active} partner={partner} first={first} valid={valid} services={services} />;
+  if (desk) return <DeskHome session={session} items={items} active={active} partner={partner} first={first} valid={valid} services={services} newVisitor={newVisitor} />;
 
   return (
     <>
@@ -84,7 +86,7 @@ export default function WlHome() {
             </div>
           </div>
 
-          <TopCard card={active} items={items} />
+          {newVisitor ? <WelcomeCard partner={partner} /> : <TopCard card={active} items={items} />}
           <CareCards services={services} partner={partner} />
           <Footer />
         </div>

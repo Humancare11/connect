@@ -94,3 +94,42 @@ export function TopCard({ card, items }) {
     </section>
   );
 }
+
+// A new visitor's Home card: what the service is, in three steps, and one button. The name is the partner's.
+export function WelcomeCard({ partner }) {
+  const base = useBase();
+  const fill = (name) => ({ fill: `var(${name})` });
+  return (
+    <section className="wh-top wh-welcome" aria-label="Welcome">
+      <svg className="wh-art" viewBox="0 0 150 130" aria-hidden="true">
+        <defs>
+          <linearGradient id="wh-art-g" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" style={{ stopColor: "var(--b)" }} />
+            <stop offset="1" style={{ stopColor: "var(--bd)" }} />
+          </linearGradient>
+        </defs>
+        <circle cx="78" cy="64" r="54" style={fill("--bs")} />
+        <rect x="40" y="18" width="76" height="98" rx="14" fill="url(#wh-art-g)" />
+        <rect x="46" y="26" width="64" height="62" rx="9" fill="#fff" />
+        <circle cx="78" cy="48" r="11" style={fill("--bs")} />
+        <path d="M58 80c2-12 11-17 20-17s18 5 20 17z" style={fill("--bs")} />
+        <circle cx="102" cy="34" r="4" fill="#16b26a" />
+        <rect x="56" y="96" width="44" height="12" rx="6" fill="#fff" opacity=".95" />
+        <circle cx="124" cy="30" r="16" fill="#fff" style={{ stroke: "var(--bs)" }} strokeWidth="2" />
+        <path d="M116 30l5 5 9-10" fill="none" style={{ stroke: "var(--b)" }} strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+      <span className="wh-live wh-live--soon wh-chip">Your cover is active</span>
+      <div className="wh-wtxt">
+        <h3>Welcome to {partner} virtual care</h3>
+      </div>
+      <ol className="wh-steps">
+        <li><b>1</b><span>Tell us what you need</span></li>
+        <li><b>2</b><span>We match you with a doctor</span></li>
+        <li><b>3</b><span>Meet by video, at home or at a clinic</span></li>
+      </ol>
+      <div className="wh-btns">
+        <Link className="wh-pill" to={`${base}/visit/new`}>Start a virtual visit</Link>
+      </div>
+    </section>
+  );
+}

@@ -191,10 +191,10 @@ body:has(.wlx.wlx-desk) { background: #f2f2f4; }
 .wlx.wlx-desk .dk-reuse .mr-card-title { font-family: var(--body); font-size: 15px; font-weight: 700; }
 .wlx.wlx-desk .dk-reuse .mr-card-sub { font-size: 14px; color: var(--mut); }
 .wlx.wlx-desk .dk-reuse .mr-download-btn { background: var(--ink); color: #fff; border: 0; border-radius: 30px; padding: 8px 14px; font-weight: 700; font-size: 13px; min-height: 36px; }
-.wlx.wlx-desk .dk-reuse .mr-empty { background: #fff; border: 1px solid var(--line); border-radius: 24px; box-shadow: var(--shadow); padding: 30px; }
-.wlx.wlx-desk .dk-reuse .mr-empty-icon { display: none; }
-.wlx.wlx-desk .dk-reuse .mr-empty h3 { font-family: var(--body); font-size: 16px; }
-.wlx.wlx-desk .dk-reuse .mr-empty p { font-size: 14px; color: var(--mut); }
+.wlx.wlx-desk .dk-reuse .mr-empty { background: #fff; border: 1px solid var(--line); border-radius: var(--radius-card); box-shadow: var(--shadow); padding: 34px 22px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--space-2); }
+.wlx.wlx-desk .dk-reuse .mr-empty-icon { width: 48px; height: 48px; border-radius: 50%; margin: 0; }
+.wlx.wlx-desk .dk-reuse .mr-empty h3 { font-family: var(--display); font-size: 19px; font-weight: 800; margin: 0; }
+.wlx.wlx-desk .dk-reuse .mr-empty p { font-size: 15px; color: var(--mut); margin: 0; max-width: 34em; }
 .wlx.wlx-desk .dk-reuse .files-title { font-size: 20px; margin: 34px 0 4px; }
 .wlx.wlx-desk .dk-reuse .files-sub { font-size: 14px; color: var(--mut); margin: 0 0 12px; }
 .wlx.wlx-desk .dk-reuse .empty { background: #fff; border: 1px solid var(--line); border-radius: 24px; box-shadow: var(--shadow); padding: 26px; color: var(--mut); font-size: 15px; }

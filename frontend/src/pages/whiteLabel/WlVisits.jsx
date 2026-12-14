@@ -5,7 +5,8 @@ import { visitLine, consultationTypeLabel } from "../../utils/whiteLabel/consult
 import { VISIT_LABEL } from "../../utils/whiteLabel/visitFlow";
 import { doctorLabel, visitPhase } from "../../utils/whiteLabel/visitStatus";
 import { DeskFoot, DeskMain, VisitsTable } from "./WlDesk";
-import { Bar, Footer, Tabs } from "./WlParts";
+import { Bar, Footer, Tabs, WlEmpty } from "./WlParts";
+import { EMPTY_STATES } from "../../utils/whiteLabel/emptyStates";
 import { useBase, useDesktop, whenText } from "./wlShared";
 import { useWlVisits } from "./useWlData";
 
@@ -47,7 +48,7 @@ export default function WlVisits() {
           ) : error ? (
             <p className="err" role="alert">{error}</p>
           ) : items.length === 0 ? (
-            <div className="dk-card dk-empty">No visits yet. Choose Virtual visit on Home to see a doctor.</div>
+            <WlEmpty state={EMPTY_STATES.visits} />
           ) : (
             <VisitsTable items={[...open, ...past]} />
           )}
@@ -66,7 +67,7 @@ export default function WlVisits() {
           ) : error ? (
             <p className="err" role="alert">{error}</p>
           ) : items.length === 0 ? (
-            <div className="empty">No visits yet. Tap Virtual visit on Home to see a doctor.</div>
+            <WlEmpty state={EMPTY_STATES.visits} />
           ) : (
             <>
               {open.length > 0 && (
