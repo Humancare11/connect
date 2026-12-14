@@ -244,7 +244,7 @@ describe("consultation type (Q7)", () => {
     assert.equal(res.body.appointment.visit.address, "12 MG Road, Pune");
     const pc = await PartnerCase.findOne({ caseNumber: res.body.caseNumber }).lean();
     assert.equal(pc.serviceType, "house-call");
-    assert.equal(pc.location.address, "12 MG Road, Pune");
+    assert.equal(pc.location.address, "", "the patient's house address is not copied to the case (only the ZIP is)");
   });
 
   test("a type the partner has not enabled is refused", async () => {

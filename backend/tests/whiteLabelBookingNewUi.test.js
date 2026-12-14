@@ -98,7 +98,7 @@ describe("care, place and symptoms", () => {
     assert.deepEqual([appt.patientCountry, appt.patientState, appt.patientCity], ["France", "Bretagne", "Rennes"]);
   });
 
-  test("a missing country, state or city, an unknown Indian state and a short symptom text are refused", async () => {
+  test("a missing country or state, a missing city (house call, clinic), an unknown Indian state and a short symptom text are refused", async () => {
     const { accessToken } = await open();
     for (const [over, code] of [
       [{ locationCountry: "" }, "invalid_country"],
@@ -106,8 +106,8 @@ describe("care, place and symptoms", () => {
       [{ locationState: "Atlantis" }, "invalid_state"],
       [{ locationState: "" }, "invalid_state"],
       [{ locationCountry: "France", locationState: "  " }, "invalid_state"],
-      [{ locationCity: " " }, "invalid_city"],
-      [{ locationCity: undefined }, "invalid_city"],
+      [{ consultationType: "house-call", address: "1 Road", locationCity: " " }, "invalid_city"],
+      [{ consultationType: "in-clinic", locationCity: undefined }, "invalid_city"],
       [{ specialty: "x".repeat(121) }, "invalid_specialty"],
       [{ problem: "ab" }, "invalid_problem"],
       [{ problem: "  a " }, "invalid_problem"],

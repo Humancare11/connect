@@ -19,7 +19,7 @@ const { generatePartnerCaseNumber } = require("../../utils/idSequence");
 const { snapshotForBooking } = require("../../utils/patientProfile");
 const { bookingSourceFor } = require("../../utils/bookingSource");
 const { WhiteLabelError } = require("./errors");
-const { isWhiteLabelPartner } = require("./partnerConfig");
+const { isWhiteLabelPartner, isStrictAddress } = require("./partnerConfig");
 const { knownState } = require("./indianStates");
 
 // An expected failure the page shows as is: (HTTP status, stable code, plain message).
@@ -39,6 +39,9 @@ const DEFAULT_PRICE_CATEGORY = "general";
 const PRICE_FIELD = { usd: "price", eur: "priceEur", gbp: "priceGbp", inr: "priceInr" };
 
 const ADDRESS_MAX = 300;
+// ZIP / PIN code: free text for every country, 3 to 10 letters, digits, spaces or hyphens.
+const ZIP_MAX = 10;
+const ZIP_RE = /^[A-Za-z0-9][A-Za-z0-9 -]{1,8}[A-Za-z0-9]$/;
 // Consultation types (Q7). Video is always offered; the other two only when the partner's `services` include them.
 const CONSULTATION_TYPES = ["video", "house-call", "in-clinic"];
 const CASE_SERVICE = { video: "teleconsultation", "house-call": "house-call", "in-clinic": "in-clinic" };
@@ -170,7 +173,10 @@ function readBookingInput(body = {}, config) {
   const date = asap ? "" : String(body.date || "");
   const time = asap ? "" : String(body.time || "");
   if (!asap && !slotTimes(config).includes(time)) throw bad(400, "invalid_time", "Choose one of the time slots.");
-  // Where the patient is during the visit: country, state or region, city. All three are required, nothing is assumed.
+  const consultationType = body.consultationType == null || body.consultationType === "" ? "video" : String(body.consultationType);
+  if (!offeredTypes(config).includes(consultationType)) throw bad(400, "invalid_consultation_type", "That consultation type is not available.");
+  // Where the patient is during the visit: country and state or region are always required. The city is required for a
+  // house call and a clinic visit, and optional for a video visit. Nothing is assumed.
   const locationCountry = cleanText(body.locationCountry, PLACE_MAX);
   if (!locationCountry || locationCountry.length > PLACE_MAX) throw bad(400, "invalid_country", "Choose the country you are in.");
   let locationState = "";
@@ -182,22 +188,30 @@ function readBookingInput(body = {}, config) {
     if (!locationState || locationState.length > PLACE_MAX) throw bad(400, "invalid_state", "Enter the state or region you are in.");
   }
   const locationCity = cleanText(body.locationCity, PLACE_MAX);
-  if (!locationCity || locationCity.length > PLACE_MAX) throw bad(400, "invalid_city", "Enter the city you are in.");
+  if (locationCity.length > PLACE_MAX || (consultationType !== "video" && !locationCity)) throw bad(400, "invalid_city", "Enter the city you are in.");
   const consent = body.consent || {};
   if (consent.telehealth !== true) {
     throw bad(400, "consent_required", "Please tick the consent box.");
   }
-  const consultationType = body.consultationType == null || body.consultationType === "" ? "video" : String(body.consultationType);
-  if (!offeredTypes(config).includes(consultationType)) throw bad(400, "invalid_consultation_type", "That consultation type is not available.");
+  // The patient's address and ZIP for a house call or clinic visit. With WL_BOOKING_STRICT_ADDRESS off (the default) the
+  // body an older page sends is accepted: a house call needs its address (as before), a clinic visit needs neither,
+  // and the ZIP is optional. A ZIP that is sent must always follow the rule.
   let address = "";
-  if (consultationType === "house-call") {
+  let zip = "";
+  if (consultationType !== "video") {
+    const strict = isStrictAddress();
     address = cleanText(body.address, ADDRESS_MAX);
-    if (!address) throw bad(400, "invalid_address", "Enter the address for the house call.");
     if (address.length > ADDRESS_MAX) throw bad(400, "invalid_address", `Keep the address to ${ADDRESS_MAX} characters.`);
+    if (!address && (strict || consultationType === "house-call")) {
+      throw bad(400, "invalid_address", consultationType === "house-call" ? "Enter the address for the house call." : "Enter your address.");
+    }
+    zip = cleanText(body.zip, ZIP_MAX + 1);
+    if (!zip && strict) throw bad(400, "invalid_zip", "Enter your ZIP / PIN code.");
+    if (zip && (zip.length > ZIP_MAX || !ZIP_RE.test(zip))) throw bad(400, "invalid_zip", "Enter a ZIP / PIN code of 3 to 10 letters, digits, spaces or hyphens.");
   }
   // A clinic visit: the patient does not pick the clinic. The care team chooses one near the patient's city on the
   // admin assign screen, so any clinicId sent here is ignored.
-  return { reason, specialty, problem, timezone, asap, date, time, locationCountry, locationState, locationCity, consultationType, address };
+  return { reason, specialty, problem, timezone, asap, date, time, locationCountry, locationState, locationCity, consultationType, address, zip };
 }
 
 // The types this partner offers, video first.
@@ -223,9 +237,12 @@ async function clinicsIn(city) {
 // The visit details stored on the appointment, or undefined for video. A clinic visit starts with no clinic: only the
 // city it should be near (the patient's). The admin fills clinicName / clinicAddress when assigning the doctor.
 function visitFor(input) {
-  if (input.consultationType === "house-call") return { address: input.address };
+  // The patient's own address and ZIP go in patientAddress and zip. A house call also keeps `address` (the same value) so
+  // older readers still find it; a clinic visit leaves `address` empty (the clinic's is clinicAddress, set by the admin).
+  const patient = { patientAddress: input.address, zip: input.zip };
+  if (input.consultationType === "house-call") return { address: input.address, ...patient };
   if (input.consultationType !== "in-clinic") return undefined;
-  return { clinicId: null, clinicName: "", clinicAddress: "", city: input.locationCity };
+  return { clinicId: null, clinicName: "", clinicAddress: "", city: input.locationCity, ...patient };
 }
 
 // The earliest slot that is free right now: today's, else tomorrow's. { date, time } or throws.
@@ -243,7 +260,7 @@ async function pickAsapSlot({ partner, config, timezone, now }) {
 function bookingNote(input) {
   const parts = ["Booking request from the white label page."];
   if (input.specialty) parts.push(`Care type: ${input.specialty}.`);
-  parts.push(`Patient is in ${input.locationCity}, ${input.locationState}, ${input.locationCountry}.`);
+  parts.push(`Patient is in ${[input.locationCity, input.locationState, input.locationCountry].filter(Boolean).join(", ")}.`);
   if (input.asap) parts.push("Asked for the earliest time (as soon as possible).");
   return parts.join(" ");
 }
@@ -345,7 +362,10 @@ async function createBooking({ req, partner, config, user, body, now = Date.now(
               state: input.locationState,
               city: input.locationCity,
               clinicName: visit?.clinicName || "",
-              address: visit ? visit.address || visit.clinicAddress || "" : user.city || "",
+              // The patient's house address is not copied here (only the ZIP is); a clinic visit's address is the clinic's,
+              // set when the admin picks one.
+              address: visit ? visit.clinicAddress || "" : user.city || "",
+              postalCode: input.zip || "",
             },
             status: "submitted",
             linkedAppointment: appointmentId,
