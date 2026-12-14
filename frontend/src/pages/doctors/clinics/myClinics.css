@@ -13,6 +13,9 @@
 .mc-link { color: #1546b5; font-weight: 700; text-decoration: none; }
 .mc-link:hover { text-decoration: underline; }
 .mc-website { color: #1546b5; font-weight: 600; }
+/* Link buttons: AdminDoctorProfile.css colours every link inside .adpv blue, which hid the text of the blue buttons. */
+.adpv a.adpv3-btn, .adpv a.adpv3-btn:hover { color: #17345e; }
+.adpv a.adpv3-btn.adpe-btn-primary, .adpv a.adpv3-btn.adpe-btn-primary:hover { color: #fff; }
 .mc-hero-actions { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
 .mc-hero-actions .adpv3-offset { text-align: right; }
 .mc-tok--bad { background: #ffe7e9; color: #bd2539; box-shadow: inset 0 0 0 1px #e48a96; }
