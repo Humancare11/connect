@@ -8,6 +8,12 @@
 .mc-msg--submitted { background: #f4f8ff; color: #17345e; }
 .mc-msg--contacted { background: #fffbeb; color: #92400e; }
 .mc-msg--closed { background: #f4f8ff; color: #17345e; }
+.mc-ptitle h1 { margin: 0; font-family: "Satoshi", "Inter", system-ui, sans-serif; font-size: 26px; font-weight: 800; letter-spacing: -0.01em; line-height: 1.2; color: #14264b; }
+.mc-ptitle p { margin: 4px 0 0; max-width: 640px; font-size: 13.5px; line-height: 1.55; color: #4a5d7e; }
+.mc-empty { text-align: center; padding: 44px 24px; }
+.mc-empty-icon { width: 84px; height: 84px; margin: 0 auto 16px; border-radius: 22px; background: #e9f0fb; display: grid; place-items: center; }
+.mc-empty h2 { margin: 0 0 6px; font-family: "Satoshi", "Inter", system-ui, sans-serif; font-size: 21px; font-weight: 800; color: #14264b; }
+.mc-empty p { max-width: 460px; margin: 0 auto 18px; line-height: 1.6; color: #4a5d7e; }
 .mc-foot { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; padding: 14px 20px; border-top: 1px solid #edf1f7; background: #fbfcfe; }
 .mc-fnote { font-size: 12.5px; color: #5c6f8f; }
 .mc-link { color: #1546b5; font-weight: 700; text-decoration: none; }

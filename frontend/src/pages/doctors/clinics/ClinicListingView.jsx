@@ -3,22 +3,32 @@ import { Link, useLocation, useParams } from "react-router-dom";
 import api from "../../../api";
 import { CheckIcon, ClinicIcon, PageState, Svg, StatusChip } from "./clinicParts";
 import {
-  SECTIONS, countryOf, phoneOf, sectionsDone, servicesList, statusOf, streetOf, typeAndPlace, updatedOn, websiteHref, websiteLabel,
+  SECTIONS, countryOf, phoneOf, sectionsDone, servicesList, statusOf, streetOf, submittedOn, typeAndPlace, updatedOn, websiteHref, websiteLabel,
 } from "./myClinicsModel";
 import { stateOf } from "../../admin/clinicListingsView";
 import PinPreview from "../../../components/clinicPin/PinPreview";
 import { hasPin, mapsLink } from "../../../components/clinicPin/pinModel";
 
 const BACK = "/doctor-dashboard/clinics";
+// The line under each card title of the profile.
+const SUBTITLES = ["As you submitted it", "Who our team talks to", "Address and where it is on the map", "Hours, referral process, languages"];
 const Value = ({ children }) => (children ? <div className="adpv3-val">{children}</div> : <div className="adpv3-empty">Not provided</div>);
-const Item = ({ label, req, opt, span, children }) => (
+const Item = ({ label, span, children }) => (
   <div className={`adpv3-kv${span ? ` adpv3-${span}` : ""}`}>
-    <div className="adpv3-lbl">{label}{req && <> <span className="adpv3-rq">*</span></>}{opt && <> <span className="adpv3-op">optional</span></>}</div>
+    <div className="adpv3-lbl">{label}</div>
     {children}
   </div>
 );
 
-// One listing, read only. "Edit listing" in the hero is the only Edit button of My Clinics.
+// The page title of My Clinics, above the profile and above the empty state.
+export const ClinicPageTitle = () => (
+  <div className="mc-ptitle">
+    <h1>My clinic</h1>
+    <p>The clinic you have listed with us for patient referrals. To change anything, use Edit listing.</p>
+  </div>
+);
+
+// /doctor-dashboard/clinics/:id: one listing by its id, shown as the profile.
 export default function ClinicListingView() {
   const { id } = useParams();
   const location = useLocation();
@@ -40,30 +50,31 @@ export default function ClinicListingView() {
   if (error) return <PageState tone="error">{error}</PageState>;
   if (!listing) return <PageState>Loading the listing…</PageState>;
 
-  const l = listing;
-  const status = statusOf(l);
-  const services = servicesList(l);
-  const web = websiteHref(l.website);
-  const done = sectionsDone(l);
-  const saved = location.state?.saved;
+  return <ClinicProfile listing={listing} saved={location.state?.saved} />;
+}
 
-  const Section = ({ n, children }) => (
+function Section({ n, children }) {
+  return (
     <section className="adpv3-card" aria-labelledby={`mc-v${n}`}>
       <div className="adpv3-chd">
         <div className="adpv3-num" aria-hidden="true">{n}</div>
-        <div className="adpv3-ttl"><h2 id={`mc-v${n}`}>{SECTIONS[n - 1][0]}</h2><p>{SECTIONS[n - 1][1]}</p></div>
-        <span className={`adpv3-chip ${n === 4 ? "adpv3-chip--grey" : "adpv3-chip--red"}`}>{n === 4 ? "Optional" : "Mandatory"}</span>
-        {done[n - 1] && <span className="adpv3-chip adpv3-chip--green"><span className="adpv3-dot" aria-hidden="true" />Completed</span>}
+        <div className="adpv3-ttl"><h2 id={`mc-v${n}`}>{SECTIONS[n - 1][0]}</h2><p>{SUBTITLES[n - 1]}</p></div>
       </div>
       <div className="adpv3-cbd"><div className="adpv3-grid">{children}</div></div>
     </section>
   );
+}
+
+// The read-only profile of one listing. "Edit listing" in the hero is the only Edit button.
+export function ClinicProfile({ listing: l, saved }) {
+  const status = statusOf(l);
+  const services = servicesList(l);
+  const web = websiteHref(l.website);
+  const done = sectionsDone(l);
 
   return (
     <div className="adpv adpv3" data-testid="clinic-listing-view" data-status={l.status || "new"}>
-      <div className="adpv3-top">
-        <div className="adpv3-crumb"><Link to={BACK} className="mc-link">My clinics</Link><span className="adpv3-sep">/</span><strong>{l.clinicName}</strong></div>
-      </div>
+      <ClinicPageTitle />
       {saved && <div className="adpv3-card mc-notice" role="status">{saved}</div>}
       <header className="adpv3-hero">
         <div className="adpv3-hero-top">
@@ -86,31 +97,35 @@ export default function ClinicListingView() {
         </div>
       </header>
 
-      <div className={`adpv3-card mc-msg mc-msg--${l.status || "new"}`} data-testid="status-message">
-        <strong>{status.view[0]}</strong><small>{status.view[1]}</small>
-      </div>
+      <section className="adpv3-card" aria-label="What is happening">
+        <div className="adpv3-cbd">
+          <div className={`adpv3-kv${l.status === "contacted" ? " adpv3-kv--note" : ""}`} data-testid="status-message">
+            <div className="adpv3-lbl">What is happening</div>
+            <div className="adpv3-val adpv3-val--text">{status.line}</div>
+          </div>
+        </div>
+      </section>
 
       <Section n={1}>
-        <Item label="Clinic / facility name" req><Value>{l.clinicName}</Value></Item>
-        <Item label="Clinic type" req><Value>{l.clinicType}</Value></Item>
-        <Item label="Website" opt>
+        <Item label="Clinic type"><Value>{l.clinicType}</Value></Item>
+        <Item label="Website">
           {web ? <div className="adpv3-val"><a className="mc-website" href={web} target="_blank" rel="noopener noreferrer">{websiteLabel(l.website)}</a></div> : <Value>{l.website}</Value>}
         </Item>
-        <Item label="Specialties and services" req span="span3">
+        <Item label="Specialties and services" span="full">
           {services.length ? <div className="adpv3-chiprow">{services.map((s, i) => <span key={`${s}-${i}`} className="adpv3-chip adpv3-chip--blue">{s}</span>)}</div> : <div className="adpv3-empty">Not provided</div>}
         </Item>
       </Section>
       <Section n={2}>
-        <Item label="Contact person" req><Value>{l.contactPerson}</Value></Item>
-        <Item label="Email address" req><Value>{l.email}</Value></Item>
-        <Item label="Phone / WhatsApp" req><Value>{phoneOf(l)}</Value></Item>
+        <Item label="Contact person"><Value>{l.contactPerson}</Value></Item>
+        <Item label="Email address"><Value>{l.email}</Value></Item>
+        <Item label="Phone / WhatsApp"><Value>{phoneOf(l)}</Value></Item>
       </Section>
       <Section n={3}>
-        <Item label="Country" req><Value>{countryOf(l)}</Value></Item>
+        <Item label="Country"><Value>{countryOf(l)}</Value></Item>
         <Item label="State / Province"><Value>{stateOf(l)}</Value></Item>
-        <Item label="City" req><Value>{l.city}</Value></Item>
-        <Item label="ZIP / Postal code" req><Value>{l.zip}</Value></Item>
-        <Item label="Street address" req span="full"><Value>{streetOf(l)}</Value></Item>
+        <Item label="City"><Value>{l.city}</Value></Item>
+        <Item label="ZIP / Postal code"><Value>{l.zip}</Value></Item>
+        <Item label="Street address" span="full"><Value>{streetOf(l)}</Value></Item>
         <div className="adpv3-full" data-testid="view-pin">
           {hasPin(l) ? (
             <>
@@ -130,8 +145,13 @@ export default function ClinicListingView() {
         </div>
       </Section>
       <Section n={4}>
-        <Item label="Notes" opt span="full">{l.additionalInfo ? <div className="adpv3-val adpv3-val--text">{l.additionalInfo}</div> : <div className="adpv3-empty">Not provided</div>}</Item>
+        <Item label="Notes" span="full">{l.additionalInfo ? <div className="adpv3-val adpv3-val--text">{l.additionalInfo}</div> : <div className="adpv3-empty">Not provided</div>}</Item>
       </Section>
+
+      <div className="adpv3-card mc-foot" data-testid="listing-dates">
+        <span className="mc-fnote">Submitted {submittedOn(l) || "—"}</span>
+        <span className="mc-fnote">Last updated {updatedOn(l) || "—"}</span>
+      </div>
     </div>
   );
 }
