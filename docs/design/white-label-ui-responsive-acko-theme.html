@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>White label UI - mobile and desktop (Acko theme)</title>
+<meta name="claude:search" content="Responsive layout (phone and desktop) of a white label virtual care web app in a purple partner theme: top navigation, home with policy card and three care options, a booking flow with a step form and live summary panel, status timeline, visits, records and notes tables, and a visit complete screen.">
+<link href="https://api.fontshare.com/v2/css?f[]=satoshi@400,500,700,900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: the same white label app, laid out for a full desktop window
+   IDEA: mobile tabs become a top menu; booking gets a live summary rail
+   PICTURE: the working app itself
+   COLOUR and TYPE: light grey page, white rounded cards, purple #582cdb accents, black pill buttons; Satoshi (primary), Inter (secondary)
+   LAYOUT: 1200px container; two columns (content + 360px rail); stacks under 900px */
+:root{color-scheme:light;--b:#582cdb;--bd:#3b1a9e;--bs:#efe8ff;--ink:#121212;--mut:#5f5f6b;--line:#e8e6ef;--bg:#f2f2f4;--F:"Satoshi","Inter",system-ui,-apple-system,"Segoe UI",sans-serif}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--F);overflow-x:clip}
+h1,h2,h3{margin:0;letter-spacing:-.02em;line-height:1.15}
+button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:3px solid #a58bff;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.demo{background:#1b1b22;color:#d8d8e0;font-size:13px;display:flex;gap:6px;align-items:center;padding:8px 16px;flex-wrap:wrap}
+.demo span{opacity:.7;margin-right:6px}.demo button{border:0;background:#2c2c36;color:#fff;border-radius:8px;padding:6px 10px;font-size:13px;min-height:32px}.demo button.on{background:var(--b)}
+.top{position:sticky;top:0;z-index:20;padding:14px 20px 0}
+.nav{max-width:1200px;margin:0 auto;background:#fff;border-radius:22px;box-shadow:0 8px 24px -18px rgba(0,0,0,.35);display:flex;align-items:center;gap:8px;padding:10px 12px 10px 22px}
+.nav .wm{font-weight:800;font-size:20px;color:var(--b);letter-spacing:.02em;margin-right:18px}
+.nav a{padding:10px 14px;border-radius:12px;font-weight:600;color:var(--ink);text-decoration:none;font-size:15px}.nav a.on{background:var(--bs);color:var(--bd)}
+.nav .sp{flex:1}
+.ib{width:44px;height:44px;border-radius:22px;border:0;background:#f2f0f7;display:grid;place-items:center;position:relative}.ib svg{width:20px;height:20px}.ib i{position:absolute;top:-4px;right:-4px;background:var(--b);color:#fff;font:700 11px var(--F);font-style:normal;border-radius:10px;padding:1px 6px}
+.pill{border:0;background:var(--ink);color:#fff;border-radius:40px;padding:12px 20px;font-weight:700;min-height:46px;display:inline-flex;align-items:center;gap:8px}
+.pill.ghost{background:#fff;color:var(--ink);border:1.5px solid var(--ink)}.pill:disabled{opacity:.3;cursor:not-allowed}
+.wrap{max-width:1200px;margin:0 auto;padding:26px 20px 60px}
+.card{background:#fff;border:1px solid var(--line);border-radius:24px;box-shadow:0 12px 30px -26px rgba(0,0,0,.5)}
+.cov{display:inline-flex;align-items:center;gap:6px;background:var(--bs);color:var(--bd);border-radius:20px;padding:4px 12px 4px 6px;font-weight:700;font-size:14px}
+.cov::before{content:"✓";width:18px;height:18px;border-radius:50%;background:var(--b);color:#fff;font-size:11px;display:grid;place-items:center}
+.ic{width:48px;height:48px;border-radius:50%;background:var(--bs);color:var(--b);display:grid;place-items:center;flex:none}.ic svg{width:24px;height:24px}
+.mut{color:var(--mut)}.foot{text-align:center;font-size:13px;color:var(--mut);margin-top:28px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:22px;align-items:start}
+.rail{position:sticky;top:110px}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}.rail{position:static}.nav a span{display:none}}
+</style>
+<div class="demo" id="demo"></div>
+<header class="top"><nav class="nav" aria-label="Main">
+ <span class="wm">ACKO</span>
+ <a href="#" data-go="home">Home</a><a href="#" data-go="visits">Visits</a><a href="#" data-go="records">Records</a><a href="#" data-go="notes">Notes</a>
+ <span class="sp"></span>
+ <button class="ib" aria-label="Notifications" data-go="bell"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8M10 21h4"/></svg><i id="bdg">2</i></button>
+ <span class="who" style="display:flex;align-items:center;gap:10px;margin-left:8px"><span class="ic" style="width:40px;height:40px;font-weight:800;font-size:14px">RM</span><span style="font-weight:700;font-size:14px">Rahul Mehta</span></span>
+</nav></header>
+<main class="wrap" id="main"></main>
+<nav class="tabbar" aria-label="Tabs">
+ <a href="#" data-go="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>Home</a>
+ <a href="#" data-go="visits"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Visits</a>
+ <a href="#" data-go="records"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 3h8l4 4v14H6z"/><path d="M9 12h6M9 16h6"/></svg>Records</a>
+ <a href="#" data-go="notes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 9h6M9 13h6M9 17h4"/></svg>Notes</a>
+</nav>
+
+
+<style>
+.hero{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:22px}
+.greet h1{font-size:44px;font-weight:800;line-height:1.08}
+.idc{margin-top:22px;background:linear-gradient(135deg,#6a3df0,#4a1fc4 60%,#2f1283);color:#fff;border-radius:24px;padding:24px;display:flex;gap:40px;flex-wrap:wrap}
+.idc small{display:block;opacity:.8;font-size:13px}.idc b{font-size:18px}
+.vcard{padding:24px;display:flex;flex-direction:column;gap:16px;height:100%}
+.vcard .doc{display:flex;gap:14px;align-items:center}.av{width:56px;height:56px;border-radius:50%;background:var(--b);color:#fff;display:grid;place-items:center;font-weight:800;font-size:20px;flex:none}
+.live{display:inline-flex;gap:8px;align-items:center;font-weight:700;color:#0a7a4a;font-size:14px}.live::before{content:"";width:9px;height:9px;border-radius:50%;background:#16b26a}
+.care{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin-top:14px}
+.ct{text-align:left;border:1px solid var(--line);background:#fff;border-radius:24px;padding:24px;display:flex;flex-direction:column;gap:10px;min-height:220px;box-shadow:0 12px 30px -26px rgba(0,0,0,.5);position:relative}
+.ct.hero2{background:linear-gradient(180deg,#fff 30%,#efe8ff);border-color:#d8ccff}
+.ct h3{font-size:22px;font-weight:800}.ct p{margin:0;color:var(--b);font-weight:600;font-size:15px}
+.ct .go{margin-top:auto;display:flex;justify-content:space-between;align-items:center}
+.arrow{width:40px;height:40px;border-radius:50%;border:1.5px solid var(--ink);display:grid;place-items:center}
+.newb{position:absolute;top:18px;right:18px;background:var(--ink);color:#fff;font-size:12px;font-weight:700;border-radius:12px;padding:3px 10px}
+.sh{display:flex;justify-content:space-between;align-items:end;margin:34px 0 0}.sh h2{font-size:24px;font-weight:800}
+@media(max-width:900px){.hero,.care{grid-template-columns:minmax(0,1fr)}.greet h1{font-size:32px}}
+</style>
+
+<style>
+.stepper{display:flex;gap:8px;margin-bottom:18px;flex-wrap:wrap}
+.stepper button{display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:#fff;border-radius:30px;padding:8px 14px 8px 8px;font-weight:700;font-size:14px;color:var(--mut);min-height:42px}
+.stepper i{width:26px;height:26px;border-radius:50%;background:#ecebf1;display:grid;place-items:center;font-style:normal;font-size:12px}
+.stepper .on{border-color:var(--b);color:var(--ink)}.stepper .on i{background:var(--b);color:#fff}.stepper .ok i{background:var(--ink);color:#fff}
+.form{padding:30px}.form h2{font-size:30px;font-weight:800}.form .sub{color:var(--mut);margin:6px 0 20px}
+.lab{display:block;font-weight:700;font-size:15px;margin:0 0 6px}
+.field{width:100%;border:1px solid #dcd9e4;border-radius:14px;padding:12px 14px;font-size:16px;background:#fff;min-height:50px}
+.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.tile{text-align:left;border:1px solid var(--line);background:#fff;border-radius:22px;padding:16px;display:flex;flex-direction:column;gap:6px;font-weight:800;font-size:16px;min-height:150px;box-shadow:0 12px 30px -26px rgba(0,0,0,.5)}
+.tile small{color:var(--b);font-weight:600;font-size:13px}.tile .cov{margin-top:auto;align-self:flex-start;font-size:13px}.tile.on{border-color:var(--b);box-shadow:0 0 0 3px var(--bs)}
+.sos{background:#fff4f2;border:1px solid #f4cdc6;color:#8a2217;border-radius:16px;padding:12px 14px;font-size:14px;margin-bottom:14px}
+.grp{font-size:12px;font-weight:800;letter-spacing:.06em;color:var(--mut);margin:18px 0 10px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}.chip{border:1px solid #d6d2e2;background:#fff;border-radius:40px;padding:9px 15px;font-weight:700;font-size:14px;min-height:42px}.chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}.chip:disabled{opacity:.35;text-decoration:line-through}
+.note{background:#f4efff;border:1px solid #ddd0ff;color:#3b1a9e;border-radius:16px;padding:12px 14px;font-size:14px;margin-top:16px}
+.acts{display:flex;justify-content:space-between;gap:12px;margin-top:26px}
+.sum{padding:24px}.sum h3{font-size:18px;font-weight:800;margin-bottom:6px}
+.row{display:flex;justify-content:space-between;gap:12px;padding:11px 0;border-bottom:1px solid #efedf3;font-size:15px}.row span:first-child{color:var(--mut)}.row span:last-child{font-weight:700;text-align:right}.row .e{color:#a5a3ad;font-weight:500}
+.cons{display:flex;gap:10px;font-size:14px;margin-top:16px}.cons input{width:22px;height:22px;accent-color:var(--b);flex:none}
+@media(max-width:900px){.g3{grid-template-columns:repeat(2,minmax(0,1fr))}.form{padding:20px}}
+</style>
+
+<style>
+.tl{list-style:none;margin:18px 0 0;padding:0}
+.tl li{display:flex;gap:14px;padding-bottom:22px;position:relative}
+.tl li::before{content:"";position:absolute;left:13px;top:28px;bottom:0;width:2px;background:var(--line)}.tl li:last-child::before{display:none}
+.dot{width:28px;height:28px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:13px;background:#ecebf1;color:#fff}.dot.done{background:var(--b)}.dot.now{background:var(--ink)}
+.tl small{display:block;color:var(--mut);font-size:14px}
+table{width:100%;border-collapse:collapse;font-size:15px}th,td{text-align:left;padding:14px 18px;border-bottom:1px solid #efedf3}th{font-size:13px;color:var(--mut);font-weight:700}tr:last-child td{border-bottom:0}
+.st{font-size:12px;font-weight:800;padding:4px 10px;border-radius:20px;white-space:nowrap}.s-c{background:var(--bs);color:var(--bd)}.s-d{background:#e3f6ec;color:#0a5b3e}.s-p{background:#fff0c7;color:#6d4a00}
+.sm{border:0;background:var(--ink);color:#fff;border-radius:30px;padding:8px 14px;font-weight:700;font-size:13px;display:inline-flex;gap:6px;align-items:center;min-height:36px;white-space:nowrap}
+.scroll{overflow-x:auto}
+.docs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:16px}.docs .card{padding:20px;display:flex;flex-direction:column;gap:10px}
+.bell{position:fixed;right:max(20px,calc((100vw - 1200px)/2 + 20px));top:96px;width:360px;max-width:calc(100vw - 40px);z-index:30;padding:0;overflow:hidden}
+.bell h3{padding:16px 18px;border-bottom:1px solid var(--line);font-size:17px}.bell div{padding:13px 18px;border-bottom:1px solid #efedf3;font-size:14px}.bell div.n{background:#f7f3ff;font-weight:700}.bell small{display:block;color:var(--mut);font-weight:500}
+.sample{font-size:12px;color:var(--mut);text-align:center;margin-top:8px}
+@media(max-width:900px){.docs{grid-template-columns:minmax(0,1fr)}}
+.tabbar{display:none;position:fixed;left:0;right:0;bottom:0;z-index:25;background:#fff;border-radius:22px 22px 0 0;box-shadow:0 -6px 18px -14px rgba(0,0,0,.3);padding:8px 6px 16px}
+.tabbar a{flex:1;min-height:48px;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:12px;font-weight:700;color:var(--mut);text-decoration:none}.tabbar a.on{color:var(--b)}.tabbar svg{width:22px;height:22px}
+@media(max-width:760px){
+ .top{padding:10px 10px 0}.nav{padding:8px 8px 8px 16px;border-radius:18px}.nav a,.nav .who{display:none!important}
+ .tabbar{display:flex}
+ body{padding-bottom:84px}
+ .wrap{padding:18px 14px 40px}
+ .greet h1{font-size:28px}.idc{gap:16px 26px;padding:18px;margin-top:16px}
+ .vcard{padding:18px}.care{gap:12px}.ct{min-height:0;padding:18px}.ct h3{font-size:19px}
+ .sh{margin-top:26px}.sh h2{font-size:20px}
+ .stepper{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}.stepper::-webkit-scrollbar{display:none}
+ .demo{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.demo button,.demo span{flex:none}.stepper button{flex:none}
+ .form{padding:18px}.form h2{font-size:24px}
+ .g3{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.tile{min-height:140px;padding:14px}
+ .mhide{display:none}
+ .pickgrid{grid-template-columns:minmax(0,1fr)!important}
+ .acts .pill{flex:1;justify-content:center}
+ .docs .card{padding:16px}
+ .bell{top:70px}
+ .stack thead{display:none}.stack tr{display:grid;padding:10px 0;border-bottom:1px solid #efedf3}.stack tr:last-child{border-bottom:0}
+ .stack td{display:flow-root;border:0;padding:3px 16px 3px 7.5em;text-align:start!important}.stack td::before{content:attr(data-l);float:left;width:6.5em;margin-left:-6.5em;color:var(--mut);font-size:13px;font-weight:700}.stack td:empty{display:none}
+}
+
+.live.wait{color:#9a5b00}.live.wait::before{background:#f5a524}.live.soon{color:var(--bd)}.live.soon::before{background:var(--b)}.live.none{color:var(--mut)}.live.none::before{background:#b9b7c4}
+.emp{padding:34px 22px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px}.emp .ic{margin:0 0 6px}.emp h3{font-size:19px;font-weight:800;margin:0}.emp p{margin:0 0 8px;color:var(--mut);font-size:15px;max-width:34em}
+
+/* new visitor welcome card only */
+.wcard{position:relative;overflow:hidden;background:linear-gradient(180deg,#fff 35%,#f6f1ff);padding:26px}
+.wcard .wart{position:absolute;right:14px;top:12px;width:128px;height:auto;pointer-events:none}
+.wcard .wtxt{padding-right:118px}
+.wcard .live{align-self:flex-start;background:var(--bs);border-radius:20px;padding:4px 12px 4px 10px;box-shadow:none}
+.wsteps{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:12px;position:relative}
+.wsteps li{display:flex;align-items:center;gap:12px;font-weight:600;font-size:15px;position:relative}
+.wsteps li:not(:last-child)::after{content:"";position:absolute;left:13px;top:30px;height:14px;width:2px;background:#ddd0ff}
+.wsteps b{width:28px;height:28px;border-radius:50%;background:var(--b);color:#fff;display:grid;place-items:center;font-size:13px;flex:none;box-shadow:0 0 0 4px #efe8ff}
+@media(max-width:760px){.wcard{padding:20px}.wcard .wart{width:92px;right:10px;top:10px}.wcard .wtxt{padding-right:84px}.wcard .wtxt h3{font-size:21px!important}}
+.rq{color:#c62828;margin-left:2px;font-weight:800}.opt{font-weight:500;color:var(--mut);font-size:14px}
+.g2{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:14px}
+.drop{display:flex;align-items:center;gap:14px;border:1.5px dashed #c9b8f5;background:#faf7ff;border-radius:16px;padding:16px;cursor:pointer}.drop b{display:block;font-size:15px}.drop small{display:block;color:var(--mut);font-size:13px;margin-top:2px}
+.flist{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:8px}.flist li{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#fff;border:1px solid #e6e1f2;border-radius:12px;padding:8px 8px 8px 14px;font-size:14px;overflow-wrap:anywhere}.flist .rm{border:0;background:#f1edf9;border-radius:50%;width:30px;height:30px;font-size:18px;cursor:pointer;flex:none}
+@media(max-width:760px){.g2{grid-template-columns:minmax(0,1fr)}}
+</style>
+
+<script>
+{
+const sv=p=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+const I={vid:sv('<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/>'),house:sv('<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10M10 20v-6h4v6"/>'),pin:sv('<path d="M12 21s-7-6-7-11a7 7 0 0114 0c0 5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>'),arr:sv('<path d="M5 12h14M13 6l6 6-6 6"/>'),steth:sv('<path d="M6 3v6a4 4 0 008 0V3"/><path d="M10 13v3a5 5 0 0010 0v-2"/><circle cx="20" cy="12" r="2"/>'),kid:sv('<circle cx="12" cy="7" r="4"/><path d="M5 21c1-4 4-6 7-6s6 2 7 6"/>'),skin:sv('<circle cx="12" cy="12" r="9"/><circle cx="9" cy="10" r="1.2"/><circle cx="15" cy="13" r="1.2"/>'),heart:sv('<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>'),up:sv('<path d="M12 16V5M7 10l5-5 5 5M5 20h14"/>'),dl:sv('<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>'),pill:sv('<rect x="3" y="9" width="18" height="7" rx="3.5" transform="rotate(-35 12 12.5)"/><path d="M10 8l5 7"/>'),shield:sv('<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>'),note:sv('<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 9h6M9 13h6M9 17h4"/>')};
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const TYPES={video:["Virtual visit","Video call with a doctor from home","vid"],house:["House call","A doctor visits you at home","house"],clinic:["Clinic visit","We book a clinic near you","pin"]};
+const TILES=[["General Physician","Fever, cold, check-ins, ongoing care","steth"],["Pediatrics","Care for children","kid"],["Dermatology","Skin, hair, nails","skin"]];
+const SEARCH={Specialties:[["Cardiology","Specialty"],["Dermatology","Specialty"],["General Physician","Specialty"],["Gynecology","Specialty"],["Orthopedics","Specialty"],["Psychiatry","Specialty"]],Categories:[["Women's Health","Gynecology"],["Skin & Hair","Dermatology"],["Heart Care","Cardiology"]],Conditions:[["Heart Disease","Cardiology"],["Palpitations","Cardiology"],["Acne","Dermatology"],["Fever","General Physician"],["Acid Reflux / GERD","General Physician"],["PCOS","Gynecology"],["Back Pain","Orthopedics"]]};
+const STATES=["Delhi","Gujarat","Karnataka","Kerala","Maharashtra","Tamil Nadu","Telangana","Uttar Pradesh","West Bengal"];
+const STEPS=["Location","Symptoms","Need","When","Review"];
+const B0=t=>({type:t,step:0,country:"",state:"",city:"",q:"",need:"",when:"asap",slot:"",addr:"",zip:"",files:[],symp:"",consent:false});
+const S={v:"home",bk:B0("video"),bell:false,rt:"rx",emp:false,hs:"ready"};
+const main=document.getElementById("main");
+const slots=()=>{const o=[];for(let m=8*60;m<22*60;m+=30){const h=m/60|0;o.push(`${(h%12)||12}:${m%60?"30":"00"} ${h<12?"AM":"PM"}`)}return o};
+const foot='<p class="foot">Virtual care by Humancare Connect</p>';
+const iconFor=n=>({Cardiology:"heart",Dermatology:"skin",Pediatrics:"kid"}[n]||"steth");
+
+const empty=(icon,t,d,btn)=>`<div class="card emp"><span class="ic">${I[icon]}</span><h3>${t}</h3><p>${d}</p>${btn||""}</div>`;
+const startBtn='<button class="pill" data-book="video">Start a virtual visit</button>';
+const H3='<h3 style="font-size:20px;font-weight:800;margin:0 0 4px">';
+function topCard(){
+ const doc='<div class="doc"><span class="av">A</span><div>'+H3+'Dr. Anjali Sharma</h3><span class="mut">General Physician · Virtual visit</span></div></div>';
+ const rows=w=>`<div class="row" style="border-top:1px solid #efedf3"><span>When</span><span>${w}</span></div><div class="row"><span>Visit</span><span>Back pain</span></div>`;
+ if(S.emp)return `<div class="card vcard wcard"><svg class="wart" viewBox="0 0 150 130" aria-hidden="true"><defs><linearGradient id="wg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7446f5"/><stop offset="1" stop-color="#3b1a9e"/></linearGradient></defs><circle cx="78" cy="64" r="54" fill="#efe8ff"/><rect x="40" y="18" width="76" height="98" rx="14" fill="url(#wg)"/><rect x="46" y="26" width="64" height="62" rx="9" fill="#fff"/><circle cx="78" cy="48" r="11" fill="#e2d6ff"/><path d="M58 80c2-12 11-17 20-17s18 5 20 17z" fill="#e2d6ff"/><circle cx="102" cy="34" r="4" fill="#16b26a"/><rect x="56" y="96" width="44" height="12" rx="6" fill="#fff" opacity=".95"/><circle cx="124" cy="30" r="16" fill="#fff" stroke="#e2d6ff" stroke-width="2"/><path d="M116 30l5 5 9-10" fill="none" stroke="#582cdb" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="live soon">Your cover is active</span><div class="wtxt">${H3.replace("20px","24px")}Welcome to ACKO virtual care</h3></div><ol class="wsteps"><li><b>1</b><span>Tell us what you need</span></li><li><b>2</b><span>We match you with a doctor</span></li><li><b>3</b><span>Meet by video, at home or at a clinic</span></li></ol><div style="display:flex;gap:10px;margin-top:auto">${startBtn}</div></div>`;
+ if(S.hs==="requested")return `<div class="card vcard"><span class="live wait">Request received</span><div>${H3}We are finding your doctor</h3><span class="mut">Virtual visit · Back pain</span></div>${rows("As soon as possible")}<div style="display:flex;gap:10px;margin-top:auto"><button class="pill ghost" data-go="status">View details</button></div></div>`;
+ if(S.hs==="confirmed")return `<div class="card vcard"><span class="live soon">Confirmed</span>${doc}${rows("Tomorrow, 10:00 AM")}<div style="display:flex;gap:10px;margin-top:auto"><button class="pill" disabled>Opens 10 min before</button><button class="pill ghost" data-go="status">View details</button></div></div>`;
+ if(S.hs==="none")return `<div class="card vcard"><span class="live none">No upcoming visit</span><div>${H3}Need care again?</h3><span class="mut">Your last visit is complete. Your records are saved.</span></div><div style="display:flex;gap:10px;margin-top:auto">${startBtn}<button class="pill ghost" data-go="records">View records</button></div></div>`;
+ return `<div class="card vcard"><span class="live">Doctor ready</span>${doc}${rows("Today, 10:00 AM")}<div style="display:flex;gap:10px;margin-top:auto"><button class="pill" data-go="status">Join video visit</button><button class="pill ghost" data-go="status">View details</button></div></div>`}
+
+function home(){return `<div class="hero"><div class="greet"><p class="mut" style="margin:0 0 6px;font-weight:600">Good evening</p><h1>Rahul, how can we help you today?</h1>
+ <div class="idc"><div><small>ACKO cover</small><b>Rahul Mehta</b></div><div><small>Policy number</small><b>ACK-TRV-20418</b></div><div><small>Valid till</small><b>31 Dec 2026</b></div><div><small>You pay</small><b>₹0</b></div></div></div>
+ ${topCard()}</div>
+ <div class="sh"><h2>Get care</h2><span class="cov">₹0 · Covered by ACKO</span></div>
+ <div class="care">${Object.entries(TYPES).map(([k,[t,d,i]],n)=>`<button class="ct hero2" data-book="${k}">${n===0?'<span class="newb">New</span>':""}<span class="ic">${I[i]}</span><h3>${t}</h3><p>${d}</p><span class="go"><span class="cov">₹0 · Covered</span><span class="arrow">${I.arr}</span></span></button>`).join("")}</div>
+ ${S.emp?`<div class="sh"><h2>Recent visits</h2></div><div style="margin-top:14px">${empty("note","No visits yet","Your visits will show here after you book your first one.")}</div>`:`<div class="sh"><h2>Recent visits</h2><button class="pill ghost" data-go="visits">All visits</button></div>
+ <div class="card scroll" style="margin-top:14px">${visitsTable(2)}</div>`}${foot}`}
+
+function visitsTable(n){const V=[["Back pain","Dr. Anjali Sharma","General Physician","26 Dec 2026, 10:00 AM","Virtual visit","c"],["Skin rash","Dr. Kabir Rao","Dermatology","2 Dec 2026, 6:30 PM","Virtual visit","d"],["Fever","Dr. Meera Iyer","General Physician","18 Nov 2026, 11:00 AM","House call","d"]].slice(0,n||3);
+ return `<table class="stack"><thead><tr><th>Care</th><th>Doctor</th><th>When</th><th>Type</th><th>Status</th><th></th></tr></thead><tbody>${V.map(v=>`<tr><td><b>${v[0]}</b></td><td>${v[1]}<br><span class="mut" style="font-size:13px">${v[2]}</span></td><td>${v[3]}</td><td>${v[4]}</td><td><span class="st s-${v[5]}">${v[5]==="c"?"Confirmed":"Completed"}</span></td><td>${v[5]==="c"?'<button class="sm" data-go="status">Join</button>':'<button class="sm" data-go="records">Documents</button>'}</td></tr>`).join("")}</tbody></table>`}
+
+function stepBody(){const b=S.bk;
+ if(b.step===0){const full=b.type!=="video",R='<span class="rq" aria-hidden="true">*</span>';return `<h2>${full?(b.type==="house"?"Where should the doctor come?":"Where are you located?"):"Where are you right now?"}</h2><p class="sub">${full?"We use this to match you with the right doctor and to arrange your visit.":"We use this to match you with the right doctor."} Fields marked * are required.</p>
+ <div class="g3" style="min-height:0"><div><label class="lab" for="co">Country ${R}</label><select class="field" id="co"><option value="">Select country</option>${["India","United Arab Emirates","United Kingdom","United States","Singapore"].map(c=>`<option ${b.country===c?"selected":""}>${c}</option>`).join("")}</select></div>
+ <div><label class="lab" for="stt">State / Province ${R}</label>${b.country==="India"?`<select class="field" id="stt"><option value="">Select state or province</option>${STATES.map(s=>`<option ${b.state===s?"selected":""}>${s}</option>`).join("")}</select>`:`<input class="field" id="stt" placeholder="State or province" value="${esc(b.state)}">`}</div>
+ <div><label class="lab" for="ci">City ${full?R:'<span class="opt">(optional)</span>'}</label><input class="field" id="ci" placeholder="City" value="${esc(b.city)}"></div></div>
+ ${full?`<div class="g2" style="margin-top:14px"><div><label class="lab" for="ad">Full address ${R}</label><textarea class="field" id="ad" rows="3" placeholder="Flat, building, street, area">${esc(b.addr)}</textarea></div><div><label class="lab" for="zp">ZIP / PIN code ${R}</label><input class="field" id="zp" inputmode="text" autocomplete="postal-code" placeholder="e.g. 560001" value="${esc(b.zip)}"></div></div>`:""}`}
+ if(b.step===2){const q=b.q.trim().toLowerCase();let body;
+  if(!q)body=`<div class="g3">${TILES.map(([n,d,i])=>`<button class="tile ${b.need===n?"on":""}" data-need="${n}"><span class="ic" style="width:42px;height:42px">${I[i]}</span>${n}<small>${d}</small><span class="cov">₹0 · Covered</span></button>`).join("")}</div>`;
+  else body=Object.entries(SEARCH).map(([g,l])=>{const m=l.filter(([n])=>n.toLowerCase().includes(q));return m.length?`<div class="grp">${g.toUpperCase()}</div><div class="g3">${m.map(([n,s])=>`<button class="tile ${b.need===n?"on":""}" data-need="${esc(n)}"><span class="ic" style="width:42px;height:42px">${I[iconFor(s==="Specialty"?n:s)]}</span>${esc(n)}<small>${esc(s)}</small><span class="cov">₹0 · Covered</span></button>`).join("")}</div>`:""}).join("")||'<p class="mut">No match. Try "fever" or "skin".</p>';
+  return `<h2>What do you need help with?</h2><p class="sub">Pick one. You won't need to choose a doctor.</p><div class="sos"><b>Emergency?</b> Call 112. Mental health support: Tele-MANAS 14416.</div><input class="field" id="q" placeholder="Search specialties, categories or conditions, e.g. heart" value="${esc(b.q)}" style="margin-bottom:16px" autocomplete="off"><div>${body}</div>`}
+ if(b.step===3)return `<h2>${b.type==="clinic"?"When would you like to visit?":b.type==="house"?"When should the doctor come?":"When would you like to meet?"}</h2><p class="sub">${esc(b.need)} · ${TYPES[b.type][0]} · ₹0 · Covered by ACKO</p>
+ ${b.type==="clinic"?`<p class="note" style="margin:0 0 16px">Our care team picks a clinic near ${esc(b.city||"you")} and confirms it with you.</p>`:""}
+ <div class="chips"><button class="chip ${b.when==="asap"?"on":""}" data-when="asap">As soon as possible</button><button class="chip ${b.when==="pick"?"on":""}" data-when="pick">Pick a time</button></div>
+ ${b.when==="pick"?`<div class="pickgrid" style="display:grid;grid-template-columns:220px minmax(0,1fr);gap:16px;margin-top:16px;align-items:start"><input type="date" class="field"><div class="chips">${slots().map((s,i)=>`<button class="chip ${b.slot===s?"on":""}" data-slot="${s}" ${i%7===3?"disabled":""}>${s}</button>`).join("")}</div></div>`:`<p class="note">A care coordinator matches you with a doctor and confirms the time. We'll notify you here.</p>`}`;
+ if(b.step===1)return `<h2>Tell us about your symptoms</h2><p class="sub">The visit is for Rahul Mehta, the signed-in member.</p><label class="lab" for="sy">Describe the symptoms <span class="rq" aria-hidden="true">*</span></label><textarea class="field" id="sy" rows="5" placeholder="e.g. Sore throat since last night">${esc(b.symp)}</textarea>
+ <label class="lab" style="margin-top:16px">Attach files <span class="opt">(optional)</span></label><label class="drop" for="fl"><span class="ic" style="width:40px;height:40px">${I.up}</span><span><b>Upload photos or reports</b><small>Photos, PDFs or earlier reports. Up to 5 files.</small></span></label><input type="file" id="fl" multiple accept="image/*,.pdf" hidden>
+ ${b.files.length?`<ul class="flist">${b.files.map((f,i)=>`<li><span>${esc(f)}</span><button class="rm" data-rmf="${i}" aria-label="Remove ${esc(f)}">×</button></li>`).join("")}</ul>`:""}
+ <label class="cons"><input type="checkbox" id="cs" ${b.consent?"checked":""}><span>I agree to the <b>Telehealth Informed Consent</b>, <b>Terms of Service</b>, <b>Privacy Policy</b>, and <b>HIPAA Notice of Privacy Practices</b></span></label>`;
+ return `<h2>Check and confirm</h2><p class="sub">A care coordinator will assign the best-suited doctor. Check your request, then send it.</p><p class="note" style="margin-top:0">Coverage checked with ACKO just now. You pay ₹0 for this visit.</p>`}
+
+function ready(){const b=S.bk;const loc=!!b.country&&!!b.state.trim()&&(b.type==="video"||(!!b.city.trim()&&b.addr.trim().length>5&&/^[A-Za-z0-9 -]{3,10}$/.test(b.zip.trim())));return [loc,b.symp.trim().length>=3&&b.consent,!!b.need,!!(b.when==="asap"||b.slot),true][b.step]}
+function book(){const b=S.bk,loc=[b.city,b.state,b.country].filter(Boolean).join(", ");
+ const r=(k,v)=>`<div class="row"><span>${k}</span><span class="${v?"":"e"}">${v?esc(v):"Not yet"}</span></div>`;
+ return `<div class="stepper">${STEPS.map((s,i)=>`<button class="${i===b.step?"on":i<b.step?"ok":""}" data-step="${i}" ${i>b.step?"disabled":""}><i>${i<b.step?"✓":i+1}</i>${s}</button>`).join("")}</div>
+ <div class="two"><section class="card form">${stepBody()}<div class="acts"><button class="pill ghost" data-back>${b.step?"Back":"Cancel"}</button><button class="pill" data-next ${ready()?"":"disabled"}>${b.step===4?"Request visit":"Continue"} ${I.arr.replace("<svg",'<svg width="18" height="18"')}</button></div></section>
+ <aside class="card sum rail ${b.step<4?"mhide":""}"><span class="ic" style="margin-bottom:10px">${I[TYPES[b.type][2]]}</span><h3>${TYPES[b.type][0]}</h3><p class="mut" style="margin:0 0 8px;font-size:14px">Your request so far</p>
+ ${r("Patient","Rahul Mehta")}${r("Location",loc)}${r("Care",b.need)}${r("When",b.when==="asap"?"As soon as possible":b.slot)}${b.type!=="video"?r("Address",[b.addr.trim(),b.zip.trim()].filter(Boolean).join(", ")):""}${r("Your cost","₹0 · Covered by ACKO")}</aside></div>${foot}`}
+
+function status(){return `<div class="two"><section class="card form"><h2>Your doctor is ready</h2><p class="sub" style="margin-bottom:0">Visit 4B15EB · Back pain · Virtual visit</p><ol class="tl">
+ <li><span class="dot done">✓</span><span><b>Request sent</b><small>Today, 9:12 AM</small></span></li><li><span class="dot done">✓</span><span><b>Care team matched a doctor</b><small>Dr. Anjali Sharma confirmed</small></span></li><li><span class="dot now"></span><span><b>Your visit</b><small>Today, 10:00 AM</small></span></li></ol></section>
+ <aside class="card sum rail"><div style="display:flex;gap:14px;align-items:center;margin-bottom:14px"><span class="av">A</span><div><h3 style="margin:0">Dr. Anjali Sharma</h3><span class="mut" style="font-size:14px">General Physician</span></div></div>
+ <div class="row"><span>When</span><span>Today, 10:00 AM</span></div><div class="row"><span>Cost</span><span>₹0 · Covered</span></div>
+ <button class="pill" style="width:100%;justify-content:center;margin-top:18px" data-go="done">Join video visit</button><button class="pill ghost" style="width:100%;justify-content:center;margin-top:10px" data-go="home">Back to home</button></aside></div>${foot}`}
+
+function done(){return `<section class="card form"><h2>Visit complete</h2><p class="sub">Dr. Anjali Sharma · General Physician · Today</p><p class="note" style="margin-top:0">Your visit summary and prescriptions are saved to your records.</p>
+ <div class="docs">${[["pill","Prescription"],["shield","Medical certificate"],["note","Visit note"]].map(([i,t])=>`<div class="card"><span class="ic">${I[i]}</span><b style="font-size:17px">${t}</b><span class="mut" style="font-size:14px">Dr. Anjali Sharma · today</span><button class="sm" style="align-self:flex-start" data-pdf>${I.dl.replace("<svg",'<svg width="16" height="16"')}Download PDF</button></div>`).join("")}</div>
+ <div class="acts"><span></span><button class="pill" data-go="home">Back to home</button></div></section>${foot}`}
+
+function records(){const L={rx:["Prescriptions","pill",S.emp?0:2],mc:["Medical certificates","shield",S.emp?0:1],rp:["Medical reports","note",0]};const rows=S.emp?[]:{rx:[["Prescription · Back pain","Dr. Anjali Sharma","Today"],["Prescription · Skin rash","Dr. Kabir Rao","2 Dec 2026"]],mc:[["Medical certificate","Dr. Anjali Sharma","Today"]],rp:[]}[S.rt];const none=S.emp?"No documents yet. After your visit, your prescription and notes show here.":"No medical reports yet.";
+ return `<h1 style="font-size:34px;font-weight:800">Health records</h1><p class="mut">Prescriptions, certificates and reports from your visits.</p>
+ <div class="chips" style="margin:18px 0">${Object.entries(L).map(([k,[t,,n]])=>`<button class="chip ${S.rt===k?"on":""}" data-rt="${k}">${t} · ${n}</button>`).join("")}</div>
+ <div class="card scroll">${rows.length?`<table class="stack"><thead><tr><th>Document</th><th>Doctor</th><th>Date</th><th></th></tr></thead><tbody>${rows.map(r=>`<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td>${r[2]}</td><td style="text-align:right"><button class="sm" data-pdf>Download PDF</button></td></tr>`).join("")}</tbody></table>`:`<p class="mut" style="padding:30px;text-align:center;margin:0">${none}</p>`}</div>
+ <div class="sh"><h2 style="font-size:20px">Files from your visits</h2></div><div class="card" style="margin-top:12px;padding:26px;text-align:center" ><span class="mut">No files yet. Files shared during a video call appear here.</span></div>${foot}`}
+function visits(){return `<h1 style="font-size:34px;font-weight:800">My visits</h1><p class="mut">Upcoming and past visits.</p>${S.emp?`<div style="margin-top:18px">${empty("vid","No visits yet","When you book a visit, you can follow it here, from request to doctor to documents.",startBtn)}</div>`:`<div class="card scroll" style="margin-top:18px">${visitsTable()}</div>`}${foot}`}
+function notes(){return `<h1 style="font-size:34px;font-weight:800">Visit notes</h1><p class="mut">Your doctor's signed notes, newest first.</p>${S.emp?`<div style="margin-top:18px">${empty("note","No visit notes yet","After your visit, your doctor's signed note appears here.")}</div>`:`<div class="card scroll" style="margin-top:18px"><table class="stack"><thead><tr><th>Visit</th><th>Doctor</th><th>Date</th><th></th></tr></thead><tbody>${[["Back pain","Dr. Anjali Sharma","Today"],["Skin rash","Dr. Kabir Rao","2 Dec 2026"]].map(r=>`<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td>${r[2]} · Signed</td><td style="text-align:right"><button class="sm" data-pdf>View</button></td></tr>`).join("")}</tbody></table></div>`}${foot}`}
+
+const PICK=[["home","Home"],["hq","Home · Request sent"],["hc","Home · Confirmed"],["hd","Home · After visit"],["nv","New visitor · Home"],["nvv","New visitor · Visits"],["nvr","New visitor · Records"],["nvn","New visitor · Notes"],["nvb","New visitor · Bell"],["b0","Book · Video location"],["b0h","Book · House call location"],["b0c","Book · Clinic location"],["b1","Book · Symptoms"],["b2","Book · Need"],["b2s","Book · Need search"],["b3","Book · When"],["b4","Book · Review"],["status","Status"],["done","Visit complete"],["visits","Visits"],["records","Records"],["notes","Notes"],["bell","Bell"]];
+let cur="home";
+function draw(){document.getElementById("demo").innerHTML='<span>Screens (not part of the app) · resize the window for phone or desktop:</span>'+PICK.map(([k,t])=>`<button data-j="${k}" class="${cur===k?"on":""}">${t}</button>`).join("")+'<span style="margin-left:auto">Names, policy and doctors are sample data</span>';
+ document.querySelectorAll(".nav a,.tabbar a").forEach(a=>a.classList.toggle("on",a.dataset.go===S.v||(a.dataset.go==="home"&&["book","status","done"].includes(S.v))));
+ main.innerHTML={home,book,status,done,records,visits,notes}[S.v]()+(S.bell&&S.emp?`<div class="card bell"><h3>Notifications</h3><div style="color:var(--mut)">No notifications yet. We will tell you here when your visit is confirmed.</div></div>`:S.bell?`<div class="card bell"><h3>Notifications</h3><div class="n">Dr. Anjali Sharma confirmed your visit for today, 10:00 AM.<small>5 min ago</small></div><div class="n">Your prescription from Dr. Kabir Rao is ready.<small>2 Dec</small></div><div>We received your booking request.<small>2 Dec</small></div></div>`:"");const bg=document.getElementById("bdg");if(bg)bg.style.display=S.emp?"none":"";label()}
+function label(){document.querySelectorAll("table.stack").forEach(t=>{const h=[...t.querySelectorAll("thead th")].map(x=>x.textContent);t.querySelectorAll("tbody tr").forEach(r=>[...r.cells].forEach((c,i)=>c.dataset.l=h[i]||""))})}
+function jump(k){cur=k;S.bell=false;S.emp=false;S.hs="ready";
+ const NV={nv:"home",nvv:"visits",nvr:"records",nvn:"notes",nvb:"home"},HS={hq:"requested",hc:"confirmed",hd:"none"};
+ if(NV[k]){S.emp=true;S.v=NV[k];S.bell=k==="nvb"}
+ else if(HS[k]){S.hs=HS[k];S.v="home"}
+ else if(k[0]==="b"&&k!=="bell"){S.bk=B0(k.endsWith("h")?"house":k.endsWith("c")?"clinic":"video");const st=+k[1];Object.assign(S.bk,{step:st,country:"India",state:"Karnataka",city:"Bengaluru"});if(S.bk.type!=="video")Object.assign(S.bk,{addr:"Flat 4B, Green Apartments, 12th Main, Indiranagar",zip:"560038"});if(st===0)Object.assign(S.bk,{country:"",state:"",city:"",addr:"",zip:""});if(st>=2)Object.assign(S.bk,{symp:"Lower back pain since yesterday",consent:true});if(st>=3)S.bk.need="General Physician";if(k==="b2s")S.bk.q="heart";S.v="book"}
+ else if(k==="bell"){S.v="home";S.bell=true}else S.v=k;draw();window.scrollTo(0,0)}
+document.getElementById("demo").addEventListener("click",e=>{const b=e.target.closest("[data-j]");if(b)jump(b.dataset.j)});
+document.addEventListener("click",e=>{const t=e.target.closest("button,a");if(!t||t.disabled||t.closest(".demo"))return;const d=t.dataset;if(t.tagName==="A")e.preventDefault();const b=S.bk;
+ if(d.go){if(d.go==="bell"){S.bell=!S.bell;draw();return}S.v=d.go;S.bell=false;cur=d.go;draw();window.scrollTo(0,0)}
+ else if(d.book){S.bk=B0(d.book);S.v="book";cur="b0";draw();window.scrollTo(0,0)}
+ else if(d.need){b.need=d.need;draw()}else if(d.when){b.when=d.when;if(d.when==="asap")b.slot="";draw()}else if(d.slot){b.slot=d.slot;draw()}
+ else if("next" in d){if(b.step===4){S.v="status";cur="status";S.emp=false;S.hs="requested"}else b.step++;draw();window.scrollTo(0,0)}
+ else if("back" in d){if(b.step)b.step--;else{S.v="home";cur="home"}draw()}
+ else if(d.rmf){b.files.splice(+d.rmf,1);draw()}else if(d.step){b.step=+d.step;draw()}else if(d.rt){S.rt=d.rt;draw()}
+ else if("pdf" in d){t.textContent="Downloads in the real app"}});
+const nb=()=>{const n=document.querySelector("[data-next]");if(n)n.disabled=!ready();draw2()};const draw2=()=>{const a=document.querySelector(".sum");if(a&&S.v==="book"){const tmp=document.createElement("div");tmp.innerHTML=book();const fresh=tmp.querySelector(".sum");if(fresh)a.innerHTML=fresh.innerHTML}};
+document.addEventListener("input",e=>{const t=e.target,b=S.bk;if(t.id==="q"){b.q=t.value;const p=t.selectionStart;draw();const q=document.getElementById("q");q.focus();q.setSelectionRange(p,p)}
+ else if(t.id==="ci"){b.city=t.value;nb()}else if(t.id==="stt"&&t.tagName==="INPUT"){b.state=t.value;nb()}else if(t.id==="ad"){b.addr=t.value;nb()}else if(t.id==="zp"){b.zip=t.value;nb()}else if(t.id==="sy"){b.symp=t.value;nb()}});
+document.addEventListener("change",e=>{const t=e.target,b=S.bk;if(t.id==="co"){b.country=t.value;b.state="";draw()}else if(t.id==="stt"){b.state=t.value;nb()}else if(t.id==="cs"){b.consent=t.checked;nb()}else if(t.id==="fl"){[...t.files].forEach(f=>{if(b.files.length<5)b.files.push(f.name)});draw()}});
+draw();
+}
+</script>
+</body>
+</html>
