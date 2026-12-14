@@ -16,3 +16,18 @@ export function visitLine(type, visit) {
 export function coveredPlace(location) {
   return [location?.city, location?.state, location?.country].filter(Boolean).join(", ");
 }
+
+// The patient's own address and ZIP / PIN code for a house call or clinic visit: { address, zip }, "" for what is missing.
+// A house call booked before the ZIP existed keeps its address in `visit.address`; a clinic visit booked then has none.
+export function patientPlace(type, visit) {
+  if (type !== "house-call" && type !== "in-clinic") return { address: "", zip: "" };
+  return { address: (visit?.patientAddress || (type === "house-call" ? visit?.address : "") || "").trim(), zip: (visit?.zip || "").trim() };
+}
+
+// The same on one line for admin screens: "12 MG Road, Pune · ZIP 411001". "Not provided" for a house call or clinic
+// visit with nothing stored (older bookings); "" for video.
+export function patientPlaceText(type, visit) {
+  if (type !== "house-call" && type !== "in-clinic") return "";
+  const { address, zip } = patientPlace(type, visit);
+  return [address, zip && `ZIP ${zip}`].filter(Boolean).join(" · ") || "Not provided";
+}
