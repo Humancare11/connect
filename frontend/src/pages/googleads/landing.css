@@ -4,20 +4,20 @@
 @import url("https://api.fontshare.com/v2/css?f[]=satoshi@400,500,700,900&display=swap");
 
 .hc-lp {
-  --blue: #0B57E8;
-  --blue-h: #0047CC;
-  --ink: #0A1F44;
-  --navy: #071B44;
+  --blue: #0b57e8;
+  --blue-h: #0047cc;
+  --ink: #0a1f44;
+  --navy: #071b44;
   --navy-2: #061333;
-  --bg: #F4F7FB;
-  --tint: #EDF3FF;
-  --line: #DCE6F2;
-  --teal: #0C8B7A;
-  --muted: #4B5B78;
-  --warn: #B4231B;
-  --warn-bg: #FFF4F2;
+  --bg: #f4f7fb;
+  --tint: #edf3ff;
+  --line: #dce6f2;
+  --teal: #0c8b7a;
+  --muted: #4b5b78;
+  --warn: #b4231b;
+  --warn-bg: #fff4f2;
   --r: 18px;
-  --shadow: 0 18px 50px -18px rgba(10, 31, 68, .28);
+  --shadow: 0 18px 50px -18px rgba(10, 31, 68, 0.28);
   font-family: "Satoshi", "Inter";
   color: var(--ink);
   background: #fff;
@@ -37,7 +37,7 @@
 .hc-lp h2,
 .hc-lp h3 {
   font-family: "Satoshi", "Inter";
-  letter-spacing: -.02em;
+  letter-spacing: -0.02em;
   line-height: 1.1;
 }
 
@@ -70,7 +70,9 @@
   font-weight: 600;
   font-size: 16px;
   padding: 15px 26px;
-  transition: background .15s, transform .15s;
+  transition:
+    background 0.15s,
+    transform 0.15s;
   cursor: pointer;
   border: 0;
   white-space: nowrap;
@@ -84,7 +86,7 @@
 .hc-lp .hc-btn-primary {
   background: var(--blue);
   color: #fff;
-  box-shadow: 0 10px 24px -10px rgba(11, 87, 232, .7);
+  box-shadow: 0 10px 24px -10px rgba(11, 87, 232, 0.7);
 }
 
 .hc-lp .hc-btn-primary:hover {
@@ -120,7 +122,12 @@
   left: -60%;
   width: 40%;
   height: 100%;
-  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .45), transparent);
+  background: linear-gradient(
+    100deg,
+    transparent,
+    rgba(255, 255, 255, 0.45),
+    transparent
+  );
   transform: skewX(-20deg);
   animation: hcShine 2.8s ease-in-out infinite;
   pointer-events: none;
@@ -132,15 +139,21 @@
 
 @keyframes hcPulseRing {
   0% {
-    box-shadow: 0 10px 24px -10px rgba(11, 87, 232, .7), 0 0 0 0 rgba(11, 87, 232, .55);
+    box-shadow:
+      0 10px 24px -10px rgba(11, 87, 232, 0.7),
+      0 0 0 0 rgba(11, 87, 232, 0.55);
   }
 
   70% {
-    box-shadow: 0 10px 24px -10px rgba(11, 87, 232, .7), 0 0 0 14px rgba(11, 87, 232, 0);
+    box-shadow:
+      0 10px 24px -10px rgba(11, 87, 232, 0.7),
+      0 0 0 14px rgba(11, 87, 232, 0);
   }
 
   100% {
-    box-shadow: 0 10px 24px -10px rgba(11, 87, 232, .7), 0 0 0 0 rgba(11, 87, 232, 0);
+    box-shadow:
+      0 10px 24px -10px rgba(11, 87, 232, 0.7),
+      0 0 0 0 rgba(11, 87, 232, 0);
   }
 }
 
@@ -162,9 +175,17 @@
   padding: 150px 0 64px;
   /* top space for the site's floating header */
   background:
-    radial-gradient(600px 380px at 88% 8%, rgba(11, 87, 232, .16), transparent 70%),
-    radial-gradient(520px 340px at 6% 92%, rgba(12, 139, 122, .12), transparent 70%),
-    linear-gradient(180deg, #EAF1FF 0%, #F6F9FF 65%, #fff 100%);
+    radial-gradient(
+      600px 380px at 88% 8%,
+      rgba(11, 87, 232, 0.16),
+      transparent 70%
+    ),
+    radial-gradient(
+      520px 340px at 6% 92%,
+      rgba(12, 139, 122, 0.12),
+      transparent 70%
+    ),
+    linear-gradient(180deg, #eaf1ff 0%, #f6f9ff 65%, #fff 100%);
 }
 
 .hc-lp .hc-hero::before {
@@ -172,7 +193,10 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background-image: radial-gradient(rgba(10, 31, 68, .07) 1px, transparent 1.2px);
+  background-image: radial-gradient(
+    rgba(10, 31, 68, 0.07) 1px,
+    transparent 1.2px
+  );
   background-size: 22px 22px;
   -webkit-mask-image: linear-gradient(180deg, #000 0%, transparent 85%);
   mask-image: linear-gradient(180deg, #000 0%, transparent 85%);
@@ -180,7 +204,7 @@
 
 .hc-lp .hc-hero-grid {
   display: grid;
-  grid-template-columns: 1.15fr .85fr;
+  grid-template-columns: 1.15fr 0.85fr;
   gap: 48px;
   align-items: center;
   position: relative;
@@ -207,10 +231,10 @@
   position: absolute;
   left: 2%;
   right: 2%;
-  bottom: .04em;
-  height: .16em;
+  bottom: 0.04em;
+  height: 0.16em;
   border-radius: 99px;
-  background: rgba(11, 87, 232, .18);
+  background: rgba(11, 87, 232, 0.18);
   z-index: -1;
 }
 
@@ -238,7 +262,7 @@
   font-weight: 900;
   font-size: 40px;
   color: var(--ink);
-  letter-spacing: -.03em;
+  letter-spacing: -0.03em;
 }
 
 .hc-lp .hc-price-note {
@@ -259,13 +283,13 @@
   display: flex;
   align-items: center;
   gap: 11px;
-  background: rgba(255, 255, 255, .85);
+  background: rgba(255, 255, 255, 0.85);
   border: 1px solid var(--line);
   border-radius: 14px;
   padding: 12px 14px;
   font-weight: 600;
   font-size: 14.5px;
-  box-shadow: 0 6px 18px -12px rgba(10, 31, 68, .25);
+  box-shadow: 0 6px 18px -12px rgba(10, 31, 68, 0.25);
 }
 
 .hc-lp .hc-bi {
@@ -302,6 +326,14 @@
   font-size: 20px;
   font-weight: 700;
   margin-bottom: 4px;
+}
+
+.hc-lp:has(.js-book[href="/service-consultant?service=doctor-notes-sick-notes"])
+  .hc-card
+  h3 {
+  text-align: left;
+  text-align-last: left;
+  margin-bottom: 8px;
 }
 
 .hc-lp .hc-card-sub {
@@ -385,7 +417,7 @@
   font-size: 13px;
   font-weight: 600;
   color: var(--ink);
-  box-shadow: 0 12px 28px -14px rgba(10, 31, 68, .45);
+  box-shadow: 0 12px 28px -14px rgba(10, 31, 68, 0.45);
   animation: hcFloaty 5s ease-in-out infinite;
 }
 
@@ -410,7 +442,6 @@
 }
 
 @keyframes hcFloaty {
-
   0%,
   100% {
     transform: translateY(0);
@@ -433,7 +464,9 @@
   padding: 56px 48px;
   position: relative;
   overflow: hidden;
-  box-shadow: 0 40px 80px -28px rgba(6, 19, 51, .65), 0 18px 40px -18px rgba(11, 87, 232, .45);
+  box-shadow:
+    0 40px 80px -28px rgba(6, 19, 51, 0.65),
+    0 18px 40px -18px rgba(11, 87, 232, 0.45);
 }
 
 .hc-lp .hc-intro-card::before {
@@ -444,7 +477,11 @@
   transform: translateX(-50%);
   width: 720px;
   height: 440px;
-  background: radial-gradient(closest-side, rgba(11, 87, 232, .45), transparent);
+  background: radial-gradient(
+    closest-side,
+    rgba(11, 87, 232, 0.45),
+    transparent
+  );
   pointer-events: none;
 }
 
@@ -456,7 +493,11 @@
   width: 260px;
   height: 260px;
   border-radius: 50%;
-  background: radial-gradient(closest-side, rgba(12, 139, 122, .28), transparent);
+  background: radial-gradient(
+    closest-side,
+    rgba(12, 139, 122, 0.28),
+    transparent
+  );
   pointer-events: none;
 }
 
@@ -477,7 +518,7 @@
 
 .hc-lp .hc-intro p {
   font-size: 17px;
-  color: #C9D6F2;
+  color: #c9d6f2;
   text-align: justify;
   /* left aur right dono edge seedhe */
   text-align-last: center;
@@ -506,7 +547,7 @@
 .hc-lp .hc-kicker {
   font-size: 13px;
   font-weight: 700;
-  letter-spacing: .08em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--blue);
   margin-bottom: 10px;
@@ -539,7 +580,11 @@
   padding: 24px;
   text-align: center;
   cursor: default;
-  transition: background .25s, border-color .25s, transform .25s, box-shadow .25s;
+  transition:
+    background 0.25s,
+    border-color 0.25s,
+    transform 0.25s,
+    box-shadow 0.25s;
 }
 
 .hc-lp .hc-n {
@@ -577,19 +622,21 @@
   font-size: 17px;
   font-weight: 700;
   margin-bottom: 6px;
-  transition: color .25s;
+  transition: color 0.25s;
 }
 
 .hc-lp .hc-step p,
 .hc-lp .hc-why-item p {
   font-size: 14.5px;
   color: var(--muted);
-  transition: color .25s;
+  transition: color 0.25s;
 }
 
 .hc-lp .hc-n,
 .hc-lp .hc-ic {
-  transition: color .25s, background .25s;
+  transition:
+    color 0.25s,
+    background 0.25s;
 }
 
 .hc-lp .hc-step:hover,
@@ -597,7 +644,7 @@
   background: linear-gradient(135deg, var(--navy) 0%, var(--navy-2) 100%);
   border-color: var(--navy);
   transform: translateY(-4px);
-  box-shadow: 0 22px 40px -20px rgba(6, 19, 51, .6);
+  box-shadow: 0 22px 40px -20px rgba(6, 19, 51, 0.6);
 }
 
 .hc-lp .hc-step:hover h3,
@@ -607,7 +654,7 @@
 
 .hc-lp .hc-step:hover p,
 .hc-lp .hc-why-item:hover p {
-  color: #C9D6F2;
+  color: #c9d6f2;
 }
 
 .hc-lp .hc-step:hover .hc-n,
@@ -639,11 +686,15 @@
   transform: translateX(-50%);
   width: 760px;
   height: 460px;
-  background: radial-gradient(closest-side, rgba(11, 87, 232, .40), transparent);
+  background: radial-gradient(
+    closest-side,
+    rgba(11, 87, 232, 0.4),
+    transparent
+  );
   pointer-events: none;
 }
 
-.hc-lp .hc-dark>.hc-wrap {
+.hc-lp .hc-dark > .hc-wrap {
   position: relative;
   z-index: 1;
 }
@@ -701,14 +752,14 @@
 }
 
 .hc-lp .hc-info-dark {
-  background: rgba(255, 255, 255, .08);
-  border: 1px solid rgba(255, 255, 255, .14);
-  color: #C9D6F2;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #c9d6f2;
 }
 
 .hc-lp .hc-alert {
   background: var(--warn-bg);
-  border: 1px solid #F5C8C2;
+  border: 1px solid #f5c8c2;
   border-radius: var(--r);
   padding: 24px;
 }
@@ -751,12 +802,17 @@
   box-shadow: var(--shadow);
 }
 
+.hc-lp .hc-single > div {
+  min-width: 0;
+  text-align: left;
+}
+
 .hc-lp .hc-lbl {
   font-size: 12px;
   font-weight: 700;
   color: var(--blue);
   text-transform: uppercase;
-  letter-spacing: .07em;
+  letter-spacing: 0.07em;
 }
 
 .hc-lp .hc-single h3 {
@@ -769,8 +825,9 @@
   font-family: "Satoshi", "Inter";
   font-size: 46px;
   font-weight: 900;
-  letter-spacing: -.03em;
+  letter-spacing: -0.03em;
   line-height: 1;
+  white-space: nowrap;
 }
 
 .hc-lp .hc-meta {
@@ -810,7 +867,7 @@
   font-size: 24px;
   color: var(--blue);
   font-weight: 400;
-  transition: transform .2s;
+  transition: transform 0.2s;
 }
 
 .hc-lp .hc-faq details[open] summary::after {
@@ -846,10 +903,14 @@
   transform: translateX(-50%);
   width: 640px;
   height: 400px;
-  background: radial-gradient(closest-side, rgba(11, 87, 232, .45), transparent);
+  background: radial-gradient(
+    closest-side,
+    rgba(11, 87, 232, 0.45),
+    transparent
+  );
 }
 
-.hc-lp .hc-final>* {
+.hc-lp .hc-final > * {
   position: relative;
   z-index: 1;
 }
@@ -857,11 +918,15 @@
 .hc-lp .hc-final h2 {
   font-size: clamp(28px, 4vw, 44px);
   font-weight: 900;
+  max-width: 800px;
+  margin-left: auto;
+  margin-right: auto;
   margin-bottom: 12px;
+  text-wrap: balance;
 }
 
 .hc-lp .hc-final p {
-  color: #C9D6F2;
+  color: #c9d6f2;
   font-size: 17px;
   margin-bottom: 26px;
 }
@@ -869,10 +934,10 @@
 .hc-lp .hc-final .hc-mini {
   margin: 18px 0 0;
   font-size: 13.5px;
-  color: #9FB2DA;
+  color: #9fb2da;
 }
 
-.hc-lp main>.hc-wrap:last-child {
+.hc-lp main > .hc-wrap:last-child {
   padding-bottom: 56px;
 }
 
@@ -885,13 +950,13 @@
   z-index: 50;
   background: #fff;
   border-top: 1px solid var(--line);
-  box-shadow: 0 -10px 30px -12px rgba(10, 31, 68, .25);
+  box-shadow: 0 -10px 30px -12px rgba(10, 31, 68, 0.25);
   padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
   display: none;
   align-items: center;
   gap: 12px;
   transform: translateY(110%);
-  transition: transform .25s;
+  transition: transform 0.25s;
 }
 
 .hc-lp .hc-sticky.hc-show {
@@ -1011,7 +1076,7 @@
     padding: 54px 0;
   }
 
-  .hc-lp main>.hc-wrap:last-child {
+  .hc-lp main > .hc-wrap:last-child {
     padding-bottom: 24px;
   }
 
@@ -1020,26 +1085,43 @@
     border-radius: 22px;
   }
 
+  .hc-lp:has(
+      .js-book[href="/service-consultant?service=doctor-notes-sick-notes"]
+    )
+    .hc-final
+    .hc-btn {
+    max-width: 100%;
+    padding-left: 12px;
+    padding-right: 12px;
+    white-space: nowrap;
+    text-align: center;
+  }
+
   .hc-lp .hc-sticky {
     display: flex;
   }
 
-  .hc-lp { padding-bottom: 76px; } 
-    /* .hc-lp .hc-sticky { bottom: calc(94px + env(safe-area-inset-bottom, 0px)); }
+  .hc-lp {
+    padding-bottom: 76px;
+  }
+  /* .hc-lp .hc-sticky { bottom: calc(94px + env(safe-area-inset-bottom, 0px)); }
   .hc-lp .hc-sticky:not(.hc-show) { transform: translateY(calc(110% + 84px + env(safe-area-inset-bottom, 0px))); }
   .hc-lp { padding-bottom: 160px; } */
-    html:not(.hc-cookie-open):has(.hc-lp .hc-sticky.hc-show) .lcw-root {
+  html:not(.hc-cookie-open):has(.hc-lp .hc-sticky.hc-show) .lcw-root {
     bottom: calc(84px + env(safe-area-inset-bottom, 0px) + var(--lcw-kb, 0px));
   }
   html:not(.hc-cookie-open):has(.hc-lp .hc-sticky.hc-show) .lcw-window {
     max-height: calc(100vh - 174px);
   }
-  html:has(.hc-lp) .lcw-root { transition: bottom .25s; }
-  html:has(.hc-lp) body { padding-bottom: 64px; }
+  html:has(.hc-lp) .lcw-root {
+    transition: bottom 0.25s;
+  }
+  html:has(.hc-lp) body {
+    padding-bottom: 64px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-
   .hc-lp .hc-btn-pulse,
   .hc-lp .hc-btn-pulse::after,
   .hc-lp .hc-float-badge {
