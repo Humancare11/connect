@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { emptyClinicForm, formFromListing, payloadFromForm, phoneIsoFor, phoneOptions } from "./clinicFormModel.js";
-import { validateClinicListing } from "./clinicRules.js";
+import { serviceProblem, validateClinicListing } from "./clinicRules.js";
 
 // A few entries in the phone widget's shape.
 const OPTIONS = phoneOptions([
@@ -90,4 +90,13 @@ test("a saved listing whose code and country disagree is shown as saved: nothing
   assert.equal(form.state, "B");
   // The visitor lookup leaves a form with saved values alone as well.
   assert.equal(byDefault(form, "AL", [{ isoCode: "AL" }, { isoCode: "AR" }], options, { countryByHand: false, phoneByHand: false }), null);
+});
+
+test("services: letters and spaces only, 2 to 60 characters", () => {
+  const base = { clinicName: "City Clinic", clinicType: "General clinic", contactPerson: "Meera Joshi", email: "a@b.co", phoneCode: "+91", phone: "9820011223", countryIso: "IN", state: "MH", city: "Pune", zip: "411001", street: "1 Main Road" };
+  const errorFor = (serviceList) => validateClinicListing({ ...base, serviceList }).errors.serviceList;
+  assert.equal(errorFor(["Cardiology", "Ear nose throat", "प्रिया"]), undefined);
+  for (const bad of ["X-ray", "Covid 19", "Women's health", "ENT/Ear", "Lab (adult)", "A", "a".repeat(61)]) assert.ok(errorFor([bad]), bad);
+  assert.equal(serviceProblem("Cardiology"), "");
+  assert.match(serviceProblem("X-ray"), /letters and spaces only/);
 });

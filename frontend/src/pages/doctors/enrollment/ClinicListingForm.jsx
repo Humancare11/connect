@@ -4,11 +4,11 @@ import api from "../../../api";
 import { fetchVisitorCountry } from "../../../utils/visitorCountry";
 import PhoneInputField, { COUNTRIES as PHONE_COUNTRIES } from "../../../components/PhoneInputField";
 import { CLINIC_FAQS } from "./content";
-import { CLINIC_LIMITS, CLINIC_TYPES, validateClinicListing } from "./clinicRules";
+import { CLINIC_LIMITS, CLINIC_TYPES, serviceProblem, validateClinicListing } from "./clinicRules";
 import { Field, Req, SearchableSelect } from "./fields";
 import { hasStates } from "./fieldRules";
 import { ArrowLeftIcon, ArrowRightIcon, InfoIcon } from "./icons";
-import { stripTo } from "./inputFilters";
+import { splitServiceText, stripTo } from "./inputFilters";
 import { countryAndCodeAfterCodePick, countryAndCodeAfterCountryPick, defaultCountryAndCode, emptyClinicForm, formFromListing, payloadFromForm, phoneOptions } from "./clinicFormModel";
 
 const ALL_COUNTRIES = Country.getAllCountries();
@@ -42,6 +42,7 @@ export default function ClinicListingForm({ doctorId, onBack }) {
   const [busy, setBusy] = useState(false);
   const [kept, setKept] = useState(false);
   const [serviceText, setServiceText] = useState("");
+  const serviceInput = useRef(null);
   const sending = useRef(false);
   const phoneByHand = useRef(Boolean(initial?.form?.phone || initial?.form?.phoneIso));
   const countryByHand = useRef(Boolean(initial?.form?.countryIso));
@@ -117,13 +118,31 @@ export default function ClinicListingForm({ doctorId, onBack }) {
     update(countryAndCodeAfterCountryPick(formRef.current, iso, PHONE_OPTIONS));
   };
 
+  // Finished services become chips (a repeat, in any case, is dropped); `rest` stays in the box.
+  const addChips = (parts, rest = "") => {
+    if (parts.length) {
+      const have = new Set(formRef.current.serviceList.map((s) => s.toLowerCase()));
+      const added = parts.filter((p) => !have.has(p.toLowerCase()) && (have.add(p.toLowerCase()) || true));
+      if (added.length) update({ serviceList: [...formRef.current.serviceList, ...added].slice(0, CLINIC_LIMITS.services) });
+    }
+    setServiceText(rest);
+  };
   const addService = () => {
-    const parts = serviceText.split(",").map((s) => s.trim()).filter(Boolean);
-    if (!parts.length) return;
-    const have = new Set(form.serviceList.map((s) => s.toLowerCase()));
-    const added = parts.filter((p) => !have.has(p.toLowerCase()) && (have.add(p.toLowerCase()) || true));
-    update({ serviceList: [...form.serviceList, ...added].slice(0, CLINIC_LIMITS.services) });
-    setServiceText("");
+    const { chips } = splitServiceText(`${serviceText},`, CLINIC_LIMITS.service[1]);
+    addChips(chips);
+  };
+  // Typing: only letters and spaces stay; a comma (a phone keyboard may not send it as a key) ends a service.
+  const onServiceChange = (e) => {
+    const { chips, rest } = splitServiceText(e.target.value, CLINIC_LIMITS.service[1]);
+    addChips(chips, rest);
+  };
+  const onServicePaste = (e) => {
+    e.preventDefault();
+    const { selectionStart, selectionEnd } = e.target;
+    const from = Number.isInteger(selectionStart) ? selectionStart : serviceText.length;
+    const to = Number.isInteger(selectionEnd) ? selectionEnd : from;
+    const { chips, rest } = splitServiceText(serviceText.slice(0, from) + e.clipboardData.getData("text") + serviceText.slice(to), CLINIC_LIMITS.service[1]);
+    addChips(chips, rest);
   };
   const onServiceKey = (e) => {
     if (e.key === "Enter" || e.key === ",") {
@@ -243,17 +262,20 @@ export default function ClinicListingForm({ doctorId, onBack }) {
           </select>
         </Field>
         <Field label={<>Specialties and services <Req /></>} wide group error={errors.serviceList} hint="Type a service and press Enter">
-          <div className={`de-control de-chipbox${errors.serviceList ? " de-chipbox-error" : ""}`}>
+          <div
+            className={`de-control de-chipbox de-chipbox-plain${errors.serviceList ? " de-chipbox-error" : ""}`}
+            onClick={(e) => { if (!e.target.closest("button, input")) serviceInput.current?.focus(); }}
+          >
             {form.serviceList.map((s) => (
-              <span className="de-chip" key={s}>
+              <span className={`de-chip${serviceProblem(s) ? " de-chip-bad" : ""}`} key={s} title={serviceProblem(s) || undefined}>
                 {s}
                 <button type="button" aria-label={`Remove ${s}`} onClick={() => update({ serviceList: form.serviceList.filter((x) => x !== s) })}>×</button>
               </span>
             ))}
             <input
-              aria-label="Add a service" value={serviceText} maxLength={CLINIC_LIMITS.service[1]}
+              ref={serviceInput} aria-label="Add a service" value={serviceText} maxLength={CLINIC_LIMITS.service[1]}
               placeholder={form.serviceList.length ? "Add another" : "Type a service, press Enter"}
-              onChange={(e) => setServiceText(e.target.value)} onKeyDown={onServiceKey} onBlur={addService}
+              onChange={onServiceChange} onPaste={onServicePaste} onKeyDown={onServiceKey} onBlur={addService}
             />
           </div>
         </Field>

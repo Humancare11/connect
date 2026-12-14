@@ -80,6 +80,12 @@ describe("clinic listing validation (shared rules)", () => {
     assert.ok(validateClinicListing({ ...VALID(), serviceList: Array.from({ length: 21 }, (_, i) => `Service ${String.fromCharCode(65 + i)}`) }).errors.serviceList);
   });
 
+  test("services: letters and spaces only, 2 to 60 characters", () => {
+    const errorFor = (serviceList) => validateClinicListing({ ...VALID(), serviceList }).errors.serviceList;
+    assert.equal(errorFor(["Cardiology", "Ear nose throat", "प्रिया"]), undefined);
+    for (const bad of ["X-ray", "Covid 19", "Women's health", "ENT/Ear", "Lab (adult)", "A", "a".repeat(61)]) assert.ok(errorFor([bad]), bad);
+  });
+
   test("clinic name key ignores case and spacing", () => {
     assert.equal(clinicNameKey("  City   Heart  Centre "), clinicNameKey("city heart centre"));
   });
