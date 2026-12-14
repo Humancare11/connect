@@ -29,6 +29,7 @@ const {
 const { notifyAppointmentBooked } = require("../utils/bookingNotifications");
 const { notifyAdminAppointmentBooked, notifyAdminAppointmentDoctorAction, notifyAdminPaymentNeedsReconciliation } = require("../utils/adminNotifications");
 const { attachSummaries } = require("../utils/appointmentReschedule");
+const { forDoctor } = require("../utils/doctorVisibleVisit");
 const { timeToMinutes, buildUtcDateTime } = require("../utils/bookingTime");
 const { bookingSourceFor } = require("../utils/bookingSource");
 const { snapshotForBooking } = require("../utils/patientProfile");
@@ -546,7 +547,7 @@ const getPatientAppointments = async (req, res) => {
     ]);
 
     const mappedCategory = categoryConsultations.map(mapCategoryConsultationToAppointment);
-    const combined = [...appointments, ...mappedCategory].sort(
+    const combined = [...appointments.map(forDoctor), ...mappedCategory].sort(
       (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
     );
 
@@ -894,7 +895,10 @@ const getAppointmentById = async (req, res) => {
       };
     }
 
-    res.status(200).json(await withPresignedMedicalReportUrls(await withRescheduleOne({ ...appointment, doctorMeta })));
+    // A doctor sees the patient's address and ZIP only for a house call; the patient and admins see their own data.
+    const asDoctorOnly = !isAdmin && patientId !== userId;
+    const shown = asDoctorOnly ? forDoctor(appointment) : appointment;
+    res.status(200).json(await withPresignedMedicalReportUrls(await withRescheduleOne({ ...shown, doctorMeta })));
   } catch (error) {
     console.error("getAppointmentById error:", error);
     res.status(500).json({ msg: "Failed to fetch appointment." });
@@ -938,7 +942,7 @@ const getDoctorOwnAppointment = async (req, res) => {
       return res.status(403).json({ msg: "Access denied." });
     }
 
-    res.status(200).json(await withPresignedMedicalReportUrls(await withRescheduleOne(appointment)));
+    res.status(200).json(await withPresignedMedicalReportUrls(await withRescheduleOne(forDoctor(appointment))));
   } catch (error) {
     console.error("getDoctorOwnAppointment error:", error);
     res.status(500).json({ msg: "Failed to fetch appointment." });
