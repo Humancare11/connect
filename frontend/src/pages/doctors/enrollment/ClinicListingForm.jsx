@@ -290,7 +290,10 @@ export default function ClinicListingForm({ doctorId, onBack }) {
         {text("email", "Email address", { placeholder: "clinic@example.com", type: "email", maxLength: CLINIC_LIMITS.email, autoComplete: "off" })}
         <Field label={<>Phone / WhatsApp <Req /></>} group error={errors.phone || errors.phoneCode} hint="Digits only, as per the selected country">
           <div onBlur={checkField("phone")}>
+            {/* Mounted again when a saved listing is opened: the picker, updated in place, reports the new code with the
+                old (empty) number and wipes the phone. */}
             <PhoneInputField
+              key={editingId || "new"}
               value={phoneValue}
               defaultCountry={form.phoneIso || "US"}
               forceCountryCode={form.phoneIso || undefined}
