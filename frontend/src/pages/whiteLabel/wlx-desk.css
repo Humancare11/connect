@@ -84,28 +84,14 @@ body:has(.wlx.wlx-desk) { background: #f2f2f4; }
 .wlx.wlx-desk .dk-idc { margin-top: 22px; background: linear-gradient(135deg, color-mix(in srgb, var(--b) 90%, #fff), color-mix(in srgb, var(--b) 55%, var(--bd)) 60%, color-mix(in srgb, var(--bd) 80%, #000)); color: #fff; border-radius: 24px; padding: 24px; display: flex; gap: 40px; flex-wrap: wrap; }
 .wlx.wlx-desk .dk-idc small { display: block; opacity: 0.8; font-size: 13px; }
 .wlx.wlx-desk .dk-idc b { font-size: 18px; }
-.wlx.wlx-desk .dk-vcard { padding: 24px; display: flex; flex-direction: column; gap: 16px; height: 100%; }
-.wlx.wlx-desk .dk-live { display: inline-flex; gap: 8px; align-items: center; font-weight: 700; color: #0a7a4a; font-size: 14px; }
-.wlx.wlx-desk .dk-live::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: #16b26a; }
 .wlx.wlx-desk .dk-doc { display: flex; gap: 14px; align-items: center; }
 .wlx.wlx-desk .dk-doc h3 { font-size: 20px; }
 .wlx.wlx-desk .dk-doc--rail { margin-bottom: 14px; }
 .wlx.wlx-desk .dk-doc--rail h3 { font-size: 18px; }
 .wlx.wlx-desk .dk-avbig { width: 56px; height: 56px; border-radius: 50%; background: var(--b); color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 20px; flex: none; }
 .wlx.wlx-desk .dk-avbig svg { width: 26px; height: 26px; }
-.wlx.wlx-desk .dk-btns { display: flex; gap: 10px; margin-top: auto; flex-wrap: wrap; }
 .wlx.wlx-desk .dk-sh { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; margin: 34px 0 0; }
 .wlx.wlx-desk .dk-sh h2 { font-size: 24px; }
-.wlx.wlx-desk .dk-care { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-top: 14px; }
-.wlx.wlx-desk .dk-ct { text-align: left; border: 1px solid var(--line); background: #fff; border-radius: 24px; padding: 24px; display: flex; flex-direction: column; gap: 10px; min-height: 220px; box-shadow: var(--shadow); position: relative; color: var(--ink); text-decoration: none; }
-.wlx.wlx-desk .dk-ct:hover { border-color: var(--b); }
-.wlx.wlx-desk .dk-ct--hero { background: linear-gradient(180deg, #fff 30%, var(--bs)); border-color: color-mix(in srgb, var(--b) 25%, #fff); }
-.wlx.wlx-desk .dk-ct h3 { font-size: 22px; }
-.wlx.wlx-desk .dk-ct p { margin: 0; color: var(--b); font-weight: 600; font-size: 15px; }
-.wlx.wlx-desk .dk-go { margin-top: auto; display: flex; justify-content: space-between; align-items: center; }
-.wlx.wlx-desk .dk-arrow { width: 40px; height: 40px; border-radius: 50%; border: 1.5px solid var(--ink); display: grid; place-items: center; }
-.wlx.wlx-desk .dk-arrow svg { width: 36px; height: 36px; stroke-width: 1.8; }
-.wlx.wlx-desk .dk-newb { position: absolute; top: 18px; right: 18px; background: var(--ink); color: #fff; font-size: 12px; font-weight: 700; border-radius: 12px; padding: 3px 10px; }
 
 /* ── Tables (Home's recent visits, Visits) ── */
 .wlx.wlx-desk .dk-scroll { overflow-x: auto; }

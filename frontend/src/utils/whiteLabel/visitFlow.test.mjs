@@ -148,7 +148,7 @@ const card = (over = {}) => ({ id: "a1", stage: "pending", step: 0, doctorName: 
 test("the status timeline follows the request: matching, assigned, confirmed", () => {
   assert.equal(visitPhase(card()), "matching");
   const m = timelineFor(card());
-  assert.equal(m.title, "Request received");
+  assert.equal(m.title, "Request sent");
   assert.deepEqual(m.steps.map((s) => s.state), ["done", "now", ""]);
   assert.equal(m.steps[0].sub, "Pediatrics · Virtual visit");
 

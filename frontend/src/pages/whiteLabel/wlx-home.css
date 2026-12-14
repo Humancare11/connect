@@ -1,0 +1,54 @@
+/* White label Home cards (WlHomeParts.jsx): the top card and the three "Get care" cards, on the phone and the desktop
+   layout. Everything is scoped under .wlx. Colours come from the partner's --b / --bd / --bs; sizes from the variables
+   defined in wlx.css (--radius-card, --space-*). */
+.wlx { --ink: #121212; --mut: #5f5f6b; --line: #e8e6ef; --rule: #efedf3; --shadow: 0 12px 30px -26px rgba(0, 0, 0, 0.5); }
+.wlx .wh-mut { color: var(--mut); font-size: 14px; }
+.wlx .wh-cov { display: inline-flex; align-items: center; gap: 6px; background: var(--bs); color: var(--bd); border-radius: 20px; padding: 4px 12px 4px 6px; font-weight: 700; font-size: 14px; }
+.wlx .wh-cov::before { content: "✓"; width: 18px; height: 18px; border-radius: 50%; background: var(--b); color: #fff; font-size: 11px; display: grid; place-items: center; }
+.wlx .wh-sh { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--space-3); flex-wrap: wrap; margin: var(--space-6) 0 0; }
+.wlx .wh-sh h2 { font-size: 20px; margin: 0; }
+
+/* Three equal "Get care" cards: one column on the phone, three on the desktop. */
+.wlx .wh-care { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); margin-top: var(--space-3); }
+.wlx .wh-ct { text-align: left; text-decoration: none; color: var(--ink); border: 1px solid color-mix(in srgb, var(--b) 25%, #fff); background: linear-gradient(180deg, #fff 30%, var(--bs)); border-radius: var(--radius-card); padding: 18px; display: flex; flex-direction: column; gap: 10px; box-shadow: var(--shadow); position: relative; }
+.wlx .wh-ct:hover { border-color: var(--b); }
+.wlx .wh-ct h3 { font-size: 19px; font-weight: 800; }
+.wlx .wh-ct p { margin: 0; color: var(--b); font-weight: 600; font-size: 15px; }
+.wlx .wh-ic { width: 48px; height: 48px; border-radius: 50%; background: var(--bs); color: var(--b); display: grid; place-items: center; flex: none; }
+.wlx .wh-ic svg { width: 24px; height: 24px; }
+.wlx .wh-go { margin-top: auto; display: flex; justify-content: space-between; align-items: center; }
+.wlx .wh-arrow { width: 40px; height: 40px; border-radius: 50%; border: 1.5px solid var(--ink); display: grid; place-items: center; }
+.wlx .wh-arrow svg { width: 22px; height: 22px; stroke-width: 1.8; }
+.wlx .wh-newb { position: absolute; top: 16px; right: 16px; background: var(--ink); color: #fff; font-size: 12px; font-weight: 700; border-radius: 12px; padding: 3px 10px; }
+
+/* The top card. */
+.wlx .wh-top { background: #fff; border: 1px solid var(--line); border-radius: var(--radius-card); box-shadow: var(--shadow); padding: 18px; display: flex; flex-direction: column; gap: var(--space-4); margin-bottom: var(--space-4); }
+.wlx .wh-live { display: inline-flex; gap: var(--space-2); align-items: center; font-weight: 700; color: #0a7a4a; font-size: 14px; align-self: flex-start; }
+.wlx .wh-live::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: #16b26a; }
+.wlx .wh-live--wait { color: #9a5b00; }
+.wlx .wh-live--wait::before { background: #f5a524; }
+.wlx .wh-live--soon { color: var(--bd); }
+.wlx .wh-live--soon::before { background: var(--b); }
+.wlx .wh-live--none { color: var(--mut); }
+.wlx .wh-live--none::before { background: #b9b7c4; }
+.wlx .wh-doc { display: flex; gap: 14px; align-items: center; }
+.wlx .wh-doc h3 { font-size: 20px; font-weight: 800; margin: 0 0 4px; }
+.wlx .wh-av { width: 56px; height: 56px; border-radius: 50%; background: var(--b); color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 20px; flex: none; }
+.wlx .wh-av svg { width: 26px; height: 26px; }
+.wlx .wh-rows .wh-row { display: flex; justify-content: space-between; gap: var(--space-3); padding: 11px 0; border-bottom: 1px solid var(--rule); font-size: 15px; }
+.wlx .wh-rows .wh-row:first-child { border-top: 1px solid var(--rule); }
+.wlx .wh-rows .wh-row span:first-child { color: var(--mut); }
+.wlx .wh-rows .wh-row span:last-child { font-weight: 700; text-align: right; }
+.wlx .wh-btns { display: flex; gap: 10px; margin-top: auto; flex-wrap: wrap; }
+.wlx .wh-pill { border: 0; background: var(--ink); color: #fff; border-radius: var(--radius-pill); padding: 12px 20px; font-weight: 700; min-height: 46px; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); text-decoration: none; }
+.wlx .wh-pill--ghost { background: #fff; color: var(--ink); border: 1.5px solid var(--ink); }
+.wlx .wh-pill:disabled { opacity: 0.3; cursor: not-allowed; }
+
+/* Desktop layout: larger cards, three across. */
+.wlx.wlx-desk .wh-sh { margin-top: 34px; }
+.wlx.wlx-desk .wh-sh h2 { font-size: 24px; }
+.wlx.wlx-desk .wh-care { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-top: 14px; }
+.wlx.wlx-desk .wh-ct { padding: 24px; min-height: 220px; }
+.wlx.wlx-desk .wh-ct h3 { font-size: 22px; }
+.wlx.wlx-desk .wh-newb { top: 18px; right: 18px; }
+.wlx.wlx-desk .wh-top { padding: 24px; height: 100%; margin-bottom: 0; }
