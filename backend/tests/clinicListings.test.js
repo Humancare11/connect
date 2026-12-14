@@ -86,6 +86,24 @@ describe("clinic listing validation (shared rules)", () => {
     for (const bad of ["X-ray", "Covid 19", "Women's health", "ENT/Ear", "Lab (adult)", "A", "a".repeat(61)]) assert.ok(errorFor([bad]), bad);
   });
 
+  test("map pin: both numbers in range or neither; strings and half pins are refused", () => {
+    const check = (pin) => validateClinicListing({ ...VALID(), ...pin });
+    assert.deepEqual(check({ latitude: 19.0760, longitude: 72.8777 }).errors, {});
+    assert.deepEqual(check({ latitude: -90, longitude: 180 }).errors, {});
+    assert.deepEqual(check({ latitude: 0, longitude: 0 }).data.latitude, 0);
+    assert.deepEqual(check({ latitude: null, longitude: null }).errors, {});
+    assert.equal("latitude" in check({}).data, false, "no keys sent: nothing to change");
+    for (const bad of [
+      { latitude: 19 }, { longitude: 72 }, { latitude: 19, longitude: null }, { latitude: null, longitude: 72 },
+      { latitude: 90.001, longitude: 0 }, { latitude: 0, longitude: -180.001 }, { latitude: "19", longitude: "72" },
+      { latitude: NaN, longitude: 0 }, { latitude: Infinity, longitude: 0 }, { latitude: {}, longitude: [] },
+    ]) {
+      const r = check(bad);
+      assert.ok(r.errors.pin, JSON.stringify(bad));
+      assert.equal("latitude" in r.data, false);
+    }
+  });
+
   test("clinic name key ignores case and spacing", () => {
     assert.equal(clinicNameKey("  City   Heart  Centre "), clinicNameKey("city heart centre"));
   });
@@ -310,6 +328,49 @@ describe("clinic listings: routes (real routes, in-memory MongoDB)", () => {
     assert.deepEqual(stored.serviceList, ["GP", "Paediatrics"]);
     assert.equal(stored.clinicNameKey, "old town clinic");
     assert.equal(stored.status, "new");
+  });
+
+  test("map pin: saved, returned to the doctor, kept when not sent, cleared by Remove pin", async () => {
+    const d = await doctor();
+    const put = (id, extra) => call("PUT", `/api/doctor/clinic-listing/${id}`, { token: d.token, body: { ...VALID(), ...extra } });
+    const made = await submit(d, { ...VALID(), latitude: 19.076, longitude: 72.8777 });
+    assert.equal(made.status, 201, made.text);
+    const id = made.body.listing._id;
+    assert.equal(made.body.listing.latitude, 19.076);
+    for (const route of [`/api/doctor/clinic-listing/${id}`, "/api/doctor/clinic-listing"]) {
+      assert.equal((await call("GET", route, { token: d.token })).body.listing.longitude, 72.8777);
+    }
+    const [listed] = (await call("GET", "/api/doctor/clinic-listings", { token: d.token })).body.listings;
+    assert.deepEqual([listed.latitude, listed.longitude], [19.076, 72.8777]);
+    assert.equal("internalNote" in listed, false);
+    // A form that does not know about pins leaves the saved one alone.
+    assert.equal((await put(id, {})).status, 200);
+    assert.equal((await ClinicListing.findById(id).lean()).latitude, 19.076);
+    // A bad pin is refused and nothing changes.
+    for (const bad of [{ latitude: 19 }, { latitude: "1", longitude: "2" }, { latitude: 91, longitude: 0 }]) {
+      const res = await put(id, bad);
+      assert.equal(res.status, 400, JSON.stringify(bad));
+      assert.ok(res.body.errors.pin);
+    }
+    assert.equal((await ClinicListing.findById(id).lean()).longitude, 72.8777);
+    const removed = await put(id, { latitude: null, longitude: null });
+    assert.equal(removed.status, 200, removed.text);
+    const stored = await ClinicListing.collection.findOne({ _id: new mongoose.Types.ObjectId(id) });
+    assert.equal("latitude" in stored, false);
+    assert.equal("longitude" in stored, false);
+  });
+
+  test("map pin: a listing without one still saves; two nulls on submit store no pin; admin detail shows a saved pin", async () => {
+    const d = await doctor();
+    const made = (await submit(d, { ...VALID(), latitude: null, longitude: null })).body.listing;
+    assert.equal("latitude" in made, false);
+    const edited = await call("PUT", `/api/doctor/clinic-listing/${made._id}`, { token: d.token, body: { ...VALID(), city: "Mumbai", zip: "400001" } });
+    assert.equal(edited.status, 200, edited.text);
+    assert.equal("latitude" in edited.body.listing, false);
+    await call("PUT", `/api/doctor/clinic-listing/${made._id}`, { token: d.token, body: { ...VALID(), latitude: 18.52, longitude: 73.85 } });
+    const detail = await call("GET", `/api/admin/clinic-listings/${made._id}`, { token: await staff("admin") });
+    assert.equal(detail.status, 200, detail.text);
+    assert.equal(detail.body.listing.latitude, 18.52);
   });
 
   describe("admin", () => {

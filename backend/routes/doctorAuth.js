@@ -1128,6 +1128,8 @@ async function ownDuplicateListing(doctorId, key, exceptId) {
     const older = await ClinicListing.find({ submittedByDoctorId: doctorId, clinicNameKey: { $exists: false }, ...notThis }).select("clinicName").lean();
     return older.find((l) => clinicNameKey(l.clinicName) === key)?._id || null;
 }
+// "Remove pin" arrives as two nulls: stored as no pin at all.
+const dropRemovedPin = (data) => (data.latitude === null ? { ...data, latitude: undefined, longitude: undefined } : data);
 const duplicateReply = (res, existingId) =>
     res.status(409).json({ message: CLINIC_MESSAGES.duplicate, code: "DUPLICATE_CLINIC", existingId: String(existingId) });
 const invalidReply = (res, errors) =>
@@ -1139,7 +1141,7 @@ router.post("/clinic-listing", verifyDoctorToken, contactLimiter, async (req, re
         if (Object.keys(errors).length) return invalidReply(res, errors);
         const existing = await ownDuplicateListing(req.user.id, data.clinicNameKey);
         if (existing) return duplicateReply(res, existing);
-        const created = await ClinicListing.create({ ...data, submittedByDoctorId: req.user.id });
+        const created = await ClinicListing.create({ ...dropRemovedPin(data), submittedByDoctorId: req.user.id });
         const listing = await ClinicListing.findById(created._id).select(DOCTOR_LISTING_FIELDS).lean();
         return res.status(201).json({ message: "Clinic listing submitted.", listing });
     } catch (err) {
@@ -1156,7 +1158,7 @@ router.post("/clinic-listing", verifyDoctorToken, contactLimiter, async (req, re
 // All of the doctor's own listings, newest first, for the dashboard "My Clinics" page. A whitelist, so a field added to
 // the model later is never sent to the doctor by accident (no internalNote, no admin ids).
 const DOCTOR_LISTING_LIST_FIELDS =
-    "clinicName clinicType serviceList services website contactPerson email phoneCode phone countryIso country state city zip street address additionalInfo status statusUpdatedAt doctorUpdatedAt createdAt";
+    "clinicName clinicType serviceList services website contactPerson email phoneCode phone countryIso country state city zip street address latitude longitude additionalInfo status statusUpdatedAt doctorUpdatedAt createdAt";
 router.get("/clinic-listings", verifyDoctorToken, async (req, res) => {
     try {
         const listings = await ClinicListing.find({ submittedByDoctorId: req.user.id })
@@ -1206,7 +1208,7 @@ router.put("/clinic-listing/:id", verifyDoctorToken, contactLimiter, async (req,
         const existing = await ownDuplicateListing(req.user.id, data.clinicNameKey, listing._id);
         if (existing) return duplicateReply(res, existing);
         const now = new Date();
-        listing.set({ ...data, doctorUpdatedAt: now });
+        listing.set({ ...dropRemovedPin(data), doctorUpdatedAt: now });
         // A closed listing that the doctor changes goes back to the admin as new. New and contacted keep their status.
         if (listing.status === "closed") {
             listing.status = "new";
