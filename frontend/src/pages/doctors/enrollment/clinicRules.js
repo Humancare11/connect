@@ -14,7 +14,7 @@ const CLINIC_MESSAGES = {
   clinicName: "Letters, numbers, spaces and . , & ' - only (2 to 100 characters)",
   clinicType: "Please choose a clinic type",
   services: "Add at least one specialty or service",
-  service: "Each service: letters, numbers, spaces and . , & / ( ) + - only (2 to 60 characters)",
+  service: "Each service: letters and spaces only (2 to 60 characters)",
   tooManyServices: "Up to 20 services",
   website: "Enter a full web address, starting with http:// or https://",
   contactPerson: "Letters and spaces only",
@@ -33,7 +33,7 @@ const CLINIC_TEXT_FIELDS = [
 const CLINIC_REQUIRED = ["clinicName", "clinicType", "contactPerson", "email", "phoneCode", "phone", "countryIso", "city", "zip", "street"];
 
 const CLINIC_NAME_CHARS = /^[\p{L}\p{M}\d .,&'’-]+$/u;
-const SERVICE_CHARS = /^[\p{L}\p{M}\d .,&/()+'’-]+$/u;
+const SERVICE_CHARS = /^[\p{L}\p{M} ]+$/u;
 const CONTACT_CHARS = /^[\p{L}\p{M} ]+$/u;
 const HAS_A_LETTER = /\p{L}/u;
 const CLINIC_EMAIL = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
@@ -131,6 +131,9 @@ function validateClinicListing(body) {
 }
 // ---- shared clinic rules: end
 
+// Why a service chip is not acceptable ("" when it is); the form marks such chips in red. Not part of the shared block.
+const serviceProblem = (service) => (between(String(service), CLINIC_LIMITS.service) && SERVICE_CHARS.test(service) && HAS_A_LETTER.test(service) ? "" : CLINIC_MESSAGES.service);
+
 export {
-  CLINIC_TYPES, CLINIC_LIMITS, CLINIC_MESSAGES, CLINIC_REQUIRED, validateClinicListing, clinicNameKey, cleanServices,
+  serviceProblem, CLINIC_TYPES, CLINIC_LIMITS, CLINIC_MESSAGES, CLINIC_REQUIRED, validateClinicListing, clinicNameKey, cleanServices,
 };

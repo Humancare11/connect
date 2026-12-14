@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { stripTo, afterPaste } from "./inputFilters.js";
+import { stripTo, afterPaste, splitServiceText } from "./inputFilters.js";
 import { validateEnrollmentFields } from "./fieldRules.js";
 
 const errors = (data) => validateEnrollmentFields(data).errors;
@@ -73,4 +73,20 @@ test("years of experience keep digits only; pasted text is cut to two", () => {
 test("bank account numbers lose their spaces", () => {
   assert.equal(stripTo("noSpaces", "GB82 WEST 1234 5698 7654 32"), "GB82WEST12345698765432");
   assert.equal(errors({ payoutMethod: "bank", accountNumber: stripTo("noSpaces", "GB82 WEST 1234 5698 7654 32") }).accountNumber, undefined);
+});
+
+test("service text keeps letters (any script) and spaces only", () => {
+  assert.equal(stripTo("service", "ENT 123 !@#"), "ENT  ");
+  assert.equal(stripTo("service", "X-ray & Women's health (adult)"), "Xray  Womens health adult");
+  assert.equal(stripTo("service", "प्रिया शर्मा அருண் José"), "प्रिया शर्मा அருண் José");
+  assert.equal(afterPaste("service", "Car", "dio1logy!", 3, 3, 60), "Cardiology");
+  assert.equal(afterPaste("service", "", "a".repeat(80), 0, 0, 60).length, 60);
+});
+
+test("a comma ends a service and is never part of one", () => {
+  assert.deepEqual(splitServiceText("GP,", 60), { chips: ["GP"], rest: "" });
+  assert.deepEqual(splitServiceText("Cardiology, Lab 2, X-ray", 60), { chips: ["Cardiology", "Lab"], rest: "Xray" });
+  assert.deepEqual(splitServiceText(" ,, ENT  care ,", 60), { chips: ["ENT care"], rest: "" });
+  assert.deepEqual(splitServiceText("Derma", 60), { chips: [], rest: "Derma" });
+  assert.deepEqual(splitServiceText("a,".concat("b".repeat(70)), 60), { chips: ["a"], rest: "b".repeat(60) });
 });
