@@ -78,6 +78,9 @@ function serializeAppointmentCard(appt) {
     visit: appt.visit
       ? {
           address: appt.visit.address || "",
+          // The patient's own address and ZIP (house call and clinic visit); "" on older bookings.
+          patientAddress: appt.visit.patientAddress || appt.visit.address || "",
+          zip: appt.visit.zip || "",
           clinicName: stage === "confirmed" || stage === "completed" ? appt.visit.clinicName || "" : "",
           clinicAddress: stage === "confirmed" || stage === "completed" ? appt.visit.clinicAddress || "" : "",
           city: appt.visit.city || "",

@@ -163,6 +163,10 @@ const appointmentSchema = new mongoose.Schema(
       type: new mongoose.Schema(
         {
           address:       { type: String, default: "" },
+          // Where the patient is (white label house call and clinic visit): full address and ZIP / PIN code. Absent on
+          // older bookings; readers must treat a missing value as "not provided".
+          patientAddress: { type: String, default: "", maxlength: 300 },
+          zip:           { type: String, default: "", maxlength: 10 },
           clinicId:      { type: mongoose.Schema.Types.ObjectId, ref: "ClinicListing", default: null },
           clinicName:    { type: String, default: "" },
           clinicAddress: { type: String, default: "" },

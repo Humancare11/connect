@@ -261,7 +261,7 @@ describe("consultation type (Q7)", () => {
     const res = await book(me.token, valid({ consultationType: "in-clinic", clinicId: String(new mongoose.Types.ObjectId()), time: "12:00 PM" }));
     assert.equal(res.status, 201, JSON.stringify(res.body));
     assert.equal(res.body.appointment.consultationType, "in-clinic");
-    assert.deepEqual(res.body.appointment.visit, { address: "", clinicName: "", clinicAddress: "", city: "Pune" });
+    assert.deepEqual(res.body.appointment.visit, { address: "", patientAddress: "", zip: "", clinicName: "", clinicAddress: "", city: "Pune" });
     const appt = await Appointment.findById(res.body.appointment.id).lean();
     assert.equal(appt.visit.clinicId, null, "a clinicId sent by the page is ignored");
     const pc = await PartnerCase.findOne({ caseNumber: res.body.caseNumber }).lean();
@@ -338,6 +338,33 @@ describe("the admin picks the clinic of a clinic visit", () => {
     const shown = await card();
     assert.equal(shown.visit.clinicName, "Pune Care");
     assert.equal(shown.visit.clinicAddress, "1 FC Road");
+  });
+
+  test("the patient's address and ZIP survive the admin assigning a clinic (and changing it)", async () => {
+    await Appointment.updateOne({ _id: apptId }, { $set: { "visit.patientAddress": "12 MG Road, Camp", "visit.zip": "411001" } });
+    // The picked clinic was saved by the test before; both clinic writes (listed, then typed) must keep the patient's fields.
+    let appt = await Appointment.findById(apptId).lean();
+    assert.equal(appt.visit.clinicName, "Pune Care");
+    assert.equal(appt.visit.patientAddress, "12 MG Road, Camp");
+    assert.equal(appt.visit.zip, "411001");
+    const other = await Enrollment.create({
+      firstName: "Keep", surname: "Rao", doctorId: (await Doctor.create({ name: "Dr Keep", email: `keep${Date.now()}@x.co`, password: "SecretPw1!" }))._id,
+      email: `keep${Date.now()}@enroll.co`, approvalStatus: "approved", timezone: TZ,
+    });
+    await actions.alternateDoctor(app, apptId, { doctorId: String(other._id), clinic: { clinicName: "Typed Clinic", clinicAddress: "9 Typed St" } }, actor);
+    appt = await Appointment.findById(apptId).lean();
+    assert.equal(appt.visit.clinicName, "Typed Clinic");
+    assert.equal(appt.visit.patientAddress, "12 MG Road, Camp");
+    assert.equal(appt.visit.zip, "411001");
+    await actions.alternateDoctor(app, apptId, { doctorId: String(enrollment._id), clinic: { clinicId: String(pune._id) } }, actor);
+    appt = await Appointment.findById(apptId).lean();
+    assert.equal(appt.visit.clinicName, "Pune Care");
+    assert.equal(appt.visit.patientAddress, "12 MG Road, Camp");
+    assert.equal(appt.visit.zip, "411001");
+    // The patient's own card shows them (address and ZIP only; the clinic stays hidden until confirmed).
+    const card = (await kit.call(env.base, "GET", "/api/white-label/appointments", { token: me.token })).body.items.find((i) => i.id === apptId);
+    assert.equal(card.visit.patientAddress, "12 MG Road, Camp");
+    assert.equal(card.visit.zip, "411001");
   });
 
   test("a typed clinic replaces it when the doctor is changed", async () => {
