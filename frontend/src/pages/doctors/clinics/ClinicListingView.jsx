@@ -6,6 +6,8 @@ import {
   SECTIONS, countryOf, phoneOf, sectionsDone, servicesList, statusOf, streetOf, typeAndPlace, updatedOn, websiteHref, websiteLabel,
 } from "./myClinicsModel";
 import { stateOf } from "../../admin/clinicListingsView";
+import PinPreview from "../../../components/clinicPin/PinPreview";
+import { hasPin, mapsLink } from "../../../components/clinicPin/pinModel";
 
 const BACK = "/doctor-dashboard/clinics";
 const Value = ({ children }) => (children ? <div className="adpv3-val">{children}</div> : <div className="adpv3-empty">Not provided</div>);
@@ -109,6 +111,23 @@ export default function ClinicListingView() {
         <Item label="City" req><Value>{l.city}</Value></Item>
         <Item label="ZIP / Postal code" req><Value>{l.zip}</Value></Item>
         <Item label="Street address" req span="full"><Value>{streetOf(l)}</Value></Item>
+        <div className="adpv3-full" data-testid="view-pin">
+          {hasPin(l) ? (
+            <>
+              <PinPreview latitude={l.latitude} longitude={l.longitude} />
+              <div className="cpin-row">
+                <span>Pin placed by you</span>
+                <a className="cpin-link" href={mapsLink(l.latitude, l.longitude)} target="_blank" rel="noopener noreferrer">Open in Google Maps ↗</a>
+              </div>
+            </>
+          ) : (
+            <div className="cpin-nopin">
+              <b>No pin placed yet</b>
+              <span>Add a pin so patients and our team can find the exact spot.</span>
+              <Link to={`${BACK}/${l._id}/edit`} className="adpv3-btn adpv3-btn--sm">Add pin in Edit listing</Link>
+            </div>
+          )}
+        </div>
       </Section>
       <Section n={4}>
         <Item label="Notes" opt span="full">{l.additionalInfo ? <div className="adpv3-val adpv3-val--text">{l.additionalInfo}</div> : <div className="adpv3-empty">Not provided</div>}</Item>

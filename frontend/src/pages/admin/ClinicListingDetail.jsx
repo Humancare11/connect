@@ -5,6 +5,7 @@ import {
   countryOf, doctorUpdatedText, formatDateTime, isMailtoSafe, phoneOf, placeLine, servicesOf, stateOf, statusLabel, websiteHref, websiteLabel,
 } from "./clinicListingsView";
 import "./ClinicListings.css";
+import { hasPin, mapsLink } from "../../components/clinicPin/pinModel";
 
 const NOTE_MAX = 1000;
 
@@ -140,6 +141,11 @@ export default function ClinicListingDetail() {
               <F label="ZIP / Postal code" value={l.zip} />
               <F label="Full address" value={l.address || l.street} wide />
             </div>
+            {hasPin(l) && (
+              <div className="cl-val" style={{ marginTop: 14 }}>
+                <a href={mapsLink(l.latitude, l.longitude)} target="_blank" rel="noopener noreferrer" data-testid="admin-maps-link">Open in Google Maps ↗</a>
+              </div>
+            )}
           </section>
 
           <section className="cl-card cl-pad" aria-labelledby="cl-extra">

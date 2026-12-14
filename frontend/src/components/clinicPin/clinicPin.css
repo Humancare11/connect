@@ -20,8 +20,18 @@
 .cpin .cpin-remove { font: inherit; font-size: 12.5px; font-weight: 700; color: #bd2539; background: none; border: 0; text-decoration: underline; padding: 0; margin: 0; min-height: 32px; cursor: pointer; }
 .cpin .cpin-status { margin-top: 8px; }
 .cpin .cpin-status--bad { font-size: 12px; font-weight: 600; color: #bd2539; }
+/* Read-only map on the View page (docs/design/clinic-pin/Clinic-Profile-View.html). */
+.cpin-mapwrap.cpin-view { height: 210px; margin-top: 0; }
+.cpin-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
+.cpin-row span { font-size: 12.5px; color: #5c6f8f; }
+.cpin-row a.cpin-link { font-size: 13px; }
+.cpin-row a.cpin-link, .cpin-row a.cpin-link:hover { color: #1546b5; font-weight: 700; text-decoration: underline; }
+.cpin-nopin { border: 1px dashed #cdd9eb; border-radius: 12px; background: #fbfcfe; padding: 22px 18px; text-align: center; }
+.cpin-nopin b { display: block; color: #14264b; font-size: 14px; margin-bottom: 4px; }
+.cpin-nopin span { display: block; color: #5c6f8f; font-size: 13px; margin-bottom: 12px; }
 .cpin-off { font-size: 13px; color: #4a5d7e; background: #fff; border: 1px dashed #cdd9eb; border-radius: 12px; padding: 14px 16px; }
 @media (max-width: 640px) {
   .cpin { padding: 12px; }
   .cpin-mapwrap { height: 160px; }
+  .cpin-mapwrap.cpin-view { height: 170px; }
 }
