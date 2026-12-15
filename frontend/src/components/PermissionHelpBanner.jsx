@@ -10,6 +10,9 @@ import {
   permissionProblem,
   permissionSteps,
   subscribeMediaFailure,
+  usefulStream,
+  usermediaConstraints,
+  usermediaSupported,
   watchMediaPermissions,
 } from "../utils/permissionHelp";
 
@@ -17,7 +20,8 @@ import {
 // when VITE_RTC_INCALL_PERMISSION_HELP is on (the page decides).
 //
 //   audioMissing / videoMissing  the local stream has no such track
-//   retry()                      the page's own in-call getUserMedia retry
+//   retry(stream?)               the page's own in-call retry; with a stream (from
+//                                <usermedia>) it publishes that instead of asking again
 //   isStillMissing()             reads the page's refs after a retry
 //   roomId                       for the reload marker (direct call)
 //   onVisibleChange(bool)        tells the page the banner is up (hides old notice)
@@ -34,6 +38,11 @@ export default function PermissionHelpBanner({
   const [states, setStates] = useState({ microphone: "unknown", camera: "unknown" });
   const [changeSupported, setChangeSupported] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Steps show only once the browser has said no again (or we gave up retrying).
+  const [needSteps, setNeedSteps] = useState(false);
+  const [stuck, setStuck] = useState(false);
+  const umRef = useRef(null);
+  const useElement = usermediaSupported();
   const gateRef = useRef(createAutoRetryGate());
   const retryRef = useRef(retry);
   const stillRef = useRef(isStillMissing);
@@ -44,7 +53,7 @@ export default function PermissionHelpBanner({
   });
 
   const failure = useSyncExternalStore(subscribeMediaFailure, getMediaFailure, () => null);
-  const problem = permissionProblem({ audioMissing, videoMissing, states, failure });
+  const problem = permissionProblem({ audioMissing, videoMissing, states, failure, stuck });
   useEffect(() => {
     missingRef.current = problem.any;
   }, [problem.any]);
@@ -60,10 +69,10 @@ export default function PermissionHelpBanner({
   }, [problem.any, onVisibleChange]);
 
   // One attempt: ask the browser again, then see what is still missing.
-  const attempt = useCallback(async () => {
+  const attempt = useCallback(async (stream) => {
     setBusy(true);
     try {
-      await retryRef.current?.();
+      await retryRef.current?.(stream);
     } catch {
       // the page's retry reports its own errors
     }
@@ -72,11 +81,48 @@ export default function PermissionHelpBanner({
     next.stop();
     setStates(next.states);
     if (stillRef.current?.()) {
-      // still blocked: the steps below stay visible
+      setNeedSteps(true);
     } else {
       gateRef.current.reset();
+      setNeedSteps(false);
+      setStuck(false);
     }
   }, []);
+
+  // Permission says "granted" but there is still no track (the grant landed
+  // while a request was in flight, or the page missed it): keep trying a few
+  // times, then show the banner with Retry rather than going quiet.
+  useEffect(() => {
+    const grantedButMissing =
+      (audioMissing && states.microphone === "granted") || (videoMissing && states.camera === "granted");
+    if (!grantedButMissing || failure) return undefined;
+    const timer = window.setTimeout(() => {
+      if (gateRef.current.allow()) void attempt();
+      else setStuck(true);
+    }, 2200);
+    return () => window.clearTimeout(timer);
+  }, [audioMissing, videoMissing, states, failure, attempt, busy]);
+
+  // The browser's own <usermedia> button, where it exists (Chrome 151+).
+  useEffect(() => {
+    const el = umRef.current;
+    if (!el || !useElement) return undefined;
+    try {
+      el.setConstraints?.(usermediaConstraints({ audio: problem.audio, video: problem.video }));
+    } catch {
+      // keep the element's defaults
+    }
+    const onStream = () => {
+      if (usefulStream(el.stream, { audio: problem.audio, video: problem.video })) void attempt(el.stream);
+    };
+    const onError = () => setNeedSteps(true);
+    el.addEventListener("stream", onStream);
+    el.addEventListener("error", onError);
+    return () => {
+      el.removeEventListener("stream", onStream);
+      el.removeEventListener("error", onError);
+    };
+  }, [useElement, problem.any, problem.audio, problem.video, attempt]);
 
   // Watch permission changes (Chrome/Edge/Android) and keep the states fresh.
   useEffect(() => {
@@ -134,16 +180,24 @@ export default function PermissionHelpBanner({
       <div className="hc-vc__perm-help-row">
         {problem.video && !problem.audio && !failure ? <FiVideoOff aria-hidden="true" /> : <FiMicOff aria-hidden="true" />}
         <span>{failure ? DEVICE_FAILURE_TEXT[failure] : copy.message}</span>
-        <button
-          type="button"
-          className="hc-vc__perm-help-btn"
-          onClick={() => attempt()}
-          disabled={working}
-        >
-          {working ? "Checking\u2026" : failure ? "Retry" : copy.button}
-        </button>
+        {useElement && !failure ? (
+          <usermedia ref={umRef} data-testid="permission-usermedia">
+            <button type="button" className="hc-vc__perm-help-btn">
+              {copy.button}
+            </button>
+          </usermedia>
+        ) : (
+          <button
+            type="button"
+            className="hc-vc__perm-help-btn"
+            onClick={() => attempt()}
+            disabled={working}
+          >
+            {working ? "Checking\u2026" : failure ? "Retry" : copy.button}
+          </button>
+        )}
       </div>
-      {!failure && (
+      {!failure && (needSteps || stuck) && (
         <div className="hc-vc__perm-help-steps">
           <p>To fix it in your browser:</p>
           <ol>

@@ -231,6 +231,32 @@ test("malformed offers/answers are refused (invalid_payload) and never relayed",
   closeAll(doctor, patient);
 });
 
+test("media-state: relays mic/camera off vs blocked to the peer, only from inside the room", async () => {
+  const { doctor, patient } = await bothJoined();
+  const id = stack.ids.appointmentId;
+  patient.emit("media-state", { appointmentId: id, isMicOff: true, isCamOff: false, micBlocked: true });
+  const blocked = await stack.waitFor(doctor, "media-state");
+  assert.equal(blocked.isMicOff, true);
+  assert.equal(blocked.micBlocked, true);
+  assert.equal(blocked.isCamOff, false);
+  assert.equal(blocked.cameraBlocked, undefined);
+  // muted by choice: off, but not blocked
+  doctor.events.length = 0;
+  patient.emit("media-state", { appointmentId: id, isMicOff: true, isCamOff: true });
+  const muted = await stack.waitFor(doctor, "media-state");
+  assert.equal(muted.isMicOff, true);
+  assert.equal(muted.isCamOff, true);
+  assert.equal(muted.micBlocked, undefined);
+  assert.equal(muted.cameraBlocked, undefined);
+  // not in the room: refused, nothing relayed
+  doctor.events.length = 0;
+  const outsider = await stack.connect({ token: stack.tokens.patient.accessToken });
+  outsider.emit("media-state", { appointmentId: id, isMicOff: true });
+  await sleep(300);
+  assert.equal(stack.count(doctor, "media-state"), 0);
+  closeAll(doctor, patient, outsider);
+});
+
 test("null / non-object payloads do not crash the server: they get a server_error reply", async () => {
   const { doctor, patient } = await bothJoined();
   const events = ["video-offer", "video-answer", "ice-candidate", "camera-state", "join-appointment-room", "appointment-message", "direct-video-offer"];

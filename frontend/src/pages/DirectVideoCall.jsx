@@ -52,7 +52,16 @@ import { useRestartNotice } from "../utils/useRestartNotice";
 import { gateChecks, gateChoice, gateReasons, precallBlockEnabled } from "../utils/mediaGate";
 import PermissionHelpBanner from "../components/PermissionHelpBanner";
 import { PeerMediaStatus, TileCover } from "../components/PeerMediaStatus";
-import { consumeAutoJoin, noteMediaRequest, permissionHelpEnabled } from "../utils/permissionHelp";
+import {
+  camHidden,
+  consumeAutoJoin,
+  localMediaState,
+  mediaStatePayload,
+  noteMediaRequest,
+  peerMediaState,
+  permissionHelpEnabled,
+  publishLocalTrack,
+} from "../utils/permissionHelp";
 import { useGateReport } from "../utils/useGateReport";
 import {
   DIRECT_NOT_IN_ROOM_EVENTS,
@@ -139,6 +148,21 @@ function getCallMediaStream() {
   const request = requestCallMediaStream();
   if (INCALL_PERMISSION_HELP_ENABLED) noteMediaRequest(request, deviceErrorsOf);
   return MEDIA_HEALTH_ENABLED ? watchMediaRequest(request, deviceErrorsOf) : request;
+}
+
+// In-call retry with the permission help on: ask only for what is missing, so a
+// working microphone is not captured again just because the camera was blocked.
+function getMissingMediaStream(need) {
+  const ask = (video) =>
+    navigator.mediaDevices.getUserMedia({
+      audio: need.audio ? MEDIA_CONSTRAINTS.audio : false,
+      video: need.video ? video : false,
+    });
+  const request = ask(MEDIA_CONSTRAINTS.video).catch((err) =>
+    err?.name === "OverconstrainedError" && need.video ? ask(true) : Promise.reject(err),
+  );
+  noteMediaRequest(request, deviceErrorsOf);
+  return request;
 }
 
 async function requestCallMediaStream() {
@@ -690,6 +714,8 @@ export default function DirectVideoCall() {
   // handleMediaState). Never touched by any local media check.
   const [peerMicOff, setPeerMicOff] = useState(false);
   const [peerCamOff, setPeerCamOff] = useState(false);
+  // What the other person told us (null until we hear from them): off vs blocked.
+  const [peerMediaMsg, setPeerMediaMsg] = useState(null);
   const [peerCameraStopped, setPeerCameraStopped] = useState(false);
   const restarting = useRestartNotice(socket, RESTART_NOTICE_ENABLED);
   const cameraStoppedRef = useRef(false);
@@ -2786,6 +2812,7 @@ export default function DirectVideoCall() {
       // or two until their announcement arrives).
       setPeerMicOff(false);
       setPeerCamOff(false);
+      setPeerMediaMsg(null);
       setPeerCameraStopped(false);
       setPeerVideoPaused(false);
       // They just (re)joined and may have missed our last toggle (e.g. they
@@ -3079,12 +3106,15 @@ export default function DirectVideoCall() {
       if (typeof ack === "function") ack();
     };
 
-    const handleMediaState = ({ isMicOff, isCamOff, stopped, videoPaused: theirVideoPaused } = {}) => {
+    const handleMediaState = ({ isMicOff, isCamOff, stopped, videoPaused: theirVideoPaused, micBlocked, cameraBlocked } = {}) => {
       if (!mountedRef.current) return;
       if (VIDEO_PAUSE_ENABLED) setPeerVideoPaused(Boolean(theirVideoPaused));
       if (MEDIA_HEALTH_ENABLED) setPeerCameraStopped(Boolean(stopped));
       setPeerMicOff(Boolean(isMicOff));
       setPeerCamOff(Boolean(isCamOff));
+      if (INCALL_PERMISSION_HELP_ENABLED) {
+        setPeerMediaMsg({ isMicOff: Boolean(isMicOff), isCamOff: Boolean(isCamOff), micBlocked: Boolean(micBlocked), cameraBlocked: Boolean(cameraBlocked) });
+      }
     };
 
     // An admin's report page toggles this for everyone currently in the
@@ -3811,8 +3841,11 @@ export default function DirectVideoCall() {
       const localAudioCount = stream ? stream.getAudioTracks().length : 0;
       const localVideoCount = stream ? stream.getVideoTracks().length : 0;
       try {
-        if (localAudioCount === 0) pc.addTransceiver("audio", { direction: "recvonly" });
-        if (localVideoCount === 0) pc.addTransceiver("video", { direction: "recvonly" });
+        // With the in-call permission help the missing kind is send+receive with no
+        // track yet, so a later "Allow" is a plain replaceTrack (no second offer).
+        const missingDirection = INCALL_PERMISSION_HELP_ENABLED ? "sendrecv" : "recvonly";
+        if (localAudioCount === 0) pc.addTransceiver("audio", { direction: missingDirection });
+        if (localVideoCount === 0) pc.addTransceiver("video", { direction: missingDirection });
       } catch (err) {
         console.warn("[direct-video-call] addTransceiver fallback failed", err);
       }
@@ -4318,6 +4351,17 @@ export default function DirectVideoCall() {
     [joining, guestName, previewMicOn, previewCamOn, hasPin, mediaBlock],
   );
 
+  // Own state (off vs blocked) and the other person's, for tiles and tags.
+  const selfMedia = localMediaState({
+    micMissing: localAudioMissing,
+    camMissing: localVideoMissing,
+    micOn,
+    camOn,
+  });
+  const selfName = (hasPin && role ? (role === "doctor" ? "Doctor" : "Patient") : guestName) || "You";
+  const peerMedia = peerMediaState(peerMediaMsg);
+  const peerRoleName = role === "doctor" ? "patient" : role === "patient" ? "doctor" : "";
+
   // After the permission banner's "Reload": the PIN session and guest id are in
   // localStorage, so we land on the join screen; press Join once, automatically.
   const autoJoinTriedRef = useRef(false);
@@ -4354,6 +4398,17 @@ export default function DirectVideoCall() {
         stopped: cameraStoppedRef.current,
         paused: outgoingPausedRef.current,
       }),
+      // Why: "blocked" (no device access) is told apart from "turned off".
+      ...(INCALL_PERMISSION_HELP_ENABLED
+        ? (({ micBlocked, cameraBlocked }) => ({ micBlocked, cameraBlocked }))(
+            mediaStatePayload({
+              micMissing: localMissingRef.current.audio,
+              camMissing: localMissingRef.current.video,
+              micOn: micOnRef.current,
+              camOn: camOnRef.current,
+            }),
+          )
+        : {}),
     });
   }, [roomId, directGate]);
 
@@ -4395,13 +4450,72 @@ export default function DirectVideoCall() {
   // device, so they don't have to leave and rejoin. replaceTrack on an
   // existing sender needs no renegotiation; addTrack for a kind we weren't
   // sending triggers the normal onnegotiationneeded path.
-  const retryInCallMedia = useCallback(async () => {
+  const retryInCallMedia = useCallback(async (providedStream) => {
     const pc = pcRef.current;
+    if (INCALL_PERMISSION_HELP_ENABLED && !pc && stageRef.current === "call" && !retryingInCallMediaRef.current) {
+      // Allowed before the connection exists (the other person is still joining):
+      // keep the new media; the connection picks it up when it is built.
+      retryingInCallMediaRef.current = true;
+      setRetryingInCallMedia(true);
+      try {
+        const live = (kind) =>
+          Boolean(localStreamRef.current?.getTracks().some((t) => t.kind === kind && t.readyState === "live"));
+        const need = { audio: !live("audio"), video: !live("video") };
+        const fresh =
+          providedStream && typeof providedStream.getTracks === "function"
+            ? providedStream
+            : need.audio || need.video
+              ? await getMissingMediaStream(need)
+              : null;
+        if (fresh && mountedRef.current && !pcRef.current) {
+          const base = localStreamRef.current || new MediaStream();
+          for (const track of fresh.getTracks()) {
+            if (!live(track.kind)) {
+              if (track.kind === "audio") {
+                micOnRef.current = true;
+                setMicOn(true);
+              } else {
+                camOnRef.current = true;
+                setCamOn(true);
+              }
+            }
+            track.enabled = track.kind === "audio" ? micOnRef.current : camOnRef.current;
+            base.getTracks().filter((t) => t.kind === track.kind).forEach((old) => {
+              old.stop();
+              base.removeTrack(old);
+            });
+            base.addTrack(track);
+          }
+          localStreamRef.current = base;
+          setLocalAudioMissing(base.getAudioTracks().length === 0);
+          setLocalVideoMissing(base.getVideoTracks().length === 0);
+          assignStreams(isSwappedRef.current);
+          setupMutedReminderMeter(base);
+        } else if (fresh) {
+          fresh.getTracks().forEach((t) => t.stop());
+        }
+      } catch (err) {
+        console.warn("[direct-video-call] early media retry failed:", err?.message || err);
+      } finally {
+        retryingInCallMediaRef.current = false;
+        if (mountedRef.current) setRetryingInCallMedia(false);
+      }
+      return;
+    }
     if (!pc || pc.signalingState === "closed" || retryingInCallMediaRef.current) return;
     retryingInCallMediaRef.current = true;
     setRetryingInCallMedia(true);
     try {
-      const pendingMedia = getCallMediaStream();
+      const liveKind = (kind) =>
+        Boolean(localStreamRef.current?.getTracks().some((t) => t.kind === kind && t.readyState === "live"));
+      const need = { audio: !liveKind("audio"), video: !liveKind("video") };
+      // A stream handed over by the browser's <usermedia> button is used as it is.
+      const pendingMedia =
+        providedStream && typeof providedStream.getTracks === "function"
+          ? Promise.resolve(providedStream)
+          : INCALL_PERMISSION_HELP_ENABLED && (need.audio || need.video)
+            ? getMissingMediaStream(need)
+            : getCallMediaStream();
       const timedOut = await mediaAcquireTimedOut(pendingMedia, RETRY_MEDIA_TIMEOUT_MS);
       if (timedOut) {
         const role = isInitiatorRef.current ? "initiator" : "guest";
@@ -4422,7 +4536,7 @@ export default function DirectVideoCall() {
         return;
       }
       const base = localStreamRef.current || new MediaStream();
-      fresh.getTracks().forEach((track) => {
+      for (const track of fresh.getTracks()) {
         // A device that was missing (blocked) and has just arrived starts ON: the
         // join screen had set it to "off" because there was nothing to turn on.
         if (
@@ -4438,6 +4552,44 @@ export default function DirectVideoCall() {
           }
         }
         track.enabled = track.kind === "audio" ? micOnRef.current : camOnRef.current;
+        if (INCALL_PERMISSION_HELP_ENABLED) {
+          // Works whether the call began with no sender of this kind (blocked at
+          // join), an idle receive-only transceiver, or a sender to replace.
+          const previousTracks = base.getTracks().filter((t) => t.kind === track.kind && t !== track);
+          try {
+            const result = await publishLocalTrack(pc, track, base);
+            retryDebugLog(isInitiatorRef.current ? "initiator" : "guest", roomId, "retryInCallMedia:published", {
+              kind: track.kind,
+              ...result,
+            });
+            if (result.needsNegotiation) {
+              // The browser fires negotiationneeded by itself; if that was missed
+              // (we were mid-handshake) nudge it until the new track is really sent.
+              [1500, 4000, 8000].forEach((delay) =>
+                window.setTimeout(() => {
+                  if (!mountedRef.current || pcRef.current !== pc || pc.signalingState !== "stable") return;
+                  const unsent = pc
+                    .getTransceivers()
+                    .some(
+                      (t) =>
+                        t.sender?.track?.readyState === "live" &&
+                        t.currentDirection !== "sendrecv" &&
+                        t.currentDirection !== "sendonly",
+                    );
+                  if (unsent) pc.onnegotiationneeded?.();
+                }, delay),
+              );
+            }
+          } catch (err) {
+            console.warn("[direct-video-call] publishing the new track failed", err);
+          }
+          previousTracks.forEach((previous) => {
+            previous.stop();
+            base.removeTrack(previous);
+          });
+          if (!base.getTrackById(track.id)) base.addTrack(track);
+          continue;
+        }
         const sender = pc
           .getSenders()
           .find((s) => s.track && s.track.kind === track.kind);
@@ -4454,7 +4606,7 @@ export default function DirectVideoCall() {
           pc.addTrack(track, base);
         }
         if (!base.getTrackById(track.id)) base.addTrack(track);
-      });
+      }
       localStreamRef.current = base;
       setLocalAudioMissing(base.getAudioTracks().length === 0);
       setLocalVideoMissing(base.getVideoTracks().length === 0);
@@ -5126,16 +5278,14 @@ export default function DirectVideoCall() {
               className={`hc-vc__main-video${isSwapped ? " hc-vc__video--local" : ""}${isMainVideoPortrait ? " hc-vc__main-video--portrait" : ""}`}
             />
 
-            {INCALL_PERMISSION_HELP_ENABLED && connected && peerCamOff && !isSwapped && (
+            {INCALL_PERMISSION_HELP_ENABLED && connected && camHidden(peerMedia.cam) && !isSwapped && (
               <TileCover variant="peer" name={peerName} />
             )}
-            {INCALL_PERMISSION_HELP_ENABLED && localVideoMissing && isSwapped && <TileCover variant="self" />}
+            {INCALL_PERMISSION_HELP_ENABLED && camHidden(selfMedia.cam) && isSwapped && (
+              <TileCover variant={selfMedia.cam === "blocked" ? "self-blocked" : "self-off"} name={selfName} />
+            )}
             {INCALL_PERMISSION_HELP_ENABLED && connected && (
-              <PeerMediaStatus
-                camOff={peerCamOff}
-                micOff={peerMicOff}
-                peerRole={role === "doctor" ? "patient" : role === "patient" ? "doctor" : ""}
-              />
+              <PeerMediaStatus mic={peerMedia.mic} cam={peerMedia.cam} peerRole={peerRoleName} />
             )}
 
             {mediaHealth.problem && (
@@ -5388,11 +5538,13 @@ export default function DirectVideoCall() {
                 className={`hc-vc__pip-video${!isSwapped ? " hc-vc__video--local" : ""}${isPipVideoPortrait ? " hc-vc__pip-video--portrait" : ""}`}
               />
 
-              {INCALL_PERMISSION_HELP_ENABLED && connected && peerCamOff && isSwapped && (
+              {INCALL_PERMISSION_HELP_ENABLED && connected && camHidden(peerMedia.cam) && isSwapped && (
                 <TileCover variant="peer" name={peerName} />
               )}
-              {INCALL_PERMISSION_HELP_ENABLED && localVideoMissing && !isSwapped && <TileCover variant="self" />}
-              {!camOn && !isSwapped && !(INCALL_PERMISSION_HELP_ENABLED && localVideoMissing) && (
+              {INCALL_PERMISSION_HELP_ENABLED && camHidden(selfMedia.cam) && !isSwapped && (
+                <TileCover variant={selfMedia.cam === "blocked" ? "self-blocked" : "self-off"} name={selfName} />
+              )}
+              {!camOn && !isSwapped && !INCALL_PERMISSION_HELP_ENABLED && (
                 <div className="hc-vc__pip-cam-off">
                   <span>
                     <FiVideoOff />

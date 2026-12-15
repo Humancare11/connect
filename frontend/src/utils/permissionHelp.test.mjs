@@ -4,7 +4,8 @@ import {
   permissionHelpEnabled, detectBrowserKind, permissionSteps, missingLabel, permissionProblem,
   watchMediaPermissions, createAutoRetryGate, markAutoJoin, consumeAutoJoin,
   createSilenceWatch, audioPacketsReceived,
-  bannerCopy, peerStatusLine, initialsOf, blockedWhat, hasMediaSettled,
+  bannerCopy, initialsOf, localMediaState, mediaStatePayload, peerMediaState, peerTags, peerLine, camHidden,
+  usermediaSupported, usermediaConstraints, usefulStream, publishLocalTrack, blockedWhat, hasMediaSettled,
   classifyMediaFailure, noteMediaRequest, getMediaFailure, setMediaFailure, DEVICE_FAILURE_TEXT,
 } from "./permissionHelp.js";
 
@@ -56,15 +57,119 @@ test("banner copy: camera / mic / both x doctor / patient / unknown", () => {
   }
 });
 
-test("peer line: camera / mic / both x patient / doctor", () => {
-  assert.equal(peerStatusLine({ camOff: true, micOff: false, peerRole: "patient" }), "The patient's camera is off or blocked. They can still hear you.");
-  assert.equal(peerStatusLine({ camOff: false, micOff: true, peerRole: "patient" }), "You can see the patient but can't hear them.");
-  assert.equal(peerStatusLine({ camOff: true, micOff: true, peerRole: "patient" }), "The patient has joined but can't be seen or heard yet.");
-  assert.equal(peerStatusLine({ camOff: true, micOff: false, peerRole: "doctor" }), "The doctor's camera is off or blocked. They can still hear you.");
-  assert.equal(peerStatusLine({ camOff: false, micOff: true, peerRole: "doctor" }), "You can see the doctor but can't hear them.");
-  assert.equal(peerStatusLine({ camOff: true, micOff: true, peerRole: "doctor" }), "The doctor has joined but can't be seen or heard yet.");
-  assert.equal(peerStatusLine({ camOff: true, micOff: false, peerRole: "" }), "The other person's camera is off or blocked. They can still hear you.");
-  assert.equal(peerStatusLine({ camOff: false, micOff: false, peerRole: "doctor" }), "");
+test("own state: off (by choice) is not blocked", () => {
+  assert.deepEqual(localMediaState({ micMissing: false, camMissing: false, micOn: false, camOn: true }), { mic: "muted", cam: "on" });
+  assert.deepEqual(localMediaState({ micMissing: false, camMissing: false, micOn: true, camOn: false }), { mic: "on", cam: "off" });
+  assert.deepEqual(localMediaState({ micMissing: true, camMissing: false, micOn: false, camOn: true }), { mic: "blocked", cam: "on" });
+  assert.deepEqual(localMediaState({ micMissing: false, camMissing: true, micOn: true, camOn: false }), { mic: "on", cam: "blocked" });
+  assert.equal(camHidden("off"), true);
+  assert.equal(camHidden("blocked"), true);
+  assert.equal(camHidden("on"), false);
+});
+
+test("what we send: off flags stay true when blocked, blocked flags only when blocked", () => {
+  assert.deepEqual(mediaStatePayload({ micMissing: false, camMissing: false, micOn: false, camOn: true }), { isMicOff: true, isCamOff: false });
+  assert.deepEqual(mediaStatePayload({ micMissing: true, camMissing: false, micOn: true, camOn: true }), { isMicOff: true, isCamOff: false, micBlocked: true });
+  assert.deepEqual(mediaStatePayload({ micMissing: false, camMissing: true, micOn: true, camOn: true }), { isMicOff: false, isCamOff: true, cameraBlocked: true });
+  assert.deepEqual(mediaStatePayload({ micMissing: true, camMissing: true, micOn: false, camOn: false }), { isMicOff: true, isCamOff: true, micBlocked: true, cameraBlocked: true });
+});
+
+test("other person: blocked vs off vs old client (silence guess only as fallback)", () => {
+  assert.deepEqual(peerMediaState({ isMicOff: true, micBlocked: true }), { mic: "blocked", cam: "on" });
+  assert.deepEqual(peerMediaState({ isMicOff: true }), { mic: "muted", cam: "on" });
+  assert.deepEqual(peerMediaState({ isCamOff: true, cameraBlocked: true }), { mic: "on", cam: "blocked" });
+  assert.deepEqual(peerMediaState({ isCamOff: true }), { mic: "on", cam: "off" });
+  assert.deepEqual(peerMediaState(null, { silentGuess: true }), { mic: "guess", cam: "on" });
+  assert.deepEqual(peerMediaState(null), { mic: "on", cam: "on" });
+  // a real message beats the guess
+  assert.deepEqual(peerMediaState({ isMicOff: false }, { silentGuess: true }), { mic: "on", cam: "on" });
+});
+
+test("tags: muted / off are quiet, blocked are warnings", () => {
+  assert.deepEqual(peerTags({ mic: "muted", cam: "on" }), [{ kind: "mic", level: "quiet", label: "Microphone off" }]);
+  assert.deepEqual(peerTags({ mic: "on", cam: "off" }), [{ kind: "cam", level: "quiet", label: "Camera off" }]);
+  assert.deepEqual(peerTags({ mic: "blocked", cam: "on" }), [{ kind: "mic", level: "warn", label: "Microphone blocked" }]);
+  assert.deepEqual(peerTags({ mic: "on", cam: "blocked" }), [{ kind: "cam", level: "warn", label: "Camera blocked" }]);
+  assert.equal(peerTags({ mic: "guess", cam: "on" })[0].label, "Microphone off or blocked");
+  assert.deepEqual(peerTags({ mic: "on", cam: "on" }), []);
+});
+
+test("line only when blocked: camera / mic / both x patient / doctor", () => {
+  for (const [role, who, Who] of [["patient", "the patient", "The patient"], ["doctor", "the doctor", "The doctor"], ["", "the other person", "The other person"]]) {
+    assert.equal(peerLine({ mic: "on", cam: "blocked", peerRole: role }), `${Who} can't be seen until they allow it.`);
+    assert.equal(peerLine({ mic: "blocked", cam: "on", peerRole: role }), `You can't hear ${who} until they allow it.`);
+    assert.equal(peerLine({ mic: "blocked", cam: "blocked", peerRole: role }), `${Who} can't be seen or heard until they allow it.`);
+    // turned off by the person: no warning line
+    assert.equal(peerLine({ mic: "muted", cam: "off", peerRole: role }), "");
+    assert.equal(peerLine({ mic: "muted", cam: "on", peerRole: role }), "");
+    assert.equal(peerLine({ mic: "on", cam: "off", peerRole: role }), "");
+    // off + blocked mix: the line is about the blocked one only
+    assert.equal(peerLine({ mic: "muted", cam: "blocked", peerRole: role }), `${Who} can't be seen until they allow it.`);
+    assert.equal(peerLine({ mic: "blocked", cam: "off", peerRole: role }), `You can't hear ${who} until they allow it.`);
+  }
+  assert.doesNotMatch(peerLine({ mic: "blocked", cam: "blocked", peerRole: "doctor" }), /!/);
+});
+
+test("<usermedia> feature detection", () => {
+  assert.equal(usermediaSupported({ HTMLUserMediaElement: class {} }), true);
+  assert.equal(usermediaSupported({}), false);
+  assert.equal(usermediaSupported(null), false);
+  assert.deepEqual(usermediaConstraints({ audio: false, video: true }), { audio: false, video: true });
+  assert.deepEqual(usermediaConstraints({ audio: true }), { audio: true, video: false });
+});
+
+const fakeTrack = (kind, readyState = "live") => ({ kind, readyState });
+test("a stream is useful only if it has a live track of a missing kind", () => {
+  const stream = (tracks) => ({ getTracks: () => tracks });
+  assert.equal(usefulStream(stream([fakeTrack("video")]), { audio: false, video: true }), true);
+  assert.equal(usefulStream(stream([fakeTrack("audio")]), { audio: false, video: true }), false);
+  assert.equal(usefulStream(stream([fakeTrack("video", "ended")]), { audio: false, video: true }), false);
+  assert.equal(usefulStream(null, { audio: true, video: true }), false);
+});
+
+function fakePc(transceivers) {
+  const added = [];
+  return { added, getTransceivers: () => transceivers, addTrack: (t, s) => added.push([t, s]) };
+}
+const fakeTransceiver = (kind, { senderTrack = null, direction = "recvonly" } = {}) => {
+  const tr = {
+    direction, stopped: false,
+    receiver: { track: { kind } },
+    sender: { track: senderTrack, replaced: null, replaceTrack: async (t) => { tr.sender.track = t; tr.sender.replaced = t; } },
+  };
+  return tr;
+};
+
+test("publish: idle receive-only transceiver gets the track and flips to sendrecv", async () => {
+  const tr = fakeTransceiver("video");
+  const pc = fakePc([fakeTransceiver("audio", { senderTrack: fakeTrack("audio"), direction: "sendrecv" }), tr]);
+  const track = fakeTrack("video");
+  const out = await publishLocalTrack(pc, track, {});
+  assert.deepEqual(out, { action: "useIdleTransceiver", needsNegotiation: true });
+  assert.equal(tr.sender.track, track);
+  assert.equal(tr.direction, "sendrecv");
+  assert.equal(pc.added.length, 0);
+});
+
+test("publish: existing sender is replaced; no renegotiation when it already sends", async () => {
+  const tr = fakeTransceiver("audio", { senderTrack: fakeTrack("audio", "ended"), direction: "sendrecv" });
+  const out = await publishLocalTrack(fakePc([tr]), fakeTrack("audio"), {});
+  assert.deepEqual(out, { action: "replaceTrack", needsNegotiation: false });
+});
+
+test("publish: a sender on a receive-only transceiver is switched to sendrecv", async () => {
+  const tr = fakeTransceiver("audio", { senderTrack: fakeTrack("audio", "ended"), direction: "recvonly" });
+  const out = await publishLocalTrack(fakePc([tr]), fakeTrack("audio"), {});
+  assert.equal(out.needsNegotiation, true);
+  assert.equal(tr.direction, "sendrecv");
+});
+
+test("publish: no transceiver of that kind at all -> addTrack", async () => {
+  const pc = fakePc([fakeTransceiver("audio", { senderTrack: fakeTrack("audio"), direction: "sendrecv" })]);
+  const track = fakeTrack("video");
+  const out = await publishLocalTrack(pc, track, { id: "s" });
+  assert.deepEqual(out, { action: "addTrack", needsNegotiation: true });
+  assert.equal(pc.added[0][0], track);
 });
 
 test("initials", () => {

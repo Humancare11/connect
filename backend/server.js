@@ -774,6 +774,8 @@ const videoSdpLimiter = makeSocketLimiter({ windowMs: 1000, max: 6 });
 const iceCandidateLimiter = makeSocketLimiter({ windowMs: 1000, max: 60 });
 const iceRestartLimiter = makeSocketLimiter({ windowMs: 5000, max: 3 });
 const cameraStateLimiter = makeSocketLimiter({ windowMs: 1000, max: 5 });
+// Appointment-call "media-state" (mic + camera, with why): same shape and room as camera-state.
+const mediaStateLimiter = makeSocketLimiter({ windowMs: 1000, max: 5 });
 const callConnectedLimiter = makeSocketLimiter({ windowMs: 5000, max: 3 });
 // call-stats: every 30s normally, every ~3s while an admin watches the report.
 const callStatsLimiter = makeSocketLimiter({ windowMs: 2000, max: 2 });
@@ -847,6 +849,7 @@ const SOCKET_LIMITERS = [
   iceCandidateLimiter,
   iceRestartLimiter,
   cameraStateLimiter,
+  mediaStateLimiter,
   peerRebuildRequestLimiter,
   telemetryLimiter,
   directChatLimiter,
@@ -2744,6 +2747,23 @@ io.on("connection", (socket) => {
     } else room.emit("camera-state", { appointmentId: String(appointmentId), isCamOff: Boolean(isCamOff) });
   });
 
+  // Mic + camera state with the reason, for the in-call permission help
+  // (client flag VITE_RTC_INCALL_PERMISSION_HELP). "Off" is the person's own
+  // choice; "blocked" means there is no device access (permission, busy, missing).
+  // Additive: clients that never emit or listen for it are unaffected.
+  socket.on("media-state", ({ appointmentId, isMicOff, isCamOff, micBlocked, cameraBlocked } = {}) => {
+    if (!appointmentId) return rejectSignal(socket, "media-state", "invalid_payload");
+    if (!isSocketInAppointmentRoom(socket, appointmentId)) return rejectSignal(socket, "media-state", "not_in_room");
+    if (!mediaStateLimiter.allow(socket.id)) return rejectSignal(socket, "media-state", "rate_limited");
+    socket.to(appointmentRoomName(appointmentId)).emit("media-state", {
+      appointmentId: String(appointmentId),
+      isMicOff: Boolean(isMicOff || micBlocked),
+      isCamOff: Boolean(isCamOff || cameraBlocked),
+      ...(micBlocked ? { micBlocked: true } : {}),
+      ...(cameraBlocked ? { cameraBlocked: true } : {}),
+    });
+  });
+
   // Asks the other participant to tear down and rebuild its own
   // RTCPeerConnection. In an appointment call the patient is the sole offerer,
   // so when the doctor rebuilds its pc the patient's old pc would later get an
@@ -3445,7 +3465,7 @@ io.on("connection", (socket) => {
   // invisible to the peer (no badge shown, same as today); old clients that
   // don't listen for it ignore the relayed event by default (Socket.IO
   // doesn't error on an unhandled event) — safe in both directions.
-  socket.on("direct-media-state", ({ roomId, isMicOff, isCamOff, stopped, videoPaused } = {}) => {
+  socket.on("direct-media-state", ({ roomId, isMicOff, isCamOff, stopped, videoPaused, micBlocked, cameraBlocked } = {}) => {
     if (!roomId) return rejectSignal(socket, "direct-media-state", "invalid_payload");
     if (!isSocketInDirectRoom(socket, roomId)) return rejectSignal(socket, "direct-media-state", "not_in_room");
     if (!directMediaStateLimiter.allow(socket.id)) return rejectSignal(socket, "direct-media-state", "rate_limited");
@@ -3465,6 +3485,8 @@ io.on("connection", (socket) => {
       isCamOff: Boolean(isCamOff),
       ...(stopped ? { stopped: true } : {}),
       ...(videoPaused ? { videoPaused: true } : {}),
+      ...(micBlocked ? { micBlocked: true } : {}),
+      ...(cameraBlocked ? { cameraBlocked: true } : {}),
     });
   });
 

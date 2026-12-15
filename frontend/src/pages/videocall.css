@@ -3028,3 +3028,5 @@
   text-align: center;
   pointer-events: none;
 }
+
+.hc-vc__peer-tag--quiet { background: rgba(17, 24, 39, 0.6); padding: 5px 9px; font-weight: 500; }

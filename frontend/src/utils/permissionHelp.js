@@ -71,14 +71,60 @@ export function bannerCopy({ audio, video, otherRole }) {
   return { message: `Your microphone is blocked, so ${who} can't hear you.`, button: "Allow microphone" };
 }
 
-// The one short line shown on the other person's side. `peerRole` is the role of the person with the problem.
-export function peerStatusLine({ camOff, micOff, peerRole }) {
+// ── Off (the person's own choice) vs blocked (no device access) ──
+// "on" | "muted" (mic) / "off" (camera) | "blocked"
+export function localMediaState({ micMissing, camMissing, micOn, camOn }) {
+  return {
+    mic: micMissing ? "blocked" : micOn ? "on" : "muted",
+    cam: camMissing ? "blocked" : camOn ? "on" : "off",
+  };
+}
+
+// What we tell the other person. "Off" flags stay true when blocked, so an old
+// client that only reads isMicOff / isCamOff still behaves.
+export function mediaStatePayload({ micMissing, camMissing, micOn, camOn }) {
+  return {
+    isMicOff: Boolean(micMissing) || !micOn,
+    isCamOff: Boolean(camMissing) || !camOn,
+    ...(micMissing ? { micBlocked: true } : {}),
+    ...(camMissing ? { cameraBlocked: true } : {}),
+  };
+}
+
+// What we show for the other person, from what they told us.
+// `msg` is null when we have not heard from them (old client): then
+// `silentGuess` (no audio packets for a few seconds) is the only hint.
+export function peerMediaState(msg, { silentGuess = false } = {}) {
+  if (!msg) return { mic: silentGuess ? "guess" : "on", cam: "on" };
+  return {
+    mic: msg.micBlocked ? "blocked" : msg.isMicOff ? "muted" : "on",
+    cam: msg.cameraBlocked ? "blocked" : msg.isCamOff ? "off" : "on",
+  };
+}
+
+// Tags on the other person's tile. "quiet" = small icon / label, no warning.
+export function peerTags({ mic, cam }) {
+  const tags = [];
+  if (cam === "blocked") tags.push({ kind: "cam", level: "warn", label: "Camera blocked" });
+  else if (cam === "off") tags.push({ kind: "cam", level: "quiet", label: "Camera off" });
+  if (mic === "blocked") tags.push({ kind: "mic", level: "warn", label: "Microphone blocked" });
+  else if (mic === "guess") tags.push({ kind: "mic", level: "warn", label: "Microphone off or blocked" });
+  else if (mic === "muted") tags.push({ kind: "mic", level: "quiet", label: "Microphone off" });
+  return tags;
+}
+
+// One short line, only when something is blocked. `peerRole` is the role of the person with the problem.
+export function peerLine({ mic, cam, peerRole }) {
   const who = roleLabel(peerRole);
-  if (camOff && micOff) return `${cap(who)} has joined but can't be seen or heard yet.`;
-  if (camOff) return `${cap(who)}'s camera is off or blocked. They can still hear you.`;
-  if (micOff) return `You can see ${who} but can't hear them.`;
+  if (cam === "blocked" && mic === "blocked") return `${cap(who)} can't be seen or heard until they allow it.`;
+  if (cam === "blocked") return `${cap(who)} can't be seen until they allow it.`;
+  if (mic === "blocked") return `You can't hear ${who} until they allow it.`;
+  if (mic === "guess") return `You can't hear ${who} right now.`;
   return "";
 }
+
+// Tile shows initials instead of video for a camera that is off or blocked.
+export const camHidden = (cam) => cam === "off" || cam === "blocked";
 
 export function initialsOf(name) {
   const words = String(name || "").trim().split(/\s+/).filter(Boolean);
@@ -100,10 +146,12 @@ export function missingLabel({ audioMissing, videoMissing }) {
 // permission problem (no camera plugged in, or another app holds it); the
 // banner leaves that to the existing notices. "unknown" (Safari has no
 // permissions API for these) and "prompt"/"denied" are permission problems.
-export function permissionProblem({ audioMissing, videoMissing, states = {}, failure = null }) {
-  // A device that is busy or absent is shown even when permission is granted.
-  const audio = Boolean(audioMissing) && (Boolean(failure) || states.microphone !== "granted");
-  const video = Boolean(videoMissing) && (Boolean(failure) || states.camera !== "granted");
+export function permissionProblem({ audioMissing, videoMissing, states = {}, failure = null, stuck = false }) {
+  // A device that is busy or absent is shown even when permission is granted,
+  // and so is one that stays missing after we gave up retrying (stuck).
+  const force = Boolean(failure) || Boolean(stuck);
+  const audio = Boolean(audioMissing) && (force || states.microphone !== "granted");
+  const video = Boolean(videoMissing) && (force || states.camera !== "granted");
   return { audio, video, any: audio || video };
 }
 
@@ -293,4 +341,56 @@ export function noteMediaRequest(promise, deviceErrorsOf = () => null) {
       setMediaFailure(classifyMediaFailure(error));
     },
   );
+}
+
+// ── Allow button: the browser's <usermedia> element where it exists ──
+export function usermediaSupported(win = typeof window !== "undefined" ? window : {}) {
+  return Boolean(win) && "HTMLUserMediaElement" in win;
+}
+
+// Ask for only what is missing.
+export function usermediaConstraints({ audio, video }) {
+  return { audio: Boolean(audio), video: Boolean(video) };
+}
+
+// A stream delivered by <usermedia> / getUserMedia is useful if it has a live
+// track of a kind we are missing.
+export function usefulStream(stream, { audio, video }) {
+  const tracks = stream?.getTracks?.() ?? [];
+  return tracks.some(
+    (t) => t.readyState !== "ended" && ((t.kind === "audio" && audio) || (t.kind === "video" && video)),
+  );
+}
+
+// ── Publish a track that arrived after the call started ──
+// 1) a sender of that kind: replaceTrack. 2) an idle transceiver of that kind
+// (no track, e.g. negotiated recvonly): put the track on it. 3) otherwise addTrack.
+// A transceiver that cannot send yet is switched to sendrecv, which makes the
+// browser fire negotiationneeded; the page's own offer path then renegotiates
+// (its glare handling and signaling gate stay in charge).
+// Returns { action, needsNegotiation }.
+export async function publishLocalTrack(pc, track, stream) {
+  const sends = (d) => d === "sendrecv" || d === "sendonly";
+  const transceivers = pc.getTransceivers?.() ?? [];
+  const kindOf = (t) => t.receiver?.track?.kind || t.sender?.track?.kind;
+  const mine = transceivers.filter((t) => !t.stopped && kindOf(t) === track.kind);
+  const withSender = mine.find((t) => t.sender?.track);
+  const idle = mine.find((t) => !t.sender?.track);
+  const target = withSender || idle;
+  if (!target) {
+    pc.addTrack(track, stream);
+    return { action: "addTrack", needsNegotiation: true };
+  }
+  await target.sender.replaceTrack(track);
+  try {
+    if (stream && typeof target.sender.setStreams === "function") target.sender.setStreams(stream);
+  } catch {
+    // optional
+  }
+  let needsNegotiation = false;
+  if (!sends(target.direction)) {
+    target.direction = "sendrecv";
+    needsNegotiation = true;
+  }
+  return { action: withSender ? "replaceTrack" : "useIdleTransceiver", needsNegotiation };
 }

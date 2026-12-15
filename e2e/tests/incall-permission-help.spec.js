@@ -21,11 +21,15 @@ const peerLine = (party) => party.page.getByTestId("peer-line");
 const peerBadge = micTag;
 
 // Block (not grant) camera and/or microphone for a page, like a blocked site.
-async function blockDevices(page, { audio = false, video = false }) {
+async function blockDevices(page, { audio = false, video = false, keepUsermedia = false }) {
   await page.context().clearPermissions();
-  await page.addInitScript(({ audio, video }) => {
+  await page.addInitScript(({ audio, video, keepUsermedia }) => {
+    // Most specs exercise the getUserMedia fallback, so hide the browser's own
+    // <usermedia> element from the app (a dedicated spec uses the real one).
+    if (!keepUsermedia) delete window.HTMLUserMediaElement;
     window.__block = { audio, video };
     const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    window.__realGum = real;
     navigator.mediaDevices.getUserMedia = (c) => {
       const b = window.__block || {};
       if ((c?.video && b.video) || (c?.audio && b.audio)) {
@@ -33,7 +37,7 @@ async function blockDevices(page, { audio = false, video = false }) {
       }
       return real(c);
     };
-  }, { audio, video });
+  }, { audio, video, keepUsermedia });
 }
 // The person allows it in browser settings and comes back to the page.
 async function allowAgain(page) {
@@ -53,6 +57,7 @@ test.describe("in-call permission help", () => {
     try {
       await guest.context.clearPermissions(); // not "granted", like a blocked site
       await overrideGetUserMedia(guest.page, { kind: "deny" });
+      await guest.page.addInitScript(() => { delete window.HTMLUserMediaElement; });
       await joinAsGuest(host, roomId, "E2E Host");
       await joinAsGuest(guest, roomId, "E2E Guest");
 
@@ -65,7 +70,7 @@ test.describe("in-call permission help", () => {
       await expect(peerBadge(host)).toBeVisible({ timeout: 20_000 });
       await expect(camTag(host)).toBeVisible();
       await expect(host.page.getByTestId("peer-avatar")).toBeVisible();
-      await expect(peerLine(host)).toHaveText("The other person has joined but can't be seen or heard yet.");
+      await expect(peerLine(host)).toHaveText("The other person can't be seen or heard until they allow it.");
 
       // Still blocked: clicking asks again, then shows the steps for this browser.
       await banner(guest).getByRole("button", { name: "Allow microphone and camera" }).click();
@@ -151,6 +156,7 @@ test.describe("in-call permission help", () => {
     try {
       await patient.context.clearPermissions();
       await overrideGetUserMedia(patient.page, { kind: "deny" });
+      await patient.page.addInitScript(() => { delete window.HTMLUserMediaElement; });
       await Promise.all([
         doctor.page.goto(url, { timeout: 20_000, waitUntil: "domcontentloaded" }),
         patient.page.goto(url, { timeout: 20_000, waitUntil: "domcontentloaded" }),
@@ -226,17 +232,23 @@ test.describe("in-call permission help", () => {
 
   // ── camera-only / mic-only / both, with real roles (PIN room: doctor + patient) ──
   const CASES = [
-    { name: "camera only", block: { video: true }, banner: "Your camera is blocked, so the doctor can't see you.", button: "Allow camera", cam: true, mic: false, line: "The patient's camera is off or blocked. They can still hear you." },
-    { name: "microphone only", block: { audio: true }, banner: "Your microphone is blocked, so the doctor can't hear you.", button: "Allow microphone", cam: false, mic: true, line: "You can see the patient but can't hear them." },
-    { name: "camera and microphone", block: { audio: true, video: true }, banner: "Your camera and microphone are blocked. The doctor can't see or hear you.", button: "Allow microphone and camera", cam: true, mic: true, line: "The patient has joined but can't be seen or heard yet." },
+    { name: "camera only", block: { video: true }, banner: "Your camera is blocked, so the doctor can't see you.", button: "Allow camera", cam: true, mic: false, line: "The patient can't be seen until they allow it." },
+    { name: "microphone only", block: { audio: true }, banner: "Your microphone is blocked, so the doctor can't hear you.", button: "Allow microphone", cam: false, mic: true, line: "You can't hear the patient until they allow it." },
+    { name: "camera and microphone", block: { audio: true, video: true }, banner: "Your camera and microphone are blocked. The doctor can't see or hear you.", button: "Allow microphone and camera", cam: true, mic: true, line: "The patient can't be seen or heard until they allow it." },
   ];
 
+  // One admin login per worker: logging in for every test runs into the login rate limit.
+  let adminApi = null;
   async function pinRoom(baseURL) {
-    const api = await request.newContext({ baseURL });
-    const login = await api.post("/api/auth/admin-login", {
-      data: { email: process.env.TEST_ADMIN_EMAIL, password: process.env.TEST_ADMIN_PASSWORD },
-    });
-    expect(login.ok()).toBeTruthy();
+    if (!adminApi) {
+      const api = await request.newContext({ baseURL });
+      const login = await api.post("/api/auth/admin-login", {
+        data: { email: process.env.TEST_ADMIN_EMAIL, password: process.env.TEST_ADMIN_PASSWORD },
+      });
+      expect(login.ok()).toBeTruthy();
+      adminApi = api;
+    }
+    const api = adminApi;
     const res = await api.post("/api/direct-video-room", { data: { note: "perm help matrix", expiresInHours: 24 } });
     return res.json();
   }
@@ -291,7 +303,7 @@ test.describe("in-call permission help", () => {
       await joinPin(doctor, room.roomId, doctorPin);
       await joinPin(patient, room.roomId, patientPin);
       await expect(banner(doctor)).toContainText("Your camera is blocked, so the patient can't see you.", { timeout: 40_000 });
-      await expect(peerLine(patient)).toHaveText("The doctor's camera is off or blocked. They can still hear you.", { timeout: 25_000 });
+      await expect(peerLine(patient)).toHaveText("The doctor can't be seen until they allow it.", { timeout: 25_000 });
     } finally {
       await doctor.context.close();
       await patient.context.close();
@@ -330,4 +342,223 @@ test.describe("in-call permission help", () => {
       }
     });
   }
+
+  // ── media must reach the other person after allowing, WITHOUT leaving the call ──
+  // Inbound media on a page grows (frames for video, packets for audio).
+  async function inboundGrows(page, kind, ms = 4000) {
+    const read = () =>
+      page.evaluate(async (k) => {
+        let n = 0;
+        for (const pc of window.__e2e.pcs) {
+          if (pc.connectionState === "closed") continue;
+          const report = await pc.getStats();
+          report.forEach((st) => {
+            if (st.type === "inbound-rtp" && (st.kind === k || st.mediaType === k)) {
+              n += k === "video" ? st.framesDecoded || 0 : st.packetsReceived || 0;
+            }
+          });
+        }
+        return n;
+      }, kind);
+    const before = await read();
+    await page.waitForTimeout(ms);
+    return (await read()) > before;
+  }
+  async function expectGrows(page, kind, label) {
+    await expect.poll(() => inboundGrows(page, kind, 2500), { timeout: 40_000, message: label }).toBe(true);
+  }
+  const mark = (page) => page.evaluate(() => { window.__sameDocument = "yes"; });
+  const stillSameDocument = (page) => page.evaluate(() => window.__sameDocument === "yes");
+
+  const FLOW = [
+    { what: "camera", block: { video: true }, kind: "video" },
+    { what: "microphone", block: { audio: true }, kind: "audio" },
+  ];
+  for (const f of FLOW) {
+    for (const order of ["2nd", "1st"]) {
+      test(`direct call, ${order} joiner ${f.what} blocked -> allowed: reaches the other person, no rejoin`, async ({ browser, baseURL }) => {
+        // A fresh PIN room per test: a room reused within the server's 60 s seat-grace
+        // window still holds the previous test's "initiator" seat, so both joiners
+        // would be treated as the polite guest (no initiator at all).
+        const { room, doctorPin, patientPin } = await pinRoom(baseURL);
+        const host = await newParty(browser, "doctor", null, baseURL);
+        const guest = await newParty(browser, "patient", null, baseURL);
+        const blocked = order === "1st" ? host : guest;
+        const other = order === "1st" ? guest : host;
+        try {
+          await blockDevices(blocked.page, f.block);
+          await joinPin(host, room.roomId, doctorPin);
+          await joinPin(guest, room.roomId, patientPin);
+          await expect(banner(blocked)).toBeVisible({ timeout: 40_000 });
+          await mark(blocked.page);
+          await allowAgain(blocked.page);
+          await expect(banner(blocked)).toBeHidden({ timeout: 25_000 });
+          await expectGrows(other.page, f.kind, `the ${f.kind} of the ${order} joiner reaches the other person`);
+          expect(await stillSameDocument(blocked.page)).toBe(true);
+        } finally {
+          await host.context.close();
+          await guest.context.close();
+        }
+      });
+    }
+
+    for (const who of ["patient", "doctor"]) {
+      test(`appointment call, ${who} ${f.what} blocked -> allowed: reaches the other side, no rejoin`, async ({ browser, baseURL }) => {
+        const url = `/video-call/${process.env.TEST_APPOINTMENT_ID}`;
+        const doctor = await newParty(browser, "doctor", DOCTOR_STATE, baseURL);
+        const patient = await newParty(browser, "patient", PATIENT_STATE, baseURL);
+        const blocked = who === "patient" ? patient : doctor;
+        const other = who === "patient" ? doctor : patient;
+        try {
+          await blockDevices(blocked.page, f.block);
+          await Promise.all([
+            doctor.page.goto(url, { timeout: 20_000, waitUntil: "domcontentloaded" }),
+            patient.page.goto(url, { timeout: 20_000, waitUntil: "domcontentloaded" }),
+          ]);
+          await passGate(blocked.page);
+          await expect(banner(blocked)).toBeVisible({ timeout: 40_000 });
+          await mark(blocked.page);
+          await allowAgain(blocked.page);
+          await expect(banner(blocked)).toBeHidden({ timeout: 30_000 });
+          await expectGrows(other.page, f.kind, `${who}'s ${f.kind} reaches the other side`);
+          expect(await stillSameDocument(blocked.page)).toBe(true);
+        } finally {
+          await doctor.context.close();
+          await patient.context.close();
+        }
+      });
+    }
+  }
+
+  // ── turned off by the person is NOT the same as blocked ──
+  test("direct PIN call: mic muted / camera off by the person -> quiet tags, no banner, no warning line", async ({ browser, baseURL }) => {
+    test.skip(!process.env.TEST_ADMIN_EMAIL, "needs the seeded admin (local mode)");
+    const { room, doctorPin, patientPin } = await pinRoom(baseURL);
+    const doctor = await newParty(browser, "doctor", null, baseURL);
+    const patient = await newParty(browser, "patient", null, baseURL);
+    try {
+      await joinPin(doctor, room.roomId, doctorPin);
+      await joinPin(patient, room.roomId, patientPin);
+      await waitForVideoFlowing(doctor.page, { timeoutMs: 40_000, label: "doctor" });
+      await patient.page.getByTitle("Mute microphone").click({ force: true });
+      await expect(micTag(doctor)).toHaveAttribute("data-level", "quiet", { timeout: 15_000 });
+      await expect(peerLine(doctor)).toHaveCount(0);
+      await expect(banner(patient)).toHaveCount(0);
+      await patient.page.getByTitle("Turn camera off").click({ force: true });
+      await expect(camTag(doctor)).toHaveAttribute("data-level", "quiet", { timeout: 15_000 });
+      await expect(camTag(doctor)).toContainText("Camera off");
+      await expect(doctor.page.getByTestId("peer-avatar")).toBeVisible();
+      await expect(peerLine(doctor)).toHaveCount(0);
+      await expect(banner(patient)).toHaveCount(0);
+      await expect(patient.page.getByTestId("self-avatar")).toBeVisible();
+      await expect(patient.page.getByTestId("self-cam-blocked")).toHaveCount(0);
+      // and it clears when they turn them back on
+      await patient.page.getByTitle("Unmute").click({ force: true });
+      await patient.page.getByTitle("Turn camera on").click({ force: true });
+      await expect(micTag(doctor)).toHaveCount(0, { timeout: 15_000 });
+      await expect(camTag(doctor)).toHaveCount(0);
+      await expect(doctor.page.getByTestId("peer-avatar")).toHaveCount(0);
+    } finally {
+      await doctor.context.close();
+      await patient.context.close();
+    }
+  });
+
+  test("appointment call: mic muted / camera off by the person -> quiet tags, no banner, no warning line", async ({ browser, baseURL }) => {
+    const url = `/video-call/${process.env.TEST_APPOINTMENT_ID}`;
+    const doctor = await newParty(browser, "doctor", DOCTOR_STATE, baseURL);
+    const patient = await newParty(browser, "patient", PATIENT_STATE, baseURL);
+    try {
+      await Promise.all([
+        doctor.page.goto(url, { timeout: 20_000, waitUntil: "domcontentloaded" }),
+        patient.page.goto(url, { timeout: 20_000, waitUntil: "domcontentloaded" }),
+      ]);
+      await passGate(doctor.page);
+      await passGate(patient.page);
+      await waitForVideoFlowing(doctor.page, { timeoutMs: 40_000, label: "doctor" });
+      await patient.page.getByRole("button", { name: /^Mute$/ }).click();
+      await expect(micTag(doctor)).toHaveAttribute("data-level", "quiet", { timeout: 15_000 });
+      await expect(peerLine(doctor)).toHaveCount(0);
+      await expect(banner(patient)).toHaveCount(0);
+      await patient.page.getByRole("button", { name: /^Cam Off$/ }).click();
+      await expect(camTag(doctor)).toHaveAttribute("data-level", "quiet", { timeout: 15_000 });
+      await expect(camTag(doctor)).toContainText("Camera off");
+      await expect(doctor.page.getByTestId("peer-avatar")).toBeVisible();
+      await expect(peerLine(doctor)).toHaveCount(0);
+      await expect(banner(patient)).toHaveCount(0);
+      await expect(patient.page.getByTestId("self-avatar")).toBeVisible();
+      await patient.page.getByRole("button", { name: /^Unmute$/ }).click();
+      await patient.page.getByRole("button", { name: /^Cam On$/ }).click();
+      await expect(micTag(doctor)).toHaveCount(0, { timeout: 15_000 });
+      await expect(camTag(doctor)).toHaveCount(0, { timeout: 15_000 });
+    } finally {
+      await doctor.context.close();
+      await patient.context.close();
+    }
+  });
+
+  // ── <usermedia>: the browser's own Allow button ──
+  test("<usermedia> present: the Allow button is the browser's element; the stream it delivers is published, no rejoin", async ({ browser, baseURL }) => {
+    const roomId = process.env.TEST_DIRECT_ROOM_ID;
+    const host = await newParty(browser, "host", null, baseURL);
+    const guest = await newParty(browser, "guest", null, baseURL);
+    try {
+      await blockDevices(guest.page, { video: true, keepUsermedia: true });
+      // A Chromium without <usermedia> is told it has one, as a browser that does would be.
+      await guest.page.addInitScript(() => { window.HTMLUserMediaElement = window.HTMLUserMediaElement || class {}; });
+      await joinAsGuest(host, roomId, "E2E Host");
+      await joinAsGuest(guest, roomId, "E2E Guest");
+      await expect(banner(guest)).toBeVisible({ timeout: 40_000 });
+      const el = guest.page.getByTestId("permission-usermedia");
+      await expect(el).toHaveCount(1);
+      await mark(guest.page);
+      const native = await guest.page.evaluate(() => {
+        const n = document.querySelector("usermedia");
+        return Boolean(n && n.constructor && n.constructor.name === "HTMLUserMediaElement");
+      });
+      if (native) {
+        // The real element: tap it; the browser (fake device UI) allows and delivers the stream.
+        // Headless Chromium has no browser UI to tap "Allow" in, so the person's
+        // choice is made through the context, as the tap on the element would.
+        await guest.context.grantPermissions(["camera", "microphone"]);
+        await el.click();
+      } else {
+        await guest.page.evaluate(async () => {
+          const stream = await window.__realGum({ video: true });
+          const node = document.querySelector("usermedia");
+          Object.defineProperty(node, "stream", { value: stream, configurable: true });
+          node.dispatchEvent(new Event("stream"));
+        });
+      }
+      await expect(banner(guest)).toBeHidden({ timeout: 25_000 });
+      await expectGrows(host.page, "video", `host receives the guest's video (${native ? "real" : "stand-in"} <usermedia>)`);
+      expect(await stillSameDocument(guest.page)).toBe(true);
+    } finally {
+      await host.context.close();
+      await guest.context.close();
+    }
+  });
+
+  test("<usermedia> missing: the Allow button asks again with getUserMedia (no element rendered)", async ({ browser, baseURL }) => {
+    const roomId = process.env.TEST_DIRECT_ROOM_ID;
+    const host = await newParty(browser, "host", null, baseURL);
+    const guest = await newParty(browser, "guest", null, baseURL);
+    try {
+      await blockDevices(guest.page, { video: true });
+      await joinAsGuest(host, roomId, "E2E Host");
+      await joinAsGuest(guest, roomId, "E2E Guest");
+      await expect(banner(guest)).toBeVisible({ timeout: 40_000 });
+      await expect(guest.page.getByTestId("permission-usermedia")).toHaveCount(0);
+      // Steps are not shown before the browser has said no.
+      await expect(banner(guest).getByText(/Always allow/)).toHaveCount(0);
+      await guest.page.evaluate(() => { window.__gumCalls = 0; const g = navigator.mediaDevices.getUserMedia; navigator.mediaDevices.getUserMedia = (c) => { window.__gumCalls += 1; return g(c); }; });
+      await banner(guest).getByRole("button", { name: "Allow camera", exact: true }).click();
+      await expect.poll(() => guest.page.evaluate(() => window.__gumCalls)).toBeGreaterThan(0);
+      // Still denied: now the steps show.
+      await expect(banner(guest).getByText(/Always allow/)).toBeVisible({ timeout: 15_000 });
+    } finally {
+      await host.context.close();
+      await guest.context.close();
+    }
+  });
 });
