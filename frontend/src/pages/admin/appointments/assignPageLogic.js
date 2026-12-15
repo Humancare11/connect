@@ -28,11 +28,10 @@ export function safeListQuery(raw) {
 // Which list the assign page came from: "house", "clinic", "cases" (Partner Cases), or "" for Appointments. Anything else is ignored.
 const listKind = (value) => (Object.hasOwn(LIST_PATHS, value) ? value : "");
 
-// Which request list a booking belongs to: "house" (white label house call), "clinic" (white label clinic visit) or ""
-// (Appointments). Reads either a list row (covered.consultationType) or an appointment record (billing + consultationType).
+// Which list a booking belongs to: "cases" (Partner Cases) for every white label booking, whatever the visit type, or ""
+// (Appointments) for every other booking. Reads either a list row (covered) or an appointment record (billing.type).
 export function listKindOf(booking) {
-  const type = booking?.covered?.consultationType || (booking?.billing?.type === "partner" ? booking.consultationType : "");
-  return type === "house-call" ? "house" : type === "in-clinic" ? "clinic" : "";
+  return booking?.covered || booking?.billing?.type === "partner" ? "cases" : "";
 }
 
 // The list page a kind goes back to (Appointments for "") and the sidebar entry that stays highlighted on its detail pages.
