@@ -307,7 +307,7 @@ describe("consultation recording", () => {
     await RetentionPolicy.create({ key: "callRecordings", label: "Consultation call recordings", retentionDays: 30, enabled: true });
 
     const result = await runRetentionCleanup();
-    assert.equal(result.callRecordings, 1);
+    assert.equal(result.deleted.callRecordings, 1);
     assert.equal(await ConsultationRecording.countDocuments({ refId: String(appt._id) }), 0);
     assert.equal(await ConsultationRecording.countDocuments({ refId: String(other._id) }), 1);
     const left = [...fake.state.objects.keys()].filter((k) => k.includes(String(appt._id)));
@@ -320,5 +320,7 @@ describe("consultation recording", () => {
     const second = await service.finishSegment({ kind: "direct", refId: ROOM, segmentNo });
     assert.equal(first.closed, true);
     assert.equal(second.closed, false);
+    // Let the background join finish before the database closes.
+    await drain();
   });
 });
