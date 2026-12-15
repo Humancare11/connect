@@ -9,7 +9,8 @@ import MyRecords from "../user/MyRecords";
 import { RecordIcons } from "../user/recordIcons";
 import Icon from "./WlIcons";
 import { DeskFoot, DeskMain } from "./WlDesk";
-import { Bar, Tabs } from "./WlParts";
+import { Bar, Tabs, WlEmpty } from "./WlParts";
+import { EMPTY_STATES } from "../../utils/whiteLabel/emptyStates";
 import { useDesktop } from "./wlShared";
 
 // Line icons, the same set as the rest of the page, in place of the emoji the shared Records page uses elsewhere.
@@ -67,7 +68,7 @@ function UploadedFiles() {
       ) : state.error ? (
         <p className="err" role="alert">{state.error}</p>
       ) : state.items.length === 0 ? (
-        <div className="empty">No files yet. Files shared during a video call appear here.</div>
+        <WlEmpty state={EMPTY_STATES.files} />
       ) : (
         <div className="mr-list">
           {state.items.map((f) => {

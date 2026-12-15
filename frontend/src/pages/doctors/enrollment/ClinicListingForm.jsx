@@ -3,6 +3,7 @@ import { Country, State } from "country-state-city";
 import api from "../../../api";
 import { fetchVisitorCountry } from "../../../utils/visitorCountry";
 import PhoneInputField, { COUNTRIES as PHONE_COUNTRIES } from "../../../components/PhoneInputField";
+import LocationPicker from "../../../components/clinicPin/LocationPicker";
 import { CLINIC_FAQS } from "./content";
 import { CLINIC_LIMITS, CLINIC_TYPES, serviceProblem, validateClinicListing } from "./clinicRules";
 import { Field, Req, SearchableSelect } from "./fields";
@@ -96,6 +97,7 @@ export default function ClinicListingForm({ doctorId, onBack }) {
     setErrors((current) => {
       const copy = { ...current };
       for (const key of Object.keys(changes)) delete copy[key === "serviceList" ? "serviceList" : key];
+      if ("latitude" in changes) delete copy.pin;
       return copy;
     });
     keep(next);
@@ -288,7 +290,10 @@ export default function ClinicListingForm({ doctorId, onBack }) {
         {text("email", "Email address", { placeholder: "clinic@example.com", type: "email", maxLength: CLINIC_LIMITS.email, autoComplete: "off" })}
         <Field label={<>Phone / WhatsApp <Req /></>} group error={errors.phone || errors.phoneCode} hint="Digits only, as per the selected country">
           <div onBlur={checkField("phone")}>
+            {/* Mounted again when a saved listing is opened: the picker, updated in place, reports the new code with the
+                old (empty) number and wipes the phone. */}
             <PhoneInputField
+              key={editingId || "new"}
               value={phoneValue}
               defaultCountry={form.phoneIso || "US"}
               forceCountryCode={form.phoneIso || undefined}
@@ -339,6 +344,7 @@ export default function ClinicListingForm({ doctorId, onBack }) {
         {text("zip", "ZIP / Postal code", { placeholder: "ZIP or postal code", maxLength: 10 })}
         {text("street", "Street address", { placeholder: "Building, street, area", maxLength: 200, wide: true })}
       </div>
+      <LocationPicker form={form} onChange={update} error={errors.pin} />
 
       <h2 className="de-clinic-h">Additional information</h2>
       <Field label="Hours, referral process, languages (optional)" wide error={errors.additionalInfo} hint={`${[...form.additionalInfo].length} / ${CLINIC_LIMITS.additionalInfo}`}>

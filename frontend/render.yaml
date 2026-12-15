@@ -277,7 +277,7 @@ headers:
     value: strict-origin-when-cross-origin
   - path: /*
     name: Permissions-Policy
-    value: "camera=(self), microphone=(self), geolocation=()"
+    value: "camera=(self), microphone=(self), geolocation=(self)"
   # Caching. Everything under /assets/ is content-hashed by Vite (a changed file gets a new name), so it
   # can be cached for a year. HTML pages, sitemap.xml and robots.txt must always revalidate; they carry
   # the links to the hashed files. (Pages get Render's default revalidating header: no long-cache rule

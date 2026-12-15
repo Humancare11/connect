@@ -23,6 +23,7 @@ const CLINIC_MESSAGES = {
   phone: "Digits only, as per the selected country",
   additionalInfo: "Up to 1000 characters, without < or >",
   text: "Must be text",
+  pin: "The map pin is not valid. Place it again or remove it.",
   duplicate: "You have already listed this clinic. Edit your existing listing instead of submitting it again.",
 };
 // The text fields a submission may carry, and the one list.
@@ -64,6 +65,10 @@ const cleanServices = (list) => {
   }
   return out;
 };
+
+// The exact location pin: two real numbers in range. Strings are not numbers here.
+const isPin = (latitude, longitude) =>
+  Number.isFinite(latitude) && Number.isFinite(longitude) && Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180;
 
 const countryNameOf = (iso) => Country.getCountryByCode(iso)?.name || iso;
 
@@ -118,6 +123,17 @@ function validateClinicListing(body) {
   }
   if (fresh("additionalInfo") && !(lengthOf(data.additionalInfo) <= CLINIC_LIMITS.additionalInfo && !/[<>]/.test(data.additionalInfo))) {
     errors.additionalInfo = CLINIC_MESSAGES.additionalInfo;
+  }
+
+  // Map pin (optional). Neither key sent: a saved pin stays as it is. Both null: it is removed. Otherwise both numbers.
+  const { latitude, longitude } = body || {};
+  if (latitude !== undefined || longitude !== undefined) {
+    if ((latitude === null && longitude === null) || isPin(latitude, longitude)) {
+      data.latitude = latitude;
+      data.longitude = longitude;
+    } else {
+      errors.pin = CLINIC_MESSAGES.pin;
+    }
   }
 
   // Text the older screens and exports read.

@@ -12,8 +12,11 @@ const clinicListingSchema = new mongoose.Schema(
     {
         ...fields,
         serviceList: { type: [String], default: undefined },
+        // Exact location pin placed by the doctor: both or neither (utils/clinicListing.js checks the pair).
+        latitude: { type: Number, min: -90, max: 90 },
+        longitude: { type: Number, min: -180, max: 180 },
         submittedByDoctorId: { type: mongoose.Schema.Types.ObjectId, ref: "Doctor", required: true, index: true },
-        status: { type: String, enum: ["new", "contacted", "closed"], default: "new" },
+        status: { type: String, enum: ["new", "contacted", "approved", "closed"], default: "new" },
         // Admin only: never shown to the doctor.
         internalNote: { type: String, trim: true, maxlength: 1000, default: "" },
         statusUpdatedAt: Date,

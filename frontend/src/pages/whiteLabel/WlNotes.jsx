@@ -4,7 +4,9 @@ import { lazy, Suspense } from "react";
 import { Route, Routes } from "react-router-dom";
 import MyVisitNotes from "../user/MyVisitNotes";
 import { DeskFoot, DeskMain } from "./WlDesk";
-import { Bar, Tabs } from "./WlParts";
+import { Bar, Tabs, WlEmpty } from "./WlParts";
+import { EMPTY_STATES } from "../../utils/whiteLabel/emptyStates";
+import { useWlNotesEmpty } from "./useWlData";
 import { useBase, useDesktop } from "./wlShared";
 
 const VisitNotePreview = lazy(() => import("../doctors/VisitNotePreview"));
@@ -12,6 +14,9 @@ const VisitNotePreview = lazy(() => import("../doctors/VisitNotePreview"));
 export default function WlNotes() {
   const base = useBase();
   const desk = useDesktop();
+  const notes = useWlNotesEmpty();
+  // With no notes at all, the wrapper shows its own empty state; the shared list is not drawn.
+  const list = notes.empty ? <WlEmpty state={EMPTY_STATES.notes} /> : <MyVisitNotes role="whitelabel" base={base} />;
   // Desktop: the same list and note viewer (PDF unchanged); the list gets the design's heading and table look.
   if (desk) {
     return (
@@ -24,7 +29,7 @@ export default function WlNotes() {
                 <>
                   <h1 className="dk-h1">Visit notes</h1>
                   <p className="dk-mut">Your doctor&apos;s signed notes, newest first.</p>
-                  <MyVisitNotes role="whitelabel" base={base} />
+                  {list}
                 </>
               }
             />
@@ -48,7 +53,7 @@ export default function WlNotes() {
       <div className="view">
         <div className="reuse">
           <Routes>
-            <Route index element={<MyVisitNotes role="whitelabel" base={base} />} />
+            <Route index element={list} />
             <Route
               path=":reportId"
               element={

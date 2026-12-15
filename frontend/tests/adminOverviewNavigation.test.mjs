@@ -41,7 +41,9 @@ test("filter deep links are read by the target page", async () => {
   assert.match(paths.usersDeletionRequests, /\?filter=deletion_requests$/);
   // The Appointments page reads ?tab= and the tab list lives in appointments/bookingFormat.js: every
   // status the overview can link to must open its own tab (not fall back to the default one).
-  const appts = read("pages/admin/AdminAppointments.jsx");
+  // The Appointments page is the shared list page (also used by the white label house call and clinic visit pages).
+  assert.match(read("pages/admin/AdminAppointments.jsx"), /<BookingsListPage variant="video"/);
+  const appts = read("pages/admin/appointments/BookingsListPage.jsx");
   assert.match(appts, /searchParams\.get\("tab"\)/);
   assert.match(appts, /tabFromParam\(/);
   const { TAB_ORDER, tabFromParam } = await import("../src/pages/admin/appointments/bookingFormat.js");

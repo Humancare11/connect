@@ -12,7 +12,7 @@ import {
   CARD_BELOW, assignedByHint, canAlternate, canAssign, canReschedule, formatBookedOn, formatConsultation, formatFee, originalDoctorHint, rowActions, rowNumber,
   shortBookingId, sourcePageText, partnerName, requestedWhen, visitPlace,
 } from "./bookingFormat";
-import { consultationTypeLabel, coveredPlace, visitLine } from "../../../utils/whiteLabel/consultationType";
+import { consultationTypeLabel, coveredPlace, patientPlace, patientPlaceText, visitLine } from "../../../utils/whiteLabel/consultationType";
 
 function getCountryName(value) {
   if (!value) return "";
@@ -222,9 +222,11 @@ function PlaceCell({ row }) {
   const place = visitPlace(row);
   const near = coveredPlace(row.covered?.location);
   const clinic = row.covered?.consultationType === "in-clinic";
+  const patient = patientPlace(row.covered?.consultationType, row.covered?.visit);
   return (
     <div className="adp-bk-place" title={[place.text, near].filter(Boolean).join(" · ") || undefined}>
-      {place.text ? <strong>{place.text}</strong> : <span className="adp-bk-muted">{clinic ? "Clinic not assigned yet" : "No address"}</span>}
+      {place.text ? <strong>{place.text}</strong> : <span className="adp-bk-muted">{clinic ? "Clinic not assigned yet" : "Not provided"}</span>}
+      <small className="adp-bk-patient">{clinic ? `Patient address: ${patientPlaceText("in-clinic", row.covered?.visit)}` : (patient.zip ? `ZIP ${patient.zip}` : "ZIP not provided")}</small>
       {near && <small>{clinic ? `Patient in ${near}` : near}</small>}
     </div>
   );

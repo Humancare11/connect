@@ -1,0 +1,52 @@
+/* Clinic location pin (docs/design/clinic-pin). Used by the enrollment wizard and by My Clinics, so every rule is
+   scoped to the box itself and does not depend on either page's styles. */
+.cpin { border: 1px solid #cfe0fb; background: #f6f9ff; border-radius: 14px; padding: 16px; margin-top: 18px; min-width: 0; box-sizing: border-box; }
+.cpin-head b { font-size: 14px; font-weight: 800; color: #14264b; }
+.cpin .cpin-opt { font-weight: 500; color: #5c6f8f; font-size: 13px; }
+.cpin .cpin-hint { font-size: 12px; color: #5c6f8f; }
+.cpin .cpin-intro { margin: 4px 0 12px; }
+.cpin .cpin-btn:focus-visible, .cpin .cpin-remove:focus-visible, .cpin .cpin-link:focus-visible { outline: 3px solid #2f6bdc; outline-offset: 1px; }
+.cpin .cpin-btn { font: inherit; font-size: 13px; font-weight: 700; border-radius: 10px; padding: 0 14px; min-height: 44px; margin: 0; border: 1px solid #cdd9eb; background: #fff; color: #17345e; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; cursor: pointer; }
+.cpin .cpin-btn:hover { background: #f3f7fd; }
+.cpin .cpin-btn:disabled { opacity: 0.6; cursor: default; }
+.cpin .cpin-btn--sm { min-height: 38px; font-size: 12.5px; padding: 0 12px; }
+.cpin-search { display: flex; gap: 8px; }
+.cpin .cpin-in { flex: 1; min-width: 0; width: 100%; min-height: 44px; margin: 0; box-sizing: border-box; font: inherit; font-size: 14px; color: #14264b; background: #fff; border: 1px solid #cdd9eb; border-radius: 10px; padding: 0 13px; }
+.cpin .cpin-in:focus-visible, .cpin .cpin-result:focus-visible { outline: 3px solid #2f6bdc; outline-offset: 1px; }
+.cpin-results { list-style: none; margin: 8px 0 0; padding: 0; border: 1px solid #cdd9eb; border-radius: 10px; background: #fff; overflow: hidden; }
+.cpin-results li + li { border-top: 1px solid #e4ecf8; }
+.cpin .cpin-result { display: block; width: 100%; text-align: left; font: inherit; font-size: 13px; color: #17345e; background: none; border: 0; margin: 0; padding: 10px 13px; min-height: 44px; cursor: pointer; overflow-wrap: anywhere; }
+.cpin .cpin-result:hover { background: #f3f7fd; }
+.cpin-mapwrap { position: relative; margin-top: 12px; border: 1px solid #cdd9eb; border-radius: 12px; overflow: hidden; background: #eaf0e6; width: 100%; height: 190px; isolation: isolate; z-index: 0; }
+.cpin-map { position: absolute; inset: 0; }
+.cpin-bubble { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: none; background: rgba(255, 255, 255, 0.95); border: 1px solid #cdd9eb; border-radius: 12px; padding: 10px 14px; font-size: 13px; font-weight: 600; color: #14264b; text-align: center; width: max-content; max-width: 80%; box-shadow: 0 6px 18px rgba(20, 38, 75, 0.12); }
+.cpin-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 10px; }
+.cpin a.cpin-link, .cpin a.cpin-link:hover { color: #1546b5; font-weight: 700; font-size: 12.5px; text-decoration: underline; white-space: nowrap; }
+.cpin .cpin-remove { font: inherit; font-size: 12.5px; font-weight: 700; color: #bd2539; background: none; border: 0; text-decoration: underline; padding: 0; margin: 0; min-height: 32px; cursor: pointer; }
+.cpin .cpin-status { margin-top: 8px; }
+.cpin .cpin-status--bad { font-size: 12px; font-weight: 600; color: #bd2539; }
+/* Leaflet: its panes and controls use z-index up to 1000, so they are kept inside the map box (isolation above) and cannot
+   float over sticky headers or dialogs. Page link and button styles are reset where they would reach the map's own controls. */
+.cpin-map.leaflet-container { font: inherit; font-size: 11px; background: #eaf0e6; z-index: 0; }
+.cpin-map .leaflet-bar a, .cpin-map .leaflet-bar a:hover { color: #14264b; text-decoration: none; font-weight: 700; box-sizing: content-box; }
+.cpin-map .leaflet-control-attribution a { color: #1546b5; text-decoration: underline; }
+.cpin-map .leaflet-control-attribution { font-size: 11px; line-height: 1.4; }
+.cpin-map .cpin-pin { background: none; border: 0; }
+.cpin-map .cpin-pin svg { display: block; filter: drop-shadow(0 2px 3px rgba(20, 38, 75, 0.35)); }
+.cpin-map .leaflet-marker-draggable { cursor: grab; }
+.cpin-map .leaflet-marker-icon:focus-visible { outline: 3px solid #2f6bdc; outline-offset: 2px; border-radius: 6px; }
+/* Read-only map on the View page (docs/design/clinic-pin/Clinic-Profile-View.html). */
+.cpin-mapwrap.cpin-view { height: 210px; margin-top: 0; }
+.cpin-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
+.cpin-row span { font-size: 12.5px; color: #5c6f8f; }
+.cpin-row a.cpin-link { font-size: 13px; }
+.cpin-row a.cpin-link, .cpin-row a.cpin-link:hover { color: #1546b5; font-weight: 700; text-decoration: underline; }
+.cpin-nopin { border: 1px dashed #cdd9eb; border-radius: 12px; background: #fbfcfe; padding: 22px 18px; text-align: center; }
+.cpin-nopin b { display: block; color: #14264b; font-size: 14px; margin-bottom: 4px; }
+.cpin-nopin span { display: block; color: #5c6f8f; font-size: 13px; margin-bottom: 12px; }
+.cpin-off { font-size: 13px; color: #4a5d7e; background: #fff; border: 1px dashed #cdd9eb; border-radius: 12px; padding: 14px 16px; }
+@media (max-width: 640px) {
+  .cpin { padding: 12px; }
+  .cpin-mapwrap { height: 160px; }
+  .cpin-mapwrap.cpin-view { height: 170px; }
+}
