@@ -48,6 +48,14 @@ jobs:
           npx playwright-core install --with-deps ${{ matrix.browser }}
           command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
         working-directory: frontend
+      # The runner has no sound card. Firefox keeps Web Audio paused without an output device, so give it a silent one.
+      - name: Silent sound output for Firefox
+        if: matrix.browser == 'firefox'
+        run: |
+          sudo apt-get install -y pulseaudio
+          pulseaudio -D --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=silent
+          pactl set-default-sink silent
       - name: Record a call and check the files
         run: node tests/e2e/recordingBrowser.e2e.js ${{ matrix.browser }}
         working-directory: backend

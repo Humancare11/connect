@@ -131,7 +131,9 @@ export function createConsultationRecorder({
   let audioDest = null;
   let canvas = null;
   let ctx = null;
-  const videos = { remote: null, local: null };
+  // remoteSound plays the other side's voice, muted, into a hidden element. Chrome only hands a remote WebRTC voice
+  // to Web Audio while some media element is playing it, so without this the recording could miss the patient.
+  const videos = { remote: null, local: null, remoteSound: null };
   const sources = { remoteVideo: "", localVideo: "", remoteAudio: "", localAudio: "" };
   const audioNodes = { remote: null, local: null };
   let stoppedPromise = null;
@@ -174,6 +176,12 @@ export function createConsultationRecorder({
     if (audioNodes[which]) {
       safe(() => audioNodes[which].disconnect());
       audioNodes[which] = null;
+    }
+    if (which === "remote" && videos.remoteSound) {
+      safe(() => {
+        videos.remoteSound.srcObject = track ? new MediaStream([track]) : null;
+        if (track) videos.remoteSound.play?.().catch(() => {});
+      });
     }
     if (track && audioCtx) {
       safe(() => {
@@ -232,7 +240,7 @@ export function createConsultationRecorder({
       stopTimer();
       stopTimer = null;
     }
-    for (const which of ["remote", "local"]) {
+    for (const which of ["remote", "local", "remoteSound"]) {
       if (audioNodes[which]) safe(() => audioNodes[which].disconnect());
       audioNodes[which] = null;
       const el = videos[which];
@@ -284,6 +292,7 @@ export function createConsultationRecorder({
       ctx = canvas.getContext("2d");
       videos.remote = makeHiddenVideo();
       videos.local = makeHiddenVideo();
+      videos.remoteSound = makeHiddenVideo();
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       audioCtx = new AudioCtx();
       audioDest = audioCtx.createMediaStreamDestination();

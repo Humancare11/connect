@@ -209,7 +209,9 @@ async function main() {
     assert.ok(part.streams.some((s) => s.type === "audio"), `part ${part.no} has audio`);
     assert.equal(part.exitCode, 0, `part ${part.no} decodes`);
     assert.ok(part.decodedSec >= ms / 1000 - 3, `part ${part.no} is about ${ms / 1000}s long (got ${part.decodedSec}s)`);
-    assert.ok(part.meanVolumeDb !== null && part.meanVolumeDb > -60, `part ${part.no} has sound (${part.meanVolumeDb} dB)`);
+    // Part 2 is recorded with the doctor's mic muted, so its sound proves the patient's voice is in the file.
+    const whose = part.no === 2 ? "the patient's voice" : "sound";
+    assert.ok(part.meanVolumeDb !== null && part.meanVolumeDb > -60, `part ${part.no} has ${whose} (${part.meanVolumeDb} dB)`);
   }
   assert.ok(p1.pieces >= Math.floor(FIRST_MS / 10000), "part 1 arrived in about 10 second pieces");
   assert.equal(summary.leftoverPieces, 0, "pieces were removed after joining");

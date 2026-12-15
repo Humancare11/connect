@@ -107,7 +107,10 @@ window.runRecordingScenario = async ({ roomId, token, firstMs, secondMs }) => {
   const part1 = await recordFor(firstMs, { roomId, token, log, mark: "part1-recording" });
   const framesAfterPart1 = await framesDecoded(doctorPc);
 
-  // Part 2: like a page refresh, a new recorder opens part 2. The doctor turns the camera off halfway.
+  // Part 2: like a page refresh, a new recorder opens part 2. The doctor's mic is muted for the whole part, so any
+  // sound in this file is the patient's voice. The doctor turns the camera off halfway.
+  doctorStream.getAudioTracks().forEach((t) => (t.enabled = false));
+  log("doctor mic muted");
   const part2 = await recordFor(secondMs, {
     roomId,
     token,
