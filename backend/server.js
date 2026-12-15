@@ -52,7 +52,7 @@ const { makeSocketLimiter } = require("./utils/socketRateLimit");
 const { normalizeDenyReason } = require("./utils/roomDenyReason");
 const { createGraceTimerRegistry } = require("./utils/graceTimers");
 const { createGracefulShutdown, registerShutdownSignals, isServerShutdownDisconnect } = require("./utils/gracefulShutdown");
-const { errorLogLine } = require("./utils/errorLog");
+const { errorLogArgs } = require("./utils/errorLog");
 const { installSocketErrorGuard } = require("./utils/socketErrorGuard");
 const { createPresenceDownTracker } = require("./utils/presenceDown");
 const CallReport = require("./models/CallReport");
@@ -3764,8 +3764,8 @@ mountLiveChat({ app, io, validateAccessToken: validateSocketAccessToken });
 // ── Global error handler ──────────────────────────────────────────────────
 // Catches uncaught errors from routes/middleware (Express 5 auto-forwards
 // async rejections here too) and body-parser errors (e.g. malformed JSON).
-// Never logs a request body (utils/errorLog.js) and never echoes internals
-// (stack trace, file paths) to the client.
+// Logs the stack server-side but never a request body (utils/errorLog.js),
+// and never echoes internals (stack trace, file paths) to the client.
 app.use((err, req, res, next) => {
   if (res.headersSent) return next(err);
   const status = Number.isInteger(err?.status)
@@ -3773,7 +3773,7 @@ app.use((err, req, res, next) => {
     : Number.isInteger(err?.statusCode)
       ? err.statusCode
       : 500;
-  console.error(errorLogLine(err, req, status));
+  console.error(...errorLogArgs(err, req, status));
   res.status(status).json({
     msg: status >= 400 && status < 500 ? "Invalid request." : "Something went wrong. Please try again.",
   });
