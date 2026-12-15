@@ -35,7 +35,7 @@ test("one full-page assign screen serves both kinds, at /admin-dashboard/appoint
 
 test("the list's Assign doctor and Alternate doctor go to that page; there is no popup code for them", () => {
   const table = read("pages", "admin", "appointments", "BookingsTable.jsx");
-  assert.match(table, /assignUrl\(row\.id, searchParams\.toString\(\), LIST_OF_TYPE\[row\.covered\?\.consultationType\] \|\| ""\)/);
+  assert.match(table, /assignUrl\(row\.id, searchParams\.toString\(\)\)/);
   assert.doesNotMatch(table, /handlers\.(assign|alternate)/);
   const hook = read("pages", "admin", "appointments", "useBookingActions.js");
   assert.doesNotMatch(hook, /bookingApi\.(assign|alternate|revert)/);

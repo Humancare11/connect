@@ -19,14 +19,12 @@ import { LIST_PAGES, PAGE_SIZE, PARTNER_FILTER_FIXED, SOURCE_FILTERS, TAB_LABELS
 
 const SEARCH_DELAY_MS = 300;
 
-// The list behind all three admin booking screens. The tab, the Source and Partner filters, "Hide testing" and the
+// The list behind the Appointments screen. The tab, the Source and Partner filters, "Hide testing" and the
 // page live in the URL (so a reload or a shared link keeps the view); the search text does not.
-//   variant    "video" (Appointments), "house-call" or "in-clinic": the table columns, the wording and the opening tab.
-//   visitType  what the server is asked for: "video", "house-call", "in-clinic", or "" for every kind.
-// The Appointments screen also lists category consultations; the two request screens hold white label bookings only.
-export default function BookingsListPage({ variant = "video", visitType = "" }) {
-  const page_ = LIST_PAGES[variant] || LIST_PAGES.video;
-  const requests = variant !== "video";
+//   visitType  what the server is asked for: "video" (Appointments) or "" for every kind.
+// The screen also lists category consultations. White label bookings are handled from Partner Cases.
+export default function BookingsListPage({ visitType = "" }) {
+  const page_ = LIST_PAGES.video;
   const [searchParams, setSearchParams] = useSearchParams();
   const tab = tabFromParam(searchParams.get("tab"), page_.defaultTab);
   const hideTesting = searchParams.get("hideTesting") === "1";
@@ -104,18 +102,16 @@ export default function BookingsListPage({ variant = "video", visitType = "" }) 
                 ))}
               </select>
             </label>
-            {!requests && (
-              <label className="adp-bk-source">
-                Source
-                <select value={source} onChange={(event) => setView({ source: event.target.value, page: 1 })}>
-                  {SOURCE_FILTERS.map(([key, label]) => (
-                    <option key={key} value={key}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
+            <label className="adp-bk-source">
+              Source
+              <select value={source} onChange={(event) => setView({ source: event.target.value, page: 1 })}>
+                {SOURCE_FILTERS.map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
             <label className="adp-search" aria-label={`Search ${page_.noun}`}>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <circle cx="11" cy="11" r="8" />
@@ -154,7 +150,7 @@ export default function BookingsListPage({ variant = "video", visitType = "" }) 
                 {error} <RetryButton onRetry={reload} />
               </div>
             )}
-            <BookingsTable rows={rows} page={page} callSummaries={callSummaries} actions={actions} selection={selection} bulk={bulk} isSuperAdmin={isSuperAdmin} variant={variant} />
+            <BookingsTable rows={rows} page={page} callSummaries={callSummaries} actions={actions} selection={selection} bulk={bulk} isSuperAdmin={isSuperAdmin} />
             <BookingsPager page={page} totalPages={data?.totalPages || 1} shown={rows.length} total={data?.total || 0} onPage={(next) => setView({ page: next })} />
           </div>
         )}
