@@ -14,7 +14,7 @@ const CLINIC_MESSAGES = {
   clinicName: "Letters, numbers, spaces and . , & ' - only (2 to 100 characters)",
   clinicType: "Please choose a clinic type",
   services: "Add at least one specialty or service",
-  service: "Each service: letters, numbers, spaces and . , & / ( ) + - only (2 to 60 characters)",
+  service: "Each service: letters and spaces only (2 to 60 characters)",
   tooManyServices: "Up to 20 services",
   website: "Enter a full web address, starting with http:// or https://",
   contactPerson: "Letters and spaces only",
@@ -23,6 +23,7 @@ const CLINIC_MESSAGES = {
   phone: "Digits only, as per the selected country",
   additionalInfo: "Up to 1000 characters, without < or >",
   text: "Must be text",
+  pin: "The map pin is not valid. Place it again or remove it.",
   duplicate: "You have already listed this clinic. Edit your existing listing instead of submitting it again.",
 };
 // The text fields a submission may carry, and the one list.
@@ -33,7 +34,7 @@ const CLINIC_TEXT_FIELDS = [
 const CLINIC_REQUIRED = ["clinicName", "clinicType", "contactPerson", "email", "phoneCode", "phone", "countryIso", "city", "zip", "street"];
 
 const CLINIC_NAME_CHARS = /^[\p{L}\p{M}\d .,&'’-]+$/u;
-const SERVICE_CHARS = /^[\p{L}\p{M}\d .,&/()+'’-]+$/u;
+const SERVICE_CHARS = /^[\p{L}\p{M} ]+$/u;
 const CONTACT_CHARS = /^[\p{L}\p{M} ]+$/u;
 const HAS_A_LETTER = /\p{L}/u;
 const CLINIC_EMAIL = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
@@ -64,6 +65,10 @@ const cleanServices = (list) => {
   }
   return out;
 };
+
+// The exact location pin: two real numbers in range. Strings are not numbers here.
+const isPin = (latitude, longitude) =>
+  Number.isFinite(latitude) && Number.isFinite(longitude) && Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180;
 
 const countryNameOf = (iso) => Country.getCountryByCode(iso)?.name || iso;
 
@@ -120,6 +125,17 @@ function validateClinicListing(body) {
     errors.additionalInfo = CLINIC_MESSAGES.additionalInfo;
   }
 
+  // Map pin (optional). Neither key sent: a saved pin stays as it is. Both null: it is removed. Otherwise both numbers.
+  const { latitude, longitude } = body || {};
+  if (latitude !== undefined || longitude !== undefined) {
+    if ((latitude === null && longitude === null) || isPin(latitude, longitude)) {
+      data.latitude = latitude;
+      data.longitude = longitude;
+    } else {
+      errors.pin = CLINIC_MESSAGES.pin;
+    }
+  }
+
   // Text the older screens and exports read.
   const country = data.countryIso ? countryNameOf(data.countryIso) : "";
   const region = data.state ? stateName(data.countryIso, data.state) : "";
@@ -131,6 +147,9 @@ function validateClinicListing(body) {
 }
 // ---- shared clinic rules: end
 
+// Why a service chip is not acceptable ("" when it is); the form marks such chips in red. Not part of the shared block.
+const serviceProblem = (service) => (between(String(service), CLINIC_LIMITS.service) && SERVICE_CHARS.test(service) && HAS_A_LETTER.test(service) ? "" : CLINIC_MESSAGES.service);
+
 export {
-  CLINIC_TYPES, CLINIC_LIMITS, CLINIC_MESSAGES, CLINIC_REQUIRED, validateClinicListing, clinicNameKey, cleanServices,
+  serviceProblem, CLINIC_TYPES, CLINIC_LIMITS, CLINIC_MESSAGES, CLINIC_REQUIRED, validateClinicListing, clinicNameKey, cleanServices,
 };

@@ -210,3 +210,34 @@
   .cl-dates { flex-wrap: wrap; }
   .cl-dates .cl-ctl { flex: 1 1 130px; }
 }
+
+/* List table and detail additions (docs/design/admin-clinics). */
+.cl-panel { border-radius: 18px; overflow: hidden; }
+.cl-tbl { width: 100%; border-collapse: collapse; }
+.cl-tbl th { font-size: 12px; font-weight: 800; letter-spacing: 0.9px; text-transform: uppercase; color: #5d6486; text-align: left; padding: 18px 16px; border-bottom: 1px solid #e2eaf5; white-space: nowrap; }
+.cl-tbl td { padding: 16px; border-bottom: 1px solid #eef0f7; vertical-align: middle; font-size: 14.5px; overflow-wrap: anywhere; }
+.cl-tbl tbody tr:last-child td { border-bottom: 0; }
+.cl-tbl .cl-phone { white-space: nowrap; color: #2b3050; }
+.cl-tbl .cl-act { text-align: right; white-space: nowrap; width: 1%; }
+.cl-actrow { display: inline-flex; gap: 8px; align-items: center; justify-content: flex-end; }
+.cl-actrow > * { flex: none; }
+.cl-actrow svg { flex: none; }
+.cl-ap { font-family: "Inter"; font-size: 13.5px; font-weight: 700; border-radius: 11px; padding: 0 16px; min-height: 42px; min-width: 112px; border: 1px solid #1546b5; background: #1546b5; color: #fff; display: inline-flex; align-items: center; justify-content: center; gap: 7px; cursor: pointer; }
+.cl-ap:hover { background: #1c3aa8; }
+.cl-ap:disabled { opacity: 0.6; cursor: wait; }
+.cl-ap--done, .cl-ap--done:hover { background: #e3f6ea; border-color: #bfe6cd; color: #0b7a3e; cursor: default; }
+.cl-vw { min-height: 42px; border-radius: 11px; }
+.adpv .adpv3-btn.cl-done, .adpv .adpv3-btn.cl-done:hover { background: #e3f6ea; border-color: #bfe6cd; color: #0b7a3e; cursor: default; }
+.cl-note-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; }
+.cl-note-row > span:first-of-type { font-size: 12.5px; color: #5c6f8f; }
+.cl-note-row .cl-msg { margin-top: 0; }
+@media (max-width: 820px) {
+  .cl-tbl thead { display: none; }
+  .cl-tbl, .cl-tbl tbody, .cl-tbl tr, .cl-tbl td { display: block; width: 100%; }
+  .cl-tbl tr { padding: 14px 16px; border-bottom: 1px solid #eef0f7; }
+  .cl-tbl td { border: 0; padding: 3px 0; }
+  .cl-tbl td[data-l]::before { content: attr(data-l); display: block; font-size: 11px; font-weight: 800; letter-spacing: 0.8px; text-transform: uppercase; color: #7a8099; margin-bottom: 1px; }
+  .cl-tbl .cl-act { width: 100%; text-align: left; padding-top: 10px; }
+  .cl-actrow { width: 100%; }
+  .cl-actrow > .cl-ap, .cl-actrow > .cl-vw { flex: 1; }
+}

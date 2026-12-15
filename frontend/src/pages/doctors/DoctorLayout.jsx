@@ -91,6 +91,23 @@ const IconNotes = () => (
     <path d="M8 17h6" />
   </svg>
 );
+const IconClinic = () => (
+  <svg
+    width="16"
+    height="16"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M3 21V8l9-5 9 5v13" />
+    <path d="M9 21v-6h6v6" />
+    <path d="M12 9v4" />
+    <path d="M10 11h4" />
+  </svg>
+);
 const IconTicket = () => (
   <svg
     width="16"
@@ -179,6 +196,11 @@ const menuItems = [
     path: "/doctor-dashboard/notes",
     label: "Notes",
     icon: <IconNotes />,
+  },
+  {
+    path: "/doctor-dashboard/clinics",
+    label: "My Clinics",
+    icon: <IconClinic />,
   },
   {
     path: "/doctor-dashboard/raise-ticket",
