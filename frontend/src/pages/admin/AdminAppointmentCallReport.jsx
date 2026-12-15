@@ -59,6 +59,9 @@ const PARTICIPANT_COLUMNS = [
   { header: "Incoming kbps min / avg / max", render: (p) => triple(p.stats?.bitrateKbps) },
   { header: "Quality", render: (p) => (p.stats ? QUALITY_LABELS[p.quality] || "-" : "-") },
   { header: "IP (masked)", render: (p) => p.maskedIp || "-" },
+  { header: "Country", render: (p) => p.country || "-" },
+  { header: "Network (ISP)", render: (p) => p.network || "-" },
+  { header: "VPN / proxy", render: (p) => p.vpnHintLabel || "-" },
 ];
 
 const QUALITY_LABELS = { good: "Good", weak: "Weak", poor: "Poor", unknown: "Unknown" };

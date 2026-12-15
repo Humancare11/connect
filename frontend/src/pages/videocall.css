@@ -2922,3 +2922,35 @@
   justify-content: center;
   text-align: center;
 }
+
+/* A small, dismissible note when the connection looks like a VPN or proxy. */
+.hc-vc__vpn-hint {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(92vw, 520px);
+  padding: 8px 10px 8px 12px;
+  border-radius: 10px;
+  background: rgba(32, 33, 36, 0.94);
+  color: #fff;
+  font-size: 13px;
+  line-height: 1.35;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+}
+.hc-vc__vpn-hint svg { flex: none; color: #fbbc04; }
+.hc-vc__vpn-hint-close {
+  flex: none;
+  display: inline-flex;
+  padding: 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.hc-vc__vpn-hint-close:hover { background: rgba(255, 255, 255, 0.14); }

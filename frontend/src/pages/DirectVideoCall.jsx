@@ -24,6 +24,8 @@ import { glareFixEnabled, makeLocalOffer } from "../utils/offerGlare";
 import AudioOnlyOffer from "../components/AudioOnlyOffer";
 import { isAdaptiveVideoEnabled, isVideoPauseEnabled, videoStateMessage } from "../utils/adaptiveVideo";
 import WeakNetworkNotice from "../components/WeakNetworkNotice";
+import VpnHintNotice from "../components/VpnHintNotice";
+import { useVpnHint } from "../utils/useVpnHint";
 import { directWaitingView } from "../utils/directCallStatus";
 import { useAdaptiveVideo } from "../utils/useAdaptiveVideo";
 import PreCallCheck from "../components/PreCallCheck";
@@ -719,6 +721,7 @@ export default function DirectVideoCall() {
   // permissive networks, but will fail across strict NATs — tell the guest
   // rather than letting it silently hang on "Connecting…".
   const [iceRelayWarning, setIceRelayWarning] = useState(false);
+  const [vpnHint, dismissVpnHint] = useVpnHint(socket);
 
   const previewVideoRef = useRef(null);
   const nameInputRef = useRef(null);
@@ -1142,7 +1145,7 @@ export default function DirectVideoCall() {
   useEffect(() => {
     let alive = true;
     api
-      .get(`/api/direct-video-room/${roomId}/status`)
+      .get(`/api/direct-video-room/${roomId}/status`, { params: { guestId: guestIdRef.current } })
       .then((res) => {
         if (!alive) return;
         if (!res.data?.valid) {
@@ -5057,6 +5060,8 @@ export default function DirectVideoCall() {
           connect on some networks.
         </div>
       )}
+
+      <VpnHintNotice hint={vpnHint} onDismiss={dismissVpnHint} />
 
       {showMutedToast && (
         <div className="dvcall-muted-toast" role="status">

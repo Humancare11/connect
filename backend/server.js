@@ -36,7 +36,9 @@ const DirectRoomEvent = require("./models/DirectRoomEvent");
 const DirectCallAlert = require("./models/DirectCallAlert");
 const { createAlertEngine } = require("./utils/directCallAlerts");
 const { sendEmail } = require("./utils/sendEmail");
-const { resolveMaskedIp, getSocketClientIp } = require("./utils/maskIp");
+const { resolveMaskedIp, getSocketClientIp, ipLoggingEnabled } = require("./utils/maskIp");
+const { callReportV3Enabled, vpnHint } = require("./utils/callReportV3");
+const { lookupNetwork, countryIsoFromName } = require("./utils/ipNetwork");
 const { decryptPin, generatePin, encryptPin } = require("./utils/directPinCrypto");
 const { signSessionToken, verifySessionToken } = require("./utils/directSessionToken");
 const { isBlocked: isPinAttemptBlocked, recordWrongAttempt: recordWrongPinAttempt } = require("./utils/directPinAttemptLimiter");
@@ -1809,6 +1811,7 @@ async function handlePinRoomJoin(socket, roomDoc, { roomId, guestId, sessionToke
     resumedCall,
     ...(maskedIp ? { maskedIp } : {}),
   });
+  void reportConnectionNetwork(socket, { kind: "direct", roomId, guestId, role });
 
   // isInitiator mirrors the legacy join flow's field so the existing
   // WebRTC-offerer logic in the frontend needs no PIN-specific branch —
@@ -1869,10 +1872,51 @@ function endDirectRoomSession(roomId, role, message) {
 function resolveDirectGuestRole(roomId, guestId, explicitRole) {
   if (explicitRole) return explicitRole;
   if (!roomId || !guestId) return "";
+  if (callReportV3Enabled()) {
+    // CALL_REPORT_V3: events a client triggers (auto_reconnect, precall_check, ...) name no
+    // role; a PIN room knows it from the seat, even after the socket has gone.
+    const slots = directPinRoomSlots.get(roomId);
+    if (slots?.doctor?.guestId === guestId) return "doctor";
+    if (slots?.patient?.guestId === guestId) return "patient";
+    for (const meta of directRoomSockets.values()) {
+      if (meta.guestId === guestId && String(meta.roomId) === String(roomId) && meta.role) return meta.role;
+    }
+  }
   const entry = directRoomRoles.get(roomId);
   if (entry?.initiatorGuestId === guestId) return "initiator";
   if (entry?.participantGuestIds.has(guestId)) return "guest";
   return "";
+}
+
+// CALL_REPORT_V3: where a participant connected from (country + network, from offline
+// databases; the address itself is never stored) and whether that looks like a VPN/proxy.
+// Fire-and-forget after a join: it can never delay or fail one. A hint is also sent to that
+// participant's own socket, once, so the page can show a non-blocking notice.
+async function reportConnectionNetwork(socket, { kind, roomId, appointmentId, guestId, role, userId }) {
+  try {
+    if (!callReportV3Enabled() || !ipLoggingEnabled()) return;
+    const info = await lookupNetwork(getSocketClientIp(socket));
+    if (!info) return;
+    let usualCountryIso = "";
+    if (role === "doctor" && userId) {
+      const user = await User.findById(userId).select("country").lean();
+      usualCountryIso = countryIsoFromName(user?.country);
+    }
+    const hint = vpnHint({ ipCountryIso: info.countryIso, usualCountryIso, network: info.network });
+    const detail = {
+      ...(info.country ? { country: info.country } : {}),
+      ...(info.network ? { network: info.network } : {}),
+      ...(hint ? { hint } : {}),
+    };
+    if (kind === "direct") {
+      logDirectRoom("network_info", { roomId, guestId, role, socketId: socket.id, ...detail });
+    } else {
+      callReportRecorder.onNetwork({ appointmentId: String(appointmentId), role, ...detail });
+    }
+    if (hint && socket.connected) socket.emit("vpn-hint", { hint });
+  } catch (err) {
+    console.warn("[call-report] network info not recorded:", err.message);
+  }
 }
 
 // Structured, one-line-per-event logging for the direct-room lifecycle —
@@ -2074,6 +2118,7 @@ app.set("directRoomSockets", directRoomSockets);
 app.set("clearStuckDirectSeats", clearStuckDirectSeats);
 app.set("forceEndDirectCall", forceEndDirectCall);
 app.set("logDirectRoom", logDirectRoom);
+app.set("resolveDirectGuestRole", resolveDirectGuestRole);
 app.set("endDirectRoomSession", endDirectRoomSession);
 app.set("recordExpectedDisconnectReason", (guestId, reason) => {
   directExpectedDisconnectReason.set(guestId, { reason, at: Date.now() });
@@ -2276,6 +2321,12 @@ io.on("connection", (socket) => {
           userId: access.identity.userId,
           client,
           maskedIp: resolveMaskedIp(socket),
+        });
+        void reportConnectionNetwork(socket, {
+          kind: "appointment",
+          appointmentId,
+          role: callReportRole(access.identity.role),
+          userId: access.identity.userId,
         });
       } catch (err) {
         console.warn("[call-report] join not recorded:", err.message);
@@ -3325,6 +3376,7 @@ io.on("connection", (socket) => {
       resumedCall,
       ...(maskedIp ? { maskedIp } : {}),
     });
+    void reportConnectionNetwork(socket, { kind: "direct", roomId, guestId, role: isInitiator ? "initiator" : "guest" });
     directCallAlertEngine.joinSucceeded({ kind: "direct", roomId, party: guestId });
     socket.emit("direct-room-joined", { roomId, isInitiator, resumedCall });
     if (existingPeerName) socket.emit("direct-peer-joined", { name: existingPeerName });

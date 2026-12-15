@@ -41,6 +41,8 @@ import {
 import AudioOnlyOffer from "../components/AudioOnlyOffer";
 import { isAdaptiveVideoEnabled, isVideoPauseEnabled, videoStateMessage } from "../utils/adaptiveVideo";
 import WeakNetworkNotice from "../components/WeakNetworkNotice";
+import VpnHintNotice from "../components/VpnHintNotice";
+import { useVpnHint } from "../utils/useVpnHint";
 import { useAdaptiveVideo } from "../utils/useAdaptiveVideo";
 import PreCallCheck from "../components/PreCallCheck";
 import { deviceErrorsOf, mediaProblems, recordDeviceErrors } from "../utils/mediaErrors";
@@ -1339,6 +1341,7 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
   const [connectionState, setConnectionState] = useState("idle");
   const [callDuration, setCallDuration] = useState(0);
   const [isMuted, setIsMuted] = useState(false);
+  const [vpnHint, dismissVpnHint] = useVpnHint(socket);
   const [isCamOff, setIsCamOff] = useState(false);
   const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [isSwapped, setIsSwapped] = useState(false);
@@ -6729,6 +6732,8 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
           </div>
         )}
       </div>
+
+      <VpnHintNotice hint={vpnHint} onDismiss={dismissVpnHint} />
 
       {/* ── Offline banner ───────────────────────────────────────── */}
       {isOffline && (

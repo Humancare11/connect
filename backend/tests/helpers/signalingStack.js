@@ -218,7 +218,7 @@ async function startStack({ env = {}, graceMs = 1500, controllable = false } = {
 
   const sockets = new Set();
 
-  function connect({ token, reconnection = false, userAgent, extra = {} } = {}) {
+  function connect({ token, reconnection = false, userAgent, forwardedFor, extra = {} } = {}) {
     const socket = ioClient(baseUrl, {
       path: "/socket.io/",
       transports: ["websocket"],
@@ -226,7 +226,9 @@ async function startStack({ env = {}, graceMs = 1500, controllable = false } = {
       reconnectionDelay: 200,
       reconnectionDelayMax: 500,
       auth: token ? { token } : {},
-      ...(userAgent ? { extraHeaders: { "user-agent": userAgent } } : {}),
+      ...(userAgent || forwardedFor
+        ? { extraHeaders: { ...(userAgent ? { "user-agent": userAgent } : {}), ...(forwardedFor ? { "x-forwarded-for": forwardedFor } : {}) } }
+        : {}),
       forceNew: true,
       ...extra,
     });

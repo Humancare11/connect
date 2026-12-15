@@ -20,6 +20,9 @@ const DIRECT_PARTICIPANT_COLUMNS = [
   { header: "Mic", render: (p) => (p.isMicOff === null ? "-" : p.isMicOff ? "Off" : "On") },
   { header: "Camera", render: (p) => (p.isCamOff === null ? "-" : p.isCamOff ? "Off" : "On") },
   { header: "IP (masked)", render: (p) => p.maskedIp || "-" },
+  { header: "Country", render: (p) => p.country || "-" },
+  { header: "Network (ISP)", render: (p) => p.network || "-" },
+  { header: "VPN / proxy", render: (p) => p.vpnHintLabel || "-" },
 ];
 
 export default function AdminDirectVideoCallDetail() {
