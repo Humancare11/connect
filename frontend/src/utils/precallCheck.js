@@ -77,6 +77,13 @@ export async function testRelays(iceServers, options) {
   return Object.fromEntries(results);
 }
 
+// What the stream really holds, read from its live tracks.
+export function mediaFromStream(stream) {
+  const tracks = stream?.getTracks?.() || [];
+  const live = (kind) => tracks.some((t) => t.kind === kind && t.readyState !== "ended");
+  return { camera: live("video"), microphone: live("audio") };
+}
+
 // What goes into the admin call report: pass / fail only, untested left out.
 export function summarizePrecheck({ media, relay, inApp }) {
   const summary = {

@@ -30,6 +30,7 @@ import { directWaitingView } from "../utils/directCallStatus";
 import { useAdaptiveVideo } from "../utils/useAdaptiveVideo";
 import PreCallCheck from "../components/PreCallCheck";
 import { usePrecallCheck } from "../utils/usePrecallCheck";
+import { mediaFromStream } from "../utils/precallCheck";
 import {
   REMOTE_VIDEO_CHECK_MS,
   createRemoteVideoWatch,
@@ -1339,10 +1340,7 @@ export default function DirectVideoCall() {
         setPreviewMicOn(stream.getAudioTracks().length > 0);
         setPreviewCamOn(stream.getVideoTracks().length > 0);
         setPreviewError("");
-        setPrecallMedia({
-          camera: stream.getVideoTracks().length > 0,
-          microphone: stream.getAudioTracks().length > 0,
-        });
+        setPrecallMedia(mediaFromStream(stream));
         const problems = PRECALL_BLOCK_ENABLED ? mediaProblems({ stream }) : [];
         if (problems.length) gateInfoRef.current = gateReasons(problems);
         else if (gateInfoRef.current.cameraReason || gateInfoRef.current.microphoneReason) {
@@ -1367,7 +1365,8 @@ export default function DirectVideoCall() {
         setPreviewError(
           "Camera/microphone access is taking too long. Check permissions and try again, or join without them.",
         );
-        setPrecallMedia({ camera: false, microphone: false });
+        // Not "camera: false": the prompt is only slow, nothing has failed. The
+        // pre-call check is sent once, so it waits for the real answer below.
         if (PRECALL_BLOCK_ENABLED) {
           const problems = ["camera", "microphone"].map((device) => ({
             device,
@@ -1380,7 +1379,9 @@ export default function DirectVideoCall() {
         // Don't abandon it — adopt it if it eventually arrives instead of
         // leaving a live stream nobody ever attaches.
         mediaPromise.then(adopt).catch((err) => {
-          if (!cancelled) setPreviewError(mediaErrorMessage(err));
+          if (cancelled) return;
+          setPreviewError(mediaErrorMessage(err));
+          setPrecallMedia({ camera: false, microphone: false });
         });
         return;
       }
