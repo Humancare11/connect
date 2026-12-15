@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { FiMicOff } from "react-icons/fi";
+import { FiMicOff, FiVideoOff } from "react-icons/fi";
 import {
   DEVICE_FAILURE_TEXT,
+  bannerCopy,
   createAutoRetryGate,
   detectBrowserKind,
   getMediaFailure,
   markAutoJoin,
-  missingLabel,
   permissionProblem,
   permissionSteps,
   subscribeMediaFailure,
@@ -27,12 +27,12 @@ export default function PermissionHelpBanner({
   retry,
   isStillMissing,
   roomId,
+  otherRole = "",
   onVisibleChange,
   retrying = false,
 }) {
   const [states, setStates] = useState({ microphone: "unknown", camera: "unknown" });
   const [changeSupported, setChangeSupported] = useState(false);
-  const [showSteps, setShowSteps] = useState(false);
   const [busy, setBusy] = useState(false);
   const gateRef = useRef(createAutoRetryGate());
   const retryRef = useRef(retry);
@@ -60,7 +60,7 @@ export default function PermissionHelpBanner({
   }, [problem.any, onVisibleChange]);
 
   // One attempt: ask the browser again, then see what is still missing.
-  const attempt = useCallback(async ({ manual }) => {
+  const attempt = useCallback(async () => {
     setBusy(true);
     try {
       await retryRef.current?.();
@@ -72,9 +72,8 @@ export default function PermissionHelpBanner({
     next.stop();
     setStates(next.states);
     if (stillRef.current?.()) {
-      if (manual) setShowSteps(true);
+      // still blocked: the steps below stay visible
     } else {
-      setShowSteps(false);
       gateRef.current.reset();
     }
   }, []);
@@ -85,7 +84,7 @@ export default function PermissionHelpBanner({
     let dead = false;
     watchMediaPermissions(navigator, (next) => {
       setStates(next);
-      if (missingRef.current && gateRef.current.allow()) void attempt({ manual: false });
+      if (missingRef.current && gateRef.current.allow()) void attempt();
     }).then((w) => {
       if (dead) return w.stop();
       watch = w;
@@ -105,7 +104,7 @@ export default function PermissionHelpBanner({
   useEffect(() => {
     const onBack = () => {
       if (document.visibilityState === "hidden") return;
-      if (missingRef.current && gateRef.current.allow()) void attempt({ manual: false });
+      if (missingRef.current && gateRef.current.allow()) void attempt();
     };
     document.addEventListener("visibilitychange", onBack);
     window.addEventListener("focus", onBack);
@@ -127,35 +126,28 @@ export default function PermissionHelpBanner({
   }, [roomId]);
 
   if (!problem.any) return null;
-  const label = missingLabel({ audioMissing: problem.audio, videoMissing: problem.video });
+  const copy = bannerCopy({ audio: problem.audio, video: problem.video, otherRole });
   const working = busy || retrying;
 
   return (
     <div className="hc-vc__perm-help" role="alert" data-testid="permission-help">
       <div className="hc-vc__perm-help-row">
-        <FiMicOff aria-hidden="true" />
-        {failure ? (
-          <span>{DEVICE_FAILURE_TEXT[failure]}</span>
-        ) : (
-        <span>
-          Your {label} {problem.audio && problem.video ? "are" : "is"} blocked, so the other person
-          can&apos;t {problem.audio && problem.video ? "hear or see" : problem.audio ? "hear" : "see"} you.
-        </span>
-        )}
+        {problem.video && !problem.audio && !failure ? <FiVideoOff aria-hidden="true" /> : <FiMicOff aria-hidden="true" />}
+        <span>{failure ? DEVICE_FAILURE_TEXT[failure] : copy.message}</span>
         <button
           type="button"
           className="hc-vc__perm-help-btn"
-          onClick={() => attempt({ manual: true })}
+          onClick={() => attempt()}
           disabled={working}
         >
-          {working ? "Checking\u2026" : failure ? "Retry" : "Allow microphone and camera"}
+          {working ? "Checking\u2026" : failure ? "Retry" : copy.button}
         </button>
       </div>
-      {showSteps && !failure && (
+      {!failure && (
         <div className="hc-vc__perm-help-steps">
-          <p>Your browser has them blocked. To fix it:</p>
+          <p>To fix it in your browser:</p>
           <ol>
-            {permissionSteps(kind).map((step) => (
+            {permissionSteps(kind, { audio: problem.audio, video: problem.video }).map((step) => (
               <li key={step}>{step}</li>
             ))}
           </ol>

@@ -4,6 +4,7 @@ import {
   permissionHelpEnabled, detectBrowserKind, permissionSteps, missingLabel, permissionProblem,
   watchMediaPermissions, createAutoRetryGate, markAutoJoin, consumeAutoJoin,
   createSilenceWatch, audioPacketsReceived,
+  bannerCopy, peerStatusLine, initialsOf, blockedWhat, hasMediaSettled,
   classifyMediaFailure, noteMediaRequest, getMediaFailure, setMediaFailure, DEVICE_FAILURE_TEXT,
 } from "./permissionHelp.js";
 
@@ -28,11 +29,50 @@ test("browser detection", () => {
   assert.equal(detectBrowserKind({ userAgent: WIN_CHROME, platform: "MacIntel", maxTouchPoints: 0 }), "desktop-chromium");
 });
 
-test("steps name the right menus", () => {
-  assert.match(permissionSteps("ios-safari").join(" "), /aA.*Website Settings.*Settings \u2192 Safari/s);
-  assert.match(permissionSteps("android-chrome").join(" "), /lock icon.*Permissions/s);
-  assert.match(permissionSteps("desktop-chromium").join(" "), /Always allow/);
+test("steps name the right menus and only what is blocked", () => {
+  assert.match(permissionSteps("ios-safari", { audio: false, video: true }).join(" "), /aA.*Website settings \u203A Camera \u203A Allow/s);
+  assert.match(permissionSteps("ios-safari", { audio: true, video: false }).join(" "), /Settings \u203A Safari \u203A Microphone and choose Allow/);
+  assert.match(permissionSteps("android-chrome", { audio: true, video: true }).join(" "), /lock icon.*Permissions \u203A Camera and Microphone/s);
+  assert.match(permissionSteps("desktop-chromium", { audio: false, video: true }).join(" "), /blocked camera icon.*Always allow/);
+  assert.doesNotMatch(permissionSteps("desktop-chromium", { audio: false, video: true }).join(" "), /microphone/i);
   assert.ok(permissionSteps("nope").length > 0);
+  assert.equal(blockedWhat({ audio: true, video: true }), "Camera and Microphone");
+});
+
+test("banner copy: camera / mic / both x doctor / patient / unknown", () => {
+  assert.deepEqual(bannerCopy({ audio: false, video: true, otherRole: "doctor" }),
+    { message: "Your camera is blocked, so the doctor can't see you.", button: "Allow camera" });
+  assert.deepEqual(bannerCopy({ audio: true, video: false, otherRole: "doctor" }),
+    { message: "Your microphone is blocked, so the doctor can't hear you.", button: "Allow microphone" });
+  assert.deepEqual(bannerCopy({ audio: true, video: true, otherRole: "doctor" }),
+    { message: "Your camera and microphone are blocked. The doctor can't see or hear you.", button: "Allow microphone and camera" });
+  assert.equal(bannerCopy({ audio: false, video: true, otherRole: "patient" }).message, "Your camera is blocked, so the patient can't see you.");
+  assert.equal(bannerCopy({ audio: true, video: false, otherRole: "patient" }).message, "Your microphone is blocked, so the patient can't hear you.");
+  assert.equal(bannerCopy({ audio: true, video: true, otherRole: "patient" }).message, "Your camera and microphone are blocked. The patient can't see or hear you.");
+  assert.equal(bannerCopy({ audio: true, video: true, otherRole: "" }).message, "Your camera and microphone are blocked. The other person can't see or hear you.");
+  for (const role of ["doctor", "patient", ""]) for (const [a, v] of [[false, true], [true, false], [true, true]]) {
+    const { message, button } = bannerCopy({ audio: a, video: v, otherRole: role });
+    assert.doesNotMatch(message + button, /!/);
+  }
+});
+
+test("peer line: camera / mic / both x patient / doctor", () => {
+  assert.equal(peerStatusLine({ camOff: true, micOff: false, peerRole: "patient" }), "The patient's camera is off or blocked. They can still hear you.");
+  assert.equal(peerStatusLine({ camOff: false, micOff: true, peerRole: "patient" }), "You can see the patient but can't hear them.");
+  assert.equal(peerStatusLine({ camOff: true, micOff: true, peerRole: "patient" }), "The patient has joined but can't be seen or heard yet.");
+  assert.equal(peerStatusLine({ camOff: true, micOff: false, peerRole: "doctor" }), "The doctor's camera is off or blocked. They can still hear you.");
+  assert.equal(peerStatusLine({ camOff: false, micOff: true, peerRole: "doctor" }), "You can see the doctor but can't hear them.");
+  assert.equal(peerStatusLine({ camOff: true, micOff: true, peerRole: "doctor" }), "The doctor has joined but can't be seen or heard yet.");
+  assert.equal(peerStatusLine({ camOff: true, micOff: false, peerRole: "" }), "The other person's camera is off or blocked. They can still hear you.");
+  assert.equal(peerStatusLine({ camOff: false, micOff: false, peerRole: "doctor" }), "");
+});
+
+test("initials", () => {
+  assert.equal(initialsOf("Asha Rao"), "AR");
+  assert.equal(initialsOf("  priya "), "P");
+  assert.equal(initialsOf("Dr Anil Kumar Singh"), "DS");
+  assert.equal(initialsOf(""), "?");
+  assert.equal(initialsOf(undefined), "?");
 });
 
 test("labels and permission-problem logic", () => {
@@ -156,9 +196,8 @@ test("iPhone Firefox/Chrome get the Settings-app steps, Safari keeps the aA step
   assert.equal(detectBrowserKind({ userAgent: FIREFOX_IOS }), "ios-other");
   assert.equal(detectBrowserKind({ userAgent: CHROME_IOS }), "ios-other");
   assert.equal(detectBrowserKind({ userAgent: IPHONE }), "ios-safari");
-  const steps = permissionSteps("ios-other").join(" ");
-  assert.match(steps, /Settings app/);
-  assert.match(steps, /Camera and Microphone to On/);
+  const steps = permissionSteps("ios-other", { audio: true, video: true }).join(" ");
+  assert.match(steps, /Settings app.*Firefox \(or Chrome\).*Camera and Microphone \u203A On/);
   assert.match(steps, /come back to the call/);
 });
 

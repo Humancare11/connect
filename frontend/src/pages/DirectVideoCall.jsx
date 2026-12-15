@@ -51,6 +51,7 @@ import { restartNoticeEnabled } from "../utils/restartNotice";
 import { useRestartNotice } from "../utils/useRestartNotice";
 import { gateChecks, gateChoice, gateReasons, precallBlockEnabled } from "../utils/mediaGate";
 import PermissionHelpBanner from "../components/PermissionHelpBanner";
+import { PeerMediaStatus, TileCover } from "../components/PeerMediaStatus";
 import { consumeAutoJoin, noteMediaRequest, permissionHelpEnabled } from "../utils/permissionHelp";
 import { useGateReport } from "../utils/useGateReport";
 import {
@@ -4422,6 +4423,20 @@ export default function DirectVideoCall() {
       }
       const base = localStreamRef.current || new MediaStream();
       fresh.getTracks().forEach((track) => {
+        // A device that was missing (blocked) and has just arrived starts ON: the
+        // join screen had set it to "off" because there was nothing to turn on.
+        if (
+          INCALL_PERMISSION_HELP_ENABLED &&
+          !base.getTracks().some((t) => t.kind === track.kind && t.readyState === "live")
+        ) {
+          if (track.kind === "audio") {
+            micOnRef.current = true;
+            setMicOn(true);
+          } else {
+            camOnRef.current = true;
+            setCamOn(true);
+          }
+        }
         track.enabled = track.kind === "audio" ? micOnRef.current : camOnRef.current;
         const sender = pc
           .getSenders()
@@ -5064,11 +5079,11 @@ export default function DirectVideoCall() {
             <span className="hc-vc__infobar-label">Participant</span>
             <span className="hc-vc__infobar-name">{waitingView.peerLabel}</span>
           </div>
-          {connected && (peerMicOff || peerCamOff) && (
+          {!INCALL_PERMISSION_HELP_ENABLED && connected && (peerMicOff || peerCamOff) && (
             <div className="hc-vc__peer-media-badges">
               {peerMicOff && (
                 <span className="hc-vc__peer-media-badge">
-                  <FiMicOff /> {peerName || "Guest"}&apos;s {INCALL_PERMISSION_HELP_ENABLED ? "microphone is off or blocked" : "mic is off"}
+                  <FiMicOff /> {peerName || "Guest"}&apos;s mic is off
                 </span>
               )}
               {peerCamOff && (
@@ -5110,6 +5125,18 @@ export default function DirectVideoCall() {
               muted
               className={`hc-vc__main-video${isSwapped ? " hc-vc__video--local" : ""}${isMainVideoPortrait ? " hc-vc__main-video--portrait" : ""}`}
             />
+
+            {INCALL_PERMISSION_HELP_ENABLED && connected && peerCamOff && !isSwapped && (
+              <TileCover variant="peer" name={peerName} />
+            )}
+            {INCALL_PERMISSION_HELP_ENABLED && localVideoMissing && isSwapped && <TileCover variant="self" />}
+            {INCALL_PERMISSION_HELP_ENABLED && connected && (
+              <PeerMediaStatus
+                camOff={peerCamOff}
+                micOff={peerMicOff}
+                peerRole={role === "doctor" ? "patient" : role === "patient" ? "doctor" : ""}
+              />
+            )}
 
             {mediaHealth.problem && (
               <div className="hc-vc__reconnect-stalled-notice" role="status">
@@ -5179,6 +5206,7 @@ export default function DirectVideoCall() {
                   (localStreamRef.current?.getVideoTracks().length ?? 0) === 0
                 }
                 roomId={roomId}
+                otherRole={role === "doctor" ? "patient" : role === "patient" ? "doctor" : ""}
                 onVisibleChange={setPermHelpVisible}
               />
             )}
@@ -5360,7 +5388,11 @@ export default function DirectVideoCall() {
                 className={`hc-vc__pip-video${!isSwapped ? " hc-vc__video--local" : ""}${isPipVideoPortrait ? " hc-vc__pip-video--portrait" : ""}`}
               />
 
-              {!camOn && !isSwapped && (
+              {INCALL_PERMISSION_HELP_ENABLED && connected && peerCamOff && isSwapped && (
+                <TileCover variant="peer" name={peerName} />
+              )}
+              {INCALL_PERMISSION_HELP_ENABLED && localVideoMissing && !isSwapped && <TileCover variant="self" />}
+              {!camOn && !isSwapped && !(INCALL_PERMISSION_HELP_ENABLED && localVideoMissing) && (
                 <div className="hc-vc__pip-cam-off">
                   <span>
                     <FiVideoOff />

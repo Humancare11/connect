@@ -48,7 +48,8 @@ import MediaGate from "../components/MediaGate";
 import { callPath, signInFor } from "../utils/callReturn";
 import { gateChecks, gateChoice, gateReasons, precallBlockEnabled } from "../utils/mediaGate";
 import PermissionHelpBanner from "../components/PermissionHelpBanner";
-import { audioPacketsReceived, createSilenceWatch, noteMediaRequest, permissionHelpEnabled } from "../utils/permissionHelp";
+import { PeerMediaStatus, TileCover } from "../components/PeerMediaStatus";
+import { audioPacketsReceived, createSilenceWatch, hasMediaSettled, noteMediaRequest, permissionHelpEnabled } from "../utils/permissionHelp";
 import { useGateReport } from "../utils/useGateReport";
 import { detectInAppBrowser } from "../utils/inAppBrowser";
 import { usePrecallCheck } from "../utils/usePrecallCheck";
@@ -1420,6 +1421,10 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
   const [mediaRecovery, setMediaRecovery] = useState(null);
   const [peerCameraStopped, setPeerCameraStopped] = useState(false);
   const [peerAudioSilent, setPeerAudioSilent] = useState(false);
+  const [peerCamOff, setPeerCamOff] = useState(false);
+  // Our own camera/mic have no live track (once a camera/mic request has finished).
+  const [localMissing, setLocalMissing] = useState({ audio: false, video: false });
+  const localVideoMissingRef = useRef(false);
   const [permHelpVisible, setPermHelpVisible] = useState(false);
   const restarting = useRestartNotice(socket, RESTART_NOTICE_ENABLED);
   const announceCameraRef = useRef(() => {});
@@ -1428,6 +1433,20 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
   const [peerVideoPaused, setPeerVideoPaused] = useState(false);
   const localMediaRecoveryRef = useRef(null);
   const retryMediaPermissionsRef = useRef(null);
+
+  useEffect(() => {
+    if (!INCALL_PERMISSION_HELP_ENABLED) return undefined;
+    const tick = () => {
+      if (!hasMediaSettled()) return;
+      const tracks = localStreamRef.current?.getTracks() ?? [];
+      const live = (kind) => tracks.some((t) => t.kind === kind && t.readyState === "live");
+      const next = { audio: !live("audio"), video: !live("video") };
+      setLocalMissing((prev) => (prev.audio === next.audio && prev.video === next.video ? prev : next));
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   // Their microphone off or blocked, seen from our side without any server
   // support: inbound audio packets stop growing for PEER_AUDIO_SILENT_MS.
@@ -2161,7 +2180,8 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
       sendRequest(
         "camera-state",
         videoStateMessage({
-          userOff: isCamOffRef.current,
+          // A camera that was never granted counts as off for the other side too.
+          userOff: isCamOffRef.current || (INCALL_PERMISSION_HELP_ENABLED && localVideoMissingRef.current),
           stopped: cameraStoppedRef.current,
           paused: outgoingPausedRef.current,
         }),
@@ -4572,6 +4592,7 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
       if (VIDEO_PAUSE_ENABLED) setPeerVideoPaused(Boolean(theirVideoPaused));
       if (MEDIA_HEALTH_ENABLED) setPeerCameraStopped(Boolean(stopped));
       remoteCamOffRef.current = Boolean(isCamOff);
+      if (INCALL_PERMISSION_HELP_ENABLED) setPeerCamOff(Boolean(isCamOff));
       retryDebugLog(isDoctor ? "doctor" : "patient", appointmentId, "camera-state:received", {
         isCamOff: Boolean(isCamOff),
       });
@@ -6381,7 +6402,7 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
     },
   });
   announceCameraRef.current = () => {
-    if (cameraStoppedRef.current || outgoingPausedRef.current) sendCameraState();
+    if (cameraStoppedRef.current || outgoingPausedRef.current || (INCALL_PERMISSION_HELP_ENABLED && localVideoMissingRef.current)) sendCameraState();
   };
   useEffect(() => {
     // The other person (re)joined and has not heard it yet.
@@ -6389,8 +6410,16 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
     else {
       setPeerCameraStopped(false);
       setPeerVideoPaused(false);
+      setPeerCamOff(false);
     }
   }, [peerJoined]);
+
+  // Tell the other side again when our camera becomes missing or comes back.
+  useEffect(() => {
+    if (!INCALL_PERMISSION_HELP_ENABLED) return;
+    localVideoMissingRef.current = localMissing.video;
+    if (peerJoined) sendCameraState();
+  }, [localMissing.video, peerJoined, sendCameraState]);
 
   // Local camera/mic that ENDS mid-call (device unplugged, Bluetooth headset
   // dropped, tab backgrounded and the OS reclaimed the camera, permission
@@ -7083,13 +7112,16 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
               </div>
             )}
 
-            {INCALL_PERMISSION_HELP_ENABLED && peerAudioSilent && !peerCameraStopped && (
-              <div className="hc-vc__reconnect-stalled-notice" role="status" data-testid="peer-mic-silent">
-                <span>
-                  <FiMicOff />
-                </span>
-                <span>Microphone off or blocked.</span>
-              </div>
+            {INCALL_PERMISSION_HELP_ENABLED && isRemoteConnected && peerCamOff && !isSwapped && (
+              <TileCover variant="peer" name={otherParty.name} />
+            )}
+            {INCALL_PERMISSION_HELP_ENABLED && localMissing.video && isSwapped && <TileCover variant="self" />}
+            {INCALL_PERMISSION_HELP_ENABLED && isRemoteConnected && (
+              <PeerMediaStatus
+                camOff={peerCamOff}
+                micOff={peerAudioSilent}
+                peerRole={isDoctor ? "patient" : "doctor"}
+              />
             )}
 
             {peerCameraStopped && (
@@ -7246,7 +7278,11 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
                 className={`hc-vc__pip-video${!isSwapped ? " hc-vc__video--local" : ""}${isPipVideoPortrait ? " hc-vc__pip-video--portrait" : ""}`}
               />
 
-              {isCamOff && !isSwapped && (
+              {INCALL_PERMISSION_HELP_ENABLED && isRemoteConnected && peerCamOff && isSwapped && (
+                <TileCover variant="peer" name={otherParty.name} />
+              )}
+              {INCALL_PERMISSION_HELP_ENABLED && localMissing.video && !isSwapped && <TileCover variant="self" />}
+              {isCamOff && !isSwapped && !(INCALL_PERMISSION_HELP_ENABLED && localMissing.video) && (
                 <div className="hc-vc__pip-cam-off">
                   <span>
                     <FiVideoOff />
@@ -7589,11 +7625,15 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
           survives retryMediaPermissions clearing camError while it retries. */}
       {INCALL_PERMISSION_HELP_ENABLED && gateProblems.length === 0 && (
         <PermissionHelpBanner
-          audioMissing={camError || retryingMedia}
-          videoMissing={camError || retryingMedia}
+          audioMissing={localMissing.audio || camError || retryingMedia}
+          videoMissing={localMissing.video || camError || retryingMedia}
           retry={retryMediaPermissions}
           retrying={retryingMedia}
-          isStillMissing={() => (localStreamRef.current?.getAudioTracks().length ?? 0) === 0}
+          otherRole={isDoctor ? "patient" : "doctor"}
+          isStillMissing={() => {
+            const tracks = localStreamRef.current?.getTracks() ?? [];
+            return !["audio", "video"].every((k) => tracks.some((t) => t.kind === k && t.readyState === "live"));
+          }}
           onVisibleChange={setPermHelpVisible}
         />
       )}

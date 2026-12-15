@@ -20,37 +20,72 @@ export function detectBrowserKind({ userAgent = "", platform = "", maxTouchPoint
   return "other";
 }
 
+// Steps name only what is blocked: `what` is "Camera", "Microphone" or "Camera and Microphone".
 const STEPS = {
-  "ios-safari": [
-    "Tap the \u201CaA\u201D icon in the address bar.",
-    "Tap Website Settings, then set Microphone and Camera to Allow.",
-    "Or open Settings \u2192 Safari \u2192 Microphone / Camera and choose Allow.",
-    "Come back to this page \u2014 we will try again automatically.",
+  "ios-safari": (what) => [
+    `Tap aA in the address bar \u203A Website settings \u203A ${what} \u203A Allow.`,
+    `Or open Settings \u203A Safari \u203A ${what} and choose Allow.`,
+    "Come back to the call. We will try again automatically.",
   ],
-  "ios-other": [
-    "Open the iPhone Settings app and find this browser (Firefox or Chrome) in the list.",
-    "Set Camera and Microphone to On.",
-    "Then come back to the call \u2014 we will try again automatically.",
+  "ios-other": (what) => [
+    `Open the iPhone Settings app \u203A Firefox (or Chrome) \u203A ${what} \u203A On.`,
+    "Then come back to the call. We will try again automatically.",
   ],
-  "android-chrome": [
-    "Tap the lock icon in the address bar.",
-    "Tap Permissions, then set Microphone and Camera to Allow.",
-    "Come back to this page \u2014 we will try again automatically.",
+  "android-chrome": (what) => [
+    `Tap the lock icon in the address bar \u203A Permissions \u203A ${what} \u203A Allow.`,
+    "Come back to the call. We will try again automatically.",
   ],
-  "desktop-chromium": [
-    "Click the blocked camera / microphone icon in the address bar.",
-    "Choose \u201CAlways allow\u201D, then click Done.",
+  "desktop-chromium": (what) => [
+    `Click the blocked ${what.toLowerCase()} icon in the address bar \u203A Always allow \u203A Done.`,
     "We will try again automatically.",
   ],
-  other: [
-    "Open this site\u2019s permission settings from the address bar.",
-    "Allow the microphone and the camera.",
+  other: (what) => [
+    `Open this site's permission settings from the address bar and allow the ${what.toLowerCase()}.`,
     "Then come back to this page.",
   ],
 };
 
-export function permissionSteps(kind) {
-  return STEPS[kind] || STEPS.other;
+export function blockedWhat({ audio, video }) {
+  if (audio && video) return "Camera and Microphone";
+  return audio ? "Microphone" : "Camera";
+}
+
+export function permissionSteps(kind, { audio = true, video = true } = {}) {
+  return (STEPS[kind] || STEPS.other)(blockedWhat({ audio, video }));
+}
+
+// "doctor" | "patient" | anything else -> how the other person is named.
+export const roleLabel = (role) => (role === "doctor" ? "the doctor" : role === "patient" ? "the patient" : "the other person");
+const cap = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+
+// The banner for the person who has the problem. `otherRole` is the OTHER person's role.
+export function bannerCopy({ audio, video, otherRole }) {
+  const who = roleLabel(otherRole);
+  if (audio && video) {
+    return {
+      message: `Your camera and microphone are blocked. ${cap(who)} can't see or hear you.`,
+      button: "Allow microphone and camera",
+    };
+  }
+  if (video) return { message: `Your camera is blocked, so ${who} can't see you.`, button: "Allow camera" };
+  return { message: `Your microphone is blocked, so ${who} can't hear you.`, button: "Allow microphone" };
+}
+
+// The one short line shown on the other person's side. `peerRole` is the role of the person with the problem.
+export function peerStatusLine({ camOff, micOff, peerRole }) {
+  const who = roleLabel(peerRole);
+  if (camOff && micOff) return `${cap(who)} has joined but can't be seen or heard yet.`;
+  if (camOff) return `${cap(who)}'s camera is off or blocked. They can still hear you.`;
+  if (micOff) return `You can see ${who} but can't hear them.`;
+  return "";
+}
+
+export function initialsOf(name) {
+  const words = String(name || "").trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return "?";
+  const first = Array.from(words[0])[0] || "";
+  const last = words.length > 1 ? Array.from(words[words.length - 1])[0] : "";
+  return (first + last).toUpperCase() || "?";
 }
 
 // Which devices to name in the banner.
@@ -233,6 +268,8 @@ export const DEVICE_FAILURE_TEXT = {
 };
 
 let lastFailure = null;
+let settledOnce = false; // some camera/mic request has finished (not just started)
+export const hasMediaSettled = () => settledOnce;
 const failureListeners = new Set();
 export const getMediaFailure = () => lastFailure;
 export function subscribeMediaFailure(listener) {
@@ -247,7 +284,13 @@ export function setMediaFailure(kind) {
 // Feed it every camera/mic request: the newest one decides (success clears).
 export function noteMediaRequest(promise, deviceErrorsOf = () => null) {
   promise.then(
-    (stream) => setMediaFailure(classifyMediaFailure(deviceErrorsOf(stream))),
-    (error) => setMediaFailure(classifyMediaFailure(error)),
+    (stream) => {
+      settledOnce = true;
+      setMediaFailure(classifyMediaFailure(deviceErrorsOf(stream)));
+    },
+    (error) => {
+      settledOnce = true;
+      setMediaFailure(classifyMediaFailure(error));
+    },
   );
 }
