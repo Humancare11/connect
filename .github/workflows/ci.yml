@@ -45,6 +45,7 @@ jobs:
       - name: Tests
         run: node --test --test-timeout=300000 "tests/**/*.test.js"
       - name: Lint (reported, not blocking yet)
+        if: ${{ !cancelled() }}
         run: npm run lint
         continue-on-error: true
 
@@ -72,9 +73,12 @@ jobs:
       - name: Unit tests
         run: npm test
       - name: Lint (reported, not blocking yet)
+        if: ${{ !cancelled() }}
         run: npm run lint
         continue-on-error: true
+      # Runs even when tests fail, so a broken build is never hidden behind a failing test.
       - name: Build (static pages only, no live API calls)
+        if: ${{ !cancelled() }}
         run: npm run build
         env:
           PRERENDER_SKIP_API: "1"
