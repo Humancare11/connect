@@ -14,12 +14,11 @@ import useBookingActions from "./useBookingActions";
 import useBulkActions from "./useBulkActions";
 import useSelection from "./useSelection";
 import useCallSummaries from "./useCallSummaries";
-import useBookingPartners from "./useBookingPartners";
-import { LIST_PAGES, PAGE_SIZE, PARTNER_FILTER_FIXED, SOURCE_FILTERS, TAB_LABELS, pageFromParam, partnerFromParam, sourceFromParam, tabFromParam } from "./bookingFormat";
+import { LIST_PAGES, PAGE_SIZE, SOURCE_FILTERS, TAB_LABELS, pageFromParam, sourceFromParam, tabFromParam } from "./bookingFormat";
 
 const SEARCH_DELAY_MS = 300;
 
-// The list behind the Appointments screen. The tab, the Source and Partner filters, "Hide testing" and the
+// The list behind the Appointments screen. The tab, the Source filter, "Hide testing" and the
 // page live in the URL (so a reload or a shared link keeps the view); the search text does not.
 //   visitType  what the server is asked for: "video" (Appointments) or "" for every kind.
 // The screen also lists category consultations. White label bookings are handled from Partner Cases.
@@ -29,8 +28,6 @@ export default function BookingsListPage({ visitType = "" }) {
   const tab = tabFromParam(searchParams.get("tab"), page_.defaultTab);
   const hideTesting = searchParams.get("hideTesting") === "1";
   const source = sourceFromParam(searchParams.get("source"));
-  const partner = partnerFromParam(searchParams.get("partner"));
-  const partners = useBookingPartners();
   const page = pageFromParam(searchParams.get("page"));
 
   const [searchText, setSearchText] = useState("");
@@ -38,18 +35,17 @@ export default function BookingsListPage({ visitType = "" }) {
   const timer = useRef(null);
   useEffect(() => () => clearTimeout(timer.current), []);
 
-  const { data, loading, error, reload } = useAdminBookings({ status: tab, source, partner, visitType, hideTesting, q, page, limit: PAGE_SIZE });
+  const { data, loading, error, reload } = useAdminBookings({ status: tab, source, visitType, hideTesting, q, page, limit: PAGE_SIZE });
   const actions = useBookingActions({ reload });
   // Cancelling bookings is for super admins only (the server enforces it too).
   const isSuperAdmin = useAdmin()?.admin?.role === "superadmin";
 
   // Writes the view to the URL, leaving out values that are the default.
   const setView = (next) => {
-    const view = { tab, source, partner, hideTesting, page, ...next };
+    const view = { tab, source, hideTesting, page, ...next };
     const params = {};
     if (view.tab !== page_.defaultTab) params.tab = view.tab;
     if (view.source !== "all") params.source = view.source;
-    if (view.partner !== "all") params.partner = view.partner;
     if (view.hideTesting) params.hideTesting = "1";
     if (view.page > 1) params.page = String(view.page);
     setSearchParams(params);
@@ -68,7 +64,7 @@ export default function BookingsListPage({ visitType = "" }) {
   const firstLoad = loading && !data;
 
   // Ticked rows are of this page only: a new tab, filter, search or page starts again.
-  const selection = useSelection({ rows, resetKey: `${tab}|${source}|${partner}|${hideTesting}|${q}|${page}` });
+  const selection = useSelection({ rows, resetKey: `${tab}|${source}|${hideTesting}|${q}|${page}` });
   const bulk = useBulkActions({ selection, reload });
 
   // Bookings can disappear while you are on a later page (cancelled elsewhere, filtered
@@ -92,16 +88,6 @@ export default function BookingsListPage({ visitType = "" }) {
             onToggleHideTesting={() => setView({ hideTesting: !hideTesting, page: 1 })}
           />
           <div className="adp-bk-find">
-            <label className="adp-bk-source">
-              Partner
-              <select value={partner} onChange={(event) => setView({ partner: event.target.value, page: 1 })} aria-label="Partner">
-                {[...PARTNER_FILTER_FIXED, ...partners.map((p) => [p.id, p.name])].map(([key, label]) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
             <label className="adp-bk-source">
               Source
               <select value={source} onChange={(event) => setView({ source: event.target.value, page: 1 })}>
@@ -141,7 +127,7 @@ export default function BookingsListPage({ visitType = "" }) {
         ) : rows.length === 0 && !loading ? (
           <div className="adp-empty">
             <h3>No {page_.noun} found</h3>
-            <p>{q ? `No ${page_.noun} match your search.` : `No ${TAB_LABELS[tab].toLowerCase()} ${page_.noun}${source !== "all" ? " from this source" : ""}${partner !== "all" ? " for this partner" : ""}${hideTesting ? " (testing hidden)" : ""}.`}</p>
+            <p>{q ? `No ${page_.noun} match your search.` : `No ${TAB_LABELS[tab].toLowerCase()} ${page_.noun}${source !== "all" ? " from this source" : ""}${hideTesting ? " (testing hidden)" : ""}.`}</p>
           </div>
         ) : (
           <div className={loading ? "adp-bk-loading" : undefined} aria-busy={loading}>
