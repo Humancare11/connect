@@ -280,3 +280,29 @@ test("every refused join is written to the log with its reason, and the line is 
     assert.ok(!/guest-/.test(l), `guest id leaked: ${l}`);
   }
 });
+
+// DIRECT_STABLE_HANDSHAKE is off by default: when both people drop and two new devices
+// join inside the seat window, nobody is the initiator (directInitiator.itest.js covers
+// the flag on).
+test("both drop, two new devices join inside the seat window: with the flag off nobody is the initiator", async () => {
+  const roomId = crypto.randomBytes(16).toString("hex");
+  await stack.models.DirectVideoRoom.create({
+    roomId,
+    createdBy: stack.ids.patientId,
+    createdByName: "Signal Patient",
+    status: "active",
+    expiresAt: new Date(Date.now() + 3600_000),
+  });
+  const a = await joinPlain(roomId, "guest-aaaaaaaa-1");
+  const b = await joinPlain(roomId, "guest-bbbbbbbb-2");
+  assert.equal(a.answer.payload.isInitiator, true);
+  assert.equal(b.answer.payload.isInitiator, false);
+  a.socket.disconnect();
+  b.socket.disconnect();
+  await sleep(300);
+  const c = await joinPlain(roomId, "guest-cccccccc-3");
+  const d = await joinPlain(roomId, "guest-dddddddd-4");
+  assert.deepEqual([c.answer.payload.isInitiator, d.answer.payload.isInitiator], [false, false]);
+  c.socket.close();
+  d.socket.close();
+});

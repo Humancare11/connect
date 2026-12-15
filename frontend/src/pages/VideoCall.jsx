@@ -49,6 +49,19 @@ import { deviceErrorsOf, mediaProblems, recordDeviceErrors } from "../utils/medi
 import MediaGate from "../components/MediaGate";
 import { callPath, signInFor } from "../utils/callReturn";
 import { gateChecks, gateChoice, gateReasons, precallBlockEnabled } from "../utils/mediaGate";
+import PermissionHelpBanner from "../components/PermissionHelpBanner";
+import { PeerMediaStatus, TileCover } from "../components/PeerMediaStatus";
+import {
+  audioPacketsReceived,
+  camHidden,
+  createSilenceWatch,
+  hasMediaSettled,
+  localMediaState,
+  mediaStatePayload,
+  noteMediaRequest,
+  peerMediaState,
+  permissionHelpEnabled,
+} from "../utils/permissionHelp";
 import { useGateReport } from "../utils/useGateReport";
 import { detectInAppBrowser } from "../utils/inAppBrowser";
 import { usePrecallCheck } from "../utils/usePrecallCheck";
@@ -650,6 +663,12 @@ const PRECALL_CHECK_ENABLED = flagEnabled(import.meta.env.VITE_RTC_PRECALL_CHECK
 // Joining is held while a failed camera or microphone is shown, until the user
 // picks how to go on. OFF unless VITE_RTC_PRECALL_BLOCK=1.
 const PRECALL_BLOCK_ENABLED = precallBlockEnabled(import.meta.env.VITE_RTC_PRECALL_BLOCK);
+// In the call: an "Allow microphone and camera" banner when access is blocked, and a
+// notice when the other person's audio is silent (off or blocked). OFF unless
+// VITE_RTC_INCALL_PERMISSION_HELP=1.
+const INCALL_PERMISSION_HELP_ENABLED = permissionHelpEnabled(import.meta.env.VITE_RTC_INCALL_PERMISSION_HELP);
+// No inbound audio packets for this long = their microphone is off or blocked.
+const PEER_AUDIO_SILENT_MS = 4500;
 // Doctor-side downgrade for a peer that lacks peerRebuild (an older mobile
 // build): instead of rebuilding the doctor's pc — which that peer could not
 // follow, since it can't apply an answer carrying a new DTLS fingerprint —
@@ -725,7 +744,22 @@ const screenShareErrorMessage = (err) => {
 // Every camera/mic request is also noted for the call report (media health).
 const getConsultationMediaStream = () => {
   const request = requestConsultationMediaStream();
+  if (INCALL_PERMISSION_HELP_ENABLED) noteMediaRequest(request, deviceErrorsOf);
   return MEDIA_HEALTH_ENABLED ? watchMediaRequest(request, deviceErrorsOf) : request;
+};
+
+// In-call retry with the permission help on: only what is missing.
+const getMissingConsultationStream = (need) => {
+  const ask = (video) =>
+    navigator.mediaDevices.getUserMedia({
+      audio: need.audio ? MEDIA_CONSTRAINTS.audio : false,
+      video: need.video ? video : false,
+    });
+  const request = ask(MEDIA_CONSTRAINTS.video).catch((err) =>
+    err?.name === "OverconstrainedError" && need.video ? ask(true) : Promise.reject(err),
+  );
+  noteMediaRequest(request, deviceErrorsOf);
+  return request;
 };
 
 const requestConsultationMediaStream = async () => {
@@ -921,11 +955,15 @@ const ensureMediaTransceivers = (pc, { audio = true, video = true } = {}) => {
 // branch of the media-acquisition effect for why this exists.
 const ensureRecvOnlyTransceivers = (pc) => {
   if (!pc?.addTransceiver || pc.signalingState === "closed") return;
+  // With the in-call permission help the missing kind gets a send+receive
+  // transceiver with no track yet, so a later "Allow" is a plain replaceTrack
+  // (no new offer needed). The other side only sees an empty sendrecv section.
+  const direction = INCALL_PERMISSION_HELP_ENABLED ? "sendrecv" : "recvonly";
   if (!hasTransceiverForKind(pc, "audio")) {
-    pc.addTransceiver("audio", { direction: "recvonly" });
+    pc.addTransceiver("audio", { direction });
   }
   if (!hasTransceiverForKind(pc, "video")) {
-    pc.addTransceiver("video", { direction: "recvonly" });
+    pc.addTransceiver("video", { direction });
   }
 };
 
@@ -1413,6 +1451,15 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
   // null | { phase: "recovering" | "failed" } - local camera/mic died mid-call.
   const [mediaRecovery, setMediaRecovery] = useState(null);
   const [peerCameraStopped, setPeerCameraStopped] = useState(false);
+  const [peerAudioSilent, setPeerAudioSilent] = useState(false);
+  const [peerCamOff, setPeerCamOff] = useState(false);
+  // What the other person told us via "media-state" (null: old client or server): off vs blocked.
+  const [peerMediaMsg, setPeerMediaMsg] = useState(null);
+  const peerMediaMsgRef = useRef(null);
+  // Our own camera/mic have no live track (once a camera/mic request has finished).
+  const [localMissing, setLocalMissing] = useState({ audio: false, video: false });
+  const localVideoMissingRef = useRef(false);
+  const [permHelpVisible, setPermHelpVisible] = useState(false);
   const restarting = useRestartNotice(socket, RESTART_NOTICE_ENABLED);
   const announceCameraRef = useRef(() => {});
   const cameraStoppedRef = useRef(false);
@@ -1420,6 +1467,47 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
   const [peerVideoPaused, setPeerVideoPaused] = useState(false);
   const localMediaRecoveryRef = useRef(null);
   const retryMediaPermissionsRef = useRef(null);
+
+  useEffect(() => {
+    if (!INCALL_PERMISSION_HELP_ENABLED) return undefined;
+    const tick = () => {
+      if (!hasMediaSettled()) return;
+      const tracks = localStreamRef.current?.getTracks() ?? [];
+      const live = (kind) => tracks.some((t) => t.kind === kind && t.readyState === "live");
+      const next = { audio: !live("audio"), video: !live("video") };
+      setLocalMissing((prev) => (prev.audio === next.audio && prev.video === next.video ? prev : next));
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // Their microphone off or blocked, seen from our side without any server
+  // support: inbound audio packets stop growing for PEER_AUDIO_SILENT_MS.
+  // Cleared the moment audio arrives again.
+  useEffect(() => {
+    if (!INCALL_PERMISSION_HELP_ENABLED || !inCall) return undefined;
+    const watch = createSilenceWatch({ silentMs: PEER_AUDIO_SILENT_MS });
+    let busy = false;
+    const timer = window.setInterval(async () => {
+      const pc = pcRef.current;
+      if (busy || !pc || pc.connectionState !== "connected") return;
+      busy = true;
+      try {
+        // No inbound audio stat at all (they send no audio track) counts as 0 packets.
+        const packets = audioPacketsReceived(await pc.getStats()) ?? 0;
+        setPeerAudioSilent(watch.sample(packets, Date.now()));
+      } catch {
+        // stats unavailable: keep the last answer
+      } finally {
+        busy = false;
+      }
+    }, 1000);
+    return () => {
+      window.clearInterval(timer);
+      setPeerAudioSilent(false);
+    };
+  }, [inCall]);
   // Latest relay credentials (refreshed before the TTL runs out) for any
   // RTCPeerConnection built after the page first loaded them.
   const freshIceServersRef = useRef(null);
@@ -2126,7 +2214,8 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
       sendRequest(
         "camera-state",
         videoStateMessage({
-          userOff: isCamOffRef.current,
+          // A camera that was never granted counts as off for the other side too.
+          userOff: isCamOffRef.current || (INCALL_PERMISSION_HELP_ENABLED && localVideoMissingRef.current),
           stopped: cameraStoppedRef.current,
           paused: outgoingPausedRef.current,
         }),
@@ -2438,7 +2527,10 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
       }
 
       if (previousStream && previousStream !== stream) {
-        previousStream.getTracks().forEach((track) => track.stop());
+        const kept = new Set(stream.getTracks());
+        previousStream.getTracks().forEach((track) => {
+          if (!kept.has(track)) track.stop();
+        });
       }
 
       assignStreams(isSwappedRef.current);
@@ -4537,9 +4629,35 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
       if (VIDEO_PAUSE_ENABLED) setPeerVideoPaused(Boolean(theirVideoPaused));
       if (MEDIA_HEALTH_ENABLED) setPeerCameraStopped(Boolean(stopped));
       remoteCamOffRef.current = Boolean(isCamOff);
+      if (INCALL_PERMISSION_HELP_ENABLED) setPeerCamOff(Boolean(isCamOff));
       retryDebugLog(isDoctor ? "doctor" : "patient", appointmentId, "camera-state:received", {
         isCamOff: Boolean(isCamOff),
       });
+    };
+
+    const handleMediaStateMsg = ({ isMicOff, isCamOff, micBlocked, cameraBlocked } = {}) => {
+      if (!mounted || !INCALL_PERMISSION_HELP_ENABLED) return;
+      const next = {
+        isMicOff: Boolean(isMicOff),
+        isCamOff: Boolean(isCamOff),
+        micBlocked: Boolean(micBlocked),
+        cameraBlocked: Boolean(cameraBlocked),
+      };
+      const prev = peerMediaMsgRef.current;
+      peerMediaMsgRef.current = next;
+      setPeerMediaMsg(next);
+      // The other person's blocked camera/mic just started working. Only the
+      // patient makes offers in this call, so the patient renegotiates on the
+      // existing connection (no rebuild) to receive the new track.
+      const cleared = prev && ((prev.micBlocked && !next.micBlocked) || (prev.cameraBlocked && !next.cameraBlocked));
+      if (cleared && !isDoctor) {
+        window.setTimeout(() => {
+          const activePc = pcRef.current;
+          if (mounted && activePc && activePc.signalingState === "stable") {
+            void createAndSendOfferRef.current?.({ iceRestart: false });
+          }
+        }, 500);
+      }
     };
 
     // The peer's socket just dropped (server-side "disconnect", before its
@@ -5076,6 +5194,7 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
     socket.on("request-peer-rebuild", handlePeerRebuildRequest);
     socket.on("signaling-error", handleSignalingError);
     socket.on("camera-state", handleCameraState);
+    socket.on("media-state", handleMediaStateMsg);
 
     const joinRoom = () => {
       setSignalingLost(false);
@@ -5512,6 +5631,7 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
       // A rebuild supersedes a postponed one; leaving the call cancels it.
       window.clearTimeout(peerRebuildRetryTimerRef.current);
       socket.off("camera-state", handleCameraState);
+      socket.off("media-state", handleMediaStateMsg);
       pc.ontrack = null;
       pc.onicecandidate = null;
       pc.onconnectionstatechange = null;
@@ -6174,7 +6294,7 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
     [],
   );
 
-  const retryMediaPermissions = useCallback(async () => {
+  const retryMediaPermissions = useCallback(async (providedStream) => {
     if (retryingMedia) return;
     const pc = pcRef.current;
     if (!pc || pc.signalingState === "closed") {
@@ -6194,7 +6314,17 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
       setDeviceCheck({ ...summary, status: "checking" });
       logVideoEvent("media_retry_started", summary);
 
-      const mediaAttempt = getConsultationMediaStream();
+      // With the permission help on: ask only for what is missing, or use the stream
+      // the browser's <usermedia> button handed over.
+      const liveKind = (kind) =>
+        Boolean(localStreamRef.current?.getTracks().some((t) => t.kind === kind && t.readyState === "live"));
+      const need = { audio: !liveKind("audio"), video: !liveKind("video") };
+      const mediaAttempt =
+        INCALL_PERMISSION_HELP_ENABLED && providedStream && typeof providedStream.getTracks === "function"
+          ? Promise.resolve(providedStream)
+          : INCALL_PERMISSION_HELP_ENABLED && localStreamRef.current && (need.audio !== need.video)
+            ? getMissingConsultationStream(need)
+            : getConsultationMediaStream();
       if (await mediaAcquireTimedOut(mediaAttempt, RETRY_MEDIA_PERMISSIONS_TIMEOUT_MS)) {
         // A stuck permission prompt must not leave the button reading
         // "Retrying…" forever with no way out — give up on this attempt and
@@ -6214,9 +6344,29 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
         mediaAttempt.then((lateStream) => lateStream.getTracks().forEach((t) => t.stop())).catch(() => { });
         return;
       }
-      const stream = await mediaAttempt;
+      let stream = await mediaAttempt;
+      if (INCALL_PERMISSION_HELP_ENABLED && localStreamRef.current) {
+        // Only the missing kind was asked for: keep the working one as it is.
+        const keep = localStreamRef.current
+          .getTracks()
+          .filter((t) => t.readyState === "live" && !stream.getTracks().some((n) => n.kind === t.kind));
+        if (keep.length) stream = new MediaStream([...stream.getTracks(), ...keep]);
+      }
       await attachLocalMediaStream(stream, pc);
       void verifyLocalPlaybackLiveness(stream, pc);
+      if (INCALL_PERMISSION_HELP_ENABLED) {
+        // Tell the other side now (not on the next 1 s tick) that this works.
+        const live = (kind) => stream.getTracks().some((t) => t.kind === kind && t.readyState === "live");
+        sendRequest(
+          "media-state",
+          mediaStatePayload({
+            micMissing: !live("audio"),
+            camMissing: !live("video"),
+            micOn: !isMutedRef.current,
+            camOn: !isCamOffRef.current,
+          }),
+        );
+      }
 
       // Still held at the gate: let in by Retry only once every device works.
       if (gateProblemsRef.current.length) {
@@ -6300,8 +6450,27 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
         // patient to rebuild (the same request-peer-rebuild handshake the
         // manual reconnect Retry already uses): its fresh offer lets our
         // now-attached tracks get answered properly this time.
-        sendRequest("request-peer-rebuild");
-        retryDebugLog("doctor", appointmentId, "retryMediaPermissions:requested_peer_rebuild", {});
+        if (INCALL_PERMISSION_HELP_ENABLED) {
+          // The patient renegotiates on the existing connection when it sees our
+          // "media-state". If our new track still is not being sent after a few
+          // seconds (old server without the relay, or the offer was lost), fall
+          // back to the rebuild request.
+          window.setTimeout(() => {
+            const activePc = pcRef.current;
+            if (!activePc || activePc.signalingState === "closed") return;
+            const sending = activePc
+              .getTransceivers()
+              .filter((t) => t.sender?.track && t.sender.track.readyState === "live")
+              .every((t) => t.currentDirection === "sendrecv" || t.currentDirection === "sendonly");
+            if (!sending) {
+              sendRequest("request-peer-rebuild");
+              retryDebugLog("doctor", appointmentId, "retryMediaPermissions:requested_peer_rebuild_fallback", {});
+            }
+          }, 4000);
+        } else {
+          sendRequest("request-peer-rebuild");
+          retryDebugLog("doctor", appointmentId, "retryMediaPermissions:requested_peer_rebuild", {});
+        }
       }
     } catch (err) {
       if (gateProblemsRef.current.length && gateApplies()) {
@@ -6346,7 +6515,7 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
     },
   });
   announceCameraRef.current = () => {
-    if (cameraStoppedRef.current || outgoingPausedRef.current) sendCameraState();
+    if (cameraStoppedRef.current || outgoingPausedRef.current || (INCALL_PERMISSION_HELP_ENABLED && localVideoMissingRef.current)) sendCameraState();
   };
   useEffect(() => {
     // The other person (re)joined and has not heard it yet.
@@ -6354,8 +6523,33 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
     else {
       setPeerCameraStopped(false);
       setPeerVideoPaused(false);
+      setPeerCamOff(false);
+      setPeerMediaMsg(null);
+      peerMediaMsgRef.current = null;
     }
   }, [peerJoined]);
+
+  // Tell the other side again when our camera becomes missing or comes back.
+  useEffect(() => {
+    if (!INCALL_PERMISSION_HELP_ENABLED) return;
+    localVideoMissingRef.current = localMissing.video;
+    if (peerJoined) sendCameraState();
+  }, [localMissing.video, peerJoined, sendCameraState]);
+
+  // Mic + camera, with why (off by choice vs blocked), whenever it changes and
+  // when the other person (re)joins. A server without the relay just ignores it.
+  useEffect(() => {
+    if (!INCALL_PERMISSION_HELP_ENABLED || !peerJoined) return;
+    sendRequest(
+      "media-state",
+      mediaStatePayload({
+        micMissing: localMissing.audio,
+        camMissing: localMissing.video,
+        micOn: !isMuted,
+        camOn: !isCamOff,
+      }),
+    );
+  }, [localMissing.audio, localMissing.video, isMuted, isCamOff, peerJoined, sendRequest]);
 
   // Local camera/mic that ENDS mid-call (device unplugged, Bluetooth headset
   // dropped, tab backgrounded and the OS reclaimed the camera, permission
@@ -6507,6 +6701,17 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
   );
 
   // ── Other party info ──────────────────────────────────────────────
+  // Off by choice vs blocked, for our own tile and for the other person's.
+  const selfMedia = localMediaState({
+    micMissing: localMissing.audio,
+    camMissing: localMissing.video,
+    micOn: !isMuted,
+    camOn: !isCamOff,
+  });
+  const peerMedia = peerMediaMsg
+    ? peerMediaState(peerMediaMsg)
+    : { ...peerMediaState(null, { silentGuess: peerAudioSilent }), cam: peerCamOff ? "off" : "on" };
+
   const otherParty = useMemo(() => {
     if (!appt) return null;
     if (isDoctor)
@@ -6818,7 +7023,7 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
         </div>
       )}
 
-      {deviceCheck.status !== "idle" && deviceCheck.status !== "ready" && (
+      {deviceCheck.status !== "idle" && deviceCheck.status !== "ready" && !(INCALL_PERMISSION_HELP_ENABLED && permHelpVisible) && (
         <div
           style={{
             position: "fixed",
@@ -7050,6 +7255,16 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
               </div>
             )}
 
+            {INCALL_PERMISSION_HELP_ENABLED && isRemoteConnected && camHidden(peerMedia.cam) && !isSwapped && (
+              <TileCover variant="peer" name={otherParty.name} />
+            )}
+            {INCALL_PERMISSION_HELP_ENABLED && camHidden(selfMedia.cam) && isSwapped && (
+              <TileCover variant={selfMedia.cam === "blocked" ? "self-blocked" : "self-off"} name={currentUser.name} />
+            )}
+            {INCALL_PERMISSION_HELP_ENABLED && isRemoteConnected && (
+              <PeerMediaStatus mic={peerMedia.mic} cam={peerMedia.cam} peerRole={isDoctor ? "patient" : "doctor"} />
+            )}
+
             {peerCameraStopped && (
               <div className="hc-vc__reconnect-stalled-notice" role="status">
                 <span>
@@ -7204,7 +7419,13 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
                 className={`hc-vc__pip-video${!isSwapped ? " hc-vc__video--local" : ""}${isPipVideoPortrait ? " hc-vc__pip-video--portrait" : ""}`}
               />
 
-              {isCamOff && !isSwapped && (
+              {INCALL_PERMISSION_HELP_ENABLED && isRemoteConnected && camHidden(peerMedia.cam) && isSwapped && (
+                <TileCover variant="peer" name={otherParty.name} />
+              )}
+              {INCALL_PERMISSION_HELP_ENABLED && camHidden(selfMedia.cam) && !isSwapped && (
+                <TileCover variant={selfMedia.cam === "blocked" ? "self-blocked" : "self-off"} name={currentUser.name} />
+              )}
+              {isCamOff && !isSwapped && !INCALL_PERMISSION_HELP_ENABLED && (
                 <div className="hc-vc__pip-cam-off">
                   <span>
                     <FiVideoOff />
@@ -7543,7 +7764,23 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
         />
       )}
       {/* Cam error banner */}
-      {camError && gateProblems.length === 0 && (
+      {/* Always mounted (it renders nothing when fine) so its "steps" state
+          survives retryMediaPermissions clearing camError while it retries. */}
+      {INCALL_PERMISSION_HELP_ENABLED && gateProblems.length === 0 && (
+        <PermissionHelpBanner
+          audioMissing={localMissing.audio || camError || retryingMedia}
+          videoMissing={localMissing.video || camError || retryingMedia}
+          retry={retryMediaPermissions}
+          retrying={retryingMedia}
+          otherRole={isDoctor ? "patient" : "doctor"}
+          isStillMissing={() => {
+            const tracks = localStreamRef.current?.getTracks() ?? [];
+            return !["audio", "video"].every((k) => tracks.some((t) => t.kind === k && t.readyState === "live"));
+          }}
+          onVisibleChange={setPermHelpVisible}
+        />
+      )}
+      {camError && gateProblems.length === 0 && !(INCALL_PERMISSION_HELP_ENABLED && permHelpVisible) && (
         // With the gate, the reason names each failed device and is long:
         // let it wrap so the Retry button stays on screen.
         <div className={`hc-vc__error-bar${PRECALL_BLOCK_ENABLED ? " hc-vc__error-bar--wrap" : ""}`}>
