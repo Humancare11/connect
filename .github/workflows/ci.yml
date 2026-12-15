@@ -21,7 +21,7 @@ jobs:
   backend:
     name: Backend tests and lint
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: backend
@@ -40,8 +40,10 @@ jobs:
           path: ~/.cache/mongodb-binaries
           key: mongodb-binaries-${{ runner.os }}-${{ hashFiles('backend/package-lock.json') }}
       - run: npm ci
+      # Same files as `npm test`, plus a per-test time limit: one database test sometimes hangs under load, and
+      # without a limit it blocks the whole job until the job timeout. With it, that test fails and is reported.
       - name: Tests
-        run: npm test
+        run: node --test --test-timeout=300000 "tests/**/*.test.js"
       - name: Lint (reported, not blocking yet)
         run: npm run lint
         continue-on-error: true
