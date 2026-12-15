@@ -165,4 +165,28 @@ test.describe("in-call permission help", () => {
       await patient.context.close();
     }
   });
+
+  test("device busy (NotReadableError) with permission granted: says another app has it; Retry works once freed", async ({ browser, baseURL }) => {
+    const roomId = process.env.TEST_DIRECT_ROOM_ID;
+    const host = await newParty(browser, "host", null, baseURL);
+    const guest = await newParty(browser, "guest", null, baseURL); // permission stays "granted"
+    try {
+      await guest.page.addInitScript(() => {
+        window.__busy = true;
+        const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+        navigator.mediaDevices.getUserMedia = (c) =>
+          window.__busy ? Promise.reject(new DOMException("busy (e2e)", "NotReadableError")) : real(c);
+      });
+      await joinAsGuest(host, roomId, "E2E Host");
+      await joinAsGuest(guest, roomId, "E2E Guest");
+      await expect(banner(guest)).toBeVisible({ timeout: 40_000 });
+      await expect(banner(guest)).toContainText("being used by another app (Zoom, Teams, WhatsApp). Close it and tap Retry.");
+      await guest.page.evaluate(() => { window.__busy = false; });
+      await banner(guest).getByRole("button", { name: "Retry" }).click();
+      await expect(banner(guest)).toBeHidden({ timeout: 20_000 });
+    } finally {
+      await host.context.close();
+      await guest.context.close();
+    }
+  });
 });

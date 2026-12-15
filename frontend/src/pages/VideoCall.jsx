@@ -48,7 +48,7 @@ import MediaGate from "../components/MediaGate";
 import { callPath, signInFor } from "../utils/callReturn";
 import { gateChecks, gateChoice, gateReasons, precallBlockEnabled } from "../utils/mediaGate";
 import PermissionHelpBanner from "../components/PermissionHelpBanner";
-import { audioPacketsReceived, createSilenceWatch, permissionHelpEnabled } from "../utils/permissionHelp";
+import { audioPacketsReceived, createSilenceWatch, noteMediaRequest, permissionHelpEnabled } from "../utils/permissionHelp";
 import { useGateReport } from "../utils/useGateReport";
 import { detectInAppBrowser } from "../utils/inAppBrowser";
 import { usePrecallCheck } from "../utils/usePrecallCheck";
@@ -731,6 +731,7 @@ const screenShareErrorMessage = (err) => {
 // Every camera/mic request is also noted for the call report (media health).
 const getConsultationMediaStream = () => {
   const request = requestConsultationMediaStream();
+  if (INCALL_PERMISSION_HELP_ENABLED) noteMediaRequest(request, deviceErrorsOf);
   return MEDIA_HEALTH_ENABLED ? watchMediaRequest(request, deviceErrorsOf) : request;
 };
 

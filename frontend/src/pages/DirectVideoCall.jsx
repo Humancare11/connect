@@ -51,7 +51,7 @@ import { restartNoticeEnabled } from "../utils/restartNotice";
 import { useRestartNotice } from "../utils/useRestartNotice";
 import { gateChecks, gateChoice, gateReasons, precallBlockEnabled } from "../utils/mediaGate";
 import PermissionHelpBanner from "../components/PermissionHelpBanner";
-import { consumeAutoJoin, permissionHelpEnabled } from "../utils/permissionHelp";
+import { consumeAutoJoin, noteMediaRequest, permissionHelpEnabled } from "../utils/permissionHelp";
 import { useGateReport } from "../utils/useGateReport";
 import {
   DIRECT_NOT_IN_ROOM_EVENTS,
@@ -136,6 +136,7 @@ const mediaErrorMessage = (err) => {
 // Every camera/mic request is also noted for the call report (media health).
 function getCallMediaStream() {
   const request = requestCallMediaStream();
+  if (INCALL_PERMISSION_HELP_ENABLED) noteMediaRequest(request, deviceErrorsOf);
   return MEDIA_HEALTH_ENABLED ? watchMediaRequest(request, deviceErrorsOf) : request;
 }
 

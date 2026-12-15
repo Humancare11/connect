@@ -4,6 +4,7 @@ import {
   permissionHelpEnabled, detectBrowserKind, permissionSteps, missingLabel, permissionProblem,
   watchMediaPermissions, createAutoRetryGate, markAutoJoin, consumeAutoJoin,
   createSilenceWatch, audioPacketsReceived,
+  classifyMediaFailure, noteMediaRequest, getMediaFailure, setMediaFailure, DEVICE_FAILURE_TEXT,
 } from "./permissionHelp.js";
 
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1";
@@ -146,4 +147,54 @@ test("audioPacketsReceived sums inbound audio only", () => {
   assert.equal(audioPacketsReceived(report), 10);
   assert.equal(audioPacketsReceived(new Map()), null);
   assert.equal(audioPacketsReceived(undefined), null);
+});
+
+const FIREFOX_IOS = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/124.0 Mobile/15E148 Safari/605.1.15";
+const CHROME_IOS = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/124.0.0 Mobile/15E148 Safari/604.1";
+
+test("iPhone Firefox/Chrome get the Settings-app steps, Safari keeps the aA steps", () => {
+  assert.equal(detectBrowserKind({ userAgent: FIREFOX_IOS }), "ios-other");
+  assert.equal(detectBrowserKind({ userAgent: CHROME_IOS }), "ios-other");
+  assert.equal(detectBrowserKind({ userAgent: IPHONE }), "ios-safari");
+  const steps = permissionSteps("ios-other").join(" ");
+  assert.match(steps, /Settings app/);
+  assert.match(steps, /Camera and Microphone to On/);
+  assert.match(steps, /come back to the call/);
+});
+
+test("failure classification: busy, missing, and denial stays a permission problem", () => {
+  assert.equal(classifyMediaFailure({ name: "NotReadableError" }), "in_use");
+  assert.equal(classifyMediaFailure({ name: "TrackStartError" }), "in_use");
+  assert.equal(classifyMediaFailure({ name: "NotFoundError" }), "not_found");
+  assert.equal(classifyMediaFailure({ audio: { name: "NotReadableError" }, video: null }), "in_use");
+  assert.equal(classifyMediaFailure({ name: "Error", deviceErrors: { video: { name: "NotFoundError" } } }), "not_found");
+  assert.equal(classifyMediaFailure({ name: "NotAllowedError" }), null);
+  assert.equal(classifyMediaFailure({ audio: { name: "NotAllowedError" }, video: { name: "NotReadableError" } }), null);
+  assert.equal(classifyMediaFailure(null), null);
+  assert.equal(classifyMediaFailure({ name: "OverconstrainedError" }), null);
+});
+
+test("failure text is the agreed wording", () => {
+  assert.match(DEVICE_FAILURE_TEXT.in_use, /being used by another app \(Zoom, Teams, WhatsApp\)\. Close it and tap Retry\./);
+  assert.equal(DEVICE_FAILURE_TEXT.not_found, "No camera/microphone found. Check that it is connected.");
+});
+
+test("a busy device is a problem even when permission is granted; plain missing+granted is not", () => {
+  const granted = { microphone: "granted", camera: "granted" };
+  assert.equal(permissionProblem({ audioMissing: true, states: granted }).any, false);
+  assert.equal(permissionProblem({ audioMissing: true, states: granted, failure: "in_use" }).any, true);
+  assert.equal(permissionProblem({ states: granted, failure: "in_use" }).any, false);
+});
+
+test("noteMediaRequest: newest request decides, success clears", async () => {
+  setMediaFailure(null);
+  noteMediaRequest(Promise.reject(Object.assign(new Error("x"), { name: "NotReadableError" })));
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(getMediaFailure(), "in_use");
+  noteMediaRequest(Promise.resolve({}), () => ({ audio: null, video: { name: "NotFoundError" } }));
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(getMediaFailure(), "not_found");
+  noteMediaRequest(Promise.resolve({}), () => null);
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(getMediaFailure(), null);
 });

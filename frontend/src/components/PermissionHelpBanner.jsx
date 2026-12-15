@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { FiMicOff } from "react-icons/fi";
 import {
+  DEVICE_FAILURE_TEXT,
   createAutoRetryGate,
   detectBrowserKind,
+  getMediaFailure,
   markAutoJoin,
   missingLabel,
   permissionProblem,
   permissionSteps,
+  subscribeMediaFailure,
   watchMediaPermissions,
 } from "../utils/permissionHelp";
 
@@ -40,7 +43,8 @@ export default function PermissionHelpBanner({
     stillRef.current = isStillMissing;
   });
 
-  const problem = permissionProblem({ audioMissing, videoMissing, states });
+  const failure = useSyncExternalStore(subscribeMediaFailure, getMediaFailure, () => null);
+  const problem = permissionProblem({ audioMissing, videoMissing, states, failure });
   useEffect(() => {
     missingRef.current = problem.any;
   }, [problem.any]);
@@ -130,20 +134,24 @@ export default function PermissionHelpBanner({
     <div className="hc-vc__perm-help" role="alert" data-testid="permission-help">
       <div className="hc-vc__perm-help-row">
         <FiMicOff aria-hidden="true" />
+        {failure ? (
+          <span>{DEVICE_FAILURE_TEXT[failure]}</span>
+        ) : (
         <span>
           Your {label} {problem.audio && problem.video ? "are" : "is"} blocked, so the other person
           can&apos;t {problem.audio && problem.video ? "hear or see" : problem.audio ? "hear" : "see"} you.
         </span>
+        )}
         <button
           type="button"
           className="hc-vc__perm-help-btn"
           onClick={() => attempt({ manual: true })}
           disabled={working}
         >
-          {working ? "Checking\u2026" : "Allow microphone and camera"}
+          {working ? "Checking\u2026" : failure ? "Retry" : "Allow microphone and camera"}
         </button>
       </div>
-      {showSteps && (
+      {showSteps && !failure && (
         <div className="hc-vc__perm-help-steps">
           <p>Your browser has them blocked. To fix it:</p>
           <ol>

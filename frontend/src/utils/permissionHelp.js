@@ -7,11 +7,13 @@ export function permissionHelpEnabled(value) {
   return /^(1|true|on|yes)$/i.test(String(value ?? "").trim());
 }
 
-// "ios-safari" | "android-chrome" | "desktop-chromium" | "other"
+// "ios-safari" | "ios-other" | "android-chrome" | "desktop-chromium" | "other"
 export function detectBrowserKind({ userAgent = "", platform = "", maxTouchPoints = 0 } = {}) {
   const ua = String(userAgent);
   // iPadOS 13+ reports itself as a Mac, with touch points.
   const ios = /iPhone|iPad|iPod/i.test(ua) || (/Mac/i.test(platform) && maxTouchPoints > 1);
+  // Chrome / Firefox / Edge on iPhone are Safari underneath but have their own switch in Settings.
+  if (ios && /CriOS|FxiOS|EdgiOS/i.test(ua)) return "ios-other";
   if (ios) return "ios-safari";
   if (/Android/i.test(ua)) return "android-chrome";
   if (/Chrome|Chromium|Edg\//i.test(ua) && !/OPR\/|Firefox/i.test(ua)) return "desktop-chromium";
@@ -24,6 +26,11 @@ const STEPS = {
     "Tap Website Settings, then set Microphone and Camera to Allow.",
     "Or open Settings \u2192 Safari \u2192 Microphone / Camera and choose Allow.",
     "Come back to this page \u2014 we will try again automatically.",
+  ],
+  "ios-other": [
+    "Open the iPhone Settings app and find this browser (Firefox or Chrome) in the list.",
+    "Set Camera and Microphone to On.",
+    "Then come back to the call \u2014 we will try again automatically.",
   ],
   "android-chrome": [
     "Tap the lock icon in the address bar.",
@@ -58,9 +65,10 @@ export function missingLabel({ audioMissing, videoMissing }) {
 // permission problem (no camera plugged in, or another app holds it); the
 // banner leaves that to the existing notices. "unknown" (Safari has no
 // permissions API for these) and "prompt"/"denied" are permission problems.
-export function permissionProblem({ audioMissing, videoMissing, states = {} }) {
-  const audio = Boolean(audioMissing) && states.microphone !== "granted";
-  const video = Boolean(videoMissing) && states.camera !== "granted";
+export function permissionProblem({ audioMissing, videoMissing, states = {}, failure = null }) {
+  // A device that is busy or absent is shown even when permission is granted.
+  const audio = Boolean(audioMissing) && (Boolean(failure) || states.microphone !== "granted");
+  const video = Boolean(videoMissing) && (Boolean(failure) || states.camera !== "granted");
   return { audio, video, any: audio || video };
 }
 
@@ -197,4 +205,49 @@ export function audioPacketsReceived(report) {
     }
   });
   return total;
+}
+
+// ── Why the last camera/microphone request failed (even when permission is granted) ──
+// "in_use" (NotReadableError) | "not_found" (NotFoundError) | null. A permission
+// denial is null on purpose: it gets the permission steps instead.
+export function classifyMediaFailure(input) {
+  const names = [];
+  const add = (e) => e && names.push(String(e.name || ""));
+  if (input) {
+    add(input);
+    add(input.deviceErrors?.audio);
+    add(input.deviceErrors?.video);
+    add(input.audio);
+    add(input.video);
+  }
+  if (names.some((n) => n === "NotAllowedError" || n === "PermissionDeniedError")) return null;
+  if (names.some((n) => n === "NotReadableError" || n === "TrackStartError")) return "in_use";
+  if (names.some((n) => n === "NotFoundError" || n === "DevicesNotFoundError")) return "not_found";
+  return null;
+}
+
+export const DEVICE_FAILURE_TEXT = {
+  in_use:
+    "Your camera/microphone is being used by another app (Zoom, Teams, WhatsApp). Close it and tap Retry.",
+  not_found: "No camera/microphone found. Check that it is connected.",
+};
+
+let lastFailure = null;
+const failureListeners = new Set();
+export const getMediaFailure = () => lastFailure;
+export function subscribeMediaFailure(listener) {
+  failureListeners.add(listener);
+  return () => failureListeners.delete(listener);
+}
+export function setMediaFailure(kind) {
+  if (kind === lastFailure) return;
+  lastFailure = kind;
+  failureListeners.forEach((l) => l());
+}
+// Feed it every camera/mic request: the newest one decides (success clears).
+export function noteMediaRequest(promise, deviceErrorsOf = () => null) {
+  promise.then(
+    (stream) => setMediaFailure(classifyMediaFailure(deviceErrorsOf(stream))),
+    (error) => setMediaFailure(classifyMediaFailure(error)),
+  );
 }
