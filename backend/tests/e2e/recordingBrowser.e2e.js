@@ -99,6 +99,7 @@ async function main() {
             "media.navigator.streams.fake": true,
             "media.navigator.permission.disabled": true,
             "media.autoplay.default": 0,
+            "media.autoplay.block-webaudio": false,
           },
         })
       : await pw.chromium.launch({
@@ -135,6 +136,8 @@ async function main() {
 
   await page.goto(`${base}/harness`);
   await page.waitForFunction(() => window.harnessReady === true, null, { timeout: 60000 });
+  // On the real call page the doctor has already clicked (join, PIN), which lets the browser play sound.
+  await page.mouse.click(5, 5);
   const result = await page.evaluate((args) => window.runRecordingScenario(args), {
     roomId,
     token,

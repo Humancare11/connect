@@ -29,6 +29,29 @@ async function connectPair(patientStream, doctorStream) {
   return { patientPc, doctorPc, remoteStream };
 }
 
+// How loud a stream is, measured the same way the recorder hears it (Web Audio). Used to tell a silent fake
+// microphone apart from a recorder that drops the sound.
+async function audioLevel(stream) {
+  const ctx = new AudioContext();
+  try {
+    if (ctx.state === "suspended") await ctx.resume().catch(() => {});
+    const source = ctx.createMediaStreamSource(stream);
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 2048;
+    source.connect(analyser);
+    const data = new Float32Array(analyser.fftSize);
+    let peak = 0;
+    for (let i = 0; i < 10; i += 1) {
+      await sleep(100);
+      analyser.getFloatTimeDomainData(data);
+      for (const v of data) peak = Math.max(peak, Math.abs(v));
+    }
+    return { state: ctx.state, peak: Number(peak.toFixed(4)) };
+  } finally {
+    ctx.close().catch(() => {});
+  }
+}
+
 async function framesDecoded(pc) {
   let frames = 0;
   (await pc.getStats()).forEach((s) => {
@@ -71,6 +94,12 @@ window.runRecordingScenario = async ({ roomId, token, firstMs, secondMs }) => {
   window.__call = { patientStream, doctorStream, remoteStream };
   log(`call ${doctorPc.connectionState}, remote tracks ${remoteStream.getTracks().map((t) => t.kind).join("+")}`);
 
+  const levels = {
+    doctorMic: await audioLevel(new MediaStream(doctorStream.getAudioTracks())),
+    patientVoiceAtDoctor: await audioLevel(new MediaStream(remoteStream.getAudioTracks())),
+  };
+  log(`audio levels ${JSON.stringify(levels)}`);
+
   const framesBefore = await framesDecoded(doctorPc);
   const t0 = performance.now();
 
@@ -94,6 +123,7 @@ window.runRecordingScenario = async ({ roomId, token, firstMs, secondMs }) => {
   const result = {
     supported,
     mimeType,
+    levels,
     part1,
     part2,
     elapsedSec: (performance.now() - t0) / 1000,
