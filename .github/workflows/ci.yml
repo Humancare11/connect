@@ -59,8 +59,14 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: |
+            frontend/package-lock.json
+            backend/package-lock.json
       - run: npm ci
+      # Some frontend tests (e.g. src/utils/pageIdentity.test.mjs) import backend utils, which need backend packages.
+      - name: Install backend packages used by frontend tests
+        run: npm ci
+        working-directory: backend
       - name: Unit tests
         run: npm test
       - name: Lint (reported, not blocking yet)
