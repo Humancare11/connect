@@ -47,6 +47,8 @@ import { deviceErrorsOf, mediaProblems, recordDeviceErrors } from "../utils/medi
 import MediaGate from "../components/MediaGate";
 import { callPath, signInFor } from "../utils/callReturn";
 import { gateChecks, gateChoice, gateReasons, precallBlockEnabled } from "../utils/mediaGate";
+import PermissionHelpBanner from "../components/PermissionHelpBanner";
+import { audioPacketsReceived, createSilenceWatch, permissionHelpEnabled } from "../utils/permissionHelp";
 import { useGateReport } from "../utils/useGateReport";
 import { detectInAppBrowser } from "../utils/inAppBrowser";
 import { usePrecallCheck } from "../utils/usePrecallCheck";
@@ -648,6 +650,12 @@ const PRECALL_CHECK_ENABLED = flagEnabled(import.meta.env.VITE_RTC_PRECALL_CHECK
 // Joining is held while a failed camera or microphone is shown, until the user
 // picks how to go on. OFF unless VITE_RTC_PRECALL_BLOCK=1.
 const PRECALL_BLOCK_ENABLED = precallBlockEnabled(import.meta.env.VITE_RTC_PRECALL_BLOCK);
+// In the call: an "Allow microphone and camera" banner when access is blocked, and a
+// notice when the other person's audio is silent (off or blocked). OFF unless
+// VITE_RTC_INCALL_PERMISSION_HELP=1.
+const INCALL_PERMISSION_HELP_ENABLED = permissionHelpEnabled(import.meta.env.VITE_RTC_INCALL_PERMISSION_HELP);
+// No inbound audio packets for this long = their microphone is off or blocked.
+const PEER_AUDIO_SILENT_MS = 4500;
 // Doctor-side downgrade for a peer that lacks peerRebuild (an older mobile
 // build): instead of rebuilding the doctor's pc — which that peer could not
 // follow, since it can't apply an answer carrying a new DTLS fingerprint —
@@ -1410,6 +1418,8 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
   // null | { phase: "recovering" | "failed" } - local camera/mic died mid-call.
   const [mediaRecovery, setMediaRecovery] = useState(null);
   const [peerCameraStopped, setPeerCameraStopped] = useState(false);
+  const [peerAudioSilent, setPeerAudioSilent] = useState(false);
+  const [permHelpVisible, setPermHelpVisible] = useState(false);
   const restarting = useRestartNotice(socket, RESTART_NOTICE_ENABLED);
   const announceCameraRef = useRef(() => {});
   const cameraStoppedRef = useRef(false);
@@ -1417,6 +1427,33 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
   const [peerVideoPaused, setPeerVideoPaused] = useState(false);
   const localMediaRecoveryRef = useRef(null);
   const retryMediaPermissionsRef = useRef(null);
+
+  // Their microphone off or blocked, seen from our side without any server
+  // support: inbound audio packets stop growing for PEER_AUDIO_SILENT_MS.
+  // Cleared the moment audio arrives again.
+  useEffect(() => {
+    if (!INCALL_PERMISSION_HELP_ENABLED || !inCall) return undefined;
+    const watch = createSilenceWatch({ silentMs: PEER_AUDIO_SILENT_MS });
+    let busy = false;
+    const timer = window.setInterval(async () => {
+      const pc = pcRef.current;
+      if (busy || !pc || pc.connectionState !== "connected") return;
+      busy = true;
+      try {
+        // No inbound audio stat at all (they send no audio track) counts as 0 packets.
+        const packets = audioPacketsReceived(await pc.getStats()) ?? 0;
+        setPeerAudioSilent(watch.sample(packets, Date.now()));
+      } catch {
+        // stats unavailable: keep the last answer
+      } finally {
+        busy = false;
+      }
+    }, 1000);
+    return () => {
+      window.clearInterval(timer);
+      setPeerAudioSilent(false);
+    };
+  }, [inCall]);
   // Latest relay credentials (refreshed before the TTL runs out) for any
   // RTCPeerConnection built after the page first loaded them.
   const freshIceServersRef = useRef(null);
@@ -6813,7 +6850,7 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
         </div>
       )}
 
-      {deviceCheck.status !== "idle" && deviceCheck.status !== "ready" && (
+      {deviceCheck.status !== "idle" && deviceCheck.status !== "ready" && !(INCALL_PERMISSION_HELP_ENABLED && permHelpVisible) && (
         <div
           style={{
             position: "fixed",
@@ -7042,6 +7079,15 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
                   <FiAlertTriangle />
                 </span>
                 <span>Server restarting, your call continues.</span>
+              </div>
+            )}
+
+            {INCALL_PERMISSION_HELP_ENABLED && peerAudioSilent && !peerCameraStopped && (
+              <div className="hc-vc__reconnect-stalled-notice" role="status" data-testid="peer-mic-silent">
+                <span>
+                  <FiMicOff />
+                </span>
+                <span>Microphone off or blocked.</span>
               </div>
             )}
 
@@ -7538,7 +7584,19 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
         />
       )}
       {/* Cam error banner */}
-      {camError && gateProblems.length === 0 && (
+      {/* Always mounted (it renders nothing when fine) so its "steps" state
+          survives retryMediaPermissions clearing camError while it retries. */}
+      {INCALL_PERMISSION_HELP_ENABLED && gateProblems.length === 0 && (
+        <PermissionHelpBanner
+          audioMissing={camError || retryingMedia}
+          videoMissing={camError || retryingMedia}
+          retry={retryMediaPermissions}
+          retrying={retryingMedia}
+          isStillMissing={() => (localStreamRef.current?.getAudioTracks().length ?? 0) === 0}
+          onVisibleChange={setPermHelpVisible}
+        />
+      )}
+      {camError && gateProblems.length === 0 && !(INCALL_PERMISSION_HELP_ENABLED && permHelpVisible) && (
         // With the gate, the reason names each failed device and is long:
         // let it wrap so the Retry button stays on screen.
         <div className={`hc-vc__error-bar${PRECALL_BLOCK_ENABLED ? " hc-vc__error-bar--wrap" : ""}`}>

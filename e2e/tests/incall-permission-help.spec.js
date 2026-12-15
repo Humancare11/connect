@@ -3,7 +3,8 @@
 // "Allow microphone and camera" banner, the other person sees the mic as
 // off/blocked, and fixing the permission starts media WITHOUT a reload.
 import { request } from "@playwright/test";
-import { expect, newParty, overrideGetUserMedia, setGumMode, test, waitForVideoFlowing } from "../helpers/harness.js";
+import { DOCTOR_STATE, PATIENT_STATE } from "../global-setup.js";
+import { expect, newParty, overrideGetUserMedia, passGate, setGumMode, test, waitForVideoFlowing } from "../helpers/harness.js";
 
 const ON = /^(1|true|on|yes)$/i.test(String(process.env.VITE_RTC_INCALL_PERMISSION_HELP ?? "").trim());
 
@@ -104,6 +105,61 @@ test.describe("in-call permission help", () => {
         waitForVideoFlowing(patient.page, { timeoutMs: 60_000, label: "patient after reload" }),
         waitForVideoFlowing(doctor.page, { timeoutMs: 60_000, label: "doctor after patient reload" }),
       ]);
+    } finally {
+      await doctor.context.close();
+      await patient.context.close();
+    }
+  });
+
+  test("appointment call: blocked mic -> banner; doctor sees mic off/blocked after ~5s; fix clears both", async ({ browser, baseURL }) => {
+    const url = `/video-call/${process.env.TEST_APPOINTMENT_ID}`;
+    const doctor = await newParty(browser, "doctor", DOCTOR_STATE, baseURL);
+    const patient = await newParty(browser, "patient", PATIENT_STATE, baseURL);
+    try {
+      await patient.context.clearPermissions();
+      await overrideGetUserMedia(patient.page, { kind: "deny" });
+      await Promise.all([
+        doctor.page.goto(url, { timeout: 20_000, waitUntil: "domcontentloaded" }),
+        patient.page.goto(url, { timeout: 20_000, waitUntil: "domcontentloaded" }),
+      ]);
+      await passGate(patient.page);
+      await expect(banner(patient)).toBeVisible({ timeout: 30_000 });
+      await banner(patient).getByRole("button", { name: "Allow microphone and camera" }).click();
+      await expect(banner(patient).getByText(/Always allow/)).toBeVisible({ timeout: 15_000 });
+      // Not instantly: only after the audio has been silent for a few seconds.
+      const silent = doctor.page.getByTestId("peer-mic-silent");
+      await expect(silent).toBeVisible({ timeout: 40_000 });
+
+      await setGumMode(patient.page, { kind: "allow" });
+      await patient.page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      await expect(banner(patient)).toBeHidden({ timeout: 20_000 });
+      await expect(silent).toBeHidden({ timeout: 30_000 }); // cleared once audio arrives
+    } finally {
+      await doctor.context.close();
+      await patient.context.close();
+    }
+  });
+
+  test("appointment call with working mics: no false 'microphone off or blocked' on either side", async ({ browser, baseURL }) => {
+    const url = `/video-call/${process.env.TEST_APPOINTMENT_ID}`;
+    const doctor = await newParty(browser, "doctor", DOCTOR_STATE, baseURL);
+    const patient = await newParty(browser, "patient", PATIENT_STATE, baseURL);
+    try {
+      await Promise.all([
+        doctor.page.goto(url, { timeout: 20_000, waitUntil: "domcontentloaded" }),
+        patient.page.goto(url, { timeout: 20_000, waitUntil: "domcontentloaded" }),
+      ]);
+      await passGate(doctor.page);
+      await passGate(patient.page);
+      await Promise.all([
+        waitForVideoFlowing(doctor.page, { timeoutMs: 40_000, label: "doctor" }),
+        waitForVideoFlowing(patient.page, { timeoutMs: 40_000, label: "patient" }),
+      ]);
+      await doctor.page.waitForTimeout(12_000);
+      for (const party of [doctor, patient]) {
+        await expect(party.page.getByTestId("peer-mic-silent")).toHaveCount(0);
+        await expect(banner(party)).toHaveCount(0);
+      }
     } finally {
       await doctor.context.close();
       await patient.context.close();

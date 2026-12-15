@@ -2922,3 +2922,41 @@
   justify-content: center;
   text-align: center;
 }
+
+/* In-call permission help (VITE_RTC_INCALL_PERMISSION_HELP) */
+.hc-vc__perm-help {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  width: min(92%, 520px);
+  background: rgba(17, 24, 39, 0.94);
+  color: #fff;
+  border: 1px solid #f59e0b;
+  border-radius: 12px;
+  padding: 12px 14px;
+  font-size: 14px;
+  line-height: 1.4;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+}
+.hc-vc__perm-help-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.hc-vc__perm-help-row > span { flex: 1 1 200px; }
+.hc-vc__perm-help-btn {
+  background: #2563eb;
+  color: #fff;
+  border: 0;
+  border-radius: 8px;
+  padding: 8px 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.hc-vc__perm-help-btn:disabled { opacity: 0.6; cursor: default; }
+.hc-vc__perm-help-steps { margin-top: 10px; }
+.hc-vc__perm-help-steps p { margin: 0 0 4px; font-weight: 600; }
+.hc-vc__perm-help-steps ol { margin: 0 0 8px; padding-left: 20px; }
