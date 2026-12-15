@@ -34,7 +34,7 @@ async function connectPair(patientStream, doctorStream) {
 async function audioLevel(stream) {
   const ctx = new AudioContext();
   try {
-    if (ctx.state === "suspended") await ctx.resume().catch(() => {});
+    if (ctx.state === "suspended") await Promise.race([ctx.resume().catch(() => {}), sleep(1000)]);
     const source = ctx.createMediaStreamSource(stream);
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 2048;

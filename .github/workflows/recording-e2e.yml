@@ -19,7 +19,7 @@ jobs:
   e2e:
     name: Record a call in ${{ matrix.browser }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:

@@ -52,11 +52,16 @@ function decodeReport(file) {
   return { exitCode: res.status, decodedSec, meanVolumeDb: mean ? Number(mean[1]) : null, errors };
 }
 
+const t0 = Date.now();
+const step = (m) => console.log(`[e2e] +${((Date.now() - t0) / 1000).toFixed(1)}s ${m}`);
+
 async function main() {
   fs.mkdirSync(OUT, { recursive: true });
+  step("starting database");
   const mongod = await MongoMemoryServer.create();
   await mongoose.connect(mongod.getUri());
   await ConsultationRecording.init();
+  step("database up");
 
   const roomId = `${browserName === "firefox" ? "f" : "c"}0e2e0e2e0e2e0e2e0e2e`;
   const sessionId = "sess-doctor-e2e";
@@ -79,6 +84,7 @@ async function main() {
     server: { middlewareMode: true, hmr: false },
   });
 
+  step("vite up");
   const app = express();
   app.use(express.json());
   app.use("/api/consultation-recordings", recordingRoutes);
@@ -105,6 +111,7 @@ async function main() {
       : await pw.chromium.launch({
           args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--autoplay-policy=no-user-gesture-required"],
         });
+  step(`${browserName} launched`);
   const context = await browser.newContext();
   const page = await context.newPage();
   page.on("console", (m) => console.log(`[page] ${m.text()}`));
@@ -136,6 +143,7 @@ async function main() {
 
   await page.goto(`${base}/harness`);
   await page.waitForFunction(() => window.harnessReady === true, null, { timeout: 60000 });
+  step("page ready");
   // On the real call page the doctor has already clicked (join, PIN), which lets the browser play sound.
   await page.mouse.click(5, 5);
   const result = await page.evaluate((args) => window.runRecordingScenario(args), {
@@ -213,6 +221,13 @@ async function main() {
   await mongoose.disconnect();
   await mongod.stop();
 }
+
+// A stuck step must fail with a message, not hang the job.
+const watchdog = setTimeout(() => {
+  console.error("[e2e] FAILED: took longer than 8 minutes");
+  process.exit(1);
+}, 8 * 60 * 1000);
+watchdog.unref();
 
 main().catch((err) => {
   console.error("[e2e] FAILED:", err);
