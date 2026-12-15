@@ -1,0 +1,150 @@
+// Admin Partner Cases: a white label case carries its linked appointment (specialty, visit type, status, where), read
+// from the appointment and not copied. The LIST never carries the patient's address; the DETAIL does. Old cases (no
+// linked appointment, no ZIP, a deleted appointment) must not break either response. In-memory MongoDB only.
+process.env.STRIPE_SECRET_KEY = process.env.STRIPE_SECRET_KEY || "sk_test_dummy_not_used";
+process.env.JWT_SECRET = process.env.JWT_SECRET || "test-secret";
+
+const { test, describe, before, after } = require("node:test");
+const assert = require("node:assert/strict");
+const mongoose = require("mongoose");
+const kit = require("./helpers/whiteLabelKit");
+const Appointment = require("../models/Appointment");
+const PartnerCase = require("../models/PartnerCase");
+const WhiteLabelNotification = require("../models/WhiteLabelNotification");
+const { CONSENT_VERSION } = require("../services/whiteLabel/bookingService");
+
+const TZ = "Asia/Kolkata";
+const ADDRESS = "Flat 4B, Green Apartments, Indiranagar";
+const tomorrow = () => {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const [y, m, d] = today.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
+};
+const TIMES = ["8:00 AM", "8:30 AM", "9:00 AM", "9:30 AM", "10:00 AM", "10:30 AM"];
+
+let env, partner, key, token, admin, slot = 0;
+const made = {};
+
+const book = (over) =>
+  kit.call(env.base, "POST", "/api/white-label/appointments", {
+    token,
+    body: {
+      specialty: "Pediatrics",
+      locationCountry: "India",
+      locationState: "Karnataka",
+      locationCity: "Bengaluru",
+      problem: "Cough for three days",
+      date: tomorrow(),
+      time: TIMES[slot++ % TIMES.length],
+      patientTimezone: TZ,
+      consent: { telehealth: true, version: CONSENT_VERSION },
+      ...over,
+    },
+  });
+const admins = (path) => kit.call(env.base, "GET", `/api/admin/partner-cases${path}`, { token: admin });
+
+before(async () => {
+  env = await kit.start({
+    replSet: true,
+    mount: (app) => app.use("/api/admin/partner-cases", require("../routes/adminPartnerCases")),
+  });
+  await Promise.all([Appointment.init(), PartnerCase.init(), WhiteLabelNotification.init()]);
+  process.env.WHITE_LABEL_ENV = "staging";
+  ({ partner, key } = await kit.makePartner({ whiteLabel: { specialties: ["Pediatrics"] } }));
+  const session = await kit.call(env.base, "POST", "/api/white-label/session", { body: { token: kit.signPartnerToken(partner, key, { sub: `pc-${Date.now()}`, name: "Pat Ient" }) } });
+  assert.equal(session.status, 200, JSON.stringify(session.body));
+  token = session.body.accessToken;
+  admin = await kit.makeAdminToken("admin");
+
+  for (const [name, over] of Object.entries({
+    video: {},
+    house: { consultationType: "house-call", address: ADDRESS, zip: "560038" },
+    clinic: { consultationType: "in-clinic", address: ADDRESS, zip: "560038" },
+  })) {
+    const res = await book(over);
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    made[name] = res.body.appointment.id;
+  }
+});
+after(async () => env.stop());
+
+const findItem = (list, appointmentId) => list.items.find((c) => String(c.linkedAppointment?._id) === String(appointmentId));
+
+describe("list", () => {
+  test("every white label visit type is listed, each with its appointment's specialty, type, status and ZIP", async () => {
+    const res = await admins("");
+    assert.equal(res.status, 200);
+    for (const [name, type] of [["video", "video"], ["house", "house-call"], ["clinic", "in-clinic"]]) {
+      const item = findItem(res.body, made[name]);
+      assert.ok(item, `${name} case is listed`);
+      assert.equal(item.source, "white-label");
+      assert.equal(item.linkedAppointment.consultationType, type);
+      assert.equal(item.linkedAppointment.specialty, "Pediatrics");
+      assert.ok(item.linkedAppointment.status);
+    }
+    assert.equal(findItem(res.body, made.house).linkedAppointment.visit.zip, "560038");
+    assert.equal(findItem(res.body, made.clinic).linkedAppointment.visit.zip, "560038");
+  });
+
+  test("the patient's address is NOT in the list response", async () => {
+    const res = await admins("");
+    const text = JSON.stringify(res.body);
+    assert.ok(!text.includes(ADDRESS), "no full address anywhere in the list");
+    assert.ok(!text.includes("patientAddress"));
+    const visit = findItem(res.body, made.house).linkedAppointment.visit;
+    assert.equal(visit.address, undefined);
+    assert.equal(visit.patientAddress, undefined);
+  });
+
+  test("only the selected appointment fields come back (no patient, payment or billing data)", async () => {
+    const res = await admins("");
+    const appt = findItem(res.body, made.house).linkedAppointment;
+    for (const field of ["patientId", "patientDetails", "billing", "paymentAmount", "problem", "consent"]) {
+      assert.equal(appt[field], undefined, `${field} is not selected`);
+    }
+  });
+});
+
+describe("detail", () => {
+  test("the full house call address is in the detail response (admin only)", async () => {
+    const list = await admins("");
+    const id = findItem(list.body, made.house)._id;
+    const res = await admins(`/${id}`);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.linkedAppointment.visit.address, ADDRESS);
+    assert.equal(res.body.linkedAppointment.visit.patientAddress, ADDRESS);
+    assert.equal(res.body.linkedAppointment.visit.zip, "560038");
+    assert.equal(res.body.linkedAppointment.patientId, undefined);
+  });
+
+  test("the case still carries only the ZIP, not the address (unchanged)", async () => {
+    const list = await admins("");
+    const item = findItem(list.body, made.house);
+    assert.equal(item.location.postalCode, "560038");
+    assert.ok(!JSON.stringify(item.location).includes(ADDRESS));
+  });
+});
+
+describe("old cases do not crash", () => {
+  test("a case with no linked appointment, no ZIP and no source, and a case whose appointment is gone", async () => {
+    const base = {
+      partner: partner._id,
+      submittedBy: new mongoose.Types.ObjectId(),
+      serviceType: "teleconsultation",
+      patient: { name: "Old Case" },
+    };
+    const none = await PartnerCase.create({ ...base, caseNumber: `OLD-${Date.now()}-1` });
+    const gone = await PartnerCase.create({ ...base, caseNumber: `OLD-${Date.now()}-2`, source: "white-label", linkedAppointment: new mongoose.Types.ObjectId() });
+
+    const list = await admins("?limit=100");
+    assert.equal(list.status, 200);
+    assert.equal(list.body.items.find((c) => String(c._id) === String(none._id)).linkedAppointment, null);
+    assert.equal(list.body.items.find((c) => String(c._id) === String(gone._id)).linkedAppointment, null);
+
+    for (const doc of [none, gone]) {
+      const detail = await admins(`/${doc._id}`);
+      assert.equal(detail.status, 200);
+      assert.equal(detail.body.linkedAppointment, null);
+    }
+  });
+});
