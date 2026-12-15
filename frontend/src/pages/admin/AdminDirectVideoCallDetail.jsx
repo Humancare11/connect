@@ -10,6 +10,7 @@ import ProblemsCard from "./callReport/ProblemsCard";
 import ParticipantsCard from "./callReport/ParticipantsCard";
 import LiveCard from "./callReport/LiveCard";
 import TimelineCard from "./callReport/TimelineCard";
+import RecordingCard from "./callReport/RecordingCard";
 
 const DIRECT_PARTICIPANT_COLUMNS = [
   { header: "Role", render: (p) => roleLabel(p.role) },
@@ -186,6 +187,8 @@ export default function AdminDirectVideoCallDetail() {
       </div>
 
       <ProblemsCard problems={problems} />
+
+      <RecordingCard kind="direct" refId={roomId} />
 
       <div className="dvc-card">
         <div className="dvc-form__title">
