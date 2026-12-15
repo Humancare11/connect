@@ -4,7 +4,7 @@ const retentionPolicySchema = new mongoose.Schema(
   {
     key: {
       type: String,
-      enum: ["chatMessages", "medicalRecords", "uploadedFiles", "liveChat"],
+      enum: ["chatMessages", "medicalRecords", "uploadedFiles", "liveChat", "callRecordings"],
       required: true,
       unique: true,
     },

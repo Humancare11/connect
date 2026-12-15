@@ -343,6 +343,18 @@ const mailboxCheckLimiter = buildUserLimiter({
 // re-fetches); the cap is well above that but bounds someone scripting the
 // /ice-servers endpoint, which mints short-lived TURN (HMAC) credentials on
 // every call.
+// Consultation recording uploads (services/consultationRecording). The doctor's browser sends one piece about every
+// 10 seconds, plus retries after a network drop, so 60 a minute per device and call leaves plenty of room.
+const consultationRecordingStore = new Map();
+const consultationRecordingLimiter = buildKeyedLimiter({
+  store:    consultationRecordingStore,
+  windowMs: 60 * 1000,
+  max:      60,
+  message:  "Too many recording uploads. Please wait a moment and try again.",
+  keyFn:    (req) => `${req.ip}:${req.params?.refId || ""}`,
+  describeKey: (req, key) => `ip+call:${key}`,
+});
+
 const directVideoRoomPublicLimiter = buildKeyedLimiter({
   store:    directVideoRoomPublicStore,
   windowMs: 60 * 1000,
@@ -520,6 +532,7 @@ module.exports = {
   presignLimiter,
   uploadLimiter,
   directVideoRoomPublicLimiter,
+  consultationRecordingLimiter,
   registerDraftLimiter,
   searchLimiter,
   searchSettleLimiter,
