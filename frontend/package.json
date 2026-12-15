@@ -18,6 +18,7 @@
     "preview": "vite preview",
     "serve:dist": "node scripts/serve-dist.mjs",
     "lint": "eslint .",
+    "test": "node --test \"tests/*.test.mjs\" \"src/**/*.test.mjs\"",
     "test:e2e": "node --test tests/e2e/liveChatWidget.e2e.test.mjs",
     "test:e2e:booking-source": "node --test tests/e2e/bookingSource/bookingSource.e2e.test.mjs",
     "test:e2e:notes-panel": "node --test tests/e2e/visitNotePanel/visitNotePanel.e2e.test.mjs",

@@ -1,0 +1,72 @@
+# Checks every pull request into uat or main, and every push to them.
+# Tests and the build must pass. Lint is reported but does not block yet: existing code still has findings that
+# are cleaned up in later phases. Nothing here deploys or talks to a live service.
+name: CI
+
+on:
+  pull_request:
+    branches: [uat, main]
+  push:
+    branches: [uat, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend tests and lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      NODE_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - name: Cache the MongoDB binary used by the in-memory test database
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/mongodb-binaries
+          key: mongodb-binaries-${{ runner.os }}-${{ hashFiles('backend/package-lock.json') }}
+      - run: npm ci
+      - name: Tests
+        run: npm test
+      - name: Lint (reported, not blocking yet)
+        run: npm run lint
+        continue-on-error: true
+
+  frontend:
+    name: Frontend tests, lint and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: Unit tests
+        run: npm test
+      - name: Lint (reported, not blocking yet)
+        run: npm run lint
+        continue-on-error: true
+      - name: Build (static pages only, no live API calls)
+        run: npm run build
+        env:
+          PRERENDER_SKIP_API: "1"
