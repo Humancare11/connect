@@ -265,6 +265,13 @@ async function coveredSpecialtyFields(loaded, specialty) {
 // other booking, or when nothing was sent and the booking already has a clinic), or throws 400.
 const CLINIC_NAME_MAX = 150;
 const CLINIC_ADDRESS_MAX = 300;
+// The patient's own address and ZIP on a booking's `visit`, carried over whenever the clinic fields are written: the
+// clinic update replaces the whole `visit` object, so anything not carried here would be lost.
+const patientVisitFields = (doc) => ({
+  ...(doc.visit?.address ? { address: doc.visit.address } : {}),
+  ...(doc.visit?.patientAddress ? { patientAddress: doc.visit.patientAddress } : {}),
+  ...(doc.visit?.zip ? { zip: doc.visit.zip } : {}),
+});
 const oneLine = (v, max) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max + 1);
 async function coveredClinicFields(loaded, clinic, { required }) {
   const { kind, doc } = loaded;
@@ -275,7 +282,7 @@ async function coveredClinicFields(loaded, clinic, { required }) {
     if (!mongoose.isValidObjectId(String(given.clinicId))) throw new LifecycleError(400, "Choose a clinic from the list.", "clinic_invalid");
     const listed = await ClinicListing.findOne({ _id: given.clinicId, status: { $ne: "closed" } }).select("clinicName city address").lean();
     if (!listed) throw new LifecycleError(400, "That clinic is no longer listed. Choose another one.", "clinic_invalid");
-    return { visit: { clinicId: listed._id, clinicName: listed.clinicName || "", clinicAddress: listed.address || "", city: listed.city || city } };
+    return { visit: { ...patientVisitFields(doc), clinicId: listed._id, clinicName: listed.clinicName || "", clinicAddress: listed.address || "", city: listed.city || city } };
   }
   const name = oneLine(given.clinicName, CLINIC_NAME_MAX);
   const address = oneLine(given.clinicAddress, CLINIC_ADDRESS_MAX);
@@ -286,7 +293,7 @@ async function coveredClinicFields(loaded, clinic, { required }) {
   if (!name || !address) throw new LifecycleError(400, "Enter both the clinic name and its address.", "clinic_invalid");
   if (name.length > CLINIC_NAME_MAX) throw new LifecycleError(400, `Keep the clinic name to ${CLINIC_NAME_MAX} characters.`, "clinic_invalid");
   if (address.length > CLINIC_ADDRESS_MAX) throw new LifecycleError(400, `Keep the clinic address to ${CLINIC_ADDRESS_MAX} characters.`, "clinic_invalid");
-  return { visit: { clinicId: null, clinicName: name, clinicAddress: address, city } };
+  return { visit: { ...patientVisitFields(doc), clinicId: null, clinicName: name, clinicAddress: address, city } };
 }
 
 // The listed clinics an admin can pick for a covered clinic visit: the patient's city unless another is given.

@@ -2,11 +2,13 @@
 // (code, dial, name) is passed in, so this runs under Node tests too.
 import { Country } from "country-state-city";
 import { countryAfterPhonePick, phoneAfterCountryPick } from "./phoneCountrySync.js";
+import { hasPin, pinPayload } from "../../../components/clinicPin/pinModel.js";
 
 export const emptyClinicForm = () => ({
   clinicName: "", clinicType: "", serviceList: [], website: "",
   contactPerson: "", email: "", phoneIso: "", phone: "",
   countryIso: "", state: "", city: "", zip: "", street: "", additionalInfo: "",
+  latitude: null, longitude: null, pinRemoved: false,
 });
 
 const text = (value) => (value === undefined || value === null ? "" : String(value));
@@ -42,6 +44,7 @@ export function payloadFromForm(form, options) {
     zip: text(form.zip).trim(),
     street: text(form.street).trim(),
     additionalInfo: text(form.additionalInfo).trim(),
+    ...pinPayload(form),
   };
 }
 
@@ -86,6 +89,7 @@ export function formFromListing(listing, options) {
     zip: text(l.zip),
     street: structured ? text(l.street) : text(l.address).slice(0, 200),
     additionalInfo: text(l.additionalInfo),
+    ...(hasPin(l) ? { latitude: l.latitude, longitude: l.longitude } : {}),
   };
 }
 

@@ -6,6 +6,7 @@ import api from "../../api";
 import { useDoctorAuth } from "../../context/DoctorAuthContext";
 import CertificateModal from "../../components/CertificateModal";
 import useModalA11y from "../../hooks/useModalA11y";
+import { patientPlaceText } from "../../utils/whiteLabel/consultationType";
 
 const STATUS_META = {
   assigned: { label: "Assigned", icon: "A", color: "teal" },
@@ -590,6 +591,12 @@ export default function DoctorAppointments() {
                                       {[appt.patientCity, appt.patientState, appt.patientCountry].filter(Boolean).join(", ")}
                                       {appt.asap && <span className="adp-asap-badge" title="Asked for the earliest time">ASAP</span>}
                                     </span>
+                                  </div>
+                                )}
+                                {appt.consultationType === "house-call" && (
+                                  <div className="da-exp-item">
+                                    <span className="da-exp-label">House call address</span>
+                                    <span className="da-exp-value">{patientPlaceText("house-call", appt.visit)}</span>
                                   </div>
                                 )}
                                 {/*

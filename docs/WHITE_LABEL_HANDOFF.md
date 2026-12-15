@@ -121,6 +121,9 @@ White label specific:
 
 - `WHITE_LABEL_ENV`: `staging` on UAT. Unset means production, which refuses `test` partners.
 - `WHITE_LABEL_WEBHOOK_INTERVAL_MS`: webhook job interval.
+- `WL_BOOKING_STRICT_ADDRESS`: default off. Off accepts the booking body an older page sends (a house call without a ZIP, a
+  clinic visit without an address, a video visit without a city). On requires the patient's address and ZIP for a house
+  call and a clinic visit. Read in one place, `services/whiteLabel/partnerConfig.js` (`isStrictAddress`).
 - `ACCESS_TOKEN_TTL`: shared. It was set to `2m` only for a quick long-call test; never set it like that in production.
 
 Shared ones the white label code relies on:
@@ -575,6 +578,23 @@ Seen on 2026-12-11 by comparing screenshots in `D:\Humancare connect\wl-tools\sc
 ---
 
 ## 8. Recent work
+
+### Booking steps and patient address (Phase B)
+
+The booking steps are Location, Symptoms, Need, When, Review (keys `location`, `who`, `need`, `mode`, `review`; the step
+names sent to the host page are unchanged, only their order changed). A house call and a clinic visit ask for city, full
+address and ZIP / PIN code (3 to 10 letters, digits, spaces or hyphens) on the Location step; video asks for country and
+state, city optional. The address and ZIP are stored on `Appointment.visit.patientAddress` and `visit.zip` (a house call
+also keeps `visit.address`), the ZIP on the case's `location.postalCode`; the patient's house address is no longer copied to
+`location.address`. Older bookings have none of these: readers show "Not provided" to admins and nothing to the patient.
+Admins see them on Appointments, House Call Requests and Clinic Visit Requests. The assigned doctor sees them for a house
+call only (`utils/doctorVisibleVisit.js`). The company login never gets the address, ZIP or location (field-by-field DTO,
+locked by a test).
+
+**Rollout (UAT):** deploy the backend first (it accepts the old and new body while `WL_BOOKING_STRICT_ADDRESS` is off), then
+the frontend, then check a video, a house call and a clinic booking and an admin clinic assignment, then set
+`WL_BOOKING_STRICT_ADDRESS=true` once old open pages have expired (sessions last 8 hours; about two days is safe).
+**Rollback:** the frontend first, then the flag off. Nothing else needs undoing: the new fields are additive.
 
 The branch base is `4e90f5b3`. None of the 19 commits since it is on any remote: **everything is committed but not
 pushed**, by rule. The last 15, newest first:

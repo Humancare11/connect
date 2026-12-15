@@ -7,7 +7,7 @@ import { useDoctorAuth } from "../../context/DoctorAuthContext";
 import ClinicListingForm from "./enrollment/ClinicListingForm";
 import SupportModal from "./enrollment/SupportModal";
 import {
-  CURRENCIES, FAQS, GENDERS, LANGUAGES, LEFT_STEPS, NAV_STEPS,
+  CURRENCIES, CLINIC_FAQS, FAQS_BY_STEP, GENDERS, LANGUAGES, LEFT_STEPS, NAV_STEPS,
   OLD_REFERRAL_LABELS, REFERRAL_OPTIONS, SPECIALTIES, SUPPORT_STEPS,
 } from "./enrollment/content";
 import { DaysPicker, DocumentUpload, Field, HoursPicker, Info, LicenceFiles, MultiSelect, PhotoUpload, Req, SearchableSelect, ServiceFeeRow } from "./enrollment/fields";
@@ -389,6 +389,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
     if (next === 5 && !formRef.current.payoutCountry && formRef.current.country) apply({ payoutCountry: formRef.current.country });
     autosave.flush({ all: true });
     setStep(next);
+    setSearch("");
     setErrors({});
     setNotice(null);
   };
@@ -988,7 +989,8 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
   };
 
   const query = search.trim().toLowerCase();
-  const faqs = FAQS.filter(([q, a]) => `${q} ${a}`.toLowerCase().includes(query));
+  const stepFaqs = step === CLINIC_STEP ? CLINIC_FAQS : (FAQS_BY_STEP[step] || []);
+  const faqs = stepFaqs.filter(([q, a]) => `${q} ${a}`.toLowerCase().includes(query));
   const stages = [identity, licence, professional, availability, payout, statusPage];
 
   return (

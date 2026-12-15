@@ -44,6 +44,11 @@ const DEFAULTS = Object.freeze({
 // never open a session on production just because someone forgot a variable.
 const isStaging = () => String(process.env.WHITE_LABEL_ENV || "").trim().toLowerCase() === "staging";
 
+// WL_BOOKING_STRICT_ADDRESS turns on the full location rules for house calls and clinic visits (address and ZIP both
+// required). Off (the default) accepts the body an older page sends, so the backend can be deployed before the page.
+// This is the only place the variable is read.
+const isStrictAddress = () => /^(1|true|on|yes)$/i.test(String(process.env.WL_BOOKING_STRICT_ADDRESS || "").trim());
+
 // The first default colour (before the brand set existed). A partner still on it, with no dark/soft colour saved,
 // gets the new default blue set instead of an indigo main colour next to a blue dark/soft pair.
 const LEGACY_PRIMARY = "#2B3FA3";
@@ -317,6 +322,7 @@ module.exports = {
   brandColours,
   assertPartnerOpen,
   isWhiteLabelPartner,
+  isStrictAddress,
   sanitizeSettings,
   cleanOrigin,
   cleanHttpsUrl,

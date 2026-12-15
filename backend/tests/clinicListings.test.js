@@ -86,6 +86,24 @@ describe("clinic listing validation (shared rules)", () => {
     for (const bad of ["X-ray", "Covid 19", "Women's health", "ENT/Ear", "Lab (adult)", "A", "a".repeat(61)]) assert.ok(errorFor([bad]), bad);
   });
 
+  test("map pin: both numbers in range or neither; strings and half pins are refused", () => {
+    const check = (pin) => validateClinicListing({ ...VALID(), ...pin });
+    assert.deepEqual(check({ latitude: 19.0760, longitude: 72.8777 }).errors, {});
+    assert.deepEqual(check({ latitude: -90, longitude: 180 }).errors, {});
+    assert.deepEqual(check({ latitude: 0, longitude: 0 }).data.latitude, 0);
+    assert.deepEqual(check({ latitude: null, longitude: null }).errors, {});
+    assert.equal("latitude" in check({}).data, false, "no keys sent: nothing to change");
+    for (const bad of [
+      { latitude: 19 }, { longitude: 72 }, { latitude: 19, longitude: null }, { latitude: null, longitude: 72 },
+      { latitude: 90.001, longitude: 0 }, { latitude: 0, longitude: -180.001 }, { latitude: "19", longitude: "72" },
+      { latitude: NaN, longitude: 0 }, { latitude: Infinity, longitude: 0 }, { latitude: {}, longitude: [] },
+    ]) {
+      const r = check(bad);
+      assert.ok(r.errors.pin, JSON.stringify(bad));
+      assert.equal("latitude" in r.data, false);
+    }
+  });
+
   test("clinic name key ignores case and spacing", () => {
     assert.equal(clinicNameKey("  City   Heart  Centre "), clinicNameKey("city heart centre"));
   });
@@ -232,6 +250,129 @@ describe("clinic listings: routes (real routes, in-memory MongoDB)", () => {
     assert.equal((await call("GET", "/api/doctor/clinic-listing/not-an-id", { token: d.token })).status, 404);
   });
 
+  test("my clinics: the list holds only the doctor's own listings, newest first, with no admin-only fields", async () => {
+    const d = await doctor();
+    const other = await doctor("Other Doc");
+    const first = (await submit(d, VALID())).body.listing;
+    const second = (await submit(d, { ...VALID(), clinicName: "Second Clinic" })).body.listing;
+    await submit(other, { ...VALID(), clinicName: "Not Mine Clinic" });
+    await ClinicListing.updateOne({ _id: first._id }, { internalNote: "secret", statusUpdatedBy: new mongoose.Types.ObjectId(), status: "contacted" });
+    const res = await call("GET", "/api/doctor/clinic-listings", { token: d.token });
+    assert.equal(res.status, 200, res.text);
+    assert.deepEqual(res.body.listings.map((l) => l._id), [second._id, first._id]);
+    assert.equal(res.body.listings[1].status, "contacted");
+    for (const l of res.body.listings) {
+      for (const hidden of ["internalNote", "statusUpdatedBy", "clinicNameKey", "submittedByDoctorId"]) assert.equal(hidden in l, false, hidden);
+    }
+    assert.doesNotMatch(res.text, /secret|Not Mine/);
+    assert.equal((await call("GET", "/api/doctor/clinic-listings")).status, 401);
+    const none = await doctor("No Clinics");
+    assert.deepEqual((await call("GET", "/api/doctor/clinic-listings", { token: none.token })).body.listings, []);
+  });
+
+  test("edit: a closed listing goes back to new; new, contacted and approved keep their status", async () => {
+    const d = await doctor();
+    const a = (await submit(d, VALID())).body.listing;
+    const adminId = new mongoose.Types.ObjectId();
+    const before = new Date(Date.now() - 86400e3);
+    await ClinicListing.updateOne({ _id: a._id }, { status: "closed", internalNote: "done", statusUpdatedAt: before, statusUpdatedBy: adminId });
+    const edited = await call("PUT", `/api/doctor/clinic-listing/${a._id}`, { token: d.token, body: { ...VALID(), city: "Mumbai", zip: "400001" } });
+    assert.equal(edited.status, 200, edited.text);
+    assert.equal(edited.body.listing.status, "new");
+    const stored = await ClinicListing.findById(a._id).lean();
+    assert.equal(stored.status, "new");
+    assert.ok(stored.statusUpdatedAt > before);
+    assert.equal(stored.statusUpdatedBy, undefined);
+    assert.ok(stored.doctorUpdatedAt);
+    assert.equal(stored.internalNote, "done");
+    for (const status of ["new", "contacted", "approved"]) {
+      await ClinicListing.updateOne({ _id: a._id }, { status, statusUpdatedAt: before });
+      const again = await call("PUT", `/api/doctor/clinic-listing/${a._id}`, { token: d.token, body: { ...VALID(), city: "Pune" } });
+      assert.equal(again.status, 200, again.text);
+      const kept = await ClinicListing.findById(a._id).lean();
+      assert.equal(kept.status, status);
+      assert.equal(kept.statusUpdatedAt.getTime(), before.getTime());
+      assert.ok(kept.doctorUpdatedAt);
+    }
+  });
+
+  test("edit: a refused edit (duplicate name or bad services) leaves a closed listing closed", async () => {
+    const d = await doctor();
+    const a = (await submit(d, VALID())).body.listing;
+    const b = (await submit(d, { ...VALID(), clinicName: "Second Clinic" })).body.listing;
+    await ClinicListing.updateOne({ _id: b._id }, { status: "closed" });
+    const clash = await call("PUT", `/api/doctor/clinic-listing/${b._id}`, { token: d.token, body: VALID() });
+    assert.equal(clash.status, 409);
+    assert.equal(clash.body.existingId, String(a._id));
+    const bad = await call("PUT", `/api/doctor/clinic-listing/${b._id}`, { token: d.token, body: { ...VALID(), clinicName: "Second Clinic", serviceList: ["Cardio 24/7"] } });
+    assert.equal(bad.status, 400);
+    assert.ok(bad.body.errors.serviceList);
+    const stored = await ClinicListing.findById(b._id).lean();
+    assert.equal(stored.status, "closed");
+    assert.equal(stored.doctorUpdatedAt, undefined);
+  });
+
+  test("edit: an older listing (services text only, no key) is upgraded on save", async () => {
+    const d = await doctor();
+    const old = await ClinicListing.collection.insertOne({
+      clinicName: "Old Town Clinic", contactPerson: "Ravi", email: "old@town.example", phone: "+91 98200 11223", country: "India", city: "Pune",
+      address: "1 Old Road, Pune", services: "Cardiology, ENT", submittedByDoctorId: new mongoose.Types.ObjectId(d.id), status: "closed", createdAt: new Date(), updatedAt: new Date(),
+    });
+    const listed = (await call("GET", "/api/doctor/clinic-listings", { token: d.token })).body.listings;
+    assert.equal(listed.length, 1);
+    assert.equal(listed[0].services, "Cardiology, ENT");
+    assert.equal(listed[0].serviceList, undefined);
+    const edited = await call("PUT", `/api/doctor/clinic-listing/${old.insertedId}`, { token: d.token, body: { ...VALID(), clinicName: "Old Town Clinic" } });
+    assert.equal(edited.status, 200, edited.text);
+    const stored = await ClinicListing.findById(old.insertedId).lean();
+    assert.deepEqual(stored.serviceList, ["GP", "Paediatrics"]);
+    assert.equal(stored.clinicNameKey, "old town clinic");
+    assert.equal(stored.status, "new");
+  });
+
+  test("map pin: saved, returned to the doctor, kept when not sent, cleared by Remove pin", async () => {
+    const d = await doctor();
+    const put = (id, extra) => call("PUT", `/api/doctor/clinic-listing/${id}`, { token: d.token, body: { ...VALID(), ...extra } });
+    const made = await submit(d, { ...VALID(), latitude: 19.076, longitude: 72.8777 });
+    assert.equal(made.status, 201, made.text);
+    const id = made.body.listing._id;
+    assert.equal(made.body.listing.latitude, 19.076);
+    for (const route of [`/api/doctor/clinic-listing/${id}`, "/api/doctor/clinic-listing"]) {
+      assert.equal((await call("GET", route, { token: d.token })).body.listing.longitude, 72.8777);
+    }
+    const [listed] = (await call("GET", "/api/doctor/clinic-listings", { token: d.token })).body.listings;
+    assert.deepEqual([listed.latitude, listed.longitude], [19.076, 72.8777]);
+    assert.equal("internalNote" in listed, false);
+    // A form that does not know about pins leaves the saved one alone.
+    assert.equal((await put(id, {})).status, 200);
+    assert.equal((await ClinicListing.findById(id).lean()).latitude, 19.076);
+    // A bad pin is refused and nothing changes.
+    for (const bad of [{ latitude: 19 }, { latitude: "1", longitude: "2" }, { latitude: 91, longitude: 0 }]) {
+      const res = await put(id, bad);
+      assert.equal(res.status, 400, JSON.stringify(bad));
+      assert.ok(res.body.errors.pin);
+    }
+    assert.equal((await ClinicListing.findById(id).lean()).longitude, 72.8777);
+    const removed = await put(id, { latitude: null, longitude: null });
+    assert.equal(removed.status, 200, removed.text);
+    const stored = await ClinicListing.collection.findOne({ _id: new mongoose.Types.ObjectId(id) });
+    assert.equal("latitude" in stored, false);
+    assert.equal("longitude" in stored, false);
+  });
+
+  test("map pin: a listing without one still saves; two nulls on submit store no pin; admin detail shows a saved pin", async () => {
+    const d = await doctor();
+    const made = (await submit(d, { ...VALID(), latitude: null, longitude: null })).body.listing;
+    assert.equal("latitude" in made, false);
+    const edited = await call("PUT", `/api/doctor/clinic-listing/${made._id}`, { token: d.token, body: { ...VALID(), city: "Mumbai", zip: "400001" } });
+    assert.equal(edited.status, 200, edited.text);
+    assert.equal("latitude" in edited.body.listing, false);
+    await call("PUT", `/api/doctor/clinic-listing/${made._id}`, { token: d.token, body: { ...VALID(), latitude: 18.52, longitude: 73.85 } });
+    const detail = await call("GET", `/api/admin/clinic-listings/${made._id}`, { token: await staff("admin") });
+    assert.equal(detail.status, 200, detail.text);
+    assert.equal(detail.body.listing.latitude, 18.52);
+  });
+
   describe("admin", () => {
     async function seed() {
       const satish = await doctor("Satish Dalvi");
@@ -280,12 +421,13 @@ describe("clinic listings: routes (real routes, in-memory MongoDB)", () => {
       const page1 = await call("GET", "/api/admin/clinic-listings?page=1&limit=10", { token: admin });
       assert.equal(page1.status, 200);
       assert.equal(page1.body.total, 5);
-      assert.deepEqual(page1.body.counts, { all: 5, new: 3, contacted: 1, closed: 1 });
+      assert.deepEqual(page1.body.counts, { all: 5, new: 3, contacted: 1, approved: 0, closed: 1 });
       const heart = page1.body.items.filter((i) => clinicNameKey(i.clinicName) === "city heart centre");
       assert.equal(heart.length, 2);
       assert.ok(heart.every((i) => i.duplicateCount === 2));
       assert.equal(page1.body.items.find((i) => i.clinicName === "Sunrise Family Clinic").duplicateCount, 1);
-      assert.deepEqual(Object.keys(page1.body.items[0]).sort().filter((k) => ["internalNote", "phone", "address"].includes(k)), [], "the list carries no detail fields");
+      assert.deepEqual(Object.keys(page1.body.items[0]).sort().filter((k) => ["internalNote", "address", "zip", "street"].includes(k)), [], "the list carries no detail fields");
+      assert.ok(page1.body.items.every((i) => i.phoneCode && i.phone || i.clinicName === "City  Heart Centre"), "the mobile number, with its code");
       assert.ok(page1.body.countries.includes("India") && page1.body.countries.includes("United Kingdom"));
 
       // 5 listings, 2 per page... the smallest page size is 10, so add more.
@@ -323,7 +465,44 @@ describe("clinic listings: routes (real routes, in-memory MongoDB)", () => {
       assert.equal((await names(`from=${today}`)).length, 4);
       // The cards count every status within the other filters.
       const counts = (await call("GET", "/api/admin/clinic-listings?page=1&status=new&q=priya", { token: admin })).body.counts;
-      assert.deepEqual(counts, { all: 2, new: 0, contacted: 1, closed: 1 });
+      assert.deepEqual(counts, { all: 2, new: 0, contacted: 1, approved: 0, closed: 1 });
+    });
+
+    test("approve: only an admin can set it; the doctor cannot, and editing keeps it", async () => {
+      const { satish, listings } = await seed();
+      const id = String(listings.sunrise._id);
+      const user = await User.create({ name: "Approving Admin", email: `approve${unique()}@test.co`, password: "x", role: "admin" });
+      const session = await Session.create({ userId: String(user._id), role: "admin", expiresAt: new Date(Date.now() + 3600e3) });
+      const admin = signAccessToken(user, session._id);
+
+      // The doctor's own endpoints ignore a status, on submit and on edit; the admin endpoint refuses a doctor.
+      const made = await submit(satish, { ...VALID(), clinicName: "Approve Me Not", status: "approved" });
+      assert.equal(made.body.listing.status, "new");
+      const tried = await call("PUT", `/api/doctor/clinic-listing/${id}`, { token: satish.token, body: { ...VALID(), clinicName: "Sunrise Family Clinic", status: "approved" } });
+      assert.equal(tried.status, 200, tried.text);
+      assert.equal(tried.body.listing.status, "new");
+      assert.ok([401, 403].includes((await call("PATCH", `/api/admin/clinic-listings/${id}`, { token: satish.token, body: { status: "approved" } })).status));
+      assert.equal((await ClinicListing.findById(id).lean()).status, "new");
+
+      const before = Date.now();
+      const res = await call("PATCH", `/api/admin/clinic-listings/${id}`, { token: admin, body: { status: "approved" } });
+      assert.equal(res.status, 200, res.text);
+      const stored = await ClinicListing.findById(id).lean();
+      assert.equal(stored.status, "approved");
+      assert.ok(stored.statusUpdatedAt.getTime() >= before);
+      assert.equal(String(stored.statusUpdatedBy), String(user._id));
+      const list = await call("GET", "/api/admin/clinic-listings?page=1&status=approved", { token: admin });
+      assert.deepEqual(list.body.items.map((i) => i._id), [id]);
+      assert.equal(list.body.counts.approved, 1);
+
+      const edited = await call("PUT", `/api/doctor/clinic-listing/${id}`, { token: satish.token, body: { ...VALID(), clinicName: "Sunrise Family Clinic", city: "Pune", status: "new" } });
+      assert.equal(edited.status, 200, edited.text);
+      assert.equal(edited.body.listing.status, "approved");
+      assert.equal("internalNote" in edited.body.listing, false);
+      const kept = await ClinicListing.findById(id).lean();
+      assert.equal(kept.status, "approved");
+      assert.equal(kept.statusUpdatedAt.getTime(), stored.statusUpdatedAt.getTime());
+      assert.ok(kept.doctorUpdatedAt > stored.doctorUpdatedAt);
     });
 
     test("list without ?page keeps the earlier answer (an array)", async () => {
@@ -358,7 +537,7 @@ describe("clinic listings: routes (real routes, in-memory MongoDB)", () => {
       assert.equal(ok.body.listing.internalNote, "Called on 10 Dec");
       assert.equal(ok.body.listing.statusUpdatedBy.name, "admin person");
       assert.ok(ok.body.listing.statusUpdatedAt);
-      for (const body of [{ status: "approved" }, { internalNote: "x".repeat(1001) }, { internalNote: 5 }, {}]) {
+      for (const body of [{ status: "rejected" }, { internalNote: "x".repeat(1001) }, { internalNote: 5 }, {}]) {
         assert.equal((await call("PATCH", url, { token: admin, body })).status, 400, JSON.stringify(body).slice(0, 40));
       }
       // The doctor's own fields are untouched by an admin save.

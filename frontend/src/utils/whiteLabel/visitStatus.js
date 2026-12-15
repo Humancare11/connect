@@ -22,7 +22,7 @@ export function timelineFor(card, whenText = "") {
   const sent = { label: "Request sent", sub: [card?.specialty, type].filter(Boolean).join(" · "), state: "done" };
   if (phase === "matching") {
     return {
-      title: "Request received",
+      title: "Request sent",
       steps: [
         sent,
         { label: "Care team matching a doctor", sub: "We'll notify you here as soon as a doctor is assigned", state: "now" },
@@ -64,4 +64,51 @@ export function visitCardText(card, whenText = "") {
   if (phase === "assigned") return [`${doctorLabel(card.doctorName)} assigned`, "Waiting for the doctor to confirm"];
   const join = (card.consultationType || "video") === "video" ? "tap to join" : "tap for details";
   return [doctorLabel(card.doctorName) || "Your visit is confirmed", [whenText, join].filter(Boolean).join(" · ")];
+}
+
+// How many minutes before a confirmed video visit the Join button opens on the Home card.
+export const JOIN_OPENS_MIN = 10;
+
+// Is the Join button open for this visit at `now` (ms)? Open from JOIN_OPENS_MIN minutes before the start. A visit
+// without a start time is never held back. This only decides what the Home card shows; the call route has its own checks.
+export function joinOpen(card, now = Date.now()) {
+  const start = Date.parse(card?.startsAt || "");
+  if (!Number.isFinite(start)) return true;
+  return now >= start - JOIN_OPENS_MIN * 60 * 1000;
+}
+
+// The Home top card, as data. `active` is activeVisit(items); `items` is every visit. Returns null when there is
+// nothing to show yet (a new visitor: the welcome card takes its place). `tone` picks the dot colour.
+//   ready      Doctor ready (video, from 10 minutes before): Join video visit + View details
+//   confirmed  Confirmed (video before that): disabled "Opens 10 min before" + View details; other types: View details
+//   requested  Request sent (no doctor yet, or waiting for the doctor to confirm): View details
+//   none       No upcoming visit, a visit was completed: "Need care again?"
+export function homeCardState(active, items, now = Date.now()) {
+  if (!active) {
+    const hadVisit = (Array.isArray(items) ? items : []).some((c) => c.stage === "completed");
+    if (!hadVisit) return null;
+    return {
+      key: "none",
+      tone: "none",
+      label: "No upcoming visit",
+      title: "Need care again?",
+      sub: "Your last visit is complete. Your records are saved.",
+      join: null,
+    };
+  }
+  const phase = visitPhase(active);
+  if (phase === "matching" || phase === "assigned") {
+    const [title, sub] = visitCardText(active);
+    return { key: "requested", tone: "wait", label: "Request sent", title, sub, join: null };
+  }
+  const video = (active.consultationType || "video") === "video";
+  const open = video && joinOpen(active, now);
+  return {
+    key: open ? "ready" : "confirmed",
+    tone: open ? "" : "soon",
+    label: open ? "Doctor ready" : "Confirmed",
+    title: doctorLabel(active.doctorName) || "Your visit is confirmed",
+    sub: [active.specialty, VISIT_LABEL[active.consultationType] || VISIT_LABEL.video].filter(Boolean).join(" · "),
+    join: video ? (open ? "open" : "locked") : null,
+  };
 }

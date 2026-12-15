@@ -100,3 +100,15 @@ test("services: letters and spaces only, 2 to 60 characters", () => {
   assert.equal(serviceProblem("Cardiology"), "");
   assert.match(serviceProblem("X-ray"), /letters and spaces only/);
 });
+
+test("the map pin travels with the form: from the listing, into the payload, and Remove pin sends two nulls", () => {
+  const form = formFromListing({ clinicName: "A", latitude: 19.076, longitude: 72.8777 }, OPTIONS);
+  assert.deepEqual([form.latitude, form.longitude, form.pinRemoved], [19.076, 72.8777, false]);
+  const sent = payloadFromForm(form, OPTIONS);
+  assert.deepEqual([sent.latitude, sent.longitude], [19.076, 72.8777]);
+  const removed = payloadFromForm({ ...form, latitude: null, longitude: null, pinRemoved: true }, OPTIONS);
+  assert.deepEqual([removed.latitude, removed.longitude], [null, null]);
+  const none = payloadFromForm(formFromListing({ clinicName: "Old" }, OPTIONS), OPTIONS);
+  assert.equal("latitude" in none || "longitude" in none, false);
+  assert.equal("pinRemoved" in removed, false);
+});
