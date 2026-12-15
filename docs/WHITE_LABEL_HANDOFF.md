@@ -602,6 +602,11 @@ bookmarks and older bell links still land somewhere useful). No data was changed
   and every booking action stay, because the assign page needs them. The dashboard counts and Appointment entries still
   include white label bookings.
 
+**Older cases (read-only check).** Cases and bookings made before the address and ZIP work may lack `linkedAppointment`,
+`location.postalCode`, `visit.zip` or `visit.patientAddress`. The Partner Cases page shows "—" or "Not provided" for them
+and never fails. To see how many there are, run `node scripts/countOldWhiteLabelCases.js` on UAT: it prints the database and
+host first, refuses the production cluster, writes nothing and prints counts only. It was **not run** by the developer.
+
 **DEPLOY NOTE (UAT).** The first two backend commits (case details, bell links) are safe to deploy on their own. The
 remaining ones (Partner Cases page, assign and details back links, page removal, Appointments scope) **must be deployed
 together, backend and frontend**. If the backend that hides white label bookings from Appointments goes out before the
