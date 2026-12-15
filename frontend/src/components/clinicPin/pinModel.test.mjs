@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { REMOVED_PIN, hasPin, isPin, locationProblem, mapView, mapsLink, panToShowPin, pinPayload, placedPin, searchText } from "./pinModel.js";
+import { INDIA_VIEW, REMOVED_PIN, hasPin, isPin, locationProblem, mapsLink, pinPayload, placedPin } from "./pinModel.js";
 
 test("a pin is two finite numbers in range", () => {
   for (const [lat, lng] of [[0, 0], [90, 180], [-90, -180], [19.076, 72.8777]]) assert.equal(isPin(lat, lng), true);
@@ -24,31 +24,18 @@ test("payload: a placed pin is sent, a removed one as nulls, an untouched empty 
   assert.deepEqual(pinPayload({}), {});
 });
 
-test("search text comes from the address fields that are filled", () => {
-  assert.equal(searchText(["12 Road ", "Pune", "", undefined, "India"]), "12 Road, Pune, India");
-  assert.equal(searchText(["", null]), "");
+test("a map with no pin opens on all of India", () => {
+  assert.deepEqual([...INDIA_VIEW.center], [20.59, 78.96]);
+  assert.equal(INDIA_VIEW.zoom, 4);
 });
 
-test("the map opens on the pin, else the state, else the country, else the world", () => {
-  const state = { latitude: "19.75", longitude: "75.71" };
-  const country = { latitude: "20.00", longitude: "77.00" };
-  assert.deepEqual(mapView({ latitude: 1, longitude: 2 }, state, country), { center: { lat: 1, lng: 2 }, zoom: 16 });
-  assert.deepEqual(mapView({}, state, country), { center: { lat: 19.75, lng: 75.71 }, zoom: 6 });
-  assert.deepEqual(mapView({}, { latitude: null }, country), { center: { lat: 20, lng: 77 }, zoom: 4 });
-  assert.equal(mapView({}, null, null).zoom, 1);
-});
-
-test("a pin near the top edge is panned into view", () => {
-  assert.equal(panToShowPin(10), -46);
-  assert.equal(panToShowPin(56), 0);
-  assert.equal(panToShowPin(150), 0);
-  assert.equal(panToShowPin(NaN), 0);
-});
-
-test("every location failure has a message that points to Search or the map", () => {
+test("every location failure has a plain message; none mentions a search box", () => {
   for (const problem of [{ secure: false }, { supported: false }, { code: 1 }, { code: 2 }, { code: 3 }, {}]) {
-    assert.match(locationProblem(problem), /Search or tap the map/);
+    assert.match(locationProblem(problem), /tap the map/);
+    assert.doesNotMatch(locationProblem(problem), /Search/);
   }
-  assert.match(locationProblem({ code: 1 }), /blocked/);
+  assert.match(locationProblem({ code: 1 }), /permission/i);
+  assert.match(locationProblem({ code: 3 }), /too long/);
+  assert.match(locationProblem({ code: 2 }), /not available/);
   assert.match(locationProblem({ secure: false }), /https/);
 });

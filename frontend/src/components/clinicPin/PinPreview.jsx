@@ -1,36 +1,27 @@
 import { useEffect, useRef, useState } from "react";
-import { hasMapsKey, loadGoogleMaps, onMapsRefused } from "./googleMaps";
+import { PIN_ZOOM, createMap, loadLeaflet, pinIcon } from "./leafletMap";
 import "./clinicPin.css";
 
-// A small read-only map with the saved pin: no dragging, zooming or tapping. The coordinates are never shown as text.
+// A small read-only map with the saved pin: no dragging or tapping, the zoom buttons still work.
+// The coordinates are never shown as text.
 export default function PinPreview({ latitude, longitude }) {
-  const [off, setOff] = useState(!hasMapsKey());
+  const [off, setOff] = useState(false);
   const canvas = useRef(null);
 
   useEffect(() => {
-    if (!hasMapsKey()) return undefined;
     let cancelled = false;
-    let marker = null;
-    const stopWatching = onMapsRefused(() => setOff(true));
-    loadGoogleMaps()
-      .then((maps) => {
+    let built = null;
+    loadLeaflet()
+      .then((L) => {
         if (cancelled || !canvas.current) return;
-        const position = { lat: latitude, lng: longitude };
-        const map = new maps.Map(canvas.current, {
-          center: position,
-          zoom: 16,
-          disableDefaultUI: true,
-          clickableIcons: false,
-          gestureHandling: "none",
-          keyboardShortcuts: false,
-        });
-        marker = new maps.Marker({ position, map, title: "Clinic pin", clickable: false });
+        const at = [latitude, longitude];
+        built = createMap(L, canvas.current, { interactive: false, center: at, zoom: PIN_ZOOM, onTiles: (state) => { if (state === "failed") setOff(true); } });
+        L.marker(at, { icon: pinIcon(L), interactive: false, keyboard: false, title: "Clinic pin" }).addTo(built.map);
       })
       .catch(() => { if (!cancelled) setOff(true); });
     return () => {
       cancelled = true;
-      stopWatching();
-      marker?.setMap(null);
+      built?.destroy();
     };
   }, [latitude, longitude]);
 

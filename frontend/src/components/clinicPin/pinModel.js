@@ -18,28 +18,15 @@ export function pinPayload(form) {
 export const mapsLink = (latitude, longitude) =>
   (isPin(latitude, longitude) ? `https://www.google.com/maps/search/?api=1&query=${latitude},${longitude}` : "");
 
-export const searchText = (parts) => parts.map((p) => String(p ?? "").trim()).filter(Boolean).join(", ");
-
-// Where the map opens: on the pin, else on the state or country chosen in the form, else the whole world.
-export function mapView(pin, state, country) {
-  if (hasPin(pin)) return { center: { lat: pin.latitude, lng: pin.longitude }, zoom: 16 };
-  for (const [place, zoom] of [[state, 6], [country, 4]]) {
-    const lat = Number.parseFloat(place?.latitude);
-    const lng = Number.parseFloat(place?.longitude);
-    if (isPin(lat, lng)) return { center: { lat, lng }, zoom };
-  }
-  return { center: { lat: 20, lng: 0 }, zoom: 1 };
-}
-
-// Pixels to pan so that a pin whose tip is `y` pixels below the top edge is fully shown (the icon stands above the tip).
-export const panToShowPin = (y, clearance = 56) => (Number.isFinite(y) && y < clearance ? Math.round(y - clearance) : 0);
+// Where a map with no pin opens: all of India. A pin is shown close up.
+export const INDIA_VIEW = Object.freeze({ center: Object.freeze([20.59, 78.96]), zoom: 4 });
 
 // Why "Use my current location" did not work. code: GeolocationPositionError (1 denied, 2 unavailable, 3 timeout).
 export function locationProblem({ secure = true, supported = true, code } = {}) {
-  const instead = "Use Search or tap the map instead.";
+  const instead = "You can tap the map to drop the pin instead.";
   if (!secure) return `Your location can only be read on a secure (https) page. ${instead}`;
   if (!supported) return `This browser cannot read your location. ${instead}`;
-  if (code === 1) return `Location is blocked. Allow location for this site in your browser, or use Search or tap the map instead.`;
-  if (code === 3) return `Finding your location took too long. Try again. ${instead}`;
+  if (code === 1) return `Location permission is blocked. Allow location for this site in your browser, or tap the map to drop the pin.`;
+  if (code === 3) return `Finding your location took too long. Try again, or tap the map to drop the pin.`;
   return `Your location is not available right now. ${instead}`;
 }
