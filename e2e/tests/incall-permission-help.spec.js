@@ -561,4 +561,69 @@ test.describe("in-call permission help", () => {
       await guest.context.close();
     }
   });
+
+  // ── A0: the other person's device changes within the 60 s seat window ──
+  // The person on the first device is gone without leaving (crash, closed lid,
+  // Safari -> Firefox) and the same role joins again from a new browser (new guest
+  // id) while the other person stays. Video must flow again by itself.
+  async function timeToVideo(page, since, limitMs = 60_000) {
+    while (Date.now() - since < limitMs) {
+      if (await inboundGrows(page, "video", 1000)) return Date.now() - since;
+    }
+    return null;
+  }
+
+  test("A0 real case, PIN room: the doctor moves to another browser inside 60 s, the patient stays, video flows again", async ({ browser, baseURL }) => {
+    test.skip(!process.env.TEST_ADMIN_EMAIL, "needs the seeded admin (local mode)");
+    const { room, doctorPin, patientPin } = await pinRoom(baseURL);
+    const doctor1 = await newParty(browser, "doctor", null, baseURL);
+    const patient = await newParty(browser, "patient", null, baseURL);
+    let doctor2 = null;
+    try {
+      await joinPin(doctor1, room.roomId, doctorPin);
+      await joinPin(patient, room.roomId, patientPin);
+      await expectGrows(patient.page, "video", "the patient sees the doctor before the switch");
+      // The doctor's first browser dies without leaving.
+      await doctor1.context.close();
+      doctor2 = await newParty(browser, "doctor", null, baseURL);
+      // The new browser enters the PIN, is told the role is in use, and takes it over.
+      await doctor2.page.goto(`/direct-video-call/${room.roomId}`);
+      await doctor2.page.locator(".dvcall-pin-boxes input").first().click();
+      await doctor2.page.keyboard.type(doctorPin);
+      await doctor2.page.getByRole("button", { name: "Continue" }).click();
+      await doctor2.page.getByRole("button", { name: "Disconnect other device and join here" }).click();
+      const t0 = Date.now(); // from the doctor's tap to join
+      await doctor2.page.getByRole("button", { name: /Join now/ }).click();
+      const ms = await timeToVideo(patient.page, t0);
+      console.log(`[A0] PIN room: video from the new doctor browser reached the patient after ${ms === null ? "never (60 s)" : (ms / 1000).toFixed(1) + " s"}`);
+      expect(ms, "video from the new device reaches the patient").not.toBeNull();
+      expect(await timeToVideo(doctor2.page, Date.now())).not.toBeNull(); // and the doctor sees the patient
+    } finally {
+      await patient.context.close();
+      await doctor2?.context.close();
+    }
+  });
+
+  test("A0 plain room (DIRECT_STABLE_HANDSHAKE=1): the first person moves to another browser inside 60 s, the other stays, video flows again", async ({ browser, baseURL }) => {
+    test.skip(!/^(1|true|on|yes)$/i.test(String(process.env.DIRECT_STABLE_HANDSHAKE || "")), "server flag DIRECT_STABLE_HANDSHAKE is off");
+    const roomId = process.env.TEST_DIRECT_ROOM_ID;
+    const host1 = await newParty(browser, "host", null, baseURL);
+    const guest = await newParty(browser, "guest", null, baseURL);
+    let host2 = null;
+    try {
+      await joinAsGuest(host1, roomId, "E2E Host");
+      await joinAsGuest(guest, roomId, "E2E Guest");
+      await expectGrows(guest.page, "video", "the guest sees the host before the switch");
+      await host1.context.close();
+      host2 = await newParty(browser, "host", null, baseURL);
+      const t0 = Date.now();
+      await joinAsGuest(host2, roomId, "E2E Host 2");
+      const ms = await timeToVideo(guest.page, t0);
+      console.log(`[A0] plain room: video from the new device reached the other person after ${ms === null ? "never (60 s)" : (ms / 1000).toFixed(1) + " s"}`);
+      expect(ms, "video from the new device reaches the other person").not.toBeNull();
+    } finally {
+      await guest.context.close();
+      await host2?.context.close();
+    }
+  });
 });

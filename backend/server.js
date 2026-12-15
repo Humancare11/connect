@@ -1628,13 +1628,28 @@ function scheduleDirectRoomRolesCleanup(roomId) {
   }, delay);
 }
 
+// Off by default. See getDirectRoomRole.
+const DIRECT_STABLE_HANDSHAKE_ENABLED = /^(1|true|on|yes)$/i.test(String(process.env.DIRECT_STABLE_HANDSHAKE || "").trim());
+
 function getDirectRoomRole(roomId, guestId) {
   const entry = getDirectRoomEntry(roomId);
 
   const isReturningGuest = entry.participantGuestIds.has(guestId);
   entry.participantGuestIds.add(guestId);
 
-  if (!entry.initiatorGuestId) {
+  // DIRECT_STABLE_HANDSHAKE: the recorded initiator may be gone for good (its seat
+  // was taken over or expired, and it has no live socket). Left as it is, every
+  // newcomer is "not the initiator": both sides then wait to be called, or both
+  // answer each other's first offer, and the first connection fails. The first
+  // newcomer after that takes the role, so exactly one side makes the offer.
+  const initiatorGone =
+    DIRECT_STABLE_HANDSHAKE_ENABLED &&
+    entry.initiatorGuestId &&
+    entry.initiatorGuestId !== guestId &&
+    !entry.seats.has(entry.initiatorGuestId) &&
+    !connectedGuestIdsForRoom(roomId).has(entry.initiatorGuestId);
+
+  if (!entry.initiatorGuestId || initiatorGone) {
     // First guest ever seen in this room becomes (and remains) the
     // initiator/impolite peer, whether this is their first join or not.
     entry.initiatorGuestId = guestId;
