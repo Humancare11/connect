@@ -5,6 +5,7 @@ const User = require("../models/User");
 const Doctor = require("../models/Doctor");
 const Partner = require("../models/Partner");
 const { recordSecurityEvent } = require("../utils/securityMonitor");
+const { guardDoctorResponse } = require("../utils/doctorVisibleVisit");
 const { canViewEntries } = require("../utils/bookingEntry");
 const { isWhiteLabelPartner } = require("../services/whiteLabel/partnerConfig");
 
@@ -167,6 +168,7 @@ function makeVerify(cookieName) {
         if (expectedRole && decoded.role !== expectedRole) continue;
         if (!(await validateDecodedSession(decoded))) continue;
         req.user = decoded;
+        guardDoctorResponse(req, res);
         return next();
       } catch {
         // Try the next candidate.
@@ -218,6 +220,7 @@ const verifyToken = async (req, res, next) => {
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
       if (!(await validateDecodedSession(decoded))) continue;
       req.user = decoded;
+      guardDoctorResponse(req, res);
       return next();
     } catch {
       // Try the next candidate.
