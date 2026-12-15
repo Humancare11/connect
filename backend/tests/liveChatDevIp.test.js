@@ -51,7 +51,7 @@ describe("live chat: client IP, dev override, GeoIP warning", () => {
     assert.ok(geo.includes("https://db-ip.com/db/download/ip-to-city-lite"));
     assert.ok(geo.includes("backend/data/dbip-city-lite.mmdb"));
     assert.ok(geo.includes("LIVECHAT_DEV_FAKE_IP"));
-    assert.match(fs.readFileSync(path.join(ROOT, "backend", "server.js"), "utf8"), /initGeoIp\(\)/, "loaded (and warned about) at startup");
+    assert.match(fs.readFileSync(path.join(ROOT, "backend", "startup", "startServer.js"), "utf8"), /initGeoIp\(\)/, "loaded (and warned about) at startup");
   });
 
   test("the example env file documents the override as development only and has no value", () => {

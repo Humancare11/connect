@@ -17,20 +17,15 @@ const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
 const mongoose = require("mongoose");
-const connectDB = require("./config/db");
 const http = require("http");
 const { Server } = require("socket.io");
-const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
-const { randomInt, randomUUID, randomBytes } = require("crypto");
-const User = require("./models/User");
+const { randomUUID } = require("crypto");
 const Appointment = require("./models/Appointment");
 const CategoryConsultation = require("./models/CategoryConsultation");
-const Doctor = require("./models/Doctor");
 const Session = require("./models/Session");
 const RevokedToken = require("./models/RevokedToken");
 const ChatMessage = require("./models/ChatMessage");
-const EmployeeTask = require("./models/EmployeeTask");
 const DirectVideoRoom = require("./models/DirectVideoRoom");
 const DirectRoomEvent = require("./models/DirectRoomEvent");
 const DirectCallAlert = require("./models/DirectCallAlert");
@@ -41,11 +36,9 @@ const { decryptPin, generatePin, encryptPin } = require("./utils/directPinCrypto
 const { signSessionToken, verifySessionToken } = require("./utils/directSessionToken");
 const { isBlocked: isPinAttemptBlocked, recordWrongAttempt: recordWrongPinAttempt } = require("./utils/directPinAttemptLimiter");
 const { describeCallClient } = require("./utils/callClientInfo");
-const { verifyToken, verifyAdminToken, adminOnly } = require("./middleware/verifyToken");
+const { verifyAdminToken, adminOnly } = require("./middleware/verifyToken");
 const { recordActivity } = require("./utils/activityLogger");
-const { findUploadInS3, streamUploadFromS3, keyFromStoredValue } = require("./utils/uploadStorage");
-const { warnIfGoogleNotConfigured } = require("./utils/googleToken");
-const { ensureBucketCors } = require("./config/s3");
+const { keyFromStoredValue } = require("./utils/uploadStorage");
 const { encryptChatText, decryptChatText } = require("./utils/chatCrypto");
 const { recordSecurityEvent } = require("./utils/securityMonitor");
 const { makeSocketLimiter } = require("./utils/socketRateLimit");
@@ -60,7 +53,6 @@ const { createCallReportRecorder } = require("./utils/callReportRecorder");
 const { appClientMemory } = require("./utils/appClientMemory");
 const { sanitizeCapabilities } = require("./utils/clientCapabilities");
 const { sanitizeTurnHost } = require("./utils/turnHost");
-const { turnProviderWarning } = require("./utils/cloudflareTurn");
 const { sanitizePrecheck } = require("./utils/precallChecks");
 const { sanitizeMediaHealth } = require("./utils/mediaHealth");
 const { createGateWatch } = require("./utils/gateWatch");
@@ -69,21 +61,7 @@ const { resolveBindHost } = require("./utils/bindHost");
 const { RELAY_PROTOCOLS, ICE_TYPES } = require("./utils/callStatsAggregator");
 const { describeJoinClient, describeClientLabel, observeUserAgent } = require("./utils/clientDescriptor");
 const { parseTrustProxy } = require("./utils/clientIp");
-const { initGeoIp } = require("./utils/geoIp");
-const { scheduleRetentionCleanup } = require("./jobs/retentionJobs");
-const { scheduleSearchAnalyticsRollup } = require("./jobs/searchAnalyticsJobs");
-const { scheduleInvoiceReconciliation } = require("./jobs/invoiceReconciliationJob");
-const { schedulePendingReports } = require("./jobs/pendingReportsJob");
-const { scheduleEmailSync } = require("./jobs/emailSyncJob");
-const { scheduleWhiteLabelWebhooks } = require("./jobs/whiteLabelWebhookJob");
-const { startMarketingWorker } = require("./services/marketing/worker");
-const { mountLiveChat, seedLiveChatDefaults } = require("./services/liveChat");
-const { ensureDefaults: ensureRetentionDefaults } = require("./controllers/retentionController");
-const { seedCategoryPricing } = require("./models/CategoryPricing");
-const {
-  backfillCategoryPricingSlugs,
-  normalizeCategoryPricingCurrency,
-} = require("./utils/categoryPricing");
+const { mountLiveChat } = require("./services/liveChat");
 // const Anthropic = require("@anthropic-ai/sdk");
 // const Groq = require("groq-sdk");
 
@@ -100,6 +78,8 @@ const app = express();
 // set TRUST_PROXY to match the real chain (e.g. 2 for load balancer + nginx).
 app.set("trust proxy", parseTrustProxy(process.env.TRUST_PROXY));
 
+// Public routes with no login and no CORS, mounted before helmet/CORS/cookies on purpose (routes/index.js).
+const { mountProtectedUploads, uploadAccessPath } = require("./middleware/protectedUploads");
 // Public tracking image for mail sent from the dashboard (no login, no CORS).
 // Mounted before helmet/CORS/cookies on purpose: it sets its own headers and
 // must answer every request identically. Inert unless open tracking is switched on.
@@ -117,212 +97,14 @@ app.use("/api/d", require("./routes/publicDownloads"));
 app.use("/api/u", require("./routes/publicUnsubscribe"));
 app.post("/api/ses/events", express.text({ type: "*/*", limit: "256kb" }), require("./routes/publicSesEvents").handler);
 
-// Creates a default account if it doesn't already exist. In development
-// this uses a fixed, well-known password for local convenience. Outside
-// development a random password is generated and printed to the server
-// log once — a fresh/reset database must never end up with a hardcoded,
-// publicly-documented admin login.
-async function seedDefaultAccount({ email, name, role, devPassword, isDev }) {
-  const existing = await User.findOne({ email });
-  if (existing) return;
+// DB connect, default accounts, data backfills and background jobs (startup/startServer.js).
+const { startServer } = require("./startup/startServer");
 
-  const password = isDev ? devPassword : randomBytes(18).toString("base64url");
-  const hashed = await bcrypt.hash(password, 10);
+// Allowed origins, the origin check used by CORS and socket.io, and the CORS options (config/corsOrigins.js).
+const { isOriginAllowed, corsOptions } = require("./config/corsOrigins");
 
-  await User.create({ name, email, password: hashed, role });
-
-  if (!isDev) {
-    console.warn(
-      `[startup] No "${role}" account existed — created ${email} with a generated password (shown once, not recoverable): ${password}`
-    );
-    console.warn(`[startup] Log in and change this password immediately.`);
-  }
-}
-
-// DB connect + auto-seed admin
-const startServer = async () => {
-  await connectDB();
-
-  const isDev = process.env.NODE_ENV === "development";
-
-  await seedDefaultAccount({
-    email: "admin@gmail.com",
-    name: "Admin",
-    role: "admin",
-    devPassword: "admin123",
-    isDev,
-  });
-
-  await seedDefaultAccount({
-    email: "superadmin@humancare.com",
-    name: "Super Admin",
-    role: "superadmin",
-    devPassword: "superadmin123",
-    isDev,
-  });
-
-  // Backfill 5-digit doctorId for any doctor that doesn't have one yet
-  const doctorsWithoutId = await Doctor.find({
-    $or: [{ doctorId: { $exists: false } }, { doctorId: null }],
-  });
-  for (const doc of doctorsWithoutId) {
-    let newId;
-    let taken = true;
-    while (taken) {
-      newId = randomInt(10000, 100000);
-      taken = await Doctor.exists({ doctorId: newId });
-    }
-    await Doctor.findByIdAndUpdate(doc._id, { doctorId: newId });
-  }
-
-  await seedCategoryPricing();
-  await backfillCategoryPricingSlugs();
-  await normalizeCategoryPricingCurrency();
-  await ensureRetentionDefaults();
-  scheduleRetentionCleanup();
-  scheduleSearchAnalyticsRollup(); // no-op unless search analytics is enabled; never throws or blocks startup
-  scheduleInvoiceReconciliation();
-  schedulePendingReports();
-  scheduleEmailSync();
-  scheduleWhiteLabelWebhooks();
-  startMarketingWorker(); // no-op unless MARKETING_ENABLED=true
-  await seedLiveChatDefaults().catch((err) => console.error("[livechat] seed failed:", err.message));
-
-  await ensureBucketCors(allowedOrigins);
-
-  // Optional: loads the DB-IP City Lite DB used to pre-fill a new user's location.
-  // Non-blocking and non-fatal — signup works without it.
-  initGeoIp().catch(() => {});
-};
-
-const { buildAllowedOrigins, normalizeOrigin } = require("./utils/allowedOrigins");
-
-// Allowed Origins (localhost entries are removed in production, see utils/allowedOrigins.js)
-const allowedOrigins = buildAllowedOrigins();
-
-function isLocalDevOrigin(origin) {
-  try {
-    const { hostname } = new URL(origin);
-    return hostname === "localhost" || hostname === "127.0.0.1";
-  } catch {
-    return false;
-  }
-}
-
-// Flutter web's dev server (flutter run -d chrome) binds a fresh random
-// port every session, so it can never be tracked by a fixed allow-list
-// entry the way the React app's stable Vite port (5173) can. Only relax
-// this outside production — the UAT backend is shared by every
-// developer's local web build, but the real deployed sites must keep the
-// strict explicit allow-list.
-function isOriginAllowed(origin) {
-  if (!origin) return true;
-  const normalized = normalizeOrigin(origin);
-  if (allowedOrigins.indexOf(normalized) !== -1) return true;
-  return process.env.NODE_ENV !== "production" && isLocalDevOrigin(normalized);
-}
-
-// A missing JWT_SECRET must never silently degrade into a hardcoded/weak
-// fallback — every access/refresh token in this app (verifyToken.js,
-// server.js's socket auth) is signed and verified with this single secret,
-// so an absent or guessable value means anyone can forge an admin token.
-// Same fail-fast requirement as the TURN vars below, for the same reason:
-// this failure mode is otherwise invisible until it's actively exploited.
-const MIN_JWT_SECRET_LENGTH = 32;
-const WEAK_JWT_SECRETS = new Set([
-  "secret",
-  "password",
-  "123456",
-  "jwt_secret",
-  "fallback_secret_not_secure",
-  "default",
-  "test",
-  "changeme",
-]);
-
-function validateRuntimeConfig() {
-  const required = ["JWT_SECRET", "MONGO_URI"];
-  const missing = required.filter((key) => !process.env[key]);
-  if (missing.length) {
-    console.error(`[config] FATAL: Missing required environment variable(s): ${missing.join(", ")}`);
-    process.exit(1);
-  }
-
-  const jwtSecret = process.env.JWT_SECRET;
-  if (jwtSecret.length < MIN_JWT_SECRET_LENGTH) {
-    console.error(
-      `[config] FATAL: JWT_SECRET is too short (${jwtSecret.length} chars, minimum ${MIN_JWT_SECRET_LENGTH}). ` +
-        "Generate one with: openssl rand -base64 64"
-    );
-    process.exit(1);
-  }
-  if (WEAK_JWT_SECRETS.has(jwtSecret.toLowerCase())) {
-    console.error("[config] FATAL: JWT_SECRET is a well-known weak/default value. Generate a strong secret with: openssl rand -base64 64");
-    process.exit(1);
-  }
-
-  // Not fatal: everything except Google sign-in works without it.
-  warnIfGoogleNotConfigured();
-
-  // The white label company login signs with its own key. Production refuses to start without it.
-  try {
-    require("./services/whiteLabelCompany/config").assertCompanyLoginConfigured();
-  } catch (err) {
-    console.error(`[config] FATAL: ${err.message}. Generate one with: openssl rand -base64 64`);
-    process.exit(1);
-  }
-
-  // TURN is required (not just STUN) because STUN alone cannot relay media
-  // for peers behind symmetric/restrictive NAT — see backend/routes/rtc.js
-  // and backend/utils/turnCredentials.js for how these are consumed. Unlike
-  // JWT_SECRET/MONGO_URI above, missing TURN config doesn't crash on its own
-  // request path (it silently degrades to STUN-only ICE servers, logged once
-  // as a console.warn deep in routes/rtc.js), so a misconfiguration here
-  // would otherwise stay invisible until a real user's call fails on a
-  // restrictive network. Fail fast at boot instead.
-  const requiredTurn = ["RTC_TURN_URLS", "TURN_STATIC_AUTH_SECRET"];
-  const missingTurn = requiredTurn.filter((key) => !process.env[key]);
-  if (missingTurn.length) {
-    console.error(
-      `[config] Missing required TURN environment variable(s): ${missingTurn.join(", ")}. ` +
-        "The primary TURN region needs both RTC_TURN_URLS (relay URL(s), comma-separated) and " +
-        "TURN_STATIC_AUTH_SECRET (must match the coturn server's static-auth-secret) to mint " +
-        "working ICE credentials. Set them in the environment (see backend/.env) before starting."
-    );
-    process.exit(1);
-  }
-
-  // The optional 2nd TURN region (see backend/.env.production) is only
-  // useful if both of its vars are set together — one without the other is
-  // almost certainly a partial/forgotten config rather than an intentional
-  // single-var setup, so warn (not fail) to surface it without blocking boot.
-  const turnRegion2Urls = Boolean(process.env.RTC_TURN_URLS_2);
-  const turnRegion2Secret = Boolean(process.env.TURN_STATIC_AUTH_SECRET_2);
-  if (turnRegion2Urls !== turnRegion2Secret) {
-    console.warn(
-      "[config] RTC_TURN_URLS_2 and TURN_STATIC_AUTH_SECRET_2 must both be set to enable the " +
-        "secondary TURN region; only one is set, so it will be ignored."
-    );
-  }
-
-  // Cloudflare TURN is optional extra relay capacity: a bad setting only warns.
-  const providerWarning = turnProviderWarning();
-  if (providerWarning) console.warn(`[config] ${providerWarning}`);
-
-  if (process.env.NODE_ENV === "uat" && !process.env.HTTPS) {
-    console.warn("[config] UAT should set HTTPS=true so auth cookies use SameSite=None; Secure.");
-  }
-
-  if (!process.env.FRONTEND_URL && !process.env.CORS_ALLOWED_ORIGINS) {
-    console.warn("[config] FRONTEND_URL/CORS_ALLOWED_ORIGINS not set; using built-in origin fallbacks only.");
-  }
-
-  console.info("[config] Runtime", {
-    nodeEnv: process.env.NODE_ENV || "development",
-    https: process.env.HTTPS || "false",
-    allowedOrigins,
-  });
-}
+// Fail-fast environment checks (config/runtimeConfig.js), run at the bottom of this file.
+const { validateRuntimeConfig } = require("./config/runtimeConfig");
 
 const awsS3Region = process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION || "us-east-1";
 const s3AssetSources = [
@@ -372,17 +154,7 @@ app.use((req, res, next) => {
   next();
 });
 
-// CORS Config
-const corsOptions = {
-  origin: (origin, callback) => {
-    if (isOriginAllowed(origin)) return callback(null, true);
-    return callback(new Error("Not allowed by CORS"));
-  },
-
-  credentials: true,
-  methods: ["GET", "POST", "PUT", "DELETE", "PATCH"],
-  allowedHeaders: ["Content-Type", "Authorization", "X-Auth-Role", "X-Client"],
-};
+// CORS Config (corsOptions comes from config/corsOrigins.js)
 
 app.use(cors(corsOptions));
 // Razorpay signs the RAW body, so its webhook gets the bytes untouched (before express.json parses and discards them).
@@ -423,207 +195,13 @@ app.use("/api", (req, res, next) => {
   next();
 });
 
+// Every API route mount, including protected uploads (routes/index.js).
 const contactRoutes = require("./routes/contact");
 app.use("/api/contact", contactRoutes);
 app.use("/api/careers", require("./routes/careers"));
 
-function escapeRegExp(value) {
-  return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function uploadAccessPath(value) {
-  const key = keyFromStoredValue(value);
-  if (!key) return null;
-  return `/api/uploads/${key.split("/").map(encodeURIComponent).join("/")}`;
-}
-
-async function requestIdentities(req) {
-  const identities = [];
-  const seen = new Set();
-  const add = async (identity) => {
-    if (!identity?.id || !identity?.role) return;
-    if (identity.sid) {
-      const session = await Session.findById(identity.sid).select("userId role revokedAt").lean();
-      if (!session || session.revokedAt) return;
-      if (session.userId !== String(identity.id) || session.role !== identity.role) return;
-    }
-    const key = `${identity.role}:${identity.id}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    identities.push(identity);
-  };
-
-  await add(req.user);
-
-  for (const cookieName of ["userToken", "doctorToken", "adminToken"]) {
-    const token = req.cookies?.[cookieName];
-    if (!token) continue;
-    try {
-      const decoded = jwt.verify(token, process.env.JWT_SECRET);
-      if (decoded.type !== "refresh") await add(decoded);
-    } catch {
-      // Ignore stale cookies.
-    }
-  }
-
-  return identities;
-}
-
-async function canAccessUpload(req, filename) {
-  const identities = await requestIdentities(req);
-
-  const superadmin = identities.find((identity) => identity.role === "superadmin");
-  if (superadmin) return { allowed: true, reason: "superadmin", identity: superadmin };
-
-  const admin = identities.find((identity) => ["admin", "paymentadmin"].includes(identity.role));
-  if (admin) return { allowed: true, reason: "admin", identity: admin };
-
-  const upload = await findUploadInS3(filename);
-  if (upload?.metadata?.uploadedBy) {
-    const uploader = identities.find((identity) => String(identity.id) === String(upload.metadata.uploadedBy));
-    if (uploader) return { allowed: true, reason: "uploader", identity: uploader };
-  }
-
-  const fileUrlPattern = new RegExp(`(?:^|/)${escapeRegExp(filename)}$`);
-
-  const employeeAdminIdentity = identities.find((identity) => identity.role === "employeeadmin");
-  if (employeeAdminIdentity) {
-    const employeeTask = await EmployeeTask.findOne({
-      $or: [
-        { "attachments.key": filename },
-        { "attachments.url": fileUrlPattern },
-        { "subtasks.attachments.key": filename },
-        { "subtasks.attachments.url": fileUrlPattern },
-      ],
-    })
-      .select("assignedTo createdBy")
-      .lean();
-
-    if (employeeTask) {
-      const identityId = String(employeeAdminIdentity.id);
-      const allowed =
-        String(employeeTask.assignedTo) === identityId || String(employeeTask.createdBy) === identityId;
-      return {
-        allowed,
-        reason: allowed ? "employee_task" : "not_assigned",
-        identity: employeeAdminIdentity,
-      };
-    }
-  }
-  const appointment = await Appointment.findOne({
-    $or: [
-      { "medicalReports.url": fileUrlPattern },
-      { "medicalReports.key": fileUrlPattern },
-    ],
-  })
-    .select("patientId doctorId medicalReports")
-    .lean();
-
-  let accessAppointment = appointment;
-  if (!accessAppointment) {
-    const chatMessage = await ChatMessage.findOne({ fileUrl: fileUrlPattern })
-      .select("appointmentId fileUrl")
-      .lean();
-    if (chatMessage?.appointmentId) {
-      accessAppointment = await Appointment.findById(chatMessage.appointmentId)
-        .select("patientId doctorId")
-        .lean();
-    }
-  }
-
-  // Files attached to the removed Medical Q&A stay in storage. Admins, and the
-  // person who uploaded a file, can still open it (checked above); nobody else
-  // is granted access through a question any more.
-
-  if (!accessAppointment) return { allowed: false, reason: "unassigned" };
-
-  const matched = identities.find((identity) => {
-    const identityId = String(identity.id);
-    return (
-      (identity.role === "user" && String(accessAppointment.patientId) === identityId) ||
-      (identity.role === "doctor" && String(accessAppointment.doctorId) === identityId)
-    );
-  });
-
-  return {
-    allowed: Boolean(matched),
-    reason: matched?.role === "user" ? "patient" : matched?.role === "doctor" ? "doctor" : "not_assigned",
-    identity: matched,
-    appointmentId: accessAppointment._id,
-    patientId: accessAppointment.patientId,
-  };
-}
-
-async function serveProtectedUpload(req, res, next) {
-  // Extract the full key/path for the requested upload. Support both
-  // single-segment param routes and multi-segment keys embedded in the URL.
-  const maybeParam = req.params && req.params.filename;
-  const fromPath = String(req.path || "").replace(/^\/api\/uploads\//, "");
-  const key = decodeURIComponent((maybeParam || fromPath || "").replace(/^\/+|\/+$/g, ""));
-
-  if (!key) {
-    await recordActivity(req, {
-      action: "MEDICAL_FILE_ACCESS_DENIED",
-      resource: "MedicalFile",
-      resourceId: null,
-      success: false,
-      details: { reason: "invalid_key" },
-    });
-    return res.status(400).json({ msg: "Invalid upload key." });
-  }
-
-  try {
-    const access = await canAccessUpload(req, key);
-    await recordActivity(req, {
-      action: access.allowed ? "MEDICAL_FILE_ACCESS" : "MEDICAL_FILE_ACCESS_DENIED",
-      resource: "MedicalFile",
-      resourceId: key,
-      patientId: access.patientId || null,
-      success: access.allowed,
-      userId: access.identity?.id || req.user?.id,
-      userEmail: access.identity?.email || req.user?.email || "",
-      userRole: access.identity?.role || req.user?.role || "anonymous",
-      details: {
-        appointmentId: access.appointmentId || null,
-        reason: access.reason,
-      },
-    });
-
-    if (!access.allowed) {
-      return res.status(403).json({ msg: "Access denied." });
-    }
-
-    const hour = new Date().getHours();
-    if (hour < 6 || hour >= 22) {
-      await recordSecurityEvent(req, {
-        type: "phi_after_hours",
-        severity: "medium",
-        title: "Medical file accessed outside normal hours",
-        resource: "MedicalFile",
-        resourceId: key,
-        userId: access.identity?.id || req.user?.id,
-        userRole: access.identity?.role || req.user?.role,
-        metadata: { appointmentId: access.appointmentId || null, hour },
-      });
-    }
-
-    const streamed = await streamUploadFromS3(key, res);
-    if (streamed) return;
-  } catch (err) {
-    console.error("S3 upload read error:", err);
-    if (!res.headersSent) {
-      return res.status(500).json({ msg: "Could not read uploaded file from shared storage." });
-    }
-    return;
-  }
-
-  return next();
-}
-
-app.get(/^\/uploads\/.+$/, (_req, res) => {
-  res.status(404).json({ msg: "Direct upload URLs are disabled. Use the authenticated API path." });
-});
-app.get(/^\/api\/uploads\/.+$/, verifyToken, serveProtectedUpload);
+// Protected uploads (/uploads is refused, /api/uploads needs a login).
+mountProtectedUploads(app);
 
 // Routes
 app.use("/api/auth", require("./routes/auth"));
@@ -686,13 +264,14 @@ app.use("/api/rtc", require("./routes/rtc"));
 const searchRouter = require("./routes/search");
 app.use("/api/search", searchRouter);
 app.use("/api/search", searchRouter.handleSearchErrors);
-const { decideAppointmentAccess, deniedMessage } = require("./utils/appointmentRoomAccess");
-const { LEFT_REASONS, withAppointmentId, rebuildAfterRecovery, leaveAppointmentRoom, leaveOtherAppointmentRooms } = require("./utils/appointmentRoomState");
 
 // Health Check
 app.get("/api/health", (req, res) => {
   res.send("API Running...");
 });
+const { decideAppointmentAccess, deniedMessage } = require("./utils/appointmentRoomAccess");
+const { LEFT_REASONS, withAppointmentId, rebuildAfterRecovery, leaveAppointmentRoom, leaveOtherAppointmentRooms } = require("./utils/appointmentRoomState");
+
 
 // Active users
 const onlineUsers = new Map();
