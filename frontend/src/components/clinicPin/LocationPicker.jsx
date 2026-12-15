@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { PIN_ZOOM, createMap, loadLeaflet, pinIcon } from "./leafletMap";
-import { REMOVED_PIN, hasPin, locationProblem, mapsLink, placedPin } from "./pinModel";
+import { NO_PLACE_TEXT, REMOVED_PIN, hasPin, locationProblem, mapsLink, parsePlaces, placedPin, searchTerm, searchTooSoon, searchUrl } from "./pinModel";
 import "./clinicPin.css";
 
 // "Pin your clinic on the map": optional. The coordinates are saved silently and never shown.
 // form: the clinic form (latitude / longitude); onChange(changes) updates it.
-// Two ways to set the pin: "Use my current location", or tap the map / drag the pin. No address search.
+// Three ways to set the pin: search an address, "Use my current location", or tap the map / drag the pin.
 export default function LocationPicker({ form, onChange, error }) {
   const { latitude, longitude } = form;
   const pinned = hasPin(form);
@@ -14,6 +14,11 @@ export default function LocationPicker({ form, onChange, error }) {
   const [created, setCreated] = useState(false); // the map object exists
   const [message, setMessage] = useState(null);
   const [locating, setLocating] = useState(false);
+  const [typed, setTyped] = useState("");
+  const [searching, setSearching] = useState(false);
+  const [places, setPlaces] = useState(null); // null: no search yet
+  const lastSearch = useRef(NaN);
+  const abort = useRef(null);
 
   const canvas = useRef(null);
   const map = useRef(null);
@@ -48,6 +53,7 @@ export default function LocationPicker({ form, onChange, error }) {
     return () => {
       cancelled = true;
       alive.current = false;
+      abort.current?.abort();
       built?.destroy();
       marker.current = null;
       map.current = null;
@@ -80,8 +86,40 @@ export default function LocationPicker({ form, onChange, error }) {
     placedOnMap.current = false;
   }, [created, latitude, longitude]);
 
-  const useMyLocation = () => {
+  const search = async () => {
+    if (searching) return;
+    const term = searchTerm(typed);
+    if (!term) return setMessage({ bad: true, text: "Type at least 3 letters of the address, area or clinic name." });
+    if (searchTooSoon(Date.now(), lastSearch.current)) return setMessage({ bad: false, text: "One moment, then search again." });
+    lastSearch.current = Date.now();
+    setSearching(true);
+    setMessage(null);
+    setPlaces(null);
+    abort.current = new AbortController();
+    try {
+      const response = await fetch(searchUrl(term), { signal: abort.current.signal, headers: { Accept: "application/json" } });
+      if (!response.ok) throw new Error("search-failed");
+      const found = parsePlaces(await response.json());
+      if (!alive.current) return;
+      setPlaces(found);
+      if (!found.length) setMessage({ bad: true, text: NO_PLACE_TEXT });
+    } catch (err) {
+      if (!alive.current || err?.name === "AbortError") return;
+      setMessage({ bad: true, text: "Search is not available right now. Tap the map to drop the pin; you can still save." });
+    } finally {
+      if (alive.current) setSearching(false);
+    }
+  };
+
+  const choose = (place) => {
+    setPlaces(null);
+    setMessage(null);
+    latest.current.onChange(placedPin(place.latitude, place.longitude)); // the map then moves to the pin
+  };
+
+  const useMyLocation = async () => {
     if (locating) return;
+    setMessage(null); // every click starts clean: the old error goes away
     if (!window.isSecureContext) return setMessage({ bad: true, text: locationProblem({ secure: false }) });
     if (!navigator.geolocation) return setMessage({ bad: true, text: locationProblem({ supported: false }) });
     setLocating(true);
@@ -90,12 +128,17 @@ export default function LocationPicker({ form, onChange, error }) {
       ({ coords }) => {
         if (!alive.current) return;
         setLocating(false);
+        setMessage(null); // success leaves the message empty
+        setPlaces(null);
         latest.current.onChange(placedPin(coords.latitude, coords.longitude));
       },
-      (err) => {
+      async (err) => {
+        let permission;
+        try { permission = (await navigator.permissions.query({ name: "geolocation" })).state; } catch { /* not supported: skip */ }
+        console.warn("[clinic pin] geolocation failed", { code: err?.code, permission }); // no coordinates, for debugging
         if (!alive.current) return;
         setLocating(false);
-        setMessage({ bad: true, text: locationProblem({ code: err?.code }) });
+        setMessage({ bad: true, text: locationProblem({ code: err?.code, permission }) });
       },
       { enableHighAccuracy: true, timeout: 10000 },
     );
@@ -123,6 +166,23 @@ export default function LocationPicker({ form, onChange, error }) {
     <div className="cpin" role="group" aria-label="Pin your clinic on the map" data-testid="location-picker" data-map={status}>
       <div className="cpin-head"><b>Pin your clinic on the map <span className="cpin-opt">(optional)</span></b></div>
       <p className="cpin-hint cpin-intro">Drop the pin on the clinic's entrance so patients can find the exact spot.</p>
+      <div className="cpin-search">
+        <input
+          className="cpin-in" value={typed} aria-label="Search address on the map" placeholder="Search address, area or clinic name" autoComplete="off" maxLength={200}
+          onChange={(e) => setTyped(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); search(); } }}
+        />
+        <button type="button" className="cpin-btn" onClick={search} disabled={searching} aria-label="Search this address on the map">
+          {searching ? "Searching…" : "Search"}
+        </button>
+      </div>
+      {places?.length > 0 && (
+        <ul className="cpin-results" aria-label="Search results">
+          {places.map((place) => (
+            <li key={place.id}><button type="button" className="cpin-result" onClick={() => choose(place)}>{place.name}</button></li>
+          ))}
+        </ul>
+      )}
       {off ? (
         <>
           <div className="cpin-off" role="status">Map is not available right now. You can save without a pin{pinned ? ", and your saved pin is kept" : ""}.</div>
@@ -143,7 +203,7 @@ export default function LocationPicker({ form, onChange, error }) {
         </>
       )}
       <div className={`cpin-hint cpin-status${message?.bad ? " cpin-status--bad" : ""}`} role="status">
-        {message ? message.text : off ? "" : pinned ? "Pin placed. Drag it if it is a few steps off." : "Tap the map, or use your current location."}
+        {message ? message.text : off ? "" : pinned ? "Pin placed. Drag it if it is a few steps off." : "Search an address, tap the map, or use your current location."}
       </div>
       {error && <div className="cpin-status cpin-status--bad" role="alert">{error}</div>}
     </div>

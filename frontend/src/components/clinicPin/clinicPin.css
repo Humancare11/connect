@@ -10,6 +10,13 @@
 .cpin .cpin-btn:hover { background: #f3f7fd; }
 .cpin .cpin-btn:disabled { opacity: 0.6; cursor: default; }
 .cpin .cpin-btn--sm { min-height: 38px; font-size: 12.5px; padding: 0 12px; }
+.cpin-search { display: flex; gap: 8px; }
+.cpin .cpin-in { flex: 1; min-width: 0; width: 100%; min-height: 44px; margin: 0; box-sizing: border-box; font: inherit; font-size: 14px; color: #14264b; background: #fff; border: 1px solid #cdd9eb; border-radius: 10px; padding: 0 13px; }
+.cpin .cpin-in:focus-visible, .cpin .cpin-result:focus-visible { outline: 3px solid #2f6bdc; outline-offset: 1px; }
+.cpin-results { list-style: none; margin: 8px 0 0; padding: 0; border: 1px solid #cdd9eb; border-radius: 10px; background: #fff; overflow: hidden; }
+.cpin-results li + li { border-top: 1px solid #e4ecf8; }
+.cpin .cpin-result { display: block; width: 100%; text-align: left; font: inherit; font-size: 13px; color: #17345e; background: none; border: 0; margin: 0; padding: 10px 13px; min-height: 44px; cursor: pointer; overflow-wrap: anywhere; }
+.cpin .cpin-result:hover { background: #f3f7fd; }
 .cpin-mapwrap { position: relative; margin-top: 12px; border: 1px solid #cdd9eb; border-radius: 12px; overflow: hidden; background: #eaf0e6; width: 100%; height: 190px; isolation: isolate; z-index: 0; }
 .cpin-map { position: absolute; inset: 0; }
 .cpin-bubble { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: none; background: rgba(255, 255, 255, 0.95); border: 1px solid #cdd9eb; border-radius: 12px; padding: 10px 14px; font-size: 13px; font-weight: 600; color: #14264b; text-align: center; width: max-content; max-width: 80%; box-shadow: 0 6px 18px rgba(20, 38, 75, 0.12); }
