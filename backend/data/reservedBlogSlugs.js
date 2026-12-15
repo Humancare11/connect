@@ -37,6 +37,7 @@ module.exports = new Set([
   "chronic-care-management",
   "chronic-kidney-disease",
   "chronic-medication-management",
+  "cold-flu-treatment-online",
   "conditions",
   "conditions-treated-through-telemedicine",
   "contact-dermatitis",
@@ -52,6 +53,7 @@ module.exports = new Set([
   "doctor-note-or-sick-notes",
   "doctor-register",
   "doctors-note",
+  "doctors-note-online",
   "doctors-note-sick-notes",
   "edit",
   "emergency-contraception-guidance",
@@ -122,6 +124,7 @@ module.exports = new Set([
   "premature-ejaculation",
   "prescription-handling-policy",
   "prescription-refill",
+  "prescription-refill-online",
   "preview",
   "primary-care-provider",
   "privacy-concerns",
@@ -178,6 +181,7 @@ module.exports = new Set([
   "urinary-symptoms-men",
   "urinary-tract-infection",
   "uti-symptoms-causes-treatment-&-when-to-see-a-doctor",
+  "uti-treatment-online",
   "vomiting",
   "vomiting-diarrhea-children",
   "weight-and-nurtrition",
@@ -185,5 +189,5 @@ module.exports = new Set([
   "weight-loss-programs",
   "what-is-telemedicine",
   "wheezing",
-  "women-health"
+  "women-health",
 ]);

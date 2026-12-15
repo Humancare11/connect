@@ -90,7 +90,7 @@ describe("older doctor fields", () => {
     assert.equal((await edit({ consultantFees: 150 })).status, 200);
     const refused = await edit({ subSpecialization: "y".repeat(101), city: "Mumbai" });
     assert.equal(refused.status, 400);
-    assert.equal(refused.body.msg, "Please correct: Sub-Specialization (Too long or has invalid characters)");
+    assert.equal(refused.body.msg, "Please correct: Sub-Specialization (Letters, spaces and . , ( ) - / & only, up to 100 characters)");
     for (const body of [
       { availability: { Monday: { enabled: true, blocks: {} } } }, { consultantFees: 0 }, { consultantFees: "abc" }, { experience: "abc" },
       { idProofType: "<b>" }, { city: { $ne: 1 } }, { clinicName: { a: 1 } }, { degreeFile: "patients/y/report.pdf" }, { registrationYear: "20" },
