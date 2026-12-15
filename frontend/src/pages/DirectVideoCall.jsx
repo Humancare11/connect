@@ -50,6 +50,8 @@ import { useMediaHealth } from "../utils/useMediaHealth";
 import { restartNoticeEnabled } from "../utils/restartNotice";
 import { useRestartNotice } from "../utils/useRestartNotice";
 import { gateChecks, gateChoice, gateReasons, precallBlockEnabled } from "../utils/mediaGate";
+import PermissionHelpBanner from "../components/PermissionHelpBanner";
+import { consumeAutoJoin, permissionHelpEnabled } from "../utils/permissionHelp";
 import { useGateReport } from "../utils/useGateReport";
 import {
   DIRECT_NOT_IN_ROOM_EVENTS,
@@ -383,6 +385,9 @@ const PRECALL_CHECK_ENABLED = flagEnabled(import.meta.env.VITE_RTC_PRECALL_CHECK
 // Joining is held while a failed camera or microphone is shown, until the user
 // picks how to go on. OFF unless VITE_RTC_PRECALL_BLOCK=1.
 const PRECALL_BLOCK_ENABLED = precallBlockEnabled(import.meta.env.VITE_RTC_PRECALL_BLOCK);
+// In the call: a clear "Allow microphone and camera" banner when either is blocked,
+// and the other side is told. OFF unless VITE_RTC_INCALL_PERMISSION_HELP=1.
+const INCALL_PERMISSION_HELP_ENABLED = permissionHelpEnabled(import.meta.env.VITE_RTC_INCALL_PERMISSION_HELP);
 const RETRY_REJOIN_ENABLED = retryRejoinEnabled(import.meta.env.VITE_RTC_RETRY_REJOIN);
 const MEDIA_HEALTH_ENABLED = mediaHealthEnabled(import.meta.env.VITE_RTC_MEDIA_HEALTH);
 const RESTART_NOTICE_ENABLED = restartNoticeEnabled(import.meta.env.VITE_RTC_RESTART_NOTICE);
@@ -710,6 +715,10 @@ export default function DirectVideoCall() {
   // use by another app, or no mic on the device) — surfaced so the guest
   // isn't left believing they're audible when they aren't.
   const [localAudioMissing, setLocalAudioMissing] = useState(false);
+  // Only read when INCALL_PERMISSION_HELP_ENABLED: no camera track in the local stream.
+  const [localVideoMissing, setLocalVideoMissing] = useState(false);
+  const [permHelpVisible, setPermHelpVisible] = useState(false);
+  const localMissingRef = useRef({ audio: false, video: false });
   // In-call "retry camera/microphone" — for a guest who joined with a device
   // denied/busy and has since fixed it, without making them leave and rejoin.
   const [retryingInCallMedia, setRetryingInCallMedia] = useState(false);
@@ -3482,6 +3491,7 @@ export default function DirectVideoCall() {
               });
               localStreamRef.current = lateStream;
               setLocalAudioMissing(lateStream.getAudioTracks().length === 0);
+              setLocalVideoMissing(lateStream.getVideoTracks().length === 0);
               assignStreams(isSwappedRef.current);
               // This stream never went through setupMutedReminderMeter (that
               // only runs at ensureLocalMedia()'s own return, which already
@@ -3517,6 +3527,7 @@ export default function DirectVideoCall() {
 
       const stream = localStreamRef.current;
       setLocalAudioMissing((stream?.getAudioTracks().length ?? 0) === 0);
+      setLocalVideoMissing((stream?.getVideoTracks().length ?? 0) === 0);
       return stream;
     };
 
@@ -4305,6 +4316,21 @@ export default function DirectVideoCall() {
     [joining, guestName, previewMicOn, previewCamOn, hasPin, mediaBlock],
   );
 
+  // After the permission banner's "Reload": the PIN session and guest id are in
+  // localStorage, so we land on the join screen; press Join once, automatically.
+  const autoJoinTriedRef = useRef(false);
+  const joinMeetingRef = useRef(null);
+  joinMeetingRef.current = joinMeeting;
+  useEffect(() => {
+    if (!INCALL_PERMISSION_HELP_ENABLED || stage !== "prejoin" || autoJoinTriedRef.current) return undefined;
+    autoJoinTriedRef.current = true;
+    if (!consumeAutoJoin(window.sessionStorage, roomId)) return undefined;
+    window.setTimeout(() => {
+      if (stageRef.current === "prejoin") joinMeetingRef.current?.({ preventDefault() {} });
+    }, 400);
+    return undefined;
+  }, [stage, roomId]);
+
   // Side effect (enabling/disabling the track) is kept out of the setState
   // updater; state is derived from a ref so rapid toggles stay consistent.
   // Tells the peer our current mic/camera on-off state — see peerMicOff/
@@ -4318,14 +4344,22 @@ export default function DirectVideoCall() {
     if (!socket.connected) return;
     directGate.send("direct-media-state", {
       roomId,
-      isMicOff: !micOnRef.current,
+      // With the permission help on, a mic/camera that was never granted counts
+      // as off for the other side too (micOn stays true when no track exists).
+      isMicOff: !micOnRef.current || (INCALL_PERMISSION_HELP_ENABLED && localMissingRef.current.audio),
       ...videoStateMessage({
-        userOff: !camOnRef.current,
+        userOff: !camOnRef.current || (INCALL_PERMISSION_HELP_ENABLED && localMissingRef.current.video),
         stopped: cameraStoppedRef.current,
         paused: outgoingPausedRef.current,
       }),
     });
   }, [roomId, directGate]);
+
+  // Tell the peer again when a blocked mic/camera gets fixed (or breaks).
+  useEffect(() => {
+    localMissingRef.current = { audio: localAudioMissing, video: localVideoMissing };
+    if (INCALL_PERMISSION_HELP_ENABLED && stage === "call") announceMediaState();
+  }, [localAudioMissing, localVideoMissing, stage, announceMediaState]);
 
   const toggleMic = useCallback(() => {
     const audioTracks = localStreamRef.current?.getAudioTracks() ?? [];
@@ -4407,6 +4441,7 @@ export default function DirectVideoCall() {
       });
       localStreamRef.current = base;
       setLocalAudioMissing(base.getAudioTracks().length === 0);
+      setLocalVideoMissing(base.getVideoTracks().length === 0);
       assignStreams(isSwappedRef.current);
       // The old audio track (if any) that setupMutedReminderMeter's clone
       // was tracking may have just been replaced/stopped above — rebuild
@@ -5032,7 +5067,7 @@ export default function DirectVideoCall() {
             <div className="hc-vc__peer-media-badges">
               {peerMicOff && (
                 <span className="hc-vc__peer-media-badge">
-                  <FiMicOff /> {peerName || "Guest"}&apos;s mic is off
+                  <FiMicOff /> {peerName || "Guest"}&apos;s {INCALL_PERMISSION_HELP_ENABLED ? "microphone is off or blocked" : "mic is off"}
                 </span>
               )}
               {peerCamOff && (
@@ -5132,7 +5167,22 @@ export default function DirectVideoCall() {
               </div>
             )}
 
-            {localAudioMissing && (
+            {INCALL_PERMISSION_HELP_ENABLED && (
+              <PermissionHelpBanner
+                audioMissing={localAudioMissing}
+                videoMissing={localVideoMissing}
+                retry={retryInCallMedia}
+                retrying={retryingInCallMedia}
+                isStillMissing={() =>
+                  (localStreamRef.current?.getAudioTracks().length ?? 0) === 0 ||
+                  (localStreamRef.current?.getVideoTracks().length ?? 0) === 0
+                }
+                roomId={roomId}
+                onVisibleChange={setPermHelpVisible}
+              />
+            )}
+
+            {localAudioMissing && !(INCALL_PERMISSION_HELP_ENABLED && permHelpVisible) && (
               <div className="hc-vc__local-audio-notice">
                 <FiMicOff />
                 <span>
