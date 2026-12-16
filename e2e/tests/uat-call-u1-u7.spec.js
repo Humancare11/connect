@@ -95,6 +95,16 @@ async function arrives(page, kind, timeoutMs = 25_000) {
     .toBeGreaterThan(kind === "video" ? 15 : 3000);
 }
 
+// No renegotiation loop: the patient stops sending offers once things have settled.
+async function noOfferLoop(party) {
+  const count = () => party.logs.count(/offer_sent/);
+  await party.page.waitForTimeout(3_000);
+  const before = await count();
+  await party.page.waitForTimeout(3_000);
+  expect(await count(), "offers still being sent").toBe(before);
+  expect(before, "offers sent in total").toBeLessThan(10);
+}
+
 // The video track on the big tile is the one that is really receiving (not an empty second one).
 async function onScreen(page) {
   await expect.poll(() => page.evaluate(() => {
@@ -181,6 +191,7 @@ test.describe("UAT U1-U7 (faked media)", () => {
           await expect(banner(patient)).toBeHidden({ timeout: 20_000 });
           await expect(media === "video" ? camTag(doctor) : micTag(doctor)).toBeHidden({ timeout: 20_000 });
           expect(patient.page.url()).toBe(url);
+          await noOfferLoop(patient);
         } finally {
           await close(doctor, patient);
         }

@@ -401,7 +401,9 @@ export async function publishLocalTrack(pc, track, stream) {
   const negotiated = mine.filter((t) => t.mid !== null);
   const pool = negotiated.length ? negotiated : mine;
   const withSender = pool.find((t) => t.sender?.track);
-  const idle = pool.find((t) => !t.sender?.track && sends(t.currentDirection)) || pool.find((t) => !t.sender?.track);
+  const free = pool.filter((t) => !t.sender?.track);
+  // Best a slot that already sends; a retired placeholder (inactive) only if there is no other.
+  const idle = free.find((t) => sends(t.currentDirection)) || free.find((t) => t.direction !== "inactive") || free[0];
   const target = withSender || idle;
   if (!target) {
     pc.addTrack(track, stream);

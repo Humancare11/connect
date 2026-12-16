@@ -63,18 +63,20 @@ export async function ensureLocalTracksSentInAnswer(pc, localStream, log = () =>
 }
 
 // A placeholder for a missing camera or microphone is not used by the offer being answered:
-// the offer brought its own section. Left in place it is offered later as a second, empty one,
-// and the other screen switches to it (black picture). Stop it, and answer the real section
-// as send + receive, so allowing the device later only needs replaceTrack.
+// the offer brought its own section. Left as send + receive it is offered later as a second,
+// empty one, and the other screen switches to it (black picture). Mark it inactive (nothing
+// is shown for it) and answer the real section as send + receive, so allowing the device
+// later only needs replaceTrack. Not stop(): a stopped section that was never negotiated
+// makes the browser ask to renegotiate again and again (seen in Firefox and Chromium).
 function retirePlaceholders(transceivers, log) {
   const kindOf = (t) => t.receiver?.track?.kind;
   for (const p of transceivers) {
-    if (p.mid !== null || p.sender?.track || p.direction === "stopped" || typeof p.stop !== "function") continue;
+    if (p.mid !== null || p.sender?.track || p.direction === "stopped" || p.direction === "inactive") continue;
     const real = transceivers.find((t) => t.mid !== null && t.currentDirection !== "stopped" && kindOf(t) === kindOf(p));
     if (!real) continue;
     try {
       if (p.direction === "sendrecv" && real.direction === "recvonly") real.direction = "sendrecv";
-      p.stop();
+      p.direction = "inactive";
       log("answer:placeholder_retired", { kind: kindOf(p), mid: real.mid });
     } catch (err) {
       log("answer:placeholder_retire_failed", { kind: kindOf(p), message: err?.message });
