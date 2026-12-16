@@ -1393,7 +1393,12 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
     active: isRemoteConnected,
     kind: "appointment",
     refId: appointmentId,
-    getLocalStream: () => (screenSharingRef.current && screenStreamRef.current) || localStreamRef.current,
+    // A screen share carries no sound, so while sharing, record the shared picture with the doctor's mic.
+    getLocalStream: () => {
+      const own = localStreamRef.current;
+      const screen = screenSharingRef.current && screenStreamRef.current;
+      return screen ? new MediaStream([...screen.getVideoTracks(), ...(own?.getAudioTracks() || [])]) : own;
+    },
     getRemoteStream: () => remoteStreamRef.current,
     remoteLabel: "Patient",
     localLabel: "Doctor",
