@@ -76,6 +76,7 @@ const { scheduleRetentionCleanup } = require("./jobs/retentionJobs");
 const { scheduleSearchAnalyticsRollup } = require("./jobs/searchAnalyticsJobs");
 const { scheduleInvoiceReconciliation } = require("./jobs/invoiceReconciliationJob");
 const { schedulePendingReports } = require("./jobs/pendingReportsJob");
+const { scheduleConsultationRecordingJob } = require("./jobs/consultationRecordingJob");
 const { scheduleEmailSync } = require("./jobs/emailSyncJob");
 const { scheduleWhiteLabelWebhooks } = require("./jobs/whiteLabelWebhookJob");
 const { startMarketingWorker } = require("./services/marketing/worker");
@@ -185,6 +186,7 @@ const startServer = async () => {
   scheduleSearchAnalyticsRollup(); // no-op unless search analytics is enabled; never throws or blocks startup
   scheduleInvoiceReconciliation();
   schedulePendingReports();
+  scheduleConsultationRecordingJob();
   scheduleEmailSync();
   scheduleWhiteLabelWebhooks();
   startMarketingWorker(); // no-op unless MARKETING_ENABLED=true
@@ -383,7 +385,8 @@ const corsOptions = {
 
   credentials: true,
   methods: ["GET", "POST", "PUT", "DELETE", "PATCH"],
-  allowedHeaders: ["Content-Type", "Authorization", "X-Auth-Role", "X-Client"],
+  // X-Direct-Session: the PIN direct call's doctor seat token, sent with consultation recording uploads.
+  allowedHeaders: ["Content-Type", "Authorization", "X-Auth-Role", "X-Client", "X-Direct-Session"],
 };
 
 app.use(cors(corsOptions));
@@ -656,6 +659,7 @@ app.use("/api/doctor/signature", require("./routes/doctorSignature"));
 app.use("/api/doctor", require("./routes/doctorAuth"));
 app.use("/api/appointments", require("./routes/appointments"));
 app.use("/api/call-reports", require("./routes/callReports"));
+app.use("/api/consultation-recordings", require("./routes/consultationRecordings"));
 app.use("/api/upload", require("./routes/upload"));
 app.use("/api/tickets", require("./routes/tickets"));
 app.use("/api/medical", require("./routes/medical"));

@@ -10,6 +10,7 @@ import ProblemsCard from "./callReport/ProblemsCard";
 import ParticipantsCard from "./callReport/ParticipantsCard";
 import LiveCard from "./callReport/LiveCard";
 import TimelineCard from "./callReport/TimelineCard";
+import RecordingCard from "./callReport/RecordingCard";
 
 // Admin-only call report for an appointment / category-consultation video call.
 // Same sections, layout and wording as the direct-call report
@@ -229,6 +230,8 @@ export default function AdminAppointmentCallReport() {
           </div>
 
           <ProblemsCard problems={problems} />
+
+          <RecordingCard kind="appointment" refId={id} />
 
           <div className="dvc-card">
             <div className="dvc-form__title">

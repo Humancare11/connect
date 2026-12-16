@@ -88,6 +88,8 @@ import {
 } from "../utils/inAppBrowser";
 import { createMicLevelMeter } from "../utils/micLevelMeter";
 import { apiBaseOf } from "../features/livechat/apiBase";
+import { useConsultationRecording, useRecordingNotice } from "../features/consultationRecording/useConsultationRecording";
+import RecordingNotice from "../features/consultationRecording/RecordingNotice";
 import {
   FiMic,
   FiMicOff,
@@ -781,6 +783,23 @@ export default function DirectVideoCall() {
   // preview effect's teardown.
   const localMediaPromiseRef = useRef(null);
   const remoteStreamRef = useRef(new MediaStream());
+
+  // ── Consultation recording (doctor's browser only) ────────────────
+  // Only PIN rooms know who the doctor is, so only those are recorded. The recorder only reads the call's
+  // streams and never touches the connection, so a recording problem can't affect the call itself.
+  const inCallStage = stage === "call";
+  const { isRecording } = useConsultationRecording({
+    enabled: role === "doctor" && inCallStage,
+    active: callStatus === "connected",
+    kind: "direct",
+    refId: roomId,
+    getSessionToken: () => sessionTokenRef.current,
+    getLocalStream: () => localStreamRef.current,
+    getRemoteStream: () => remoteStreamRef.current,
+    remoteLabel: "Patient",
+    localLabel: "Doctor",
+  });
+  const recordingNotice = useRecordingNotice(role === "patient" && inCallStage);
   const pcRef = useRef(null);
   // Monotonic token for setupPeerConnection runs. It now awaits the ICE-server
   // fetch and local-media capture before assigning pcRef.current, so a peer
@@ -5254,6 +5273,7 @@ export default function DirectVideoCall() {
 
   return (
     <div className="hc-vc__page" ref={pageRef}>
+      <RecordingNotice recording={isRecording} notice={role === "patient" && recordingNotice} />
       <div className="hc-vc__ctrlbar-meta">
         <div className="hc-vc__meta-left">
           <div className="hc-vc__logo-mark">

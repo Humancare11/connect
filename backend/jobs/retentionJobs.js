@@ -57,6 +57,11 @@ async function runRetentionCleanup(req = null) {
     result.uploadedFiles = await deleteUploadsOlderThan(olderThan);
   }
 
+  if (byKey.callRecordings) {
+    const { deleteRecordingsOlderThan } = require("../services/consultationRecording/recordingService");
+    result.callRecordings = await deleteRecordingsOlderThan(cutoff(byKey.callRecordings.retentionDays));
+  }
+
   // Website live chat has its own policy and its own collections (Lc*); it runs even when the module is switched off.
   if (byKey.liveChat) {
     const { runLiveChatRetention } = require("../services/liveChat/retention");

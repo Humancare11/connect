@@ -9,6 +9,8 @@ const DEFAULT_POLICIES = [
   // Website live chat: chats, messages, page timelines, files (S3 objects included) and contacts. Separate from
   // "Clinical chat messages" above, which covers the doctor-patient appointment chat only.
   { key: "liveChat", label: "Website live chat (chats, files, contacts)", retentionDays: 365 },
+  // Audio and video recordings of consultation calls (services/consultationRecording). Kept as long as medical records.
+  { key: "callRecordings", label: "Consultation call recordings", retentionDays: 2555 },
 ];
 
 async function ensureDefaults() {

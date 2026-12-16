@@ -99,6 +99,8 @@ import { ensureLocalTracksSentInAnswer } from "../utils/webrtcTransceivers";
 import VisitNoteEditor from "../components/VisitNoteEditor";
 import SignDocumentOption from "../components/SignDocumentOption";
 import useDoctorSignature from "../hooks/useDoctorSignature";
+import { useConsultationRecording, useRecordingNotice } from "../features/consultationRecording/useConsultationRecording";
+import RecordingNotice from "../features/consultationRecording/RecordingNotice";
 import {
   FiAlertTriangle,
   FiCheckCircle,
@@ -1382,6 +1384,21 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
   const [vpnHint, dismissVpnHint] = useVpnHint(socket);
   const [isCamOff, setIsCamOff] = useState(false);
   const [isScreenSharing, setIsScreenSharing] = useState(false);
+
+  // ── Consultation recording (doctor's browser only) ────────────────
+  // Records the patient's and doctor's audio and video while both are connected. It only reads the call's
+  // streams and never touches the connection, so a recording problem can't affect the call itself.
+  const { isRecording } = useConsultationRecording({
+    enabled: Boolean(isDoctor && inCall),
+    active: isRemoteConnected,
+    kind: "appointment",
+    refId: appointmentId,
+    getLocalStream: () => (screenSharingRef.current && screenStreamRef.current) || localStreamRef.current,
+    getRemoteStream: () => remoteStreamRef.current,
+    remoteLabel: "Patient",
+    localLabel: "Doctor",
+  });
+  const recordingNotice = useRecordingNotice(Boolean(!isDoctor && inCall));
   const [isSwapped, setIsSwapped] = useState(false);
   const [isSelfViewMinimized, setIsSelfViewMinimized] = useState(false);
   const [isMainVideoPortrait, setIsMainVideoPortrait] = useState(false);
@@ -6914,6 +6931,7 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
   // ── Main call UI ──────────────────────────────────────────────────
   return (
     <div className="hc-vc__page" ref={pageRef}>
+      <RecordingNotice recording={isRecording} notice={!isDoctor && recordingNotice} />
       <div className="hc-vc__ctrlbar-meta">
         <div className="hc-vc__meta-left">
           <div className="hc-vc__logo-mark">
