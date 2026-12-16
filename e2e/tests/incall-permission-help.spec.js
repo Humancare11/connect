@@ -5,8 +5,17 @@
 import { request } from "@playwright/test";
 import { DOCTOR_STATE, PATIENT_STATE } from "../global-setup.js";
 import { expect, newParty, overrideGetUserMedia, passGate, setGumMode, test, waitForVideoFlowing } from "../helpers/harness.js";
+import { LOCAL_MONGO_URI } from "../helpers/env.js";
+import { createDirectRoom } from "../helpers/directRoomSeed.js";
 
 const ON = /^(1|true|on|yes)$/i.test(String(process.env.VITE_RTC_INCALL_PERMISSION_HELP ?? "").trim());
+
+// A fresh plain room per test: reusing one room makes the next test's handshake
+// race the previous test's seats, which stay reserved for the 60 s grace window.
+async function freshPlainRoom() {
+  const { roomId } = await createDirectRoom({ mongoUri: LOCAL_MONGO_URI, status: "active" });
+  return roomId;
+}
 
 async function joinAsGuest(party, roomId, name) {
   await party.page.goto(`/direct-video-call/${roomId}`);
@@ -51,7 +60,7 @@ test.describe("in-call permission help", () => {
   test.beforeEach(async ({}, testInfo) => testInfo.setTimeout(150_000));
 
   test("blocked mic+camera: banner, peer sees blocked mic, fixing it starts media without a reload", async ({ browser, baseURL }) => {
-    const roomId = process.env.TEST_DIRECT_ROOM_ID;
+    const roomId = await freshPlainRoom();
     const host = await newParty(browser, "host", null, baseURL);
     const guest = await newParty(browser, "guest", null, baseURL);
     try {
@@ -207,7 +216,7 @@ test.describe("in-call permission help", () => {
   });
 
   test("device busy (NotReadableError) with permission granted: says another app has it; Retry works once freed", async ({ browser, baseURL }) => {
-    const roomId = process.env.TEST_DIRECT_ROOM_ID;
+    const roomId = await freshPlainRoom();
     const host = await newParty(browser, "host", null, baseURL);
     const guest = await newParty(browser, "guest", null, baseURL); // permission stays "granted"
     try {
@@ -499,7 +508,7 @@ test.describe("in-call permission help", () => {
 
   // ── <usermedia>: the browser's own Allow button ──
   test("<usermedia> present: the Allow button is the browser's element; the stream it delivers is published, no rejoin", async ({ browser, baseURL }) => {
-    const roomId = process.env.TEST_DIRECT_ROOM_ID;
+    const roomId = await freshPlainRoom();
     const host = await newParty(browser, "host", null, baseURL);
     const guest = await newParty(browser, "guest", null, baseURL);
     try {
@@ -540,7 +549,7 @@ test.describe("in-call permission help", () => {
   });
 
   test("<usermedia> missing: the Allow button asks again with getUserMedia (no element rendered)", async ({ browser, baseURL }) => {
-    const roomId = process.env.TEST_DIRECT_ROOM_ID;
+    const roomId = await freshPlainRoom();
     const host = await newParty(browser, "host", null, baseURL);
     const guest = await newParty(browser, "guest", null, baseURL);
     try {
@@ -606,7 +615,7 @@ test.describe("in-call permission help", () => {
 
   test("A0 plain room (DIRECT_STABLE_HANDSHAKE=1): the first person moves to another browser inside 60 s, the other stays, video flows again", async ({ browser, baseURL }) => {
     test.skip(!/^(1|true|on|yes)$/i.test(String(process.env.DIRECT_STABLE_HANDSHAKE || "")), "server flag DIRECT_STABLE_HANDSHAKE is off");
-    const roomId = process.env.TEST_DIRECT_ROOM_ID;
+    const roomId = await freshPlainRoom();
     const host1 = await newParty(browser, "host", null, baseURL);
     const guest = await newParty(browser, "guest", null, baseURL);
     let host2 = null;
