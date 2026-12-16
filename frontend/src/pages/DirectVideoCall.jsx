@@ -31,11 +31,7 @@ import { useAdaptiveVideo } from "../utils/useAdaptiveVideo";
 import PreCallCheck from "../components/PreCallCheck";
 import { usePrecallCheck } from "../utils/usePrecallCheck";
 import { mediaFromStream } from "../utils/precallCheck";
-import {
-  REMOTE_VIDEO_CHECK_MS,
-  createRemoteVideoWatch,
-  presentedFrames,
-} from "../utils/remoteVideoWatch";
+import { startRemoteVideoMonitor, waitingForVideoText } from "../utils/remoteVideoWatch";
 import {
   HELD_CALL_CHECK_MS,
   RESTART_BEFORE_REBUILD_MS,
@@ -56,6 +52,7 @@ import { gateChecks, gateChoice, gateReasons, precallBlockEnabled } from "../uti
 import PermissionHelpBanner from "../components/PermissionHelpBanner";
 import { PeerMediaStatus, TileCover } from "../components/PeerMediaStatus";
 import {
+  reviveCameraAfterMicDenial,
   camHidden,
   consumeAutoJoin,
   localMediaState,
@@ -208,6 +205,8 @@ async function requestCallMediaStream() {
         lastErr = audioErr;
         audioError = audioErr;
       }
+
+      await reviveCameraAfterMicDenial(partialStream, audioError, (c) => navigator.mediaDevices.getUserMedia(c), MEDIA_CONSTRAINTS.video);
       if (partialStream.getTracks().length > 0) {
         return recordDeviceErrors(partialStream, { video: videoError, audio: audioError });
       }
@@ -880,7 +879,8 @@ export default function DirectVideoCall() {
   const staleResumeTimerRef = useRef(null);
   const heldCallTimerRef = useRef(null);
   // utils/remoteVideoWatch.js: the notice, and the connection's restart action.
-  const [videoPaused, setVideoPaused] = useState(false);
+  const [remoteVideoState, setRemoteVideoState] = useState(null); // null | "waiting" | "paused"
+  const remoteVideoMonitorRef = useRef(null);
   const remoteVideoRestartRef = useRef(() => {});
   const peerCamOffRef = useRef(false);
   // Last RTT/jitter/quality sampled by the 5s stats poll below — read by the
@@ -2004,30 +2004,22 @@ export default function DirectVideoCall() {
   }, [peerCamOff]);
   useEffect(() => {
     if (stage !== "call" || !KEEP_LIVE_CALL_ENABLED) return undefined;
-    const watch = createRemoteVideoWatch();
-    const timer = setInterval(() => {
-      const video = isSwappedRef.current ? pipVideoRef.current : mainVideoRef.current;
-      const stream = remoteStreamRef.current;
-      const result = watch.update(Date.now(), {
-        eligible: Boolean(
-          pcRef.current?.connectionState === "connected" &&
-            !peerCamOffRef.current &&
-            stream?.getVideoTracks().length &&
-            document.visibilityState === "visible",
-        ),
-        frames: presentedFrames(video),
-      });
-      setVideoPaused(result !== "ok");
-      if (result === "reattach") {
-        remoteStreamRef.current = new MediaStream(stream.getTracks());
+    const monitor = startRemoteVideoMonitor({
+      getPc: () => pcRef.current,
+      getStream: () => remoteStreamRef.current,
+      isCamHidden: () => peerCamOffRef.current,
+      onState: setRemoteVideoState,
+      onReattach: () => {
+        remoteStreamRef.current = new MediaStream(remoteStreamRef.current.getTracks());
         assignStreams(isSwappedRef.current);
-      } else if (result === "restart") {
-        remoteVideoRestartRef.current();
-      }
-    }, REMOTE_VIDEO_CHECK_MS);
+      },
+      onRestart: () => remoteVideoRestartRef.current(),
+    });
+    remoteVideoMonitorRef.current = monitor;
     return () => {
-      clearInterval(timer);
-      setVideoPaused(false);
+      monitor.stop();
+      remoteVideoMonitorRef.current = null;
+      setRemoteVideoState(null);
     };
   }, [stage, assignStreams]);
 
@@ -3547,15 +3539,7 @@ export default function DirectVideoCall() {
               }
               lateStream.getTracks().forEach((track) => {
                 track.enabled = track.kind === "audio" ? micOnRef.current : camOnRef.current;
-                const transceiver = latePc
-                  .getTransceivers()
-                  .find((t) => t.receiver?.track?.kind === track.kind && !t.sender.track);
-                if (transceiver) {
-                  transceiver.sender.replaceTrack(track).catch(() => {});
-                  transceiver.direction = "sendrecv"; // fires negotiationneeded
-                } else {
-                  latePc.addTrack(track, lateStream);
-                }
+                publishLocalTrack(latePc, track, lateStream).catch(() => {}); // fires negotiationneeded if needed
               });
               localStreamRef.current = lateStream;
               setLocalAudioMissing(lateStream.getAudioTracks().length === 0);
@@ -3725,6 +3709,7 @@ export default function DirectVideoCall() {
           track.onunmute = () => {
             if (!mountedRef.current) return;
             refreshRemoteStreamBinding();
+            remoteVideoMonitorRef.current?.arrived();
           };
         });
 
@@ -5362,7 +5347,7 @@ export default function DirectVideoCall() {
                 <span>
                   <FiAlertTriangle />
                 </span>
-                <span>{cameraNotice(mediaHealth.problem)}</span>
+                <span>{cameraNotice(mediaHealth.problem, { micShownElsewhere: INCALL_PERMISSION_HELP_ENABLED && localAudioMissing })}</span>
                 <button
                   type="button"
                   className="hc-vc__rx-btn-primary"
@@ -5514,12 +5499,17 @@ export default function DirectVideoCall() {
               />
             )}
 
-            {videoPaused && (
+            {remoteVideoState === "paused" && (
               <div className="hc-vc__reconnect-stalled-notice hc-vc__video-paused" role="status">
                 <span>
                   <FiAlertTriangle />
                 </span>
                 <span>Video paused - reconnecting</span>
+              </div>
+            )}
+            {remoteVideoState === "waiting" && (
+              <div className="hc-vc__reconnect-stalled-notice hc-vc__video-waiting" role="status">
+                <span>{waitingForVideoText(peerRoleName)}</span>
               </div>
             )}
 

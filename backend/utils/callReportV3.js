@@ -16,7 +16,7 @@ const SOCKET_REASON_TEXT = {
   "transport close": "Connection closed by their browser or network (tab closed, laptop slept, network or VPN changed)",
   "ping timeout": "Their device stopped responding (phone locked, app in background, or network lost)",
   "transport error": "A network error broke the connection (weak signal, network or VPN changed)",
-  "client namespace disconnect": "They left or closed the page",
+  "client namespace disconnect": "The app closed the connection (leaving or reconnecting)",
   "server namespace disconnect": "The server disconnected them",
   "server shutting down": "The server was restarting",
 };

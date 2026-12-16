@@ -52,6 +52,7 @@ import { gateChecks, gateChoice, gateReasons, precallBlockEnabled } from "../uti
 import PermissionHelpBanner from "../components/PermissionHelpBanner";
 import { PeerMediaStatus, TileCover } from "../components/PeerMediaStatus";
 import {
+  reviveCameraAfterMicDenial,
   audioPacketsReceived,
   camHidden,
   createSilenceWatch,
@@ -73,11 +74,7 @@ import {
   createRejoinBudget,
   createSignalingGate,
 } from "../utils/signalingGate";
-import {
-  REMOTE_VIDEO_CHECK_MS,
-  createRemoteVideoWatch,
-  presentedFrames,
-} from "../utils/remoteVideoWatch";
+import { startRemoteVideoMonitor, waitingForVideoText } from "../utils/remoteVideoWatch";
 import {
   HELD_CALL_CHECK_MS,
   RESTART_BEFORE_REBUILD_MS,
@@ -815,6 +812,8 @@ const requestConsultationMediaStream = async () => {
         audioError = audioErr;
       }
 
+      await reviveCameraAfterMicDenial(partialStream, audioError, (c) => navigator.mediaDevices.getUserMedia(c), MEDIA_CONSTRAINTS.video);
+
       if (partialStream.getTracks().length > 0) {
         return recordDeviceErrors(partialStream, { video: videoError, audio: audioError });
       }
@@ -1276,7 +1275,8 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
   const parkedRestartPcRef = useRef(null);
   const askedPatientRebuildForRef = useRef(null);
   // utils/remoteVideoWatch.js: the notice, and the connection's restart action.
-  const [videoPaused, setVideoPaused] = useState(false);
+  const [remoteVideoState, setRemoteVideoState] = useState(null); // null | "waiting" | "paused"
+  const remoteVideoMonitorRef = useRef(null);
   const remoteVideoRestartRef = useRef(() => {});
   // Correlates a video-answer back to the specific video-offer it's meant to
   // answer. Socket.IO's connectionStateRecovery (server.js) replays buffered
@@ -3695,6 +3695,7 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
         track.onunmute = () => {
           logVideoEvent("remote_track_unmuted", { kind: track.kind, id: track.id });
           if (!mounted) return;
+          if (track.kind === "video") remoteVideoMonitorRef.current?.arrived();
           // Same track object, same MediaStream — force a genuine source
           // change the same way the trackWasReplaced branch below already
           // does, so the element actually repaints instead of treating this
@@ -5763,31 +5764,22 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
   // Connected, the other camera on, but no new picture: utils/remoteVideoWatch.js.
   useEffect(() => {
     if (!KEEP_LIVE_CALL_ENABLED) return undefined;
-    const watch = createRemoteVideoWatch();
-    const timer = setInterval(() => {
-      const pc = pcRef.current;
-      const video = isSwappedRef.current ? pipVideoRef.current : mainVideoRef.current;
-      const stream = remoteStreamRef.current;
-      const result = watch.update(Date.now(), {
-        eligible: Boolean(
-          pc?.connectionState === "connected" &&
-            !remoteCamOffRef.current &&
-            stream?.getVideoTracks().length &&
-            document.visibilityState === "visible",
-        ),
-        frames: presentedFrames(video),
-      });
-      setVideoPaused(result !== "ok");
-      if (result === "reattach") {
-        remoteStreamRef.current = new MediaStream(stream.getTracks());
+    const monitor = startRemoteVideoMonitor({
+      getPc: () => pcRef.current,
+      getStream: () => remoteStreamRef.current,
+      isCamHidden: () => remoteCamOffRef.current || Boolean(peerMediaMsgRef.current?.isCamOff),
+      onState: setRemoteVideoState,
+      onReattach: () => {
+        remoteStreamRef.current = new MediaStream(remoteStreamRef.current.getTracks());
         assignStreams(isSwappedRef.current);
-      } else if (result === "restart") {
-        remoteVideoRestartRef.current();
-      }
-    }, REMOTE_VIDEO_CHECK_MS);
+      },
+      onRestart: () => remoteVideoRestartRef.current(),
+    });
+    remoteVideoMonitorRef.current = monitor;
     return () => {
-      clearInterval(timer);
-      setVideoPaused(false);
+      monitor.stop();
+      remoteVideoMonitorRef.current = null;
+      setRemoteVideoState(null);
     };
   }, [assignStreams]);
 
@@ -7239,12 +7231,17 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
               />
             )}
 
-            {videoPaused && (
+            {remoteVideoState === "paused" && (
               <div className="hc-vc__reconnect-stalled-notice hc-vc__video-paused" role="status">
                 <span>
                   <FiAlertTriangle />
                 </span>
                 <span>Video paused - reconnecting</span>
+              </div>
+            )}
+            {remoteVideoState === "waiting" && (
+              <div className="hc-vc__reconnect-stalled-notice hc-vc__video-waiting" role="status">
+                <span>{waitingForVideoText((isDoctor ? "patient" : "doctor"))}</span>
               </div>
             )}
 
@@ -7262,7 +7259,7 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
                 <span>
                   <FiAlertTriangle />
                 </span>
-                <span>{cameraNotice(mediaHealth.problem)}</span>
+                <span>{cameraNotice(mediaHealth.problem, { micShownElsewhere: INCALL_PERMISSION_HELP_ENABLED && localMissing.audio })}</span>
                 <button
                   type="button"
                   className="hc-vc__rx-btn-primary"

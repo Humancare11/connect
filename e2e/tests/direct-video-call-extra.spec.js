@@ -916,17 +916,17 @@ test.describe("direct call — extra coverage", () => {
         waitForVideoFlowing(guest.page, { timeoutMs: 20_000, label: "guest" }),
       ]);
 
-      // Flag on: "<name>'s mic is off" becomes a quiet mic tag and a "Camera off" tag (turned off by the person,
+      // Flag on: "<name>'s mic is off" becomes a red "muted" tag and a red "camera off" tag (turned off by the person,
       // so no warning line); flag off: the old badges.
       const micBadge = PERM_HELP_ON ? guest.page.getByTestId("peer-mic-tag") : guest.page.getByText(/Host M1's mic is off/i);
       const camBadge = PERM_HELP_ON ? guest.page.getByTestId("peer-cam-tag") : guest.page.getByText(/Host M1's camera is off/i);
       await expect(micBadge).toBeVisible({ timeout: 10_000 });
       await expect(camBadge).toBeVisible({ timeout: 10_000 });
       if (PERM_HELP_ON) {
-        await expect(micBadge).toHaveAttribute("data-level", "quiet");
-        await expect(micBadge).toHaveAttribute("aria-label", "Microphone off");
-        await expect(camBadge).toHaveAttribute("data-level", "quiet");
-        await expect(camBadge).toHaveAttribute("aria-label", "Camera off");
+        await expect(micBadge).toHaveAttribute("data-level", "warn");
+        await expect(micBadge).toHaveAttribute("aria-label", /muted$/);
+        await expect(camBadge).toHaveAttribute("data-level", "warn");
+        await expect(camBadge).toHaveAttribute("aria-label", /camera off$/);
         await expect(guest.page.getByTestId("peer-line")).toHaveCount(0);
       }
 

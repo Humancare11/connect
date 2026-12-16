@@ -67,3 +67,7 @@ test("the same entry is spaced out, and a call has a ceiling", () => {
   for (let i = 0; i < REPORT_MAX; i += 1) allow({ event: "devices_changed", cameras: i });
   assert.equal(allow({ event: "devices_changed", cameras: 999 }), false);
 });
+
+test("the notice leaves the microphone to the permission banner", () => {
+  assert.equal(cameraNotice({ reason: "ended", audio: false }, { micShownElsewhere: true }), "Your camera stopped.");
+});

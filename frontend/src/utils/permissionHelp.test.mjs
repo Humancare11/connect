@@ -5,7 +5,7 @@ import {
   watchMediaPermissions, createAutoRetryGate, markAutoJoin, consumeAutoJoin,
   createSilenceWatch, audioPacketsReceived,
   bannerCopy, initialsOf, localMediaState, mediaStatePayload, peerMediaState, peerTags, peerLine, camHidden,
-  usermediaSupported, usermediaConstraints, usefulStream, publishLocalTrack, blockedWhat, hasMediaSettled,
+  usermediaSupported, usermediaConstraints, usefulStream, publishLocalTrack, reviveCameraAfterMicDenial, blockedWhat, hasMediaSettled,
   classifyMediaFailure, noteMediaRequest, getMediaFailure, setMediaFailure, DEVICE_FAILURE_TEXT,
 } from "./permissionHelp.js";
 
@@ -86,11 +86,12 @@ test("other person: blocked vs off vs old client (silence guess only as fallback
 });
 
 test("tags: muted / off are quiet, blocked are warnings", () => {
-  assert.deepEqual(peerTags({ mic: "muted", cam: "on" }), [{ kind: "mic", level: "quiet", label: "Microphone off" }]);
-  assert.deepEqual(peerTags({ mic: "on", cam: "off" }), [{ kind: "cam", level: "quiet", label: "Camera off" }]);
-  assert.deepEqual(peerTags({ mic: "blocked", cam: "on" }), [{ kind: "mic", level: "warn", label: "Microphone blocked" }]);
-  assert.deepEqual(peerTags({ mic: "on", cam: "blocked" }), [{ kind: "cam", level: "warn", label: "Camera blocked" }]);
-  assert.equal(peerTags({ mic: "guess", cam: "on" })[0].label, "Microphone off or blocked");
+  const labels = (state) => peerTags(state).map((t) => `${t.level}:${t.label}`);
+  assert.deepEqual(labels({ mic: "muted", cam: "on", peerRole: "patient" }), ["warn:Patient muted"]);
+  assert.deepEqual(labels({ mic: "on", cam: "off", peerRole: "doctor" }), ["warn:Doctor camera off"]);
+  assert.deepEqual(labels({ mic: "blocked", cam: "on", peerRole: "patient" }), ["warn:Patient's microphone is blocked"]);
+  assert.deepEqual(labels({ mic: "on", cam: "blocked", peerRole: "patient" }), ["warn:Patient's camera is blocked"]);
+  assert.deepEqual(labels({ mic: "guess", cam: "on" }), ["warn:Guest's microphone is off or blocked"]);
   assert.deepEqual(peerTags({ mic: "on", cam: "on" }), []);
 });
 
@@ -341,4 +342,37 @@ test("noteMediaRequest: newest request decides, success clears", async () => {
   noteMediaRequest(Promise.resolve({}), () => null);
   await new Promise((r) => setTimeout(r, 5));
   assert.equal(getMediaFailure(), null);
+});
+
+test("publish: the negotiated slot is used, never the placeholder the other side does not know", async () => {
+  const placeholder = Object.assign(fakeTransceiver("video", { direction: "sendrecv" }), { mid: null });
+  const negotiated = Object.assign(fakeTransceiver("video", { direction: "recvonly" }), { mid: "1" });
+  const track = fakeTrack("video");
+  const out = await publishLocalTrack(fakePc([placeholder, negotiated]), track, {});
+  assert.deepEqual(out, { action: "useIdleTransceiver", needsNegotiation: true });
+  assert.equal(negotiated.sender.track, track);
+  assert.equal(placeholder.sender.track, null);
+});
+
+test("publish: a track already stuck on the placeholder is moved to the negotiated slot", async () => {
+  const placeholder = Object.assign(fakeTransceiver("audio", { senderTrack: fakeTrack("audio"), direction: "sendrecv" }), { mid: null });
+  const negotiated = Object.assign(fakeTransceiver("audio", { direction: "recvonly" }), { mid: "0" });
+  const track = fakeTrack("audio");
+  await publishLocalTrack(fakePc([placeholder, negotiated]), track, {});
+  assert.equal(negotiated.sender.track, track);
+  assert.equal(placeholder.sender.track, null);
+});
+
+test("a camera ended by a refused microphone is asked for again", async () => {
+  const track = (readyState) => ({ kind: "video", readyState });
+  const dead = track("ended");
+  const fresh = track("live");
+  const tracks = [dead];
+  const stream = { getVideoTracks: () => tracks.slice(), removeTrack: (t) => tracks.splice(tracks.indexOf(t), 1), addTrack: (t) => tracks.push(t) };
+  const gum = async () => ({ getTracks: () => [fresh] });
+  assert.equal(await reviveCameraAfterMicDenial(stream, new Error("denied"), gum, true, 0), true);
+  assert.deepEqual(tracks, [fresh]);
+  assert.equal(stream.cameraEndedAfterMicDenial, true);
+  assert.equal(await reviveCameraAfterMicDenial(stream, null, gum, true, 0), false);
+  assert.equal(await reviveCameraAfterMicDenial(stream, new Error("denied"), gum, true, 0), false);
 });

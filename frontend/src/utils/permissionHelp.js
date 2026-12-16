@@ -102,16 +102,20 @@ export function peerMediaState(msg, { silentGuess = false } = {}) {
   };
 }
 
-// Tags on the other person's tile. "quiet" = small icon / label, no warning.
-export function peerTags({ mic, cam }) {
+// Red badges on the other person's tile: whose device, and blocked vs turned off.
+export function peerTags({ mic, cam, peerRole }) {
+  const who = peerName(peerRole);
+  const tag = (kind, label) => ({ kind, level: "warn", label });
   const tags = [];
-  if (cam === "blocked") tags.push({ kind: "cam", level: "warn", label: "Camera blocked" });
-  else if (cam === "off") tags.push({ kind: "cam", level: "quiet", label: "Camera off" });
-  if (mic === "blocked") tags.push({ kind: "mic", level: "warn", label: "Microphone blocked" });
-  else if (mic === "guess") tags.push({ kind: "mic", level: "warn", label: "Microphone off or blocked" });
-  else if (mic === "muted") tags.push({ kind: "mic", level: "quiet", label: "Microphone off" });
+  if (cam === "blocked") tags.push(tag("cam", `${who}'s camera is blocked`));
+  else if (cam === "off") tags.push(tag("cam", `${who} camera off`));
+  if (mic === "blocked") tags.push(tag("mic", `${who}'s microphone is blocked`));
+  else if (mic === "guess") tags.push(tag("mic", `${who}'s microphone is off or blocked`));
+  else if (mic === "muted") tags.push(tag("mic", `${who} muted`));
   return tags;
 }
+
+export const peerName = (role) => (role === "doctor" ? "Doctor" : role === "patient" ? "Patient" : "Guest");
 
 // One short line, only when something is blocked. `peerRole` is the role of the person with the problem.
 export function peerLine({ mic, cam, peerRole }) {
@@ -132,6 +136,24 @@ export function initialsOf(name) {
   const first = Array.from(words[0])[0] || "";
   const last = words.length > 1 ? Array.from(words[words.length - 1])[0] : "";
   return (first + last).toUpperCase() || "?";
+}
+
+// Some phones end the camera that was just started when the microphone request is then
+// refused. Ask for the camera once more, and say so in the log and the call report.
+export async function reviveCameraAfterMicDenial(stream, audioError, getUserMedia, video, settleMs = 300) {
+  if (!audioError || !stream?.getVideoTracks().length) return false;
+  await new Promise((resolve) => setTimeout(resolve, settleMs));
+  const dead = stream.getVideoTracks().filter((t) => t.readyState === "ended");
+  if (!dead.length) return false;
+  console.info("[media] camera_ended_after_mic_denial");
+  dead.forEach((t) => stream.removeTrack(t));
+  try {
+    (await getUserMedia({ audio: false, video })).getTracks().forEach((t) => stream.addTrack(t));
+  } catch (err) {
+    console.info("[media] camera_restart_after_mic_denial_failed", err?.name);
+  }
+  stream.cameraEndedAfterMicDenial = true;
+  return true;
 }
 
 // Which devices to name in the banner.
@@ -374,14 +396,21 @@ export async function publishLocalTrack(pc, track, stream) {
   const transceivers = pc.getTransceivers?.() ?? [];
   const kindOf = (t) => t.receiver?.track?.kind || t.sender?.track?.kind;
   const mine = transceivers.filter((t) => !t.stopped && kindOf(t) === track.kind);
-  const withSender = mine.find((t) => t.sender?.track);
-  const idle = mine.find((t) => !t.sender?.track);
+  // A slot without a mid was never negotiated (our own placeholder for a blocked device, next
+  // to the one the other side's offer created): a track there is never sent.
+  const negotiated = mine.filter((t) => t.mid !== null);
+  const pool = negotiated.length ? negotiated : mine;
+  const withSender = pool.find((t) => t.sender?.track);
+  const idle = pool.find((t) => !t.sender?.track && sends(t.currentDirection)) || pool.find((t) => !t.sender?.track);
   const target = withSender || idle;
   if (!target) {
     pc.addTrack(track, stream);
     return { action: "addTrack", needsNegotiation: true };
   }
   await target.sender.replaceTrack(track);
+  for (const t of mine) {
+    if (t !== target && t.mid === null && t.sender?.track) await t.sender.replaceTrack(null);
+  }
   try {
     if (stream && typeof target.sender.setStreams === "function") target.sender.setStreams(stream);
   } catch {

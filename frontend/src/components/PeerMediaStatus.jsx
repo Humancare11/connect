@@ -3,10 +3,10 @@ import { initialsOf, peerLine, peerTags } from "../utils/permissionHelp";
 
 // Shown on the OTHER person's side (VITE_RTC_INCALL_PERMISSION_HELP).
 // `mic` / `cam` come from peerMediaState(): on | muted / off | blocked | guess.
-// Turned off by the person: small quiet tag, no line. Blocked: warning tag + one line.
+// Turned off by the person: red badge, no line. Blocked: red badge + one line.
 // Everything disappears as soon as the state goes back to "on".
 export function PeerMediaStatus({ mic, cam, peerRole }) {
-  const tags = peerTags({ mic, cam });
+  const tags = peerTags({ mic, cam, peerRole });
   if (tags.length === 0) return null;
   const line = peerLine({ mic, cam, peerRole });
   return (
@@ -15,14 +15,14 @@ export function PeerMediaStatus({ mic, cam, peerRole }) {
         {tags.map((tag) => (
           <span
             key={tag.kind}
-            className={`hc-vc__peer-tag${tag.level === "quiet" ? " hc-vc__peer-tag--quiet" : ""}`}
+            className="hc-vc__peer-tag"
             data-testid={`peer-${tag.kind}-tag`}
             data-level={tag.level}
             aria-label={tag.label}
             title={tag.label}
           >
             {tag.kind === "cam" ? <FiVideoOff aria-hidden="true" /> : <FiMicOff aria-hidden="true" />}
-            {tag.kind === "mic" && tag.level === "quiet" ? null : <span>{tag.label}</span>}
+            <span>{tag.label}</span>
           </span>
         ))}
       </div>
