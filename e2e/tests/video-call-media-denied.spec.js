@@ -26,6 +26,41 @@ function mediaErrorRetryButton(page) {
   return page.locator(".hc-vc__error-bar button", { hasText: /^Retry/ });
 }
 
+// VITE_RTC_INCALL_PERMISSION_HELP=1 replaces the camera-error bar with the "Allow microphone and camera" banner
+// (the bar only shows for an instant before the banner takes its place, so its Retry cannot be clicked). The
+// flag-off variants below keep testing the old bar.
+const PERM_HELP_ON = /^(1|true|on|yes)$/i.test(String(process.env.VITE_RTC_INCALL_PERMISSION_HELP ?? "").trim());
+const permBanner = (page) => page.getByTestId("permission-help");
+const allowButton = (page) => permBanner(page).getByRole("button", { name: "Allow microphone and camera" });
+
+// Blocks camera and microphone like a blocked site. With the banner on, the permission is "not granted" (not the
+// fake-UI auto grant) and the browser's own <usermedia> element is hidden, so the banner's button asks again with
+// getUserMedia (incall-permission-help.spec.js covers the element itself).
+async function denyMedia(page) {
+  await overrideGetUserMedia(page, { kind: "deny" });
+  if (PERM_HELP_ON) {
+    await page.context().clearPermissions();
+    await page.addInitScript(() => { delete window.HTMLUserMediaElement; });
+  }
+}
+
+// What the blocked side sees in the call: the banner (flag on) or the camera-error bar (flag off).
+async function expectBlockedNotice(page) {
+  if (PERM_HELP_ON) {
+    await expect(allowButton(page)).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator(".hc-vc__error-bar")).toHaveCount(0);
+  } else {
+    await expect(page.locator(".hc-vc__error-bar")).toBeVisible({ timeout: 15_000 });
+  }
+}
+
+// The person allows camera and microphone, then presses the button the call shows for it.
+async function allowAndRetry(page) {
+  await setGumMode(page, { kind: "allow" });
+  if (PERM_HELP_ON) await allowButton(page).click();
+  else await mediaErrorRetryButton(page).click();
+}
+
 test.describe("appointment call — camera/mic denied", () => {
   test("patient denies camera/mic: joins receive-only, doctor sees it joined, then patient grants via Retry", async ({
     browser,
@@ -33,7 +68,7 @@ test.describe("appointment call — camera/mic denied", () => {
   }) => {
     const doctor = await newParty(browser, "doctor", DOCTOR_STATE, baseURL);
     const patient = await newParty(browser, "patient", PATIENT_STATE, baseURL);
-    await overrideGetUserMedia(patient.page, { kind: "deny" });
+    await denyMedia(patient.page);
     try {
       await Promise.all([
         doctor.page.goto(url(), { timeout: 20_000, waitUntil: "domcontentloaded" }),
@@ -41,8 +76,8 @@ test.describe("appointment call — camera/mic denied", () => {
       ]);
 
       await passGate(patient.page);
-      // Patient: camera-error banner with a way to retry, not a hang.
-      await expect(patient.page.locator(".hc-vc__error-bar")).toBeVisible({ timeout: 15_000 });
+      // Patient: camera-error banner (or, flag on, the permission banner) with a way to retry, not a hang.
+      await expectBlockedNotice(patient.page);
 
       // Patient still SEES and HEARS the doctor despite sending nothing.
       await waitForVideoFlowing(patient.page, { timeoutMs: 20_000, label: "patient (recvonly)" });
@@ -59,8 +94,7 @@ test.describe("appointment call — camera/mic denied", () => {
 
       // Patient grants permission and taps Retry — the doctor must start
       // receiving the patient's audio/video without a full rebuild.
-      await setGumMode(patient.page, { kind: "allow" });
-      await mediaErrorRetryButton(patient.page).click();
+      await allowAndRetry(patient.page);
       await waitForVideoFlowing(doctor.page, { timeoutMs: 20_000, label: "doctor (after patient Retry)" });
     } finally {
       await doctor.context.close();
@@ -74,7 +108,7 @@ test.describe("appointment call — camera/mic denied", () => {
   }) => {
     const doctor = await newParty(browser, "doctor", DOCTOR_STATE, baseURL);
     const patient = await newParty(browser, "patient", PATIENT_STATE, baseURL);
-    await overrideGetUserMedia(doctor.page, { kind: "deny" });
+    await denyMedia(doctor.page);
     try {
       await Promise.all([
         doctor.page.goto(url(), { timeout: 20_000, waitUntil: "domcontentloaded" }),
@@ -90,8 +124,8 @@ test.describe("appointment call — camera/mic denied", () => {
         await expect(patient.page.locator(".hc-vc__waiting")).toBeVisible();
         await passGate(doctor.page);
       } else {
-        // No gate: straight in, with the camera-error banner.
-        await expect(doctor.page.locator(".hc-vc__error-bar")).toBeVisible({ timeout: 15_000 });
+        // No gate: straight in, with the camera-error banner (flag on: the permission banner).
+        await expectBlockedNotice(doctor.page);
       }
 
       // Patient is still the offerer and has real media — doctor (no local
@@ -112,8 +146,7 @@ test.describe("appointment call — camera/mic denied", () => {
       // below isn't itself ignored as "pc already fresh".
       await patient.page.waitForTimeout(6_000);
 
-      await setGumMode(doctor.page, { kind: "allow" });
-      await mediaErrorRetryButton(doctor.page).click();
+      await allowAndRetry(doctor.page);
       await waitForVideoFlowing(patient.page, { timeoutMs: 20_000, label: "patient (after doctor Retry)" });
     } finally {
       await doctor.context.close();
