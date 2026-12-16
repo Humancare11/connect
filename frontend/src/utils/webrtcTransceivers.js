@@ -20,7 +20,10 @@ export async function ensureLocalTracksSentInAnswer(pc, localStream, log = () =>
     );
 
     const liveLocalTracks = (localStream?.getTracks() || []).filter((t) => t.readyState === "live");
-    const attached = new Set(transceivers.map((t) => t.sender?.track).filter(Boolean));
+    // A section with no mid is not in the offer being answered (a placeholder added with addTransceiver), so a track
+    // on it is not sent and still counts as spare. Seen when a doctor allows the camera before the first offer.
+    const unsent = transceivers.filter((t) => t.mid === null);
+    const attached = new Set(transceivers.filter((t) => t.mid !== null).map((t) => t.sender?.track).filter(Boolean));
 
     for (const t of transceivers) {
       if (t.currentDirection === "stopped") continue;
@@ -44,6 +47,8 @@ export async function ensureLocalTracksSentInAnswer(pc, localStream, log = () =>
       try {
         await t.sender.replaceTrack(spare);
         attached.add(spare);
+        // Take it off the placeholder, so a later camera or mic change finds the sender that is really sending.
+        for (const p of unsent) if (p !== t && p.sender?.track === spare) await p.sender.replaceTrack(null);
         const was = t.direction;
         t.direction = "sendrecv";
         log("answer:transceiver_attached_spare_track", { mid: t.mid, was, kind });
