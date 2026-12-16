@@ -4,7 +4,7 @@
 // Run with VITE_RTC_INCALL_PERMISSION_HELP=1 VITE_RTC_KEEP_LIVE_CALL=1.
 import { request } from "@playwright/test";
 import { DOCTOR_STATE, PATIENT_STATE } from "../global-setup.js";
-import { expect, newParty, passGate, readInbound, test } from "../helpers/harness.js";
+import { expect, newParty, passGate, test } from "../helpers/harness.js";
 
 const ON = /^(1|true|on|yes)$/i.test(String(process.env.VITE_RTC_INCALL_PERMISSION_HELP ?? "").trim());
 const RECONNECTING = "Video paused - reconnecting";
@@ -82,13 +82,25 @@ async function join(party, room, pin, { takeover = false } = {}) {
 
 // Is more of this kind arriving? (frames decoded / audio bytes received)
 async function arrives(page, kind, timeoutMs = 25_000) {
-  const read = async () => {
-    const s = await readInbound(page);
-    return (kind === "video" ? s?.video?.frames : s?.audio?.bytes) || 0;
-  };
+  const read = () => page.evaluate(async (kind) => {
+    const pc = window.__e2e.pcs.filter((c) => c.signalingState !== "closed" && c.getTransceivers().length).at(-1);
+    let total = 0;
+    (await pc?.getStats())?.forEach((r) => {
+      if (r.type === "inbound-rtp" && r.kind === kind) total += (kind === "video" ? r.framesDecoded : r.bytesReceived) || 0;
+    });
+    return total;
+  }, kind);
   const start = await read();
   await expect.poll(async () => (await read()) - start, { timeout: timeoutMs, message: `inbound ${kind}` })
     .toBeGreaterThan(kind === "video" ? 15 : 3000);
+}
+
+// The video track on the big tile is the one that is really receiving (not an empty second one).
+async function onScreen(page) {
+  await expect.poll(() => page.evaluate(() => {
+    const track = document.querySelector("video.hc-vc__main-video")?.srcObject?.getVideoTracks()[0];
+    return Boolean(track && !track.muted && track.readyState === "live");
+  }), { timeout: 20_000, message: "the doctor's screen shows the arriving video" }).toBe(true);
 }
 
 // The text must not show at any moment of the window.
@@ -164,6 +176,7 @@ test.describe("UAT U1-U7 (faked media)", () => {
           const url = patient.page.url();
           await allow(patient);
           await arrives(doctor.page, media);
+          if (media === "video") await onScreen(doctor.page);
           await arrives(patient.page, "video");
           await expect(banner(patient)).toBeHidden({ timeout: 20_000 });
           await expect(media === "video" ? camTag(doctor) : micTag(doctor)).toBeHidden({ timeout: 20_000 });
@@ -186,14 +199,11 @@ test.describe("UAT U1-U7 (faked media)", () => {
         await expect(banner(patient)).toBeVisible({ timeout: 40_000 });
         await arrives(doctor.page, media === "video" ? "audio" : "video", 40_000);
         await allow(patient);
-        await arrives(doctor.page, media).catch(async (e) => {
-          for (const p of [patient, doctor]) console.log("diag", p.role, await p.page.evaluate(async () => {
-            const pc = window.__e2e.pcs.filter((c) => c.signalingState !== "closed" && c.getTransceivers().length).at(-1);
-            const stats = []; (await pc.getStats()).forEach((r) => { if (/^(inbound|outbound)-rtp$/.test(r.type)) stats.push([r.type[0], r.kind, r.mid, r.bytesReceived ?? r.bytesSent, r.framesDecoded ?? r.framesEncoded]); });
-            return JSON.stringify({ t: pc.getTransceivers().map((t) => [t.mid, t.receiver.track.kind, t.direction, t.currentDirection, t.sender.track?.readyState ?? null, t.sender.track?.enabled ?? null]), stats });
-          }));
-          throw e;
-        });
+        await arrives(doctor.page, media);
+        if (media === "video") {
+          await doctor.page.waitForTimeout(5_000); // any follow-up offer has landed
+          await onScreen(doctor.page);
+        }
       } finally {
         await close(doctor, patient);
       }
@@ -215,6 +225,7 @@ test.describe("UAT U1-U7 (faked media)", () => {
         await arrives(doctor.page, media === "video" ? "audio" : "video", 40_000);
         await allow(patient);
         await arrives(doctor.page, media);
+        if (media === "video") await onScreen(doctor.page);
         await expect(banner(patient)).toBeHidden({ timeout: 20_000 });
       } finally {
         await close(doctor, patient);

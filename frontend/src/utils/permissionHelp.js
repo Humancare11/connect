@@ -395,7 +395,7 @@ export async function publishLocalTrack(pc, track, stream) {
   const sends = (d) => d === "sendrecv" || d === "sendonly";
   const transceivers = pc.getTransceivers?.() ?? [];
   const kindOf = (t) => t.receiver?.track?.kind || t.sender?.track?.kind;
-  const mine = transceivers.filter((t) => !t.stopped && kindOf(t) === track.kind);
+  const mine = transceivers.filter((t) => !t.stopped && t.direction !== "stopped" && kindOf(t) === track.kind);
   // A slot without a mid was never negotiated (our own placeholder for a blocked device, next
   // to the one the other side's offer created): a track there is never sent.
   const negotiated = mine.filter((t) => t.mid !== null);

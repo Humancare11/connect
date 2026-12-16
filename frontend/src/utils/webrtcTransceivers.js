@@ -56,7 +56,28 @@ export async function ensureLocalTracksSentInAnswer(pc, localStream, log = () =>
         log("answer:transceiver_attach_failed", { mid: t.mid, kind, message: err?.message });
       }
     }
+    retirePlaceholders(transceivers, log);
   } catch (err) {
     log("answer:ensureLocalTracksSent_ERROR", { message: err?.message });
+  }
+}
+
+// A placeholder for a missing camera or microphone is not used by the offer being answered:
+// the offer brought its own section. Left in place it is offered later as a second, empty one,
+// and the other screen switches to it (black picture). Stop it, and answer the real section
+// as send + receive, so allowing the device later only needs replaceTrack.
+function retirePlaceholders(transceivers, log) {
+  const kindOf = (t) => t.receiver?.track?.kind;
+  for (const p of transceivers) {
+    if (p.mid !== null || p.sender?.track || p.direction === "stopped" || typeof p.stop !== "function") continue;
+    const real = transceivers.find((t) => t.mid !== null && t.currentDirection !== "stopped" && kindOf(t) === kindOf(p));
+    if (!real) continue;
+    try {
+      if (p.direction === "sendrecv" && real.direction === "recvonly") real.direction = "sendrecv";
+      p.stop();
+      log("answer:placeholder_retired", { kind: kindOf(p), mid: real.mid });
+    } catch (err) {
+      log("answer:placeholder_retire_failed", { kind: kindOf(p), message: err?.message });
+    }
   }
 }

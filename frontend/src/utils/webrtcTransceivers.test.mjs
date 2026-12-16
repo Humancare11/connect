@@ -35,3 +35,20 @@ test("a camera already sent on a negotiated section is not attached twice", asyn
   assert.equal(other.sender.track, null);
   assert.equal(other.direction, "recvonly");
 });
+
+test("an unused placeholder is stopped and the offered section answers send + receive", async () => {
+  const mic = track("audio");
+  const placeholder = section({ mid: null, kind: "video", direction: "sendrecv" });
+  let stopped = false;
+  placeholder.stop = () => void (stopped = true);
+  const offered = section({ mid: "1", kind: "video", direction: "recvonly" });
+  await run([section({ mid: "0", kind: "audio", direction: "sendrecv", sending: mic }), placeholder, offered], [mic]);
+  assert.equal(stopped, true);
+  assert.equal(offered.direction, "sendrecv");
+});
+
+test("a placeholder that is the only section of its kind is kept", async () => {
+  const placeholder = section({ mid: null, kind: "video", direction: "sendrecv" });
+  placeholder.stop = () => assert.fail("must not stop");
+  await run([placeholder], []);
+});
