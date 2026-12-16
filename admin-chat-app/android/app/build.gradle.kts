@@ -13,7 +13,8 @@ if (file("google-services.json").exists()) {
 
 android {
     namespace = "com.humancareconnect.admin"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_local_notifications and androidx.core need API 37 to compile; the app still runs on older phones.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
