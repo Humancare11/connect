@@ -971,9 +971,12 @@ test.describe("direct call — extra coverage", () => {
       // every-frame timer (see MUTED_REMINDER_SUSTAIN_MS's comment) — real
       // speech has a much higher loud/quiet duty cycle than this synthetic
       // test tone, so real wall-clock time to trigger can run well past the
-      // nominal 1s sustain window here specifically.
+      // nominal 1s sustain window here specifically. Measured with Chromium
+      // 158's fake tone: about 20% of frames are above the threshold, and the
+      // toast first shows 16.7 to 18.2 s after muting, so 15 s was too short
+      // for that browser. The app's own rule is unchanged.
       await host.page.getByTitle("Mute microphone").click();
-      await expect(host.page.locator(".dvcall-muted-toast")).toBeVisible({ timeout: 15_000 });
+      await expect(host.page.locator(".dvcall-muted-toast")).toBeVisible({ timeout: 25_000 });
       await expect(host.page.getByText(/You're muted/i)).toBeVisible();
 
       // Never sent to the peer or server — the guest's UI has no such toast.
