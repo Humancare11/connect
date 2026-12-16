@@ -918,12 +918,17 @@ const setTrackHint = (track, hint) => {
 
 const getSenderForKind = (pc, kind) => {
   if (!pc) return null;
+  const transceivers = pc.getTransceivers?.() || [];
+  const ofKind = (transceiver) => transceiver.receiver?.track?.kind === kind;
   return (
     pc.getSenders?.().find((sender) => sender.track?.kind === kind) ||
-    pc
-      .getTransceivers?.()
-      .find((transceiver) => transceiver.receiver?.track?.kind === kind)
-      ?.sender ||
+    // Prefer a section the other side already knows (it has a mid). A doctor that
+    // joined without a camera has a never-negotiated placeholder from
+    // ensureMediaTransceivers next to the negotiated receive-only video section;
+    // a track put on the placeholder is never sent, because the doctor only
+    // answers and cannot add a section of its own.
+    transceivers.find((transceiver) => transceiver.mid != null && ofKind(transceiver))?.sender ||
+    transceivers.find(ofKind)?.sender ||
     null
   );
 };
