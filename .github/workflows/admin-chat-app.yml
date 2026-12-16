@@ -1,0 +1,53 @@
+# Builds a test APK of the admin live chat app (admin-chat-app/) and keeps it as a download on the run.
+# It runs the app's checks first. Nothing here deploys or talks to a live service.
+name: Admin chat app APK
+
+on:
+  push:
+    branches: [feature/admin-livechat-app]
+    paths: ['admin-chat-app/**', '.github/workflows/admin-chat-app.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: admin-chat-app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    name: Checks and debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: admin-chat-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter --version
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      # Optional: a repository secret ADMIN_APP_GOOGLE_SERVICES_B64 (base64 of google-services.json) turns on
+      # alerts while the app is closed. Without it the APK still builds and alerts work while the app is open.
+      - name: Add Firebase config when the secret is set
+        env:
+          GS_B64: ${{ secrets.ADMIN_APP_GOOGLE_SERVICES_B64 }}
+        run: |
+          if [ -n "$GS_B64" ]; then echo "$GS_B64" | base64 -d > android/app/google-services.json; echo "Firebase config added"; else echo "No Firebase config, building without closed-app alerts"; fi
+      - run: flutter build apk --debug --dart-define=API_BASE=https://uat.humancareconnect.co
+      - run: mv build/app/outputs/flutter-apk/app-debug.apk build/app/outputs/flutter-apk/hcc-live-chat-uat-debug.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hcc-live-chat-uat-debug-apk
+          path: admin-chat-app/build/app/outputs/flutter-apk/hcc-live-chat-uat-debug.apk
+          retention-days: 14
