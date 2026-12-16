@@ -106,13 +106,8 @@ const PROJECTS = {
           "media.navigator.permission.disabled": true,
           "media.peerconnection.ice.loopback": true,
           "media.peerconnection.ice.obfuscate_host_addresses": false,
-          // No test traffic may leave this machine (see the Chromium flag below).
-          "network.proxy.type": 1,
-          "network.proxy.http": "127.0.0.1",
-          "network.proxy.http_port": 1,
-          "network.proxy.ssl": "127.0.0.1",
-          "network.proxy.ssl_port": 1,
-          "network.proxy.no_proxies_on": "localhost, 127.0.0.1",
+          // No proxy to stop outside traffic here (as the Chromium flag below does):
+          // with one, Firefox cannot connect the two browsers' media at all.
         },
       },
     },
