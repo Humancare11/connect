@@ -75,7 +75,7 @@ async function main() {
   });
   const token = signSessionToken({ roomId, role: "doctor", sessionId });
 
-  const { createServer } = await import(frontRequire.resolve("vite"));
+  const { createServer } = await import(require("node:url").pathToFileURL(frontRequire.resolve("vite")).href);
   const vite = await createServer({
     root: FRONTEND,
     configFile: false,
