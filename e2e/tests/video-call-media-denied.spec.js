@@ -160,18 +160,32 @@ test.describe("appointment call — camera/mic denied", () => {
   }) => {
     const doctor = await newParty(browser, "doctor", DOCTOR_STATE, baseURL);
     const patient = await newParty(browser, "patient", PATIENT_STATE, baseURL);
-    await overrideGetUserMedia(patient.page, { kind: "deny" });
+    // denyMedia, not a bare override: with the banner on, a blocked camera/mic must also read as "not granted",
+    // like in a real browser. A bare override keeps the test browser's fake "granted" state, and then the
+    // banner's own retries for "granted but no track yet" run as well and hide the bar this test watches.
+    await denyMedia(patient.page);
     try {
       await Promise.all([
         doctor.page.goto(url(), { timeout: 20_000, waitUntil: "domcontentloaded" }),
         patient.page.goto(url(), { timeout: 20_000, waitUntil: "domcontentloaded" }),
       ]);
       await passGate(patient.page);
-      await expect(patient.page.locator(".hc-vc__error-bar")).toBeVisible({ timeout: 15_000 });
+      await expectBlockedNotice(patient.page);
 
       // Longer than RETRY_MEDIA_PERMISSIONS_TIMEOUT_MS (10s): the prompt
       // never gets answered in time.
       await setGumMode(patient.page, { kind: "delay", delayMs: 20_000 });
+      if (PERM_HELP_ON) {
+        // The banner's button shows it is working, then must hand control back within ~10s (not the 20s the
+        // prompt is still pretending to think about), with the banner still up and its button usable.
+        const btn = permBanner(patient.page).locator("button.hc-vc__perm-help-btn").first();
+        await btn.click();
+        await expect(btn).toHaveText("Checking\u2026", { timeout: 2_000 });
+        await expect(btn).toBeEnabled({ timeout: 12_000 });
+        await expect(btn).not.toHaveText("Checking\u2026");
+        await expect(permBanner(patient.page)).toBeVisible();
+        return;
+      }
       const btn = mediaErrorRetryButton(patient.page);
       await btn.click();
       // retryMediaPermissions clears camError optimistically the instant it

@@ -368,6 +368,15 @@ const OFFER_ANSWER_TIMEOUT_MS = 8000;
 // it after a rebuild only produces an orphaned answer on their side. Mirrors
 // VideoCall.jsx's PENDING_OFFER_MAX_AGE_MS.
 const PENDING_OFFER_MAX_AGE_MS = 15000;
+// A stashed offer replayed only once our own RTCPeerConnection exists (it
+// arrived while we were still waiting for the camera/mic, up to
+// MEDIA_ACQUIRE_TIMEOUT_MS = 8 s) must leave the sender time to take our
+// answer: the sender rolls its offer back at OFFER_ANSWER_TIMEOUT_MS (also 8 s).
+// Answering it after that leaves the two sides with different descriptions
+// and the connection fails (seen in e2e d4, on untouched uat as well). Older
+// than this, drop it: the sender's rollback sends a fresh offer, and our own
+// first offer goes out from a clean state.
+const REPLAY_OFFER_MAX_AGE_MS = OFFER_ANSWER_TIMEOUT_MS - 1500;
 // How long a disconnected/failed connection state is given to self-heal
 // (via the ICE-restart machinery above) before surfacing a manual "Retry"
 // escape hatch to the user.
@@ -2422,12 +2431,12 @@ export default function DirectVideoCall() {
     };
 
     // Takes (and clears) the stashed remote offer, dropping it when stale.
-    const takeStashedOffer = () => {
+    const takeStashedOffer = (maxAgeMs = PENDING_OFFER_MAX_AGE_MS) => {
       const stashed = pendingRemoteOfferRef.current;
       pendingRemoteOfferRef.current = null;
       if (!stashed) return null;
       const ageMs = Date.now() - (stashed.receivedAt || Date.now());
-      if (ageMs <= PENDING_OFFER_MAX_AGE_MS) return stashed;
+      if (ageMs <= maxAgeMs) return stashed;
       // TEMPORARY (RETRY_DEBUG)
       retryDebugLog(isInitiatorRef.current ? "initiator" : "guest", roomId, "stashedOffer:dropped_stale", {
         offerId: stashed.offerId || null,
@@ -3881,7 +3890,7 @@ export default function DirectVideoCall() {
       // pendingRemoteOfferRef. Any ICE candidates buffered alongside it are
       // drained by flushPendingCandidates() inside handleOffer once the
       // remote description is set.
-      const bufferedOffer = takeStashedOffer();
+      const bufferedOffer = takeStashedOffer(REPLAY_OFFER_MAX_AGE_MS);
       if (bufferedOffer) {
         void handleOffer(bufferedOffer);
       }
