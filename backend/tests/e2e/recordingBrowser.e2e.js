@@ -55,6 +55,50 @@ function decodeReport(file) {
 const t0 = Date.now();
 const step = (m) => console.log(`[e2e] +${((Date.now() - t0) / 1000).toFixed(1)}s ${m}`);
 
+// Looks at the picture itself: takes small grey frames at a few moments and measures how bright the patient area
+// (the big picture) and the doctor area (the corner box) are, and how much they change between moments. A file with
+// sound but a black or frozen picture fails here.
+function pictureReport(file, seconds) {
+  const W = 96;
+  const H = 54;
+  const times = [0.25, 0.45, 0.65, 0.85].map((f) => Number((seconds * f).toFixed(2)));
+  const frames = times.map((t) => {
+    try {
+      return execFileSync(
+        "ffmpeg",
+        ["-v", "error", "-ss", String(t), "-i", file, "-frames:v", "1", "-vf", `scale=${W}:${H},format=gray`, "-f", "rawvideo", "-"],
+        { maxBuffer: 1 << 20 },
+      );
+    } catch {
+      return null;
+    }
+  });
+  const pip = { x0: Math.floor(W * 0.72), y0: Math.floor(H * 0.72) };
+  const region = (buf, inPip) => {
+    const vals = [];
+    for (let y = 0; y < H; y += 1) {
+      for (let x = 0; x < W; x += 1) {
+        const isPip = x >= pip.x0 && y >= pip.y0 && x < W - 2 && y < H - 2;
+        if (isPip === inPip && y > 8) vals.push(buf[y * W + x]);
+      }
+    }
+    return vals;
+  };
+  const mean = (a) => a.reduce((s, v) => s + v, 0) / (a.length || 1);
+  const diff = (a, b) => mean(a.map((v, i) => Math.abs(v - b[i])));
+  const out = { times, patient: [], doctor: [], patientChange: 0, doctorChange: 0, missingFrames: frames.filter((f) => !f).length };
+  const ok = frames.filter((f) => f && f.length >= W * H);
+  ok.forEach((f) => {
+    out.patient.push(Number(mean(region(f, false)).toFixed(1)));
+    out.doctor.push(Number(mean(region(f, true)).toFixed(1)));
+  });
+  for (let i = 1; i < ok.length; i += 1) {
+    out.patientChange = Math.max(out.patientChange, Number(diff(region(ok[i], false), region(ok[i - 1], false)).toFixed(1)));
+    out.doctorChange = Math.max(out.doctorChange, Number(diff(region(ok[i], true), region(ok[i - 1], true)).toFixed(1)));
+  }
+  return out;
+}
+
 async function main() {
   fs.mkdirSync(OUT, { recursive: true });
   step("starting database");
@@ -177,6 +221,7 @@ async function main() {
       );
       part.streams = info.streams.map((s) => ({ type: s.codec_type, codec: s.codec_name, width: s.width, height: s.height }));
       Object.assign(part, decodeReport(file));
+      part.picture = pictureReport(file, part.decodedSec);
       part.file = path.basename(file);
       // A still from the middle, to look at the layout by eye.
       try {
@@ -213,6 +258,11 @@ async function main() {
     const whose = part.no === 2 ? "the patient's voice" : "sound";
     assert.ok(part.meanVolumeDb !== null && part.meanVolumeDb > -60, `part ${part.no} has ${whose} (${part.meanVolumeDb} dB)`);
   }
+  // The picture: the patient's video must be visible and moving, and the doctor's too while the camera is on.
+  assert.ok(Math.min(...p1.picture.patient) > 20, `part 1 shows the patient's picture (${p1.picture.patient})`);
+  assert.ok(p1.picture.patientChange > 1, `part 1 patient picture moves (${p1.picture.patientChange})`);
+  assert.ok(Math.min(...p1.picture.doctor) > 20, `part 1 shows the doctor's picture (${p1.picture.doctor})`);
+  assert.ok(p1.picture.doctorChange > 1, `part 1 doctor picture moves (${p1.picture.doctorChange})`);
   assert.ok(p1.pieces >= Math.floor(FIRST_MS / 10000), "part 1 arrived in about 10 second pieces");
   assert.equal(summary.leftoverPieces, 0, "pieces were removed after joining");
   console.log(`[e2e] ${browserName}: ALL CHECKS PASSED`);

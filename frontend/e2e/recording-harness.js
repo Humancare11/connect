@@ -92,6 +92,18 @@ window.runRecordingScenario = async ({ roomId, token, firstMs, secondMs }) => {
   const doctorStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: { width: 640, height: 480 } });
   const { patientPc, doctorPc, remoteStream } = await connectPair(patientStream, doctorStream);
   window.__call = { patientStream, doctorStream, remoteStream };
+  // Like the real call page: the patient big on screen, the doctor's self view small, both playing.
+  for (const [stream, w] of [[remoteStream, 640], [doctorStream, 160]]) {
+    const v = document.createElement("video");
+    v.autoplay = true;
+    v.muted = true;
+    v.playsInline = true;
+    v.width = w;
+    v.srcObject = stream;
+    v.dataset.callView = "1";
+    document.body.appendChild(v);
+    v.play().catch(() => {});
+  }
   log(`call ${doctorPc.connectionState}, remote tracks ${remoteStream.getTracks().map((t) => t.kind).join("+")}`);
 
   const levels = {
@@ -137,7 +149,7 @@ window.runRecordingScenario = async ({ roomId, token, firstMs, secondMs }) => {
     callTracksLive: [...patientStream.getTracks(), ...doctorStream.getTracks(), ...remoteStream.getTracks()].every(
       (t) => t.readyState === "live",
     ),
-    hiddenVideosLeft: document.querySelectorAll("video").length,
+    hiddenVideosLeft: document.querySelectorAll("video:not([data-call-view])").length,
     logs,
   };
   patientPc.close();
