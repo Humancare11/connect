@@ -44,10 +44,10 @@ jobs:
           GS_B64: ${{ secrets.ADMIN_APP_GOOGLE_SERVICES_B64 }}
         run: |
           if [ -n "$GS_B64" ]; then echo "$GS_B64" | base64 -d > android/app/google-services.json; echo "Firebase config added"; else echo "No Firebase config, building without closed-app alerts"; fi
-      - run: flutter build apk --debug --dart-define=API_BASE=https://uat.humancareconnect.co
-      - run: mv build/app/outputs/flutter-apk/app-debug.apk build/app/outputs/flutter-apk/hcc-live-chat-uat-debug.apk
+      - run: flutter build apk --debug --dart-define=API_BASE=https://humancareconnect.co
+      - run: mv build/app/outputs/flutter-apk/app-debug.apk build/app/outputs/flutter-apk/hcc-live-chat-debug.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: hcc-live-chat-uat-debug-apk
-          path: admin-chat-app/build/app/outputs/flutter-apk/hcc-live-chat-uat-debug.apk
+          name: hcc-live-chat-debug-apk
+          path: admin-chat-app/build/app/outputs/flutter-apk/hcc-live-chat-debug.apk
           retention-days: 14

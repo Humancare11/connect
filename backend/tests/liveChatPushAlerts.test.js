@@ -3,7 +3,7 @@ const { test, describe } = require("node:test");
 const assert = require("node:assert/strict");
 const express = require("express");
 const http = require("node:http");
-const { createPushAlerts, alertFor, cleanPrefs, MESSAGE_GAP_MS } = require("../services/liveChat/pushAlerts");
+const { createPushAlerts, alertFor, cleanPrefs, MESSAGE_GAP_MS, VISITOR_VOICE_GAP_MS, VISITOR_WARMUP_MS } = require("../services/liveChat/pushAlerts");
 const routes = require("../routes/adminLiveChat");
 const { liveChatAgentOnly } = require("../middleware/verifyToken");
 
@@ -15,10 +15,10 @@ function memoryStore(rows = []) {
   const devices = rows.map((r) => ({ prefs: {}, ...r }));
   return {
     devices,
-    async upsert({ userId, token, platform, prefs }) {
+    async upsert({ userId, token, platform, prefs, voiceOnly = false }) {
       const existing = devices.find((d) => d.token === token);
-      if (existing) Object.assign(existing, { userId, platform, prefs });
-      else devices.push({ userId, token, platform, prefs });
+      if (existing) Object.assign(existing, { userId, platform, prefs, voiceOnly });
+      else devices.push({ userId, token, platform, prefs, voiceOnly });
     },
     async remove({ userId, token }) {
       const i = devices.findIndex((d) => d.token === token && d.userId === userId);
@@ -77,7 +77,7 @@ describe("live chat phone alerts: which events become alerts", () => {
       assert.equal(alertFor("chat:message", patientMessage({ message: { id: "m", sender, text: "x" } })), null, sender);
     }
     assert.equal(alertFor("chat:message", patientMessage({ message: { id: "m", sender: "patient", text: "x", internal: true } })), null);
-    for (const event of ["chat:updated", "chat:typing", "contact:submitted", "chat:taken"]) {
+    for (const event of ["chat:updated", "chat:typing", "chat:taken"]) {
       assert.equal(alertFor(event, { conversationId: "c1" }), null, event);
     }
   });
@@ -108,7 +108,7 @@ describe("live chat phone alerts: who is alerted", () => {
     assert.equal(result.sent, 2);
     assert.deepEqual(sent[0].tokens.sort(), [TOKEN_A, TOKEN_B].sort());
     assert.equal(sent[0].title, "Waiting for an agent");
-    assert.deepEqual(sent[0].data, { kind: "queue", conversationId: "c1", everLive: "true" });
+    assert.deepEqual(sent[0].data, { kind: "queue", conversationId: "c1", everLive: "true", voice: "queue", notify: "1" });
   });
 
   test("a message in a held chat goes only to the agent holding it", async () => {
@@ -128,9 +128,19 @@ describe("live chat phone alerts: who is alerted", () => {
     assert.deepEqual(sent[0].tokens, [TOKEN_B]);
   });
 
-  test("an alert turned off on a phone is not sent to it", async () => {
+  test("an alert turned off on a phone is not shown there, but the voice still plays (always on, like the web)", async () => {
     const { alerts, sent } = setup({ rows: [{ userId: "u1", token: TOKEN_A, prefs: { newChat: false } }] });
     const result = await alerts.handle("chat:new", { conversationId: "c1", mode: "ai", name: "Emma" });
+    assert.equal(result.sent, 1);
+    assert.equal(sent.length, 1);
+    assert.deepEqual(sent[0].data, { kind: "newChat", conversationId: "", everLive: "false", voice: "ai", notify: "0" });
+    assert.equal(sent[0].title, "");
+    assert.equal(sent[0].body, "");
+  });
+
+  test("a message alert that is turned off is not sent at all", async () => {
+    const { alerts, sent } = setup({ rows: [{ userId: "u1", token: TOKEN_A, prefs: { messages: false } }] });
+    const result = await alerts.handle("chat:message", patientMessage());
     assert.equal(result.sent, 0);
     assert.equal(sent.length, 0);
   });
@@ -174,6 +184,52 @@ describe("live chat phone alerts: who is alerted", () => {
     });
     const result = await alerts.handle("queue:new", { conversationId: "c1" });
     assert.equal(result.failed, true);
+  });
+});
+
+describe("live chat phone alerts: voice (like the web's spoken alerts)", () => {
+  test("a phone whose agent signed out hears the voice but gets no names and no chat alerts", async () => {
+    const { alerts, sent } = setup({ rows: [{ userId: "u1", token: TOKEN_A }, { userId: "u2", token: TOKEN_B, voiceOnly: true }] });
+    await alerts.handle("queue:new", { conversationId: "c1", name: "Emma" });
+    assert.equal(sent.length, 2);
+    assert.deepEqual(sent[0].tokens, [TOKEN_A]);
+    assert.equal(sent[0].data.notify, "1");
+    assert.deepEqual(sent[1].tokens, [TOKEN_B]);
+    assert.deepEqual(sent[1].data, { kind: "queue", conversationId: "", everLive: "false", voice: "queue", notify: "0" });
+    assert.ok(!JSON.stringify(sent[1]).includes("Emma"));
+    sent.length = 0;
+    await alerts.handle("chat:message", patientMessage());
+    assert.deepEqual(sent[0].tokens, [TOKEN_A]);
+  });
+
+  test("the chat form is announced by voice only", async () => {
+    const { alerts, sent } = setup({ rows: [{ userId: "u1", token: TOKEN_A }] });
+    await alerts.handle("contact:submitted", { visitorId: "v9" });
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].data.voice, "form");
+    assert.equal(sent[0].data.notify, "0");
+  });
+
+  test("a new visitor: not in the first minute, not twice in 30 minutes, at most one every 10 seconds", async () => {
+    const clock = { t: 10_000_000 };
+    const { alerts, sent } = setup({ rows: [{ userId: "u1", token: TOKEN_A }], clock });
+    await alerts.handleVisitor("upsert", { visitorId: "early" });
+    assert.equal(sent.length, 0); // reconnecting visitors right after a restart are not new
+    clock.t += VISITOR_WARMUP_MS;
+    await alerts.handleVisitor("upsert", { visitorId: "early" });
+    assert.equal(sent.length, 0); // already seen
+    await alerts.handleVisitor("upsert", { visitorId: "v1" });
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].data.voice, "visitor");
+    assert.equal(sent[0].data.notify, "0");
+    await alerts.handleVisitor("upsert", { visitorId: "v1" }); // a page change
+    await alerts.handleVisitor("upsert", { visitorId: "v2" }); // within 10 seconds
+    assert.equal(sent.length, 1);
+    clock.t += VISITOR_VOICE_GAP_MS;
+    await alerts.handleVisitor("upsert", { visitorId: "v3" });
+    assert.equal(sent.length, 2);
+    await alerts.handleVisitor("remove", { visitorId: "v4" });
+    assert.equal(sent.length, 2);
   });
 });
 

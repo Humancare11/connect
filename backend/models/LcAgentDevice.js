@@ -22,6 +22,8 @@ const agentDeviceSchema = new mongoose.Schema(
     token: { type: String, required: true, unique: true, maxlength: 4096 },
     platform: { type: String, enum: ["android", "ios"], default: "android" },
     prefs: { type: prefsSchema, default: () => ({}) },
+    // The agent signed out of the app: the phone keeps the spoken alerts only (no names, no chat alerts).
+    voiceOnly: { type: Boolean, default: false },
     lastSeenAt: { type: Date, default: Date.now },
   },
   { timestamps: true }

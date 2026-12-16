@@ -22,11 +22,12 @@ Future<void> main() async {
   final hub = LiveChatHub(api);
   final push = PushService(api)..appConnected = () => hub.status == 'live' && hub.inFront;
   hub.prefs = await AlertPrefs.load();
-  hub.pushAvailable = () => push.available;
+  hub.pushAvailable = () => push.available && push.registered;
   await Alerts.init();
+  await hub.speaker.init();
   await push.init();
   auth.beforeSignOut = () async {
-    await push.unregister();
+    await push.keepVoiceOnly();
     hub.stop();
   };
   runApp(

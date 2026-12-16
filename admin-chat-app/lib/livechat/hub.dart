@@ -7,6 +7,7 @@ import '../core/alerts.dart';
 import '../core/api_client.dart';
 import '../core/config.dart';
 import 'texts.dart';
+import 'voice.dart';
 
 class HubEvent {
   HubEvent(this.name, this.payload);
@@ -54,6 +55,20 @@ class LiveChatHub extends ChangeNotifier {
   bool _forbiddenRetried = false;
   final _seenMessageIds = <String>[];
 
+  /// Spoken alerts, always on as on the web (see voice.dart).
+  final speaker = PhoneSpeaker();
+  late final VoiceGate _voice = VoiceGate(speak: speaker.speak);
+  final _visitorGate = VisitorGate();
+
+  /// kind: visitor, form, ai or queue. A voice problem never affects the chat alerts.
+  void _announce(String kind, String key) {
+    // In the background the server's voice alerts speak instead, so a phrase is never heard twice.
+    if (!inFront && pushAvailable()) return;
+    try {
+      _voice.request(kind, key);
+    } catch (_) {}
+  }
+
   static const _recoveryDelays = [0, 5000, 15000, 60000];
   static const _stableMs = 60000;
   static const _events_ = [
@@ -97,6 +112,7 @@ class LiveChatHub extends ChangeNotifier {
     });
     socket.onDisconnect((reason) {
       if (_socket != socket) return;
+      _visitorGate.unprime(); // arrivals while the connection was down are not announced
       if ('$reason' != 'io server disconnect') {
         _set(() => status = 'reconnecting');
         return;
@@ -133,6 +149,7 @@ class LiveChatHub extends ChangeNotifier {
         visitors = {for (final v in asJsonList(p['visitors'])) str(v['visitorId']): v};
         if (serverTime is num) clockOffset = serverTime.toInt() - DateTime.now().millisecondsSinceEpoch;
       });
+      _visitorGate.prime(visitors.keys); // visitors already on the site are not announced
     });
     socket.on('visitors:delta', (data) {
       final d = asJson(data);
@@ -141,7 +158,9 @@ class LiveChatHub extends ChangeNotifier {
         next.remove(str(d['visitorId']));
       } else if (d['visitor'] is Map) {
         final v = asJson(d['visitor']);
-        next[str(v['visitorId'])] = v;
+        final vid = str(v['visitorId']);
+        if (_visitorGate.shouldPlay(vid, known: visitors.containsKey(vid))) _announce('visitor', vid);
+        next[vid] = v;
       }
       _set(() => visitors = next);
     });
@@ -160,6 +179,7 @@ class LiveChatHub extends ChangeNotifier {
     _recoveryAttempts = 0;
     _connectedAt = 0;
     _drop();
+    _visitorGate.unprime();
     visitors = {};
     status = 'connecting';
     notifyListeners();
@@ -240,6 +260,7 @@ class LiveChatHub extends ChangeNotifier {
     final who = str(p['name']).isEmpty ? 'A patient' : str(p['name']);
     switch (name) {
       case 'chat:new':
+        if (p['mode'] == 'ai') _announce('ai', id); // a chat an admin started has no voice
         _scheduleUnread();
         // Only a chat a patient started: one an admin started is not news.
         if (p['mode'] == 'ai' && prefs.newChat && !_isOpen(id) && !serverAlerts) {
@@ -247,6 +268,7 @@ class LiveChatHub extends ChangeNotifier {
         }
       case 'queue:new':
         _scheduleUnread();
+        _announce('queue', id);
         if (prefs.queue && !serverAlerts) {
           Alerts.show(title: 'Waiting for an agent', body: '$who asked for a live agent', conversationId: id, everLive: true);
         }
@@ -262,6 +284,8 @@ class LiveChatHub extends ChangeNotifier {
         if (wanted && !serverAlerts) {
           Alerts.show(title: 'New message', body: '$who sent a message', conversationId: id, everLive: everLive);
         }
+      case 'contact:submitted':
+        _announce('form', str(p['visitorId']));
       case 'chat:taken':
         _scheduleUnread();
         _toasts.add('${str(p['by'])} took over one of your chats');
@@ -285,6 +309,7 @@ class LiveChatHub extends ChangeNotifier {
   @override
   void dispose() {
     stop();
+    _voice.dispose();
     _events.close();
     _toasts.close();
     super.dispose();

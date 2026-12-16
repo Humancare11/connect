@@ -191,6 +191,12 @@ function mountLiveChat({ app, io, validateAccessToken, env = process.env, ...opt
       const { toPublicVisitor } = require("./presence");
       if (type === "remove") adminNs.to("agents").emit("visitors:delta", { type, visitorId: record.visitorId });
       else adminNs.to("agents").emit("visitors:delta", { type, visitor: toPublicVisitor(record) });
+      // The "New visitor" voice on the admin phones, after the web is told (never delays or changes it).
+      try {
+        pushAlerts.handleVisitor?.(type, record)?.catch?.(() => {});
+      } catch {
+        /* a phone alert never affects the visitor list */
+      }
     },
   });
 

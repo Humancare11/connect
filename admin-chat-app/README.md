@@ -11,10 +11,10 @@ You need Flutter 3.50 or newer and the Android SDK.
 ```
 cd admin-chat-app
 flutter pub get
-flutter build apk --debug --dart-define=API_BASE=https://uat.humancareconnect.co
+flutter build apk --debug
 ```
 
-The APK is at `build/app/outputs/flutter-apk/app-debug.apk`. `API_BASE` defaults to UAT, so leave it out for UAT builds.
+The APK is at `build/app/outputs/flutter-apk/app-debug.apk`. It talks to production (`https://humancareconnect.co`). For UAT add `--dart-define=API_BASE=https://uat.humancareconnect.co`.
 
 ## Phone alerts when the app is closed
 
@@ -25,6 +25,12 @@ Alerts while the app is open work without any setup. Alerts while the app is clo
 3. The backend needs the Firebase Admin settings it already uses for the patient app, and `LIVECHAT_ENABLED=true`.
 
 Without the file, the app still builds and works, but alerts only arrive while it is open.
+
+## Voice alerts
+
+The same spoken alerts as the web, always on: "New visitor", "New chat form submitted", "AI chat started" and "Patient wants a live agent". While the app is open it speaks them itself. In the background or when closed the server sends them through Firebase, so that needs the Firebase setup below and the backend change deployed.
+
+After an admin signs in once on a phone, the phone keeps the voice alerts even after signing out or when the session ends. A signed-out phone gets only the voice, with no patient names and no chat alerts.
 
 ## Notes
 

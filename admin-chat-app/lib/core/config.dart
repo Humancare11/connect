@@ -1,9 +1,9 @@
-// Where the app talks to. The test APK points at UAT; a build for another
-// server passes --dart-define=API_BASE=https://example.com
+// Where the app talks to: production by default. A build for another server
+// passes --dart-define=API_BASE=https://uat.humancareconnect.co
 class AppConfig {
   static const apiBase = String.fromEnvironment(
     'API_BASE',
-    defaultValue: 'https://uat.humancareconnect.co',
+    defaultValue: 'https://humancareconnect.co',
   );
 
   /// Admin live chat REST routes (backend/routes/adminLiveChat.js).

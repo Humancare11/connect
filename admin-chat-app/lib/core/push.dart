@@ -3,9 +3,38 @@ import 'dart:async';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 
+import '../livechat/voice.dart';
 import 'alerts.dart';
 import 'api_client.dart';
 import 'config.dart';
+
+/// A voice alert from the server (data-only message): show the notification
+/// when it is one for this phone, and speak the phrase, as the web does.
+Future<void> handleVoiceMessage(Map<String, dynamic> data) async {
+  final kind = '${data['voice'] ?? ''}';
+  final phrase = voicePhrases[kind];
+  if (phrase == null) return;
+  if (data['notify'] == '1') {
+    await Alerts.show(
+      title: '${data['title'] ?? 'Live chat'}',
+      body: '${data['body'] ?? ''}',
+      conversationId: '${data['conversationId'] ?? ''}',
+      everLive: data['everLive'] == 'true',
+    );
+  }
+  final speaker = PhoneSpeaker();
+  await speaker.init();
+  await speaker.speakAndWait(phrase);
+}
+
+/// Runs when a voice alert arrives while the app is in the background or
+/// closed (Android starts it for the message).
+@pragma('vm:entry-point')
+Future<void> livechatBackgroundMessage(RemoteMessage message) async {
+  if (message.data['voice'] == null) return; // chat alerts are shown by the system
+  await Alerts.init();
+  await handleVoiceMessage(message.data);
+}
 
 /// Alerts while the app is closed: Firebase Cloud Messaging. The server sends
 /// them to every phone registered here (POST /api/admin/livechat/devices).
@@ -16,6 +45,9 @@ class PushService {
 
   final ApiClient api;
   bool available = false;
+
+  /// This phone is registered with the server for alerts.
+  bool registered = false;
   String? _token;
   StreamSubscription<String>? _tokenSub;
 
@@ -30,8 +62,13 @@ class PushService {
       available = false;
       return;
     }
+    FirebaseMessaging.onBackgroundMessage(livechatBackgroundMessage);
     FirebaseMessaging.onMessage.listen((m) {
-      if (appConnected()) return;
+      if (appConnected()) return; // the app's own connection already alerted and spoke
+      if (m.data['voice'] != null) {
+        handleVoiceMessage(m.data);
+        return;
+      }
       final n = m.notification;
       if (n == null) return;
       Alerts.show(
@@ -62,6 +99,7 @@ class PushService {
       _token = await messaging.getToken();
       if (_token == null) return false;
       await _send(prefs);
+      registered = true;
       // ignore: deprecated_member_use
       _tokenSub ??= messaging.onTokenRefresh.listen((t) async {
         _token = t;
@@ -75,19 +113,20 @@ class PushService {
     }
   }
 
-  Future<void> _send(AlertPrefs prefs) => api.dio.post(
+  Future<void> _send(AlertPrefs prefs, {bool voiceOnly = false}) => api.dio.post(
     '${AppConfig.lc}/devices',
-    data: {'token': _token, 'platform': 'android', 'prefs': prefs.toJson()},
+    data: {'token': _token, 'platform': 'android', 'prefs': prefs.toJson(), 'voiceOnly': voiceOnly},
   );
 
-  /// On sign-out: this phone stops getting this admin's alerts.
-  Future<void> unregister() async {
+  /// On sign-out: this phone stops getting chat alerts and names, but keeps
+  /// the spoken alerts ("New visitor", "Patient wants a live agent"...), which
+  /// are always on, like the web.
+  Future<void> keepVoiceOnly() async {
     await _tokenSub?.cancel();
     _tokenSub = null;
-    final token = _token;
-    if (!available || token == null) return;
+    if (!available || _token == null) return;
     try {
-      await api.dio.delete('${AppConfig.lc}/devices', data: {'token': token});
+      await _send(await AlertPrefs.load(), voiceOnly: true);
     } catch (_) {}
   }
 }
