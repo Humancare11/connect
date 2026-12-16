@@ -7,6 +7,7 @@ const { AgentError, CONVERSATION_ID_RE } = require("../services/liveChat/agentSe
 const { FileError } = require("../services/liveChat/fileService");
 const { SettingsError } = require("../services/liveChat/settingsService");
 const { StatsError } = require("../services/liveChat/statsService");
+const { PushError } = require("../services/liveChat/pushAlerts");
 const sitePages = require("../services/liveChat/sitePages").createSitePages();
 const VISITOR_ID_RE = /^[A-Za-z0-9_-]{16,64}$/;
 
@@ -38,6 +39,8 @@ const VISITOR_ID_RE = /^[A-Za-z0-9_-]{16,64}$/;
 //   GET  /review?status=&from=&to=, /review/log, /review/:id, POST /review/:id   AI Review (Super Admin or reviewer);
 //                                                         the review log is append-only: there is no edit or delete
 //   PUT  /team/:userId/reviewer                           allow / stop an admin from using AI Review (Super Admin)
+//   POST /devices, DELETE /devices                        the admin mobile app registers / removes this agent's phone
+//                                                         for alerts ({ token, platform, prefs }); own phones only
 //
 // Options exist so tests can run without real sessions:
 //   guard     auth middleware chain (default: verified admin session, then agent role)
@@ -74,7 +77,7 @@ async function canReview(user) {
   }
 }
 
-function create({ guard = DEFAULT_GUARD, presence, getSettings, agent, files, settings, stats, archive, trash, review, trashLimiter, prices } = {}) {
+function create({ guard = DEFAULT_GUARD, presence, getSettings, agent, files, settings, stats, archive, trash, review, pushAlerts, trashLimiter, prices } = {}) {
   const router = express.Router();
   router.use(guard);
   router.use(express.json({ limit: "32kb" }));
@@ -94,6 +97,7 @@ function create({ guard = DEFAULT_GUARD, presence, getSettings, agent, files, se
       if (err instanceof FileError) return res.status(err.status).json({ ok: false, error: err.code });
       if (err instanceof SettingsError) return res.status(err.status).json({ ok: false, error: err.code, ...err.extra });
       if (err instanceof StatsError) return res.status(err.status).json({ ok: false, error: err.code });
+      if (err instanceof PushError) return res.status(err.status).json({ ok: false, error: err.code });
       return next(err);
     }
   };
@@ -286,6 +290,13 @@ function create({ guard = DEFAULT_GUARD, presence, getSettings, agent, files, se
   router.delete("/blocked-ips/:id", handle((req) => agent.unblockIp(actor(req), req.params.id)));
   // The role check is the guard above; the link is short-lived and every issue is logged on the file.
   router.get("/files/:id/url", handle((req) => files.presign(actor(req), req.params.id, { purpose: req.query.purpose })));
+
+  // The admin mobile app: this agent's phone, for alerts while the app is closed. An agent only ever adds or removes
+  // their own phone; the token moves to whoever signed in on that phone last.
+  if (pushAlerts) {
+    router.post("/devices", handle((req) => pushAlerts.register(actor(req), req.body)));
+    router.delete("/devices", handle((req) => pushAlerts.unregister(actor(req), req.body)));
+  }
 
   router.get("/unread", handle(async (req) => ({ ok: true, ...(await agent.unread(actor(req))) })));
   // In a chat: the active canned replies plus the agent's display name. With ?all=1 (settings page): every reply.
