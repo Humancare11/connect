@@ -153,6 +153,12 @@ test.describe("appointment call — extra coverage", () => {
     await call.joinBoth();
 
     const shareBtn = doctor.page.locator(".hc-vc__btn--share");
+    if (test.info().project.use?.isMobile) {
+      // Phone-sized screens have no Share button (VideoCall.jsx: {!mobileControls && shareBtn});
+      // Chrome on Android cannot share the screen anyway. Check that it stays hidden.
+      await expect(shareBtn).toHaveCount(0);
+      return;
+    }
     await expect(shareBtn).toBeEnabled({ timeout: 5_000 });
     await shareBtn.click();
 
