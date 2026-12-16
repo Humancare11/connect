@@ -45,17 +45,21 @@ export function isRecordingSupported(win = globalThis) {
 // A timer that keeps its pace in a background tab (page timers there are slowed to about once a second).
 function createSteadyTimer(intervalMs, onTick) {
   let worker = null;
-  let url = "";
-  try {
-    const source = `let t=null;onmessage=(e)=>{if(e.data==="stop"){clearInterval(t);return;}t=setInterval(()=>postMessage(0),${Number(intervalMs)});};`;
-    url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
-    worker = new Worker(url);
-    worker.onmessage = () => onTick();
-    worker.postMessage("start");
-  } catch {
+  let fallback = null;
+  const useFallback = () => {
+    worker?.terminate?.();
     worker = null;
+    if (!fallback) fallback = setInterval(onTick, intervalMs);
+  };
+  try {
+    worker = new Worker(new URL("./tickWorker.js", import.meta.url), { type: "module" });
+    worker.onmessage = () => onTick();
+    // A worker the browser refuses or cannot load reports it here, later, not as an exception.
+    worker.onerror = useFallback;
+    worker.postMessage(intervalMs);
+  } catch {
+    useFallback();
   }
-  const fallback = worker ? null : setInterval(onTick, intervalMs);
   return () => {
     if (worker) {
       try {
@@ -65,7 +69,7 @@ function createSteadyTimer(intervalMs, onTick) {
         /* already gone */
       }
     }
-    if (url) URL.revokeObjectURL(url);
+    worker = null;
     if (fallback) clearInterval(fallback);
   };
 }

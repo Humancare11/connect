@@ -1,7 +1,7 @@
 // Consultation recording together with the in-call permission help, on the real call pages. Opt-in: needs
 //   VITE_RTC_INCALL_PERMISSION_HELP=1 VITE_RTC_PRECALL_BLOCK=0 CONSULTATION_RECORDING_ENABLED=true
 //   RECORDING_E2E_OUT=<empty folder>  NODE_OPTIONS=--require "<repo>/e2e/helpers/recording-fake-s3-preload.cjs"
-//   and ffmpeg (FFMPEG_PATH, or on PATH).
+//   and ffmpeg + ffprobe (FFMPEG_PATH / FFPROBE_PATH, or on PATH).
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -13,6 +13,7 @@ import { LOCAL_MONGO_URI } from "../helpers/env.js";
 
 const OUT = process.env.RECORDING_E2E_OUT || "";
 const FFMPEG = process.env.FFMPEG_PATH || "ffmpeg";
+const FFPROBE = process.env.FFPROBE_PATH || "ffprobe";
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // The finished recording of one call (keys are recordings__<kind>__<refId>__...).
@@ -28,6 +29,12 @@ function duration(file) {
   const res = spawnSync(FFMPEG, ["-hide_banner", "-i", file, "-f", "null", "-"], { encoding: "utf8" });
   const last = [...res.stderr.matchAll(/time=(\d+):(\d+):(\d+\.\d+)/g)].pop();
   return Number(last[1]) * 3600 + Number(last[2]) * 60 + Number(last[3]);
+}
+
+// Pictures actually saved. A recorder whose drawing clock does not run saves sound and only one or two pictures.
+function videoFrames(file) {
+  const out = execFileSync(FFPROBE, ["-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", file], { encoding: "utf8" });
+  return Number.parseInt(out, 10) || 0;
 }
 
 // Average colour of the doctor's corner picture (see consultationRecorder.js draw(): 26% of 960x540, bottom right).
@@ -107,6 +114,7 @@ test.describe("recording with permission help", () => {
       const after = doctorCorner(file, length - 5);
       console.log(`[recording] length=${length}s corner before=${JSON.stringify(before)} after=${JSON.stringify(after)} volume=${meanVolumeDb(file, 0, length)}dB`);
       expect(length).toBeGreaterThan(30);
+      expect(videoFrames(file), "moving picture, not a frozen one").toBeGreaterThan(length * 5);
       expect(before.g, "no doctor video while blocked").toBeLessThan(70);
       expect(after.g, "doctor's video after Allow (the fake camera is green)").toBeGreaterThan(90);
       expect(meanVolumeDb(file, length - 18, length), "patient's voice after Allow").toBeGreaterThan(-60);
@@ -153,6 +161,7 @@ test.describe("recording with permission help", () => {
 
       const file = await savedRecording(appointmentId);
       const length = duration(file);
+      expect(videoFrames(file), "moving picture, not a frozen one").toBeGreaterThan(length * 5);
       const corner = doctorCorner(file, length - 5);
       const volume = meanVolumeDb(file, length - 18, length);
       console.log(`[recording] length=${length}s corner=${JSON.stringify(corner)} volume=${volume}dB`);
