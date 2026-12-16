@@ -2,6 +2,7 @@
 // the --host-resolver-rules launch argument in playwright.config.js).
 import { test, expect } from "@playwright/test";
 
+const IN_HOUSE_LIVECHAT = process.env.VITE_LIVECHAT_ENABLED === "true";
 const TRACKER = /^https?:\/\/([a-z0-9-]+\.)*(googletagmanager|livechatinc)\.com\//i;
 
 // Everything the context's pages (popups included) try to load from the tracker.
@@ -47,7 +48,16 @@ test("Google Tag Manager and LiveChat are blocked in pages, popups and extra con
     expectBlocked(firstSeen, "page and popup");
     expect(firstSeen.attempted.length, "the popup tried too").toBeGreaterThan(1);
     expectBlocked(secondSeen, "second context");
-    for (const host of ["googletagmanager.com", "livechatinc.com"]) {
+    // With VITE_LIVECHAT_ENABLED=true the third-party LiveChat (Text) widget is
+    // replaced by the in-house chat (see App.jsx), so no page asks for
+    // livechatinc.com at all. The page-level LiveChat check only applies to the
+    // build that still has the third-party widget; the direct request below
+    // still proves livechatinc.com is blocked either way.
+    const hosts = IN_HOUSE_LIVECHAT ? ["googletagmanager.com"] : ["googletagmanager.com", "livechatinc.com"];
+    if (IN_HOUSE_LIVECHAT) {
+      test.info().annotations.push({ type: "skipped check", description: "pages do not load livechatinc.com: the in-house LiveChat is on (VITE_LIVECHAT_ENABLED=true)" });
+    }
+    for (const host of hosts) {
       expect(firstSeen.attempted.some((url) => url.includes(host)), `${host} was tried`).toBe(true);
     }
 
@@ -56,6 +66,10 @@ test("Google Tag Manager and LiveChat are blocked in pages, popups and extra con
       fetch("https://www.googletagmanager.com/gtm.js", { mode: "no-cors" }).then(() => "reached", () => "blocked"),
     );
     expect(direct).toBe("blocked");
+    const directLiveChat = await page.evaluate(() =>
+      fetch("https://cdn.livechatinc.com/tracking.js", { mode: "no-cors" }).then(() => "reached", () => "blocked"),
+    );
+    expect(directLiveChat).toBe("blocked");
   } finally {
     await first.close();
     await second.close();
