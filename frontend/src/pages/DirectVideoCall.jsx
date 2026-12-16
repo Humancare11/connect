@@ -327,6 +327,8 @@ const CONNECTION_STATS_INTERVAL_MS = 5000;
 // reuses those cached readings rather than polling a second time).
 const DIRECT_CALL_STATS_DEFAULT_INTERVAL_MS = 5000;
 const DIRECT_CALL_STATS_WATCHED_INTERVAL_MS = 1500;
+// direct-media-state: the server allows 5 per second per socket, so keep to 4.
+const MEDIA_STATE_MIN_GAP_MS = 250;
 
 // "You are muted" reminder tuning — see the mutedReminderMeterRef doc
 // comment for the local-only mic-level approach. Sustain is tracked as a
@@ -807,6 +809,8 @@ export default function DirectVideoCall() {
   // (setupPeerConnection applying the pre-join choice to freshly-captured
   // tracks; the toggle handlers) without a stale closure.
   const micOnRef = useRef(true);
+  const mediaStateLastSentAtRef = useRef(0);
+  const mediaStateTimerRef = useRef(null);
   const camOnRef = useRef(true);
   const previewMicOnRef = useRef(true);
   const previewCamOnRef = useRef(true);
@@ -4390,8 +4394,17 @@ export default function DirectVideoCall() {
   // A socket.io server that hasn't deployed the direct-media-state handler
   // yet just never relays this — this side's own UI is unaffected either
   // way, it only ever reads what the PEER announces.
-  const announceMediaState = useCallback(() => {
+  //
+  // The server accepts at most 5 of these per second per socket and drops the
+  // rest ("rate_limited"). Allowing a blocked mic/camera fires several in a
+  // burst (each missing kind clears, the tracks are re-published), and if the
+  // LAST one is dropped the other side keeps showing "blocked" for the rest of
+  // the call. So at most one goes out per MEDIA_STATE_MIN_GAP_MS; a call inside
+  // that gap schedules one trailing send, which reads the refs when it fires
+  // and so always carries the newest state.
+  const sendMediaStateNow = useCallback(() => {
     if (!socket.connected) return;
+    mediaStateLastSentAtRef.current = Date.now();
     directGate.send("direct-media-state", {
       roomId,
       // With the permission help on, a mic/camera that was never granted counts
@@ -4415,6 +4428,27 @@ export default function DirectVideoCall() {
         : {}),
     });
   }, [roomId, directGate]);
+
+  const announceMediaState = useCallback(() => {
+    if (mediaStateTimerRef.current) return; // the trailing send reads the newest state
+    const wait = mediaStateLastSentAtRef.current + MEDIA_STATE_MIN_GAP_MS - Date.now();
+    if (wait <= 0) {
+      sendMediaStateNow();
+      return;
+    }
+    mediaStateTimerRef.current = window.setTimeout(() => {
+      mediaStateTimerRef.current = null;
+      if (mountedRef.current) sendMediaStateNow();
+    }, wait);
+  }, [sendMediaStateNow]);
+
+  useEffect(
+    () => () => {
+      if (mediaStateTimerRef.current) window.clearTimeout(mediaStateTimerRef.current);
+      mediaStateTimerRef.current = null;
+    },
+    [],
+  );
 
   // Tell the peer again when a blocked mic/camera gets fixed (or breaks).
   useEffect(() => {
