@@ -231,6 +231,9 @@ test.describe("appointment call report (admin only)", () => {
       await expect(admin.page.getByText("Relay", { exact: true }).first()).toBeVisible();
       await sleep(2_100);
       appPatient.emit("call-stats", { ...sample, final: true, rtt: 230 });
+      // Let the final sample leave before closing: close() straight after emit()
+      // sometimes drops the packet in this simulated app (seen in server logs).
+      await sleep(500);
 
       appPatient.close();
       await sleep(2_000);
