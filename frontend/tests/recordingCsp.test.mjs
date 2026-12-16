@@ -9,8 +9,8 @@ const csp = read("../index.html").match(/http-equiv="Content-Security-Policy"\s+
 const directive = (name) => csp.split(";").map((d) => d.trim().split(/\s+/)).find((d) => d[0] === name)?.slice(1) || [];
 
 test("the admin can play a recording from its S3 link", () => {
-  assert.ok(directive("media-src").includes("https://*.amazonaws.com"));
-  assert.ok(directive("media-src").includes("'self'"), "the site's own videos still play");
+  // Our bucket's host only (the signed link's host), no wildcard. A different bucket or region needs a change here.
+  assert.deepEqual(directive("media-src"), ["'self'", "https://hconnect-prod-files.s3.us-east-1.amazonaws.com"]);
 });
 
 test("the recorder's clock is a worker file from our own origin", () => {
