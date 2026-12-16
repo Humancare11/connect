@@ -65,8 +65,29 @@ describe("admin bookings: partner and visit-type filters", () => {
   test("an empty consultationType counts as video", async () => {
     assert.equal(directOld.consultationType, undefined);
     const { body } = await get("?visitType=video");
-    assert.deepEqual(new Set(ids(body)), new Set([direct.id, directOld.id, ackoVideo.id, String(category._id)]));
+    // A white label video booking (ackoVideo) is handled from Partner Cases, so it is not in the Appointments list.
+    assert.deepEqual(new Set(ids(body)), new Set([direct.id, directOld.id, String(category._id)]));
     assert.equal(body.visitType, "video");
+  });
+
+  test("the Appointments (video) list leaves out every white label booking; rows, total and tab counts agree", async () => {
+    const { body } = await get("?visitType=video");
+    assert.ok(!ids(body).includes(ackoVideo.id));
+    assert.equal(body.total, 3);
+    assert.equal(body.counts.all, 3, "the counts do not include the white label video booking");
+    // Normal bookings are unchanged: with the other filters the same three remain.
+    assert.deepEqual(new Set(ids((await get("?visitType=video&partner=direct")).body)), new Set([direct.id, directOld.id, String(category._id)]));
+    // Without a visit type (not the Appointments screen) the partner bookings are still listed.
+    assert.ok(ids((await get("")).body).includes(ackoVideo.id));
+  });
+
+  test("a white label booking still loads by id (the assign page needs it), and its actions' loaders stay", async () => {
+    for (const booking of [ackoVideo, ackoHouse, otherClinic]) {
+      const res = await get(`/${booking.id}`);
+      assert.equal(res.status, 200, booking.id);
+      assert.equal(res.body.booking.id, booking.id);
+      assert.ok(res.body.booking.covered, "the covered fields are still there");
+    }
   });
 
   test("house call and clinic visit lists hold partner bookings of that type only", async () => {
@@ -81,7 +102,7 @@ describe("admin bookings: partner and visit-type filters", () => {
   });
 
   test("partner and visit type combine", async () => {
-    assert.deepEqual(ids((await get(`?partner=${acko.id}&visitType=video`)).body), [ackoVideo.id]);
+    assert.deepEqual(ids((await get(`?partner=${acko.id}&visitType=video`)).body), [], "a white label video booking is not in the Appointments list");
     assert.deepEqual(ids((await get(`?partner=${other.id}&visitType=house-call`)).body), []);
   });
 

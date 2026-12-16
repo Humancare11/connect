@@ -37,7 +37,8 @@ const corsOptions = {
 
   credentials: true,
   methods: ["GET", "POST", "PUT", "DELETE", "PATCH"],
-  allowedHeaders: ["Content-Type", "Authorization", "X-Auth-Role", "X-Client"],
+  // X-Direct-Session: the PIN direct call's doctor seat token, sent with consultation recording uploads.
+  allowedHeaders: ["Content-Type", "Authorization", "X-Auth-Role", "X-Client", "X-Direct-Session"],
 };
 
 module.exports = { allowedOrigins, isOriginAllowed, corsOptions };

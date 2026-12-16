@@ -11,6 +11,7 @@ const { scheduleRetentionCleanup } = require("../jobs/retentionJobs");
 const { scheduleSearchAnalyticsRollup } = require("../jobs/searchAnalyticsJobs");
 const { scheduleInvoiceReconciliation } = require("../jobs/invoiceReconciliationJob");
 const { schedulePendingReports } = require("../jobs/pendingReportsJob");
+const { scheduleConsultationRecordingJob } = require("../jobs/consultationRecordingJob");
 const { scheduleEmailSync } = require("../jobs/emailSyncJob");
 const { scheduleWhiteLabelWebhooks } = require("../jobs/whiteLabelWebhookJob");
 const { startMarketingWorker } = require("../services/marketing/worker");
@@ -86,6 +87,7 @@ const startServer = async () => {
   scheduleSearchAnalyticsRollup(); // no-op unless search analytics is enabled; never throws or blocks startup
   scheduleInvoiceReconciliation();
   schedulePendingReports();
+  scheduleConsultationRecordingJob();
   scheduleEmailSync();
   scheduleWhiteLabelWebhooks();
   startMarketingWorker(); // no-op unless MARKETING_ENABLED=true

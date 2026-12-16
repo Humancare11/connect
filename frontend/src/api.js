@@ -46,6 +46,9 @@ const inferAuthRoleFromUrl = (url = "") => {
   if (value.startsWith("/api/consultation-reports/mine")) return "user";
   if (value.startsWith("/api/consultation-reports/admin")) return "admin";
   if (value.startsWith("/api/appointments/doctor")) return "doctor";
+  // Consultation recording: the role is part of the path (see backend/routes/consultationRecordings.js).
+  if (value.startsWith("/api/consultation-recordings/doctor")) return "doctor";
+  if (value.startsWith("/api/consultation-recordings/admin")) return "admin";
   if (/^\/api\/appointments\/[^/]+\/(confirm|complete|cancel)\b/.test(value)) return "doctor";
   if (value.startsWith("/api/auth/google-doctor")) return "doctor";
 

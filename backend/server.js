@@ -21,6 +21,7 @@ const http = require("http");
 const { Server } = require("socket.io");
 const jwt = require("jsonwebtoken");
 const { randomUUID } = require("crypto");
+const User = require("./models/User");
 const Appointment = require("./models/Appointment");
 const CategoryConsultation = require("./models/CategoryConsultation");
 const Session = require("./models/Session");
@@ -31,7 +32,9 @@ const DirectRoomEvent = require("./models/DirectRoomEvent");
 const DirectCallAlert = require("./models/DirectCallAlert");
 const { createAlertEngine } = require("./utils/directCallAlerts");
 const { sendEmail } = require("./utils/sendEmail");
-const { resolveMaskedIp, getSocketClientIp } = require("./utils/maskIp");
+const { resolveMaskedIp, getSocketClientIp, ipLoggingEnabled } = require("./utils/maskIp");
+const { callReportV3Enabled, vpnHint } = require("./utils/callReportV3");
+const { lookupNetwork, countryIsoFromName } = require("./utils/ipNetwork");
 const { decryptPin, generatePin, encryptPin } = require("./utils/directPinCrypto");
 const { signSessionToken, verifySessionToken } = require("./utils/directSessionToken");
 const { isBlocked: isPinAttemptBlocked, recordWrongAttempt: recordWrongPinAttempt } = require("./utils/directPinAttemptLimiter");
@@ -78,7 +81,7 @@ const app = express();
 // set TRUST_PROXY to match the real chain (e.g. 2 for load balancer + nginx).
 app.set("trust proxy", parseTrustProxy(process.env.TRUST_PROXY));
 
-// Public routes with no login and no CORS, mounted before helmet/CORS/cookies on purpose (routes/index.js).
+// Upload access rules and the /uploads and /api/uploads handlers (middleware/protectedUploads.js).
 const { mountProtectedUploads, uploadAccessPath } = require("./middleware/protectedUploads");
 // Public tracking image for mail sent from the dashboard (no login, no CORS).
 // Mounted before helmet/CORS/cookies on purpose: it sets its own headers and
@@ -195,7 +198,7 @@ app.use("/api", (req, res, next) => {
   next();
 });
 
-// Every API route mount, including protected uploads (routes/index.js).
+// API route mounts.
 const contactRoutes = require("./routes/contact");
 app.use("/api/contact", contactRoutes);
 app.use("/api/careers", require("./routes/careers"));
@@ -232,6 +235,7 @@ app.use("/api/doctor/signature", require("./routes/doctorSignature"));
 app.use("/api/doctor", require("./routes/doctorAuth"));
 app.use("/api/appointments", require("./routes/appointments"));
 app.use("/api/call-reports", require("./routes/callReports"));
+app.use("/api/consultation-recordings", require("./routes/consultationRecordings"));
 app.use("/api/upload", require("./routes/upload"));
 app.use("/api/tickets", require("./routes/tickets"));
 app.use("/api/medical", require("./routes/medical"));
@@ -354,6 +358,8 @@ const videoSdpLimiter = makeSocketLimiter({ windowMs: 1000, max: 6 });
 const iceCandidateLimiter = makeSocketLimiter({ windowMs: 1000, max: 60 });
 const iceRestartLimiter = makeSocketLimiter({ windowMs: 5000, max: 3 });
 const cameraStateLimiter = makeSocketLimiter({ windowMs: 1000, max: 5 });
+// Appointment-call "media-state" (mic + camera, with why): same shape and room as camera-state.
+const mediaStateLimiter = makeSocketLimiter({ windowMs: 1000, max: 5 });
 const callConnectedLimiter = makeSocketLimiter({ windowMs: 5000, max: 3 });
 // call-stats: every 30s normally, every ~3s while an admin watches the report.
 const callStatsLimiter = makeSocketLimiter({ windowMs: 2000, max: 2 });
@@ -427,6 +433,7 @@ const SOCKET_LIMITERS = [
   iceCandidateLimiter,
   iceRestartLimiter,
   cameraStateLimiter,
+  mediaStateLimiter,
   peerRebuildRequestLimiter,
   telemetryLimiter,
   directChatLimiter,
@@ -1205,13 +1212,28 @@ function scheduleDirectRoomRolesCleanup(roomId) {
   }, delay);
 }
 
+// Off by default. See getDirectRoomRole.
+const DIRECT_STABLE_HANDSHAKE_ENABLED = /^(1|true|on|yes)$/i.test(String(process.env.DIRECT_STABLE_HANDSHAKE || "").trim());
+
 function getDirectRoomRole(roomId, guestId) {
   const entry = getDirectRoomEntry(roomId);
 
   const isReturningGuest = entry.participantGuestIds.has(guestId);
   entry.participantGuestIds.add(guestId);
 
-  if (!entry.initiatorGuestId) {
+  // DIRECT_STABLE_HANDSHAKE: the recorded initiator may be gone for good (its seat
+  // was taken over or expired, and it has no live socket). Left as it is, every
+  // newcomer is "not the initiator": both sides then wait to be called, or both
+  // answer each other's first offer, and the first connection fails. The first
+  // newcomer after that takes the role, so exactly one side makes the offer.
+  const initiatorGone =
+    DIRECT_STABLE_HANDSHAKE_ENABLED &&
+    entry.initiatorGuestId &&
+    entry.initiatorGuestId !== guestId &&
+    !entry.seats.has(entry.initiatorGuestId) &&
+    !connectedGuestIdsForRoom(roomId).has(entry.initiatorGuestId);
+
+  if (!entry.initiatorGuestId || initiatorGone) {
     // First guest ever seen in this room becomes (and remains) the
     // initiator/impolite peer, whether this is their first join or not.
     entry.initiatorGuestId = guestId;
@@ -1388,6 +1410,7 @@ async function handlePinRoomJoin(socket, roomDoc, { roomId, guestId, sessionToke
     resumedCall,
     ...(maskedIp ? { maskedIp } : {}),
   });
+  void reportConnectionNetwork(socket, { kind: "direct", roomId, guestId, role });
 
   // isInitiator mirrors the legacy join flow's field so the existing
   // WebRTC-offerer logic in the frontend needs no PIN-specific branch —
@@ -1448,10 +1471,51 @@ function endDirectRoomSession(roomId, role, message) {
 function resolveDirectGuestRole(roomId, guestId, explicitRole) {
   if (explicitRole) return explicitRole;
   if (!roomId || !guestId) return "";
+  if (callReportV3Enabled()) {
+    // CALL_REPORT_V3: events a client triggers (auto_reconnect, precall_check, ...) name no
+    // role; a PIN room knows it from the seat, even after the socket has gone.
+    const slots = directPinRoomSlots.get(roomId);
+    if (slots?.doctor?.guestId === guestId) return "doctor";
+    if (slots?.patient?.guestId === guestId) return "patient";
+    for (const meta of directRoomSockets.values()) {
+      if (meta.guestId === guestId && String(meta.roomId) === String(roomId) && meta.role) return meta.role;
+    }
+  }
   const entry = directRoomRoles.get(roomId);
   if (entry?.initiatorGuestId === guestId) return "initiator";
   if (entry?.participantGuestIds.has(guestId)) return "guest";
   return "";
+}
+
+// CALL_REPORT_V3: where a participant connected from (country + network, from offline
+// databases; the address itself is never stored) and whether that looks like a VPN/proxy.
+// Fire-and-forget after a join: it can never delay or fail one. A hint is also sent to that
+// participant's own socket, once, so the page can show a non-blocking notice.
+async function reportConnectionNetwork(socket, { kind, roomId, appointmentId, guestId, role, userId }) {
+  try {
+    if (!callReportV3Enabled() || !ipLoggingEnabled()) return;
+    const info = await lookupNetwork(getSocketClientIp(socket));
+    if (!info) return;
+    let usualCountryIso = "";
+    if (role === "doctor" && userId) {
+      const user = await User.findById(userId).select("country").lean();
+      usualCountryIso = countryIsoFromName(user?.country);
+    }
+    const hint = vpnHint({ ipCountryIso: info.countryIso, usualCountryIso, network: info.network });
+    const detail = {
+      ...(info.country ? { country: info.country } : {}),
+      ...(info.network ? { network: info.network } : {}),
+      ...(hint ? { hint } : {}),
+    };
+    if (kind === "direct") {
+      logDirectRoom("network_info", { roomId, guestId, role, socketId: socket.id, ...detail });
+    } else {
+      callReportRecorder.onNetwork({ appointmentId: String(appointmentId), role, ...detail });
+    }
+    if (hint && socket.connected) socket.emit("vpn-hint", { hint });
+  } catch (err) {
+    console.warn("[call-report] network info not recorded:", err.message);
+  }
 }
 
 // Structured, one-line-per-event logging for the direct-room lifecycle —
@@ -1653,6 +1717,7 @@ app.set("directRoomSockets", directRoomSockets);
 app.set("clearStuckDirectSeats", clearStuckDirectSeats);
 app.set("forceEndDirectCall", forceEndDirectCall);
 app.set("logDirectRoom", logDirectRoom);
+app.set("resolveDirectGuestRole", resolveDirectGuestRole);
 app.set("endDirectRoomSession", endDirectRoomSession);
 app.set("recordExpectedDisconnectReason", (guestId, reason) => {
   directExpectedDisconnectReason.set(guestId, { reason, at: Date.now() });
@@ -1855,6 +1920,12 @@ io.on("connection", (socket) => {
           userId: access.identity.userId,
           client,
           maskedIp: resolveMaskedIp(socket),
+        });
+        void reportConnectionNetwork(socket, {
+          kind: "appointment",
+          appointmentId,
+          role: callReportRole(access.identity.role),
+          userId: access.identity.userId,
         });
       } catch (err) {
         console.warn("[call-report] join not recorded:", err.message);
@@ -2322,6 +2393,23 @@ io.on("connection", (socket) => {
       const why = { ...(stopped ? { stopped: true } : {}), ...(videoPaused ? { videoPaused: true } : {}) };
       room.emit("camera-state", { appointmentId: String(appointmentId), isCamOff: true, ...why });
     } else room.emit("camera-state", { appointmentId: String(appointmentId), isCamOff: Boolean(isCamOff) });
+  });
+
+  // Mic + camera state with the reason, for the in-call permission help
+  // (client flag VITE_RTC_INCALL_PERMISSION_HELP). "Off" is the person's own
+  // choice; "blocked" means there is no device access (permission, busy, missing).
+  // Additive: clients that never emit or listen for it are unaffected.
+  socket.on("media-state", ({ appointmentId, isMicOff, isCamOff, micBlocked, cameraBlocked } = {}) => {
+    if (!appointmentId) return rejectSignal(socket, "media-state", "invalid_payload");
+    if (!isSocketInAppointmentRoom(socket, appointmentId)) return rejectSignal(socket, "media-state", "not_in_room");
+    if (!mediaStateLimiter.allow(socket.id)) return rejectSignal(socket, "media-state", "rate_limited");
+    socket.to(appointmentRoomName(appointmentId)).emit("media-state", {
+      appointmentId: String(appointmentId),
+      isMicOff: Boolean(isMicOff || micBlocked),
+      isCamOff: Boolean(isCamOff || cameraBlocked),
+      ...(micBlocked ? { micBlocked: true } : {}),
+      ...(cameraBlocked ? { cameraBlocked: true } : {}),
+    });
   });
 
   // Asks the other participant to tear down and rebuild its own
@@ -2904,6 +2992,7 @@ io.on("connection", (socket) => {
       resumedCall,
       ...(maskedIp ? { maskedIp } : {}),
     });
+    void reportConnectionNetwork(socket, { kind: "direct", roomId, guestId, role: isInitiator ? "initiator" : "guest" });
     directCallAlertEngine.joinSucceeded({ kind: "direct", roomId, party: guestId });
     socket.emit("direct-room-joined", { roomId, isInitiator, resumedCall });
     if (existingPeerName) socket.emit("direct-peer-joined", { name: existingPeerName });
@@ -3025,7 +3114,7 @@ io.on("connection", (socket) => {
   // invisible to the peer (no badge shown, same as today); old clients that
   // don't listen for it ignore the relayed event by default (Socket.IO
   // doesn't error on an unhandled event) — safe in both directions.
-  socket.on("direct-media-state", ({ roomId, isMicOff, isCamOff, stopped, videoPaused } = {}) => {
+  socket.on("direct-media-state", ({ roomId, isMicOff, isCamOff, stopped, videoPaused, micBlocked, cameraBlocked } = {}) => {
     if (!roomId) return rejectSignal(socket, "direct-media-state", "invalid_payload");
     if (!isSocketInDirectRoom(socket, roomId)) return rejectSignal(socket, "direct-media-state", "not_in_room");
     if (!directMediaStateLimiter.allow(socket.id)) return rejectSignal(socket, "direct-media-state", "rate_limited");
@@ -3045,6 +3134,8 @@ io.on("connection", (socket) => {
       isCamOff: Boolean(isCamOff),
       ...(stopped ? { stopped: true } : {}),
       ...(videoPaused ? { videoPaused: true } : {}),
+      ...(micBlocked ? { micBlocked: true } : {}),
+      ...(cameraBlocked ? { cameraBlocked: true } : {}),
     });
   });
 

@@ -8,6 +8,7 @@ const { buildIceResponse } = require("../utils/iceServers");
 const { describePrecheck } = require("../utils/precallChecks");
 const { describeMediaHealth } = require("../utils/mediaHealth");
 const { problemsV2Enabled, precheckProblem } = require("../utils/callReportProblems");
+const { callReportV3Enabled, readableDisconnect, HINT_TEXT } = require("../utils/callReportV3");
 const { encryptPin, decryptPin, generatePin } = require("../utils/directPinCrypto");
 
 const MIN_EXPIRY_HOURS = 1;
@@ -279,6 +280,24 @@ const regeneratePin = async (req, res) => {
 
 // GET /api/direct-video-room/:roomId/status — public, no login required.
 // Anyone with the link checks validity before attempting to join as a guest.
+const DIRECT_GUEST_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
+const LINK_OPEN_MIN_GAP_MS = 2 * 60 * 1000;
+const LINK_OPEN_MAX_PER_ROOM = 20;
+const linkOpens = new Map(); // roomId -> { count, seen: Map(visitor -> last logged at) }
+function shouldLogLinkOpen(roomId, visitor, now = Date.now()) {
+  let entry = linkOpens.get(roomId);
+  if (!entry) {
+    if (linkOpens.size > 5000) linkOpens.clear();
+    entry = { count: 0, seen: new Map() };
+    linkOpens.set(roomId, entry);
+  }
+  if (entry.count >= LINK_OPEN_MAX_PER_ROOM) return false;
+  if (now - (entry.seen.get(visitor) || 0) < LINK_OPEN_MIN_GAP_MS) return false;
+  entry.seen.set(visitor, now);
+  entry.count += 1;
+  return true;
+}
+
 const getDirectVideoRoomStatus = async (req, res) => {
   try {
     const room = await DirectVideoRoom.findOne({ roomId: req.params.roomId })
@@ -289,6 +308,23 @@ const getDirectVideoRoomStatus = async (req, res) => {
     const status = effectiveStatus(room);
     if (status !== "active") {
       return res.status(200).json({ valid: false, reason: status });
+    }
+
+    // CALL_REPORT_V3: somebody opened the link. This is the first thing the page asks for,
+    // before the camera/microphone check, so it is the earliest the report can know.
+    // At most one event per visitor (guest id, or the address) every 2 minutes and a cap per
+    // link, so reloading or hammering the endpoint cannot flood the timeline.
+    if (callReportV3Enabled()) {
+      const logDirectRoom = req.app.get("logDirectRoom");
+      const resolveRole = req.app.get("resolveDirectGuestRole");
+      const guestId = typeof req.query.guestId === "string" && DIRECT_GUEST_ID_RE.test(req.query.guestId) ? req.query.guestId : "";
+      if (logDirectRoom && shouldLogLinkOpen(req.params.roomId, guestId || req.ip || "")) {
+        logDirectRoom("link_opened", {
+          roomId: req.params.roomId,
+          guestId,
+          role: guestId && resolveRole ? resolveRole(req.params.roomId, guestId) : "",
+        });
+      }
     }
 
     // Best-effort occupancy hint so the pre-join screen can warn "this
@@ -516,7 +552,18 @@ function describeEvent(event) {
       return `${who}'s reserved seat expired (they didn't come back)`;
     case "disconnected": {
       const info = DISCONNECT_REASON_INFO[event.detail?.disconnect_reason];
-      return `${who} disconnected${fromSuffix} — ${info?.label || event.detail?.reason || "connection lost"}`;
+      // CALL_REPORT_V3: say what actually happened instead of "reason unknown".
+      const readable = callReportV3Enabled()
+        ? readableDisconnect({ disconnectReason: event.detail?.disconnect_reason, socketIoReason: event.detail?.socketIoReason })
+        : "";
+      return `${who} disconnected${fromSuffix} — ${readable || info?.label || event.detail?.reason || "connection lost"}`;
+    }
+    case "link_opened":
+      return `${who === "Someone" ? "Someone" : who} opened the call link (before the camera and microphone check)`;
+    case "network_info": {
+      const where = [event.detail?.country, event.detail?.network].filter(Boolean).join(", ");
+      const hint = HINT_TEXT[event.detail?.hint];
+      return `${who} connected from ${where || "an unknown network"}${hint ? ` - ${hint}` : ""}`;
     }
     case "rejected": {
       const info = DISCONNECT_REASON_INFO[event.detail?.disconnect_reason];
@@ -643,6 +690,12 @@ const getDirectVideoRoomEvents = async (req, res) => {
       if (event.role) existing.role = event.role;
       if (event.type === "joined" && !existing.joinedAt) existing.joinedAt = event.createdAt;
       if (event.type === "joined" && event.detail?.maskedIp) existing.maskedIp = event.detail.maskedIp;
+      if (event.type === "network_info") {
+        existing.country = event.detail?.country || existing.country || "";
+        existing.network = event.detail?.network || existing.network || "";
+        existing.vpnHint = event.detail?.hint || "";
+        existing.vpnHintLabel = HINT_TEXT[event.detail?.hint] || "";
+      }
       if (event.type === "media_state_changed") {
         if (typeof event.detail?.isMicOff === "boolean") existing.isMicOff = event.detail.isMicOff;
         if (typeof event.detail?.isCamOff === "boolean") existing.isCamOff = event.detail.isCamOff;
@@ -658,13 +711,21 @@ const getDirectVideoRoomEvents = async (req, res) => {
       byGuest.set(event.guestId, existing);
     }
 
-    const problems = buildDirectProblems(events);
+    // CALL_REPORT_V3: an event with no role (older entries, or one a client triggered) takes the
+    // role that person has in the rest of the report, so it reads "Doctor", not "Someone".
+    const named = callReportV3Enabled()
+      ? events.map((event) => {
+          const known = !event.role && event.guestId ? byGuest.get(event.guestId)?.role : "";
+          return known ? { ...event, role: known } : event;
+        })
+      : events;
+    const problems = buildDirectProblems(named);
 
     res.status(200).json({
       room: serializeRoom(req, room),
       participants: Array.from(byGuest.values()),
       problems,
-      timeline: events.map((event) => ({
+      timeline: named.map((event) => ({
         at: event.createdAt,
         type: event.type,
         role: event.role,

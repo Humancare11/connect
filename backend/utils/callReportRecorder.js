@@ -222,6 +222,31 @@ function createCallReportRecorder({ CallReport, logger = console, now = () => Da
     return write(String(appointmentId), update);
   }
 
+  // Where a participant connected from (country + network name, never the address) and
+  // whether that looks like a VPN/proxy. Written once per join; the hint is also a timeline
+  // event, but only when it changes. Never creates a report.
+  function onNetwork({ appointmentId, role, country, network, hint }) {
+    const id = String(appointmentId || "");
+    const st = states.get(id);
+    if (!st || !ROLES.includes(role)) return undefined;
+    const t = now();
+    const update = newUpdate(t, st.kind);
+    const p = `participants.${role}`;
+    if (country) update.$set[`${p}.country`] = String(country).slice(0, 60);
+    if (network) update.$set[`${p}.network`] = String(network).slice(0, 80);
+    update.$set[`${p}.vpnHint`] = hint ? String(hint).slice(0, 30) : "";
+    const rr = st.roles[role];
+    if (hint && rr.hintedAs !== hint) {
+      rr.hintedAs = hint;
+      addEvent(update, t, "network_hint", role, {
+        hint: String(hint).slice(0, 30),
+        ...(country ? { country: String(country).slice(0, 60) } : {}),
+        ...(network ? { network: String(network).slice(0, 80) } : {}),
+      });
+    }
+    return write(id, update, { upsert: false });
+  }
+
   // The socket dropped (before the leave grace period decides anything).
   function onDrop({ appointmentId, role, reason }) {
     const id = String(appointmentId || "");
@@ -383,7 +408,7 @@ function createCallReportRecorder({ CallReport, logger = console, now = () => Da
     await Promise.allSettled(Array.from(chains.values()));
   }
 
-  return { onJoin, onDrop, onLeft, onConnected, onJoinDenied, onClientEvent, onGateAbandoned, onCallEnded, onStats, flushStats, openSegmentSec, flush, _states: states };
+  return { onJoin, onNetwork, onDrop, onLeft, onConnected, onJoinDenied, onClientEvent, onGateAbandoned, onCallEnded, onStats, flushStats, openSegmentSec, flush, _states: states };
 }
 
 module.exports = { createCallReportRecorder, CLIENT_EVENT_TYPES, CLIENT_EVENT_MAX_PER_ROLE, EVENT_CAP, RETENTION_MS, INFERRED_CONNECTED_MIN_SEC, STATS_FOLD_MIN_GAP_MS, STATS_FLUSH_MS };

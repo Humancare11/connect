@@ -50,6 +50,10 @@ const participantSchema = new mongoose.Schema(
     browserVersion: { type: String, default: "" },
     deviceModel: { type: String, default: "" },
     maskedIp: { type: String, default: "" },
+    // CALL_REPORT_V3: where they connected from (offline lookup; the address is never stored).
+    country: { type: String, default: "" },
+    network: { type: String, default: "" },
+    vpnHint: { type: String, default: "" }, // "" | "different_country" | "hosting"
 
     firstJoinedAt: { type: Date },
     lastSeenAt: { type: Date },

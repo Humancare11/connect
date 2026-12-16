@@ -165,11 +165,13 @@ test("a covered clinic visit needs a clinic from the admin: a listed one or a ty
   assert.deepEqual(clinicChoice({ mode: "typed", name: "", address: "" }), {});
 });
 
-test("the assign page goes back to the request list a house call or clinic visit came from", () => {
-  const house = assignUrl("abc", "?tab=pending&partner=64b7f0c2a1b2c3d4e5f60718", "house");
-  const from = new URLSearchParams(house.split("?")[1]).get("from");
-  assert.equal(listUrl(from), "/admin-dashboard/house-call-requests?tab=pending&partner=64b7f0c2a1b2c3d4e5f60718");
-  assert.equal(listUrl(new URLSearchParams(assignUrl("abc", "?tab=pending", "clinic").split("?")[1]).get("from")), "/admin-dashboard/clinic-visit-requests?tab=pending");
+test("the assign page goes back to Partner Cases when it came from there", () => {
+  const url = assignUrl("abc", "?status=assigned&page=2", "cases");
+  const from = new URLSearchParams(url.split("?")[1]).get("from");
+  assert.equal(listUrl(from), "/admin-dashboard/partner-cases?page=2&status=assigned");
+  // The old request pages no longer exist: their list kinds fall back to Appointments.
+  assert.equal(listUrl("list=house&tab=pending"), "/admin-dashboard/appointments?tab=pending");
+  assert.equal(listUrl("list=clinic"), "/admin-dashboard/appointments");
   // Anything else falls back to Appointments.
   assert.equal(listUrl("list=evil&tab=pending"), "/admin-dashboard/appointments?tab=pending");
   assert.equal(listUrl("list=__proto__"), "/admin-dashboard/appointments");
@@ -178,30 +180,29 @@ test("the assign page goes back to the request list a house call or clinic visit
 
 import { listKindOf, listLabelOf, listPathOf, listUrlFor, listUrlForKind } from "./assignPageLogic.js";
 
-test("a booking's list comes from its consultation type: row or appointment record", () => {
-  assert.equal(listKindOf({ covered: { consultationType: "house-call" } }), "house");
-  assert.equal(listKindOf({ covered: { consultationType: "in-clinic" } }), "clinic");
-  assert.equal(listKindOf({ covered: { consultationType: "video" } }), "");
-  assert.equal(listKindOf({ billing: { type: "partner" }, consultationType: "house-call" }), "house");
-  assert.equal(listKindOf({ billing: { type: "partner" }, consultationType: "in-clinic" }), "clinic");
+test("a white label booking of any visit type belongs to Partner Cases: row or appointment record", () => {
+  for (const consultationType of ["house-call", "in-clinic", "video"]) {
+    assert.equal(listKindOf({ covered: { consultationType } }), "cases", consultationType);
+    assert.equal(listKindOf({ billing: { type: "partner" }, consultationType }), "cases", consultationType);
+  }
+  assert.equal(listKindOf({ billing: { type: "partner" } }), "cases", "an older white label booking with no visit type");
   // Not a white label booking, or nothing known: Appointments.
   assert.equal(listKindOf({ consultationType: "house-call" }), "");
+  assert.equal(listKindOf({ billing: { type: "patient" } }), "");
   assert.equal(listKindOf({}), "");
   assert.equal(listKindOf(null), "");
 });
 
 test("the Back link and the lit menu entry go to the booking's own list", () => {
-  assert.equal(listPathOf("house"), "/admin-dashboard/house-call-requests");
-  assert.equal(listPathOf("clinic"), "/admin-dashboard/clinic-visit-requests");
+  assert.equal(listPathOf("cases"), "/admin-dashboard/partner-cases");
   assert.equal(listPathOf(""), "/admin-dashboard/appointments");
   assert.equal(listPathOf("nope"), "/admin-dashboard/appointments");
-  assert.equal(listLabelOf("house"), "House Call Requests");
-  assert.equal(listLabelOf("clinic"), "Clinic Visit Requests");
+  assert.equal(listLabelOf("cases"), "Partner Cases");
   assert.equal(listLabelOf(""), "Appointments");
-  const house = { covered: { consultationType: "house-call" } };
-  assert.equal(listUrlFor("", house), "/admin-dashboard/house-call-requests");
-  assert.equal(listUrlFor("tab=pending&page=2", { covered: { consultationType: "in-clinic" } }), "/admin-dashboard/clinic-visit-requests?tab=pending&page=2");
-  assert.equal(listUrlFor("", { covered: { consultationType: "video" } }), "/admin-dashboard/appointments");
+  assert.equal(listUrlFor("", { covered: { consultationType: "house-call" } }), "/admin-dashboard/partner-cases");
+  assert.equal(listUrlFor("status=assigned&page=2", { covered: { consultationType: "in-clinic" } }), "/admin-dashboard/partner-cases?page=2&status=assigned");
+  assert.equal(listUrlFor("", { covered: { consultationType: "video" } }), "/admin-dashboard/partner-cases");
+  assert.equal(listUrlFor("", { consultationType: "video" }), "/admin-dashboard/appointments");
   assert.equal(listUrlFor("tab=pending", null), "/admin-dashboard/appointments?tab=pending");
   // The booking wins over a stale ?list= in the address.
   assert.equal(listUrlForKind("tab=pending", ""), "/admin-dashboard/appointments?tab=pending");
@@ -209,5 +210,5 @@ test("the Back link and the lit menu entry go to the booking's own list", () => 
 
 test("the assign page view carries the list kind", () => {
   const row = { kind: "appointment", status: "pending", doctorName: null, patient: { name: "A" }, covered: { consultationType: "in-clinic", specialties: [], visit: {}, location: {} } };
-  assert.equal(buildView(row, { patientDetails: {} }, null).listKind, "clinic");
+  assert.equal(buildView(row, { patientDetails: {} }, null).listKind, "cases");
 });

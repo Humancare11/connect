@@ -73,7 +73,7 @@ export default function AdminAssignDoctor() {
   // Only for a covered clinic visit: the clinic the admin picks (see AssignClinicField).
   const [clinic, setClinic] = useState({ mode: "list", clinicId: "", name: "", address: "" });
 
-  // Back and the lit menu entry follow the booking's own list once it is loaded (a house call goes to House Call Requests);
+  // Back and the lit menu entry follow the booking's own list once it is loaded (a white label booking goes to Partner Cases);
   // until then the list the admin came from (?from=...&list=) decides.
   const backTo = view ? listUrlForKind(from, view.listKind) : listUrl(from);
   useNavActive(view ? listPathOf(view.listKind) : listUrl(from).split("?")[0]);
@@ -181,7 +181,7 @@ export default function AdminAssignDoctor() {
       <div className="aad-page">
         <div className="aad-empty">
           <p>{error}</p>
-          <Link to={backTo}>Back to appointments</Link>
+          <Link to={backTo}>Back to {backTo.startsWith(listPathOf("cases")) ? "Partner Cases" : "appointments"}</Link>
         </div>
       </div>
     );

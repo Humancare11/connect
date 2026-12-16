@@ -833,8 +833,6 @@ const AdminDeletionRequests = lazy(
   () => import("./pages/admin/AdminDeletionRequests"),
 );
 const AdminAppointments = lazy(() => import("./pages/admin/AdminAppointments"));
-const AdminHouseCalls = lazy(() => import("./pages/admin/AdminHouseCalls"));
-const AdminClinicVisits = lazy(() => import("./pages/admin/AdminClinicVisits"));
 const AdminEntries = lazy(() => import("./pages/admin/AdminEntries"));
 const AdminAssignDoctor = lazy(() => import("./pages/admin/AdminAssignDoctor"));
 const AdminAppointmentDetails = lazy(
@@ -2232,30 +2230,14 @@ export function AppLayout() {
                   }
                 />
                 <Route
+                  // The House Call Requests and Clinic Visit Requests pages were removed: white label bookings are handled
+                  // from Partner Cases. Old bookmarks and saved notification links land there.
                   path="/admin-dashboard/house-call-requests"
-                  element={
-                    <PrivateRoute allowedRoles={["admin", "superadmin"]}>
-                      <AdminLayout>
-                        <>
-                          <PageH1>House Call Requests</PageH1>
-                          <AdminHouseCalls />
-                        </>
-                      </AdminLayout>
-                    </PrivateRoute>
-                  }
+                  element={<Navigate to="/admin-dashboard/partner-cases" replace />}
                 />
                 <Route
                   path="/admin-dashboard/clinic-visit-requests"
-                  element={
-                    <PrivateRoute allowedRoles={["admin", "superadmin"]}>
-                      <AdminLayout>
-                        <>
-                          <PageH1>Clinic Visit Requests</PageH1>
-                          <AdminClinicVisits />
-                        </>
-                      </AdminLayout>
-                    </PrivateRoute>
-                  }
+                  element={<Navigate to="/admin-dashboard/partner-cases" replace />}
                 />
                 <Route
                   path="/admin-dashboard/appointment-entries"

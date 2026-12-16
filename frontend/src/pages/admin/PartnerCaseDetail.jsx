@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams, useNavigate } from "react-router-dom";
+import { appointmentStatusLabel, assignAction, clinicOf, doctorOf, houseAddressOf, isWhiteLabel, specialtyOf, visitLabel } from "./partnerCaseRows";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import adminPartnerApi from "../../api/adminPartnerApi";
 import {
@@ -145,7 +146,7 @@ export default function AdminPartnerCaseDetail() {
           </h1>
           <p className="pt-page-sub">
             {c.partner?.companyName} ({c.partner?.partnerCode}) ·{" "}
-            {SERVICE_META[c.serviceType]?.label || c.serviceType} ·{" "}
+            {visitLabel(c, SERVICE_META[c.serviceType]?.label)} ·{" "}
             <span style={{ color: URGENCY_META[c.urgency]?.color }}>
               {URGENCY_META[c.urgency]?.label || c.urgency}
             </span>
@@ -171,6 +172,18 @@ export default function AdminPartnerCaseDetail() {
             </div>
           </div>
  
+          {isWhiteLabel(c) && (
+            <div className="pt-card">
+              <p className="pt-card-title">Booking</p>
+              <Row label="Visit type" value={visitLabel(c)} />
+              <Row label="Specialty" value={specialtyOf(c) || "Not chosen yet"} />
+              <Row label="Booking status" value={appointmentStatusLabel(c) || "—"} />
+              <Row label="Doctor" value={doctorOf(c) || "Not assigned yet"} />
+              {c.serviceType === "in-clinic" && <Row label="Clinic" value={clinicOf(c) || "Not assigned yet"} />}
+              {c.serviceType === "house-call" && <Row label="Visit address" value={houseAddressOf(c) || "Not provided"} />}
+            </div>
+          )}
+
           <div className="pt-card">
             <p className="pt-card-title">Location</p>
             <Row label="Country" value={c.location?.country} />
@@ -210,12 +223,12 @@ export default function AdminPartnerCaseDetail() {
               <>
                 {/* A white label booking follows its appointment (assign, doctor confirm, complete). */}
                 <p className="pt-hint">
-                  White label booking, covered by {c.partner?.companyName || "the partner"}. Assign the doctor, pick the
-                  specialty and change the status from Admin → Appointments; this case follows it.
+                  White label booking, covered by {c.partner?.companyName || "the partner"}. Pick the specialty
+                  {c.serviceType === "in-clinic" ? ", the clinic" : ""} and assign the doctor on the booking page; this case follows it.
                 </p>
-                {c.linkedAppointment && (
-                  <Link className="pt-btn pt-btn-ghost" to={`/admin-dashboard/appointments/${c.linkedAppointment._id || c.linkedAppointment}/assign`}>
-                    Open the booking
+                {assignAction(c) && (
+                  <Link className="pt-btn" to={assignAction(c).href}>
+                    {assignAction(c).label === "Assign" ? "Assign doctor" : "Open the booking"}
                   </Link>
                 )}
                 {c.assignedDoctor?.name && (

@@ -365,8 +365,9 @@ test("ticket tab query: only patient or doctor are honoured", () => {
   for (const bad of [null, undefined, "", "admin", "DOCTOR", "doctor ", "__proto__", "1"]) assert.equal(ticketTabFromQuery(bad), null);
 });
 
-test("white label house call and clinic visit notifications open their request lists", () => {
-  for (const link of ["/admin-dashboard/house-call-requests", "/admin-dashboard/clinic-visit-requests"]) {
+test("white label booking notifications open their Partner Case; the old request page links still resolve (they redirect)", () => {
+  const caseId = "c".repeat(24);
+  for (const link of [`/admin-dashboard/partner-cases/${caseId}`, "/admin-dashboard/house-call-requests", "/admin-dashboard/clinic-visit-requests"]) {
     assert.equal(isSafeAdminPath(link), true, link);
     assert.equal(notificationLink({ type: "appointment_created", refType: "appointment", refId: "a".repeat(24), link }), link);
   }

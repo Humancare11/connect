@@ -366,7 +366,7 @@ pharmacy, and a patient "Cancel request" (no patient cancel exists for covered b
 | Screen | Where | White label parts |
 |---|---|---|
 | Super Admin → **White Label** (own menu entry, under Partner Companies) | `WhiteLabelCompaniesTab.jsx`, `WhiteLabelCompanyPanel.jsx` and `pages/admin/whiteLabel/*` | Settings form (section 3), keys panel (add/retire), test key pair and **test link** (staging), webhook panel (URL, events, rotate secret shown once, delivery log with Resend) |
-| Admin **Appointments** list | `BookingsTable.jsx` | Covered bookings show "Covered (<Partner>)" instead of a fee, plus the type label for house call or clinic, the patient's place and an ASAP badge |
+| Admin **Appointments** list (non white label bookings only since the Partner Cases change) | `BookingsTable.jsx` | Covered bookings (no longer listed here) show "Covered (<Partner>)" instead of a fee, plus the type label for house call or clinic, the patient's place and an ASAP badge |
 | Appointment details, Partner Cases list and detail (`/admin-dashboard/partner-cases`), the doctor's appointment view | | City, state, country and the ASAP badge |
 | **Assign doctor** | `/admin-dashboard/appointments/:id/assign`, `AdminAssignDoctor.jsx` | Specialty select, Fee "Covered (<Partner>)" plus ASAP, Patient location, Type plus place, **Clinic field** |
 
@@ -579,6 +579,41 @@ Seen on 2026-12-11 by comparing screenshots in `D:\Humancare connect\wl-tools\sc
 
 ## 8. Recent work
 
+### Partner Cases handles every white label booking (admin side)
+
+Every white label consultation (video, house call, clinic visit) is handled from **Admin → Partner Cases**
+(`/admin-dashboard/partner-cases`). The Appointments list holds normal (non white label) bookings only. The separate
+House Call Requests and Clinic Visit Requests pages are deleted; their old addresses redirect to Partner Cases (so saved
+bookmarks and older bell links still land somewhere useful). No data was changed or removed.
+
+- **List:** visit type, specialty, city and ZIP, clinic (after assign), doctor, case status with the booking status, and an
+  **Assign** button (**Open** once a doctor is assigned or the case is closed). The list never shows the street address.
+- **Detail:** the same plus a Booking card with the full house call address (admin only).
+- **Assign:** the button opens the existing assign page (`/admin-dashboard/appointments/<appointment id>/assign`,
+  `AdminAssignDoctor.jsx`), so specialty, clinic and doctor use the same code and the case follows through `syncBooking`.
+  Back returns to Partner Cases with the same status filter and page. No new video call code.
+- **Data:** the admin case routes (`routes/adminPartnerCases.js`) read the linked appointment (specialty, visit type, status,
+  date, time, doctor, ZIP, clinic; the detail adds `visit.address` and `visit.patientAddress`). Nothing is copied again; the
+  partner and company serializers are untouched.
+- **Bell and email links:** a white label booking opens `/admin-dashboard/partner-cases/<billing.partnerCase>`
+  (`adminNotifications.bookingLink`, also used by the admin booking email).
+- **Appointments scope:** `scopeFilters` (`utils/adminBookingList.js`) leaves white label bookings out of the video list and
+  of its tab counts. The `partner` and `visitType` filters, `GET /api/admin/bookings/partners`, `GET /api/admin/bookings/:id`
+  and every booking action stay, because the assign page needs them. The dashboard counts and Appointment entries still
+  include white label bookings.
+
+**Older cases (read-only check).** Cases and bookings made before the address and ZIP work may lack `linkedAppointment`,
+`location.postalCode`, `visit.zip` or `visit.patientAddress`. The Partner Cases page shows "—" or "Not provided" for them
+and never fails. To see how many there are, run `node scripts/countOldWhiteLabelCases.js` on UAT: it prints the database and
+host first, refuses the production cluster, writes nothing and prints counts only. It was **not run** by the developer.
+
+**DEPLOY NOTE (UAT).** The first two backend commits (case details, bell links) are safe to deploy on their own. The
+remaining ones (Partner Cases page, assign and details back links, page removal, Appointments scope) **must be deployed
+together, backend and frontend**. If the backend that hides white label bookings from Appointments goes out before the
+frontend with the Assign button, or the old pages go while bookings are still listed there, admins lose sight of white
+label bookings for a while. **Rollback:** frontend first, then the backend scope commit. No data to undo.
+
+
 ### Booking steps and patient address (Phase B)
 
 The booking steps are Location, Symptoms, Need, When, Review (keys `location`, `who`, `need`, `mode`, `review`; the step
@@ -587,7 +622,7 @@ address and ZIP / PIN code (3 to 10 letters, digits, spaces or hyphens) on the L
 state, city optional. The address and ZIP are stored on `Appointment.visit.patientAddress` and `visit.zip` (a house call
 also keeps `visit.address`), the ZIP on the case's `location.postalCode`; the patient's house address is no longer copied to
 `location.address`. Older bookings have none of these: readers show "Not provided" to admins and nothing to the patient.
-Admins see them on Appointments, House Call Requests and Clinic Visit Requests. The assigned doctor sees them for a house
+Admins see them on Partner Cases (the list shows city and ZIP; the case detail shows the full house address). The assigned doctor sees them for a house
 call only (`utils/doctorVisibleVisit.js`). The company login never gets the address, ZIP or location (field-by-field DTO,
 locked by a test).
 

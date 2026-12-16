@@ -58,6 +58,9 @@ async function startStack({ env = {}, graceMs = 1500, controllable = false } = {
     DIRECT_SESSION_SECRET: crypto.randomBytes(24).toString("hex"),
     RTC_TURN_URLS: "turn:127.0.0.1:3478?transport=udp",
     TURN_STATIC_AUTH_SECRET: "signal-test-turn-secret",
+    // Hermetic: a developer .env with a second TURN region must not change the counts.
+    RTC_TURN_URLS_2: "",
+    TURN_STATIC_AUTH_SECRET_2: "",
     STRIPE_SECRET_KEY: "sk_test_dummy_0000000000",
     STRIPE_WEBHOOK_SECRET: "whsec_dummy",
     AWS_S3_BUCKET: "dummy-bucket",
@@ -218,7 +221,7 @@ async function startStack({ env = {}, graceMs = 1500, controllable = false } = {
 
   const sockets = new Set();
 
-  function connect({ token, reconnection = false, userAgent, extra = {} } = {}) {
+  function connect({ token, reconnection = false, userAgent, forwardedFor, extra = {} } = {}) {
     const socket = ioClient(baseUrl, {
       path: "/socket.io/",
       transports: ["websocket"],
@@ -226,7 +229,9 @@ async function startStack({ env = {}, graceMs = 1500, controllable = false } = {
       reconnectionDelay: 200,
       reconnectionDelayMax: 500,
       auth: token ? { token } : {},
-      ...(userAgent ? { extraHeaders: { "user-agent": userAgent } } : {}),
+      ...(userAgent || forwardedFor
+        ? { extraHeaders: { ...(userAgent ? { "user-agent": userAgent } : {}), ...(forwardedFor ? { "x-forwarded-for": forwardedFor } : {}) } }
+        : {}),
       forceNew: true,
       ...extra,
     });

@@ -9,6 +9,7 @@ const { summarizeStats, connectionTypeLabel } = require("./callStatsAggregator")
 const { describePrecheck } = require("./precallChecks");
 const { describeMediaHealth } = require("./mediaHealth");
 const { problemsV2Enabled, precheckProblem } = require("./callReportProblems");
+const { callReportV3Enabled, readableDisconnect, HINT_TEXT } = require("./callReportV3");
 
 const ROLE_LABEL = { doctor: "Doctor", patient: "Patient" };
 const who = (role) => ROLE_LABEL[role] || "Someone";
@@ -31,9 +32,17 @@ const dur = (sec) => {
   return s ? `${m}m ${s}s` : `${m}m`;
 };
 
-function describeEvent(event) {
+function describeEvent(event, { v3 = callReportV3Enabled() } = {}) {
   const d = event.detail || {};
   const name = who(event.role);
+  if (v3 && event.type === "disconnected") {
+    const text = readableDisconnect({ socketIoReason: d.reason });
+    if (text) return `${name} disconnected - ${text}`;
+  }
+  if (v3 && event.type === "network_hint") {
+    const where = [d.country, d.network].filter(Boolean).join(", ");
+    return `${name} connected${where ? ` from ${where}` : ""} - ${HINT_TEXT[d.hint] || d.hint}`;
+  }
   switch (event.type) {
     case "joined":
       return `${name} joined${d.client ? ` from ${d.client}` : ""}`;
@@ -92,6 +101,12 @@ function buildProblems(report, { v2 = problemsV2Enabled() } = {}) {
     if (v2) {
       const precheck = precheckProblem({ type: e.type, at: e.at, who: name, checks: d.checks });
       if (precheck) problems.push(precheck);
+    }
+    if (e.type === "network_hint" && callReportV3Enabled()) {
+      problems.push({
+        at: e.at, who: name, label: HINT_TEXT[d.hint] || "Possible VPN or proxy", detectable: "best-effort", severity: "low",
+        suggestion: "A VPN or proxy can make a call unstable. Ask them to turn it off and rejoin if the call is poor.",
+      });
     }
     if (e.type === "disconnected" && NETWORK_REASONS.has(d.reason)) {
       problems.push({
@@ -185,6 +200,10 @@ function buildParticipants(report) {
         disconnects: x.disconnects || 0,
         connectionState: x.connectionState || "unknown",
         maskedIp: x.maskedIp || "",
+        country: x.country || "",
+        network: x.network || "",
+        vpnHint: x.vpnHint || "",
+        vpnHintLabel: HINT_TEXT[x.vpnHint] || "",
         statsReceived: Boolean(stats),
         stats: stats,
         connectionType: stats ? connectionTypeLabel(stats.iceType) : "",
