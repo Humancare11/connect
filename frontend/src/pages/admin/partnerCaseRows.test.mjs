@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { appointmentIdOf, appointmentStatusLabel, assignAction, clinicOf, doctorOf, houseAddressOf, isWhiteLabel, placeText, specialtyOf, visitLabel } from "./partnerCaseRows.js";
+import { caseListOf, WHITE_LABEL_CASES_NAME } from "./caseListKinds.js";
 import { listLabelOf, listPathOf, listUrl, safeListQuery } from "./appointments/assignPageLogic.js";
 
 const appt = (over = {}) => ({ _id: "a1", specialty: "Pediatrics", consultationType: "house-call", status: "pending", visit: { zip: "560038", city: "Bengaluru" }, doctorId: null, ...over });
@@ -66,10 +67,17 @@ test("the button is Assign while no doctor, Open once there is one or the case i
   assert.equal(assignAction({ ...wl(), source: undefined }), null, "a Partner Dashboard case has no booking to open");
 });
 
-test("Partner Cases is a list the assign page goes back to, with its status and page", () => {
-  assert.equal(listPathOf("cases"), "/admin-dashboard/partner-cases");
-  assert.equal(listLabelOf("cases"), "Partner Cases");
+test("White Label Cases is a list the assign page goes back to, with its status and page", () => {
+  assert.equal(listPathOf("cases"), "/admin-dashboard/white-label-cases");
+  assert.equal(listLabelOf("cases"), WHITE_LABEL_CASES_NAME);
   assert.equal(safeListQuery("status=in-progress&page=3&q=<x>"), "page=3&status=in-progress");
-  assert.equal(listUrl("status=assigned&page=2&list=cases"), "/admin-dashboard/partner-cases?page=2&status=assigned");
+  assert.equal(listUrl("status=assigned&page=2&list=cases"), "/admin-dashboard/white-label-cases?page=2&status=assigned");
   assert.equal(listUrl("tab=assigned"), "/admin-dashboard/appointments?tab=assigned");
+});
+
+test("a case's own list: white label cases go to White Label Cases, everything else to Partner Cases", () => {
+  assert.equal(caseListOf(wl()).path, "/admin-dashboard/white-label-cases");
+  assert.equal(caseListOf({ source: "partner-portal" }).path, "/admin-dashboard/partner-cases");
+  assert.equal(caseListOf({}).name, "Partner Cases");
+  assert.equal(caseListOf(undefined).source, "standard");
 });

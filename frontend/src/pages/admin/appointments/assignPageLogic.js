@@ -4,12 +4,15 @@
 // ── Coming from and going back to the Appointments list ──────────────────────
 
 const LIST_PATH = "/admin-dashboard/appointments";
-// White label bookings are handled from Partner Cases (its Assign button opens this same assign page); saving goes back
+import { WHITE_LABEL_CASES_NAME, WHITE_LABEL_CASES_PATH } from "../caseListKinds.js";
+
+// White label bookings are handled from White Label Cases (its Assign button opens this same assign page); saving goes back
 // to the page the admin came from.
-const LIST_PATHS = { cases: "/admin-dashboard/partner-cases" };
+// "cases" is the list kind in ?list=; only white label rows ever carry it.
+const LIST_PATHS = { cases: WHITE_LABEL_CASES_PATH };
 const LIST_KEYS = ["tab", "hideTesting", "page", "partner", "status", "urgency"];
 
-// The list's own URL query (tab, Hide testing, page; status and urgency for Partner Cases), copied to the assign page as ?from=..., so saving goes back to the
+// The list's own URL query (tab, Hide testing, page; status and urgency for the case lists), copied to the assign page as ?from=..., so saving goes back to the
 // same tab and page. Only the listed keys are kept, whatever the address says.
 export function safeListQuery(raw) {
   const incoming = new URLSearchParams(String(raw || "").replace(/^\?/, ""));
@@ -21,10 +24,10 @@ export function safeListQuery(raw) {
   return kept.toString();
 }
 
-// Which list the assign page came from: "cases" (Partner Cases) or "" for Appointments. Anything else is ignored.
+// Which list the assign page came from: "cases" (White Label Cases) or "" for Appointments. Anything else is ignored.
 const listKind = (value) => (Object.hasOwn(LIST_PATHS, value) ? value : "");
 
-// Which list a booking belongs to: "cases" (Partner Cases) for every white label booking, whatever the visit type, or ""
+// Which list a booking belongs to: "cases" (White Label Cases) for every white label booking, whatever the visit type, or ""
 // (Appointments) for every other booking. Reads either a list row (covered) or an appointment record (billing.type).
 export function listKindOf(booking) {
   return booking?.covered || booking?.billing?.type === "partner" ? "cases" : "";
@@ -34,7 +37,7 @@ export function listKindOf(booking) {
 export const listPathOf = (kind) => LIST_PATHS[listKind(kind)] || LIST_PATH;
 
 // The list's name, as the menu and the Back link say it.
-export const listLabelOf = (kind) => ({ cases: "Partner Cases" })[listKind(kind)] || "Appointments";
+export const listLabelOf = (kind) => ({ cases: WHITE_LABEL_CASES_NAME })[listKind(kind)] || "Appointments";
 
 // Back to the list for this booking: its own list, keeping the tab, page and filters the admin came from. When the booking
 // is not known yet the `list` in the address decides.
@@ -57,7 +60,7 @@ export const listUrl = (raw) => {
 };
 
 // The link from a list row to its assign page; listSearch is the list's current location.search.
-// `list` is "cases" (back goes to Partner Cases), "" for Appointments.
+// `list` is "cases" (back goes to White Label Cases), "" for Appointments.
 export const assignUrl = (id, listSearch, list = "") => {
   const query = new URLSearchParams(safeListQuery(listSearch));
   if (listKind(list)) query.set("list", list);

@@ -21,7 +21,7 @@ const SEARCH_DELAY_MS = 300;
 // The list behind the Appointments screen. The tab, the Source filter, "Hide testing" and the
 // page live in the URL (so a reload or a shared link keeps the view); the search text does not.
 //   visitType  what the server is asked for: "video" (Appointments) or "" for every kind.
-// The screen also lists category consultations. White label bookings are handled from Partner Cases.
+// The screen also lists category consultations. White label bookings are handled from White Label Cases.
 export default function BookingsListPage({ visitType = "" }) {
   const page_ = LIST_PAGES.video;
   const [searchParams, setSearchParams] = useSearchParams();

@@ -1,4 +1,4 @@
-// Plain logic for the Partner Cases pages (PartnerCases.jsx, PartnerCaseDetail.jsx): what a white label case shows, read
+// Plain logic for the admin case pages (PartnerCases.jsx, PartnerCaseDetail.jsx): what a white label case shows, read
 // from the case and from its linked appointment (populated by GET /api/admin/partner-cases). Nothing is copied or stored
 // again. No React: tested with `node --test` (see partnerCaseRows.test.mjs).
 import { assignUrl } from "./appointments/assignPageLogic.js";

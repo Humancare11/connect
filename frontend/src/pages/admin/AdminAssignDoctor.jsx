@@ -6,7 +6,7 @@ import { useToast } from "../../components/ui/Toast";
 import "./AdminAssignDoctor.css";
 import { alternateDoctor, assignDoctor, revertDoctor } from "./appointments/bookingApi";
 import { toTime12, toTime24 } from "./appointments/bookingFormat";
-import { buildView, clinicChoice, doctorDisplayName, isCurrentDoctor, listPathOf, listUrl, listUrlForKind, rankDoctors, savedMessage } from "./appointments/assignPageLogic";
+import { buildView, clinicChoice, doctorDisplayName, isCurrentDoctor, listLabelOf, listPathOf, listUrl, listUrlForKind, rankDoctors, savedMessage } from "./appointments/assignPageLogic";
 import { useNavActive } from "./adminNavActive";
 import AssignClinicField from "./appointments/AssignClinicField";
 import { consultationTypeLabel, coveredPlace, patientPlaceText, visitLine } from "../../utils/whiteLabel/consultationType";
@@ -73,7 +73,7 @@ export default function AdminAssignDoctor() {
   // Only for a covered clinic visit: the clinic the admin picks (see AssignClinicField).
   const [clinic, setClinic] = useState({ mode: "list", clinicId: "", name: "", address: "" });
 
-  // Back and the lit menu entry follow the booking's own list once it is loaded (a white label booking goes to Partner Cases);
+  // Back and the lit menu entry follow the booking's own list once it is loaded (a white label booking goes to White Label Cases);
   // until then the list the admin came from (?from=...&list=) decides.
   const backTo = view ? listUrlForKind(from, view.listKind) : listUrl(from);
   useNavActive(view ? listPathOf(view.listKind) : listUrl(from).split("?")[0]);
@@ -181,7 +181,7 @@ export default function AdminAssignDoctor() {
       <div className="aad-page">
         <div className="aad-empty">
           <p>{error}</p>
-          <Link to={backTo}>Back to {backTo.startsWith(listPathOf("cases")) ? "Partner Cases" : "appointments"}</Link>
+          <Link to={backTo}>Back to {backTo.startsWith(listPathOf("cases")) ? listLabelOf("cases") : "appointments"}</Link>
         </div>
       </div>
     );
