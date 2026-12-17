@@ -9,13 +9,17 @@ import {
   statusLabel,
   formatMoney,
 } from "../partner/caseConstants";
+import { CASE_LISTS } from "./caseListKinds";
 import { appointmentStatusLabel, assignAction, clinicOf, doctorOf, isWhiteLabel, placeText, specialtyOf, visitLabel } from "./partnerCaseRows";
 import "./PartnerCases.css";
 
 const STATUS_OPTIONS = ["submitted", "assigned", "in-progress", "completed", "invoiced", "cancelled"];
 const URGENCY_OPTIONS = ["routine", "urgent", "emergency"];
 
-export default function AdminPartnerCases() {
+// One list, two pages (see caseListKinds.js): `source` picks Partner Cases (standard) or the white label one.
+export default function AdminPartnerCases({ source = "standard" }) {
+  const list = CASE_LISTS[source];
+  const columns = list.hasActions ? 10 : 9;
   const navigate = useNavigate();
   const location = useLocation();
   // Status, urgency and page live in the address, so the Assign page can bring the admin back to the same view.
@@ -37,9 +41,10 @@ export default function AdminPartnerCases() {
   const setPage = (update) => setView({ page: typeof update === "function" ? update(page) : update });
 
   const listQ = useQuery({
-    queryKey: ["admin", "partner-cases", { q, status, urgency, page }],
+    queryKey: ["admin", "partner-cases", { source, q, status, urgency, page }],
     queryFn: () =>
       adminPartnerApi.listCases({
+        source,
         ...(q ? { q } : {}),
         ...(status !== "all" ? { status } : {}),
         ...(urgency !== "all" ? { urgency } : {}),
@@ -55,8 +60,8 @@ export default function AdminPartnerCases() {
     <div className="pcs-page">
       <div className="pcs-inner">
         <div className="pcs-head">
-          <h1 className="pcs-title">Partner Cases</h1>
-          <p className="pcs-sub">Care cases submitted by Partner Companies</p>
+          <h1 className="pcs-title">{list.name}</h1>
+          <p className="pcs-sub">{list.subtitle}</p>
         </div>
 
         <div className="pcs-toolbar">
@@ -112,30 +117,32 @@ export default function AdminPartnerCases() {
                 <th>Urgency</th>
                 <th>Status</th>
                 <th>Amount</th>
-                <th>
-                  <span className="pcs-sr">Action</span>
-                </th>
+                {list.hasActions && (
+                  <th>
+                    <span className="pcs-sr">Action</span>
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody>
               {listQ.isLoading && (
                 <tr className="pcs-state-row">
-                  <td colSpan={10} className="pcs-state">
+                  <td colSpan={columns} className="pcs-state">
                     Loading…
                   </td>
                 </tr>
               )}
               {listQ.isError && !listQ.isLoading && (
                 <tr className="pcs-state-row">
-                  <td colSpan={10} className="pcs-state pcs-state--error" role="alert">
-                    Failed to load partner cases.
+                  <td colSpan={columns} className="pcs-state pcs-state--error" role="alert">
+                    {list.error}
                   </td>
                 </tr>
               )}
               {!listQ.isLoading && !listQ.isError && data.items.length === 0 && (
                 <tr className="pcs-state-row">
-                  <td colSpan={10} className="pcs-state">
-                    No partner cases found.
+                  <td colSpan={columns} className="pcs-state">
+                    {list.empty}
                   </td>
                 </tr>
               )}
@@ -189,13 +196,15 @@ export default function AdminPartnerCases() {
                     <td className="pcs-amount pcs-td--amount">
                       {c.source === "white-label" ? `Covered (${c.partner?.companyName || "Partner"})` : formatMoney(c.amountCents, c.currency)}
                     </td>
-                    <td className="pcs-td--action">
-                      {action && (
-                        <Link className="pcs-btn pcs-btn--row" to={action.href} onClick={(e) => e.stopPropagation()} aria-label={`${action.label} ${c.caseNumber}`}>
-                          {action.label}
-                        </Link>
-                      )}
-                    </td>
+                    {list.hasActions && (
+                      <td className="pcs-td--action">
+                        {action && (
+                          <Link className="pcs-btn pcs-btn--row" to={action.href} onClick={(e) => e.stopPropagation()} aria-label={`${action.label} ${c.caseNumber}`}>
+                            {action.label}
+                          </Link>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 );
               })}

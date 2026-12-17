@@ -1812,7 +1812,18 @@ export function AppLayout() {
                   element={
                     <PrivateRoute allowedRoles={["admin", "superadmin"]}>
                       <AdminLayout>
-                        <AdminPartnerCases />
+                        <AdminPartnerCases key="standard" source="standard" />
+                      </AdminLayout>
+                    </PrivateRoute>
+                  }
+                />
+                <Route
+                  path="/admin-dashboard/white-label-cases"
+                  element={
+                    <PrivateRoute allowedRoles={["admin", "superadmin"]}>
+                      <AdminLayout>
+                        {/* Same list as Partner Cases. The key keeps search text and rows from carrying over. */}
+                        <AdminPartnerCases key="white-label" source="white-label" />
                       </AdminLayout>
                     </PrivateRoute>
                   }

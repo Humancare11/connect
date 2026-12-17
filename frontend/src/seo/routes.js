@@ -80,6 +80,7 @@ export const SEO_ROUTES = {
   "/admin-dashboard/partner-cases": {"robots":"noindex,nofollow"},
   "/admin-dashboard/qna": {"robots":"noindex,nofollow"},
   "/admin-dashboard/tickets": {"robots":"noindex,nofollow"},
+  "/admin-dashboard/white-label-cases": {"robots":"noindex,nofollow"},
   "/adminauth": {"robots":"noindex,nofollow","title":"Admin Login | Humancare Connect"},
   "/allergic-rhinitis": {"title":"Allergic Rhinitis Treatment Online | Hay Fever & Allergy Care","description":"Sneezing, a runny nose or itchy eyes? Get online allergic rhinitis care with symptom evaluation and treatment guidance from a licensed provider at home.","lastmod":"2026-08-24"},
   "/appointment-booking": {"robots":"noindex,nofollow"},
