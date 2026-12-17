@@ -143,7 +143,7 @@ function statusFilters({ status, hideTesting }) {
 
 // The Partner and visit-type filters, as one query per collection. Both the rows and the tab counts use it.
 //   partner   all | direct (no partner pays) | <partner id>
-//   visitType "" (any) | video (incl. empty) | house-call | in-clinic
+//   visitType "" (any) | video (incl. empty; never a white label booking) | house-call | in-clinic
 // House call and clinic visit only exist as white label bookings, so asking for one also limits the list to partner
 // bookings. Category consultations are never partner bookings and never house calls or clinic visits: they are left out
 // of the list whenever that would be wrong (a partner id, or a house call / clinic visit list).
@@ -156,7 +156,9 @@ function scopeFilters({ partner = "all", visitType = "" } = {}) {
     appointment.push({ "billing.type": "partner", "billing.partner": new mongoose.Types.ObjectId(partner) });
     category = false;
   }
-  if (visitType === "video") appointment.push({ consultationType: { $in: [null, "", "video"] } });
+  // The Appointments list (video): white label bookings are handled from Partner Cases, so they are left out here. The
+  // exclusion is part of the scope, so the rows, the total and the tab counts agree.
+  if (visitType === "video") appointment.push({ consultationType: { $in: [null, "", "video"] }, "billing.type": { $ne: "partner" } });
   else if (visitType) {
     appointment.push({ "billing.type": "partner", consultationType: visitType });
     category = false;

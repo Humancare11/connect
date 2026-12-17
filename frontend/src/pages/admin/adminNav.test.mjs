@@ -15,9 +15,6 @@ const SHARED = [
   // Incomplete Profiles was added after the redesign baseline, between Manage Users and Deletion Requests.
   { label: "Users", children: [["Manage Users", "/admin-dashboard/manage-users"], ["Incomplete Profiles", "/admin-dashboard/incomplete-profiles"], ["Deletion Requests", "/admin-dashboard/deletion-requests"]] },
   { label: "Appointments", to: "/admin-dashboard/appointments", newTab: false },
-  // Added for white label: house call and clinic visit requests, right below Appointments.
-  { label: "House Call Requests", to: "/admin-dashboard/house-call-requests", newTab: false },
-  { label: "Clinic Visit Requests", to: "/admin-dashboard/clinic-visit-requests", newTab: false },
   { label: "Appointment entries", to: "/admin-dashboard/appointment-entries", newTab: false },
   { label: "Direct Video Consultation", to: "/admin-dashboard/direct-video-consultation", newTab: false },
   { label: "Documents", children: [["Manual Invoices", "/admin-dashboard/manual-invoices"], ["Guarantee of Payment", "/admin-dashboard/gop"], ["Medical Report", "/admin-dashboard/medical-reports"]] },
@@ -76,12 +73,12 @@ test("every entry names an icon, and no entry carries a count unless the app sup
   }
 });
 
-test("the menu entries a house call or clinic visit page lights are real, visible entries", async () => {
+test("the menu entries the booking pages light are real, visible entries", async () => {
   const { listPathOf } = await import("./appointments/assignPageLogic.js");
   for (const role of ["admin", "superadmin"]) {
     const targets = buildNav(role, { liveChat: false }).flatMap((i) => (i.links ? i.links : [i])).map((i) => i.target || i.path);
-    for (const kind of ["", "house", "clinic"]) assert.ok(targets.includes(listPathOf(kind)), `${role} ${kind || "video"}`);
+    for (const kind of ["", "cases"]) assert.ok(targets.includes(listPathOf(kind)), `${role} ${kind || "appointments"}`);
   }
-  // Each of the three is its own entry, so only one is lit at a time.
-  assert.equal(new Set(["", "house", "clinic"].map(listPathOf)).size, 3);
+  // Each is its own entry, so only one is lit at a time.
+  assert.equal(new Set(["", "cases"].map(listPathOf)).size, 2);
 });

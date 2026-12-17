@@ -10,6 +10,7 @@
 // Privacy: bodies carry only patient name/ID, date/time and category/specialty.
 // No concern text and no patient contact details — those stay behind the login.
 const mailer = require("./sendEmail");
+const { bookingLink } = require("./adminNotifications");
 const User = require("../models/User");
 const Doctor = require("../models/Doctor");
 const Enrollment = require("../models/Enrollment");
@@ -221,7 +222,7 @@ async function notifyAppointmentBooked({ appointment, patient, doctor }) {
           ["Specialty", specialty],
           ["Doctor", doctor ? `Dr. ${doctor.name}` : "Not assigned yet"],
         ],
-        path: `/admin-dashboard/appointments/${id}`,
+        path: bookingLink(appointment, id),
       })
     );
 

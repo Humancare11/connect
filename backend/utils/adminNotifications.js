@@ -49,12 +49,11 @@ async function createAdminNotification(
 // patient identity or contact details, free-text concerns, reports or payment
 // references. /admin-dashboard/appointments/:id opens either record kind:
 // getAppointmentById falls back from Appointment to CategoryConsultation.
-// Where a booking notification opens. A white label house call or clinic visit opens its own request list (the
-// Appointments list no longer shows them); everything else opens the booking's page, which also works for those two.
+// Where a booking notification opens. A white label booking (any visit type) is handled from its Partner Case, so the link
+// goes there; a booking whose case id is missing, and every other booking, opens the booking's own page.
 function bookingLink(appointment, id) {
-  if (appointment?.billing?.type === "partner") {
-    if (appointment.consultationType === "house-call") return "/admin-dashboard/house-call-requests";
-    if (appointment.consultationType === "in-clinic") return "/admin-dashboard/clinic-visit-requests";
+  if (appointment?.billing?.type === "partner" && appointment.billing.partnerCase) {
+    return `/admin-dashboard/partner-cases/${appointment.billing.partnerCase}`;
   }
   return `/admin-dashboard/appointments/${id}`;
 }
@@ -565,6 +564,7 @@ async function notifyAdminCriticalSecurityEvent({ type, title, userId, userRole,
 }
 
 module.exports = {
+  bookingLink,
   notifyAdminRepeatedFailedLogins,
   notifyAdminCriticalSecurityEvent,
   notifyAdminPartnerCaseActivity,

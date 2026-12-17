@@ -45,6 +45,31 @@ async function joinAsGuest(party, room, name) {
   await party.page.getByRole("button", { name: "Join now" }).click();
 }
 
+// VITE_RTC_INCALL_PERMISSION_HELP=1 replaces the guest's old "microphone isn't available" notice + Retry with the
+// "Allow microphone and camera" banner, and the peer's "<name>'s mic is off" line with quiet / warning tags. The
+// flag-off variants keep testing the old UI.
+const PERM_HELP_ON = /^(1|true|on|yes)$/i.test(String(process.env.VITE_RTC_INCALL_PERMISSION_HELP ?? "").trim());
+const allowButton = (page) => page.getByTestId("permission-help").getByRole("button", { name: "Allow microphone and camera" });
+
+// Blocks camera and microphone like a blocked site. With the banner on, the permission is "not granted" (not the
+// fake-UI auto grant) and the browser's own <usermedia> element is hidden, so the banner's button asks again with
+// getUserMedia (incall-permission-help.spec.js covers the element itself).
+async function denyMedia(page) {
+  await overrideGetUserMedia(page, { kind: "deny" });
+  if (PERM_HELP_ON) {
+    await page.context().clearPermissions();
+    await page.addInitScript(() => { delete window.HTMLUserMediaElement; });
+  }
+}
+
+// The in-call button that asks for the camera/microphone again: the banner's (flag on) or the old Retry.
+async function mediaRetryButton(page) {
+  if (!PERM_HELP_ON) return page.locator(".hc-vc__local-audio-retry");
+  const btn = allowButton(page);
+  await expect(btn).toBeVisible({ timeout: 20_000 });
+  return btn;
+}
+
 async function writeLogs(name, ...parties) {
   fs.mkdirSync(RESULTS_DIR, { recursive: true });
   for (const p of parties) {
@@ -211,7 +236,7 @@ test.describe("direct call — extra coverage", () => {
     const roomId = await freshRoom();
     const host = await newParty(browser, "host", null, baseURL);
     const guest = await newParty(browser, "guest", null, baseURL);
-    await overrideGetUserMedia(guest.page, { kind: "deny" });
+    await denyMedia(guest.page);
     try {
       await Promise.all([joinAsGuest(host, roomId, "Host D1"), joinThroughGate(guest, roomId, "Guest D1")]);
       // Guest still SEES/HEARS the host despite sending nothing.
@@ -220,7 +245,7 @@ test.describe("direct call — extra coverage", () => {
       await expect(host.page.locator(".hc-vc__waiting")).toBeHidden({ timeout: 20_000 });
 
       await setGumMode(guest.page, { kind: "allow" });
-      await guest.page.locator(".hc-vc__local-audio-retry").click();
+      await (await mediaRetryButton(guest.page)).click();
       await waitForVideoFlowing(host.page, { timeoutMs: 20_000, label: "host (after guest grants media)" });
     } finally {
       await writeLogs("d1-guest-denied", host, guest);
@@ -237,7 +262,7 @@ test.describe("direct call — extra coverage", () => {
       const roomId = await freshRoom();
       const host = await newParty(browser, "host", null, baseURL);
       const guest = await newParty(browser, "guest", null, baseURL);
-      await overrideGetUserMedia(guest.page, { kind: "deny" });
+      await denyMedia(guest.page);
       const joins = [
         [guest, "Guest D1"],
         [host, "Host D1"],
@@ -252,7 +277,7 @@ test.describe("direct call — extra coverage", () => {
         await expect(host.page.locator(".hc-vc__waiting")).toBeHidden({ timeout: 20_000 });
 
         await setGumMode(guest.page, { kind: "allow" });
-        await guest.page.locator(".hc-vc__local-audio-retry").click();
+        await (await mediaRetryButton(guest.page)).click();
         await waitForVideoFlowing(host.page, { timeoutMs: 20_000, label: "host (after guest grants media)" });
       } finally {
         await writeLogs(id, host, guest);
@@ -293,23 +318,38 @@ test.describe("direct call — extra coverage", () => {
     const roomId = await freshRoom();
     const host = await newParty(browser, "host", null, baseURL);
     const guest = await newParty(browser, "guest", null, baseURL);
-    await overrideGetUserMedia(guest.page, { kind: "deny" });
+    await denyMedia(guest.page);
     try {
       await Promise.all([joinAsGuest(host, roomId, "Host D3"), joinThroughGate(guest, roomId, "Guest D3")]);
       await waitForVideoFlowing(guest.page, { timeoutMs: 20_000, label: "guest (recvonly)" });
 
       // Longer than RETRY_MEDIA_TIMEOUT_MS (10s): the prompt never answers.
       await setGumMode(guest.page, { kind: "delay", delayMs: 20_000 });
-      const retryBtn = guest.page.locator(".hc-vc__local-audio-retry");
-      await retryBtn.click();
-      await expect(retryBtn).toHaveText("Retrying…");
-      // Must give up and hand control back within ~10s, not the full 20s the
-      // prompt is still pretending to think about.
-      await expect(retryBtn).toHaveText("Retry", { timeout: 12_000 });
-      await expect(retryBtn).toBeEnabled();
-      // Still shows the mic-missing banner — the guest never actually got
-      // real media, so the UI must keep offering a way to retry.
-      await expect(guest.page.locator(".hc-vc__local-audio-notice")).toBeVisible();
+      if (PERM_HELP_ON) {
+        // The banner's own button (its name changes while it works, so find it by place, not by name).
+        await expect(allowButton(guest.page)).toBeVisible({ timeout: 20_000 });
+        const retryBtn = guest.page.getByTestId("permission-help").locator(".hc-vc__perm-help-btn").first();
+        await retryBtn.click();
+        await expect(retryBtn).toHaveText("Checking…");
+        await expect(retryBtn).toBeDisabled();
+        // Must give up and hand control back within ~10s, not the full 20s.
+        await expect(retryBtn).toHaveText("Allow microphone and camera", { timeout: 12_000 });
+        await expect(retryBtn).toBeEnabled();
+        // Still blocked: the banner stays and now shows this browser's steps.
+        await expect(guest.page.getByTestId("permission-help")).toBeVisible();
+        await expect(guest.page.getByTestId("permission-help").getByText("To fix it in your browser:")).toBeVisible();
+      } else {
+        const retryBtn = guest.page.locator(".hc-vc__local-audio-retry");
+        await retryBtn.click();
+        await expect(retryBtn).toHaveText("Retrying…");
+        // Must give up and hand control back within ~10s, not the full 20s the
+        // prompt is still pretending to think about.
+        await expect(retryBtn).toHaveText("Retry", { timeout: 12_000 });
+        await expect(retryBtn).toBeEnabled();
+        // Still shows the mic-missing banner — the guest never actually got
+        // real media, so the UI must keep offering a way to retry.
+        await expect(guest.page.locator(".hc-vc__local-audio-notice")).toBeVisible();
+      }
     } finally {
       await writeLogs("d3-incall-retry-timeout", host, guest);
       await host.context.close();
@@ -876,18 +916,29 @@ test.describe("direct call — extra coverage", () => {
         waitForVideoFlowing(guest.page, { timeoutMs: 20_000, label: "guest" }),
       ]);
 
-      await expect(guest.page.getByText(/Host M1's mic is off/i)).toBeVisible({ timeout: 10_000 });
-      await expect(guest.page.getByText(/Host M1's camera is off/i)).toBeVisible({ timeout: 10_000 });
+      // Flag on: "<name>'s mic is off" becomes a red "muted" tag and a red "camera off" tag (turned off by the person,
+      // so no warning line); flag off: the old badges.
+      const micBadge = PERM_HELP_ON ? guest.page.getByTestId("peer-mic-tag") : guest.page.getByText(/Host M1's mic is off/i);
+      const camBadge = PERM_HELP_ON ? guest.page.getByTestId("peer-cam-tag") : guest.page.getByText(/Host M1's camera is off/i);
+      await expect(micBadge).toBeVisible({ timeout: 10_000 });
+      await expect(camBadge).toBeVisible({ timeout: 10_000 });
+      if (PERM_HELP_ON) {
+        await expect(micBadge).toHaveAttribute("data-level", "warn");
+        await expect(micBadge).toHaveAttribute("aria-label", /muted$/);
+        await expect(camBadge).toHaveAttribute("data-level", "warn");
+        await expect(camBadge).toHaveAttribute("aria-label", /camera off$/);
+        await expect(guest.page.getByTestId("peer-line")).toHaveCount(0);
+      }
 
       // Host un-mutes — the mic badge must clear on the guest's side, no
       // flicker, and the still-off camera badge must remain.
       await host.page.getByTitle("Unmute").click();
-      await expect(guest.page.getByText(/Host M1's mic is off/i)).toBeHidden({ timeout: 10_000 });
-      await expect(guest.page.getByText(/Host M1's camera is off/i)).toBeVisible();
+      await expect(micBadge).toBeHidden({ timeout: 10_000 });
+      await expect(camBadge).toBeVisible();
 
       // Host turns the camera back on — that badge clears too.
       await host.page.getByTitle("Turn camera on").click();
-      await expect(guest.page.getByText(/Host M1's camera is off/i)).toBeHidden({ timeout: 10_000 });
+      await expect(camBadge).toBeHidden({ timeout: 10_000 });
     } finally {
       await writeLogs("m1-peer-media-badges", host, guest);
       await host.context.close();
@@ -920,9 +971,12 @@ test.describe("direct call — extra coverage", () => {
       // every-frame timer (see MUTED_REMINDER_SUSTAIN_MS's comment) — real
       // speech has a much higher loud/quiet duty cycle than this synthetic
       // test tone, so real wall-clock time to trigger can run well past the
-      // nominal 1s sustain window here specifically.
+      // nominal 1s sustain window here specifically. Measured with Chromium
+      // 158's fake tone: about 20% of frames are above the threshold, and the
+      // toast first shows 16.7 to 18.2 s after muting, so 15 s was too short
+      // for that browser. The app's own rule is unchanged.
       await host.page.getByTitle("Mute microphone").click();
-      await expect(host.page.locator(".dvcall-muted-toast")).toBeVisible({ timeout: 15_000 });
+      await expect(host.page.locator(".dvcall-muted-toast")).toBeVisible({ timeout: 25_000 });
       await expect(host.page.getByText(/You're muted/i)).toBeVisible();
 
       // Never sent to the peer or server — the guest's UI has no such toast.

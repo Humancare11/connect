@@ -1,0 +1,68 @@
+# Real-browser check of consultation recording (backend/tests/e2e/recordingBrowser.e2e.js).
+# Runs only on the recording feature branch, or by hand. Nothing here deploys or talks to a live service:
+# the database is in memory and S3 is replaced by an in-memory store.
+name: Recording end-to-end
+
+on:
+  push:
+    branches: [feat/consultation-recording]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: recording-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    name: Record a call in ${{ matrix.browser }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
+    env:
+      NODE_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            backend/package-lock.json
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/mongodb-binaries
+          key: mongodb-binaries-${{ runner.os }}-${{ hashFiles('backend/package-lock.json') }}
+      - run: npm ci
+        working-directory: backend
+      - run: npm ci
+        working-directory: frontend
+      - name: Install ${{ matrix.browser }} and ffmpeg
+        run: |
+          npx playwright-core install --with-deps ${{ matrix.browser }}
+          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+        working-directory: frontend
+      # The runner has no sound card. Firefox keeps Web Audio paused without an output device, so give it a silent one.
+      - name: Silent sound output for Firefox
+        if: matrix.browser == 'firefox'
+        run: |
+          sudo apt-get install -y pulseaudio
+          pulseaudio -D --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=silent
+          pactl set-default-sink silent
+      - name: Record a call and check the files
+        run: node tests/e2e/recordingBrowser.e2e.js ${{ matrix.browser }}
+        working-directory: backend
+      - name: Keep the recorded files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: recording-e2e-${{ matrix.browser }}
+          path: recording-e2e-output
+          retention-days: 7

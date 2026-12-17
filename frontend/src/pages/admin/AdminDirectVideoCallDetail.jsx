@@ -10,6 +10,7 @@ import ProblemsCard from "./callReport/ProblemsCard";
 import ParticipantsCard from "./callReport/ParticipantsCard";
 import LiveCard from "./callReport/LiveCard";
 import TimelineCard from "./callReport/TimelineCard";
+import RecordingCard from "./callReport/RecordingCard";
 
 const DIRECT_PARTICIPANT_COLUMNS = [
   { header: "Role", render: (p) => roleLabel(p.role) },
@@ -20,6 +21,9 @@ const DIRECT_PARTICIPANT_COLUMNS = [
   { header: "Mic", render: (p) => (p.isMicOff === null ? "-" : p.isMicOff ? "Off" : "On") },
   { header: "Camera", render: (p) => (p.isCamOff === null ? "-" : p.isCamOff ? "Off" : "On") },
   { header: "IP (masked)", render: (p) => p.maskedIp || "-" },
+  { header: "Country", render: (p) => p.country || "-" },
+  { header: "Network (ISP)", render: (p) => p.network || "-" },
+  { header: "VPN / proxy", render: (p) => p.vpnHintLabel || "-" },
 ];
 
 export default function AdminDirectVideoCallDetail() {
@@ -186,6 +190,8 @@ export default function AdminDirectVideoCallDetail() {
       </div>
 
       <ProblemsCard problems={problems} />
+
+      <RecordingCard kind="direct" refId={roomId} />
 
       <div className="dvc-card">
         <div className="dvc-form__title">

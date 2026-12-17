@@ -331,7 +331,8 @@ async function newParty(browser, role, storageState, baseURL, contextOptions = {
   const context = await browser.newContext({
     baseURL,
     ...(storageState ? { storageState } : {}),
-    permissions: ["camera", "microphone"],
+    // Only Chromium knows these names; Firefox / WebKit fake devices need no grant.
+    ...(browser.browserType().name() === "chromium" ? { permissions: ["camera", "microphone"] } : {}),
     ...contextOptions,
   });
   await context.addInitScript(TRACK_PCS);

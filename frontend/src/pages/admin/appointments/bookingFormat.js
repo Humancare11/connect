@@ -65,33 +65,10 @@ export const partnerFromParam = (value) => (value === "direct" || /^[a-f0-9]{24}
 // The Partner column: the company a white label booking came from, or "Direct" for every other booking.
 export const partnerName = (row) => row?.partner?.name || "Direct";
 
-// The three list pages. `visitType` is what the API is asked for; `defaultTab` is where the page opens (new white label
-// requests are Pending, so the two request pages open there instead of on Upcoming).
+// The Appointments list page. `visitType` is what the API is asked for; `defaultTab` is where the page opens.
 export const LIST_PAGES = {
   video: { visitType: "video", noun: "appointments", searchHint: "Search patient, doctor, source page, booking ID...", defaultTab: DEFAULT_TAB },
-  "house-call": { visitType: "house-call", noun: "house call requests", searchHint: "Search patient, partner, booking ID...", defaultTab: "pending" },
-  "in-clinic": { visitType: "in-clinic", noun: "clinic visit requests", searchHint: "Search patient, partner, clinic, booking ID...", defaultTab: "pending" },
 };
-
-// When the patient wants the visit: the date and time (an "ASAP" request is given the earliest free slot when it is
-// booked, so it has both), and whether they asked for the earliest time. null when there is neither.
-export function requestedWhen(row) {
-  const asap = row?.covered?.asap === true;
-  const when = formatConsultation(row?.consultation);
-  if (!when && !asap) return null;
-  return { asap, day: when?.day || "", time: when?.time || "" };
-}
-
-// Where the visit happens, for the request pages: a house call's address, or the clinic (name and address) of a clinic
-// visit. A clinic visit has none until an admin assigns one: `assigned` is false then and `city` is the patient's city.
-export function visitPlace(row) {
-  const visit = row?.covered?.visit || {};
-  if (row?.covered?.consultationType === "in-clinic") {
-    const clinic = [visit.clinicName, visit.clinicAddress].filter(Boolean).join(", ");
-    return { text: clinic, assigned: Boolean(visit.clinicName), city: visit.city || row?.covered?.location?.city || "" };
-  }
-  return { text: visit.address || "", assigned: Boolean(visit.address), city: row?.covered?.location?.city || "" };
-}
 
 export function pageFromParam(value) {
   const n = Number(value);

@@ -10,6 +10,7 @@ import ProblemsCard from "./callReport/ProblemsCard";
 import ParticipantsCard from "./callReport/ParticipantsCard";
 import LiveCard from "./callReport/LiveCard";
 import TimelineCard from "./callReport/TimelineCard";
+import RecordingCard from "./callReport/RecordingCard";
 
 // Admin-only call report for an appointment / category-consultation video call.
 // Same sections, layout and wording as the direct-call report
@@ -59,6 +60,9 @@ const PARTICIPANT_COLUMNS = [
   { header: "Incoming kbps min / avg / max", render: (p) => triple(p.stats?.bitrateKbps) },
   { header: "Quality", render: (p) => (p.stats ? QUALITY_LABELS[p.quality] || "-" : "-") },
   { header: "IP (masked)", render: (p) => p.maskedIp || "-" },
+  { header: "Country", render: (p) => p.country || "-" },
+  { header: "Network (ISP)", render: (p) => p.network || "-" },
+  { header: "VPN / proxy", render: (p) => p.vpnHintLabel || "-" },
 ];
 
 const QUALITY_LABELS = { good: "Good", weak: "Weak", poor: "Poor", unknown: "Unknown" };
@@ -226,6 +230,8 @@ export default function AdminAppointmentCallReport() {
           </div>
 
           <ProblemsCard problems={problems} />
+
+          <RecordingCard kind="appointment" refId={id} />
 
           <div className="dvc-card">
             <div className="dvc-form__title">

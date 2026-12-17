@@ -2,7 +2,7 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { defineConfig } from "@playwright/test";
+import { defineConfig, devices } from "@playwright/test";
 import {
   LOCAL_MONGO_URI,
   LOCAL_PORTS,
@@ -93,7 +93,36 @@ if (!staging && isMainProcess) {
   ];
 }
 
+// E2E_PROJECTS=chromium,firefox,webkit,android runs the same specs on those
+// browsers. Unset: the single Chromium setup below, as before.
+const PROJECTS = {
+  chromium: { use: { browserName: "chromium" } },
+  firefox: {
+    use: {
+      browserName: "firefox",
+      launchOptions: {
+        firefoxUserPrefs: {
+          "media.navigator.streams.fake": true,
+          "media.navigator.permission.disabled": true,
+          "media.peerconnection.ice.loopback": true,
+          "media.peerconnection.ice.obfuscate_host_addresses": false,
+          // No proxy to stop outside traffic here (as the Chromium flag below does):
+          // with one, Firefox cannot connect the two browsers' media at all.
+        },
+      },
+    },
+  },
+  webkit: { use: { ...devices["iPhone 13"], launchOptions: {} } },
+  android: { use: { ...devices["Pixel 7"] } },
+};
+const projects = String(process.env.E2E_PROJECTS || "")
+  .split(",")
+  .map((name) => name.trim())
+  .filter(Boolean)
+  .map((name) => ({ name, ...PROJECTS[name] }));
+
 export default defineConfig({
+  ...(projects.length ? { projects } : {}),
   testDir: "./tests",
   outputDir: "test-results/.pw",
   globalSetup: "./global-setup.js",

@@ -418,7 +418,7 @@ export default function AdminLayout({ children }) {
       activeTarget = leaf.target;
     }
   });
-  // A page can name the entry to highlight (a house call's detail page belongs to House Call Requests): used when that entry is visible.
+  // A page can name the entry to highlight (a white label booking's detail page belongs to Partner Cases): used when that entry is visible.
   const leaves = visibleItems.flatMap((item) => (item.links ? item.links : [{ ...item, target: targetOf(item, user.role) }]));
   if (navOverride && leaves.some((leaf) => leaf.target === navOverride)) activeTarget = navOverride;
   const isLinkActive = (link) => link.target === activeTarget;

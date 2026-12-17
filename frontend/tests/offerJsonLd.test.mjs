@@ -65,7 +65,10 @@ test("a page name with markup characters cannot break out of the script tag", ()
 const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
 
 test("every page that shows a price passes the SAME USD value to <SEO/> (priceInfo.usdAmount), so the markup cannot disagree with the page", () => {
-  const pages = walk(path.join(ROOT, "src", "pages")).filter((f) => f.endsWith(".jsx"));
+  // The Google Ads landing pages (src/pages/googleads) show a price but are noindex,nofollow
+  // (seo/routes.js), so search engines never read structured data from them.
+  const adsDir = path.join(ROOT, "src", "pages", "googleads") + path.sep;
+  const pages = walk(path.join(ROOT, "src", "pages")).filter((f) => f.endsWith(".jsx") && !f.startsWith(adsDir));
   let priced = 0;
   for (const file of pages) {
     const src = fs.readFileSync(file, "utf8");

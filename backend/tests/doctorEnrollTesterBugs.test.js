@@ -143,58 +143,37 @@ describe("tester bug routes (real routes, in-memory MongoDB)", () => {
     assert.equal((await stored(d)).pendingRequestType, "profile_update");
   });
 
-  test("payout: autosave field by field is fine; Save/Continue (final) and submit need all four", async () => {
+  // Since 12 Dec nothing in the payout step is required (utils/doctorFieldRules.js, payoutMissing
+  // is empty); only what is typed is checked, for its format.
+  test("payout: nothing is required at autosave, Save/Continue (final) or submit", async () => {
     const d = await newDoctor();
     assert.equal((await step(d, "payout", { accountHolderName: "Jane Roe" })).status, 200, "autosave of one field");
-    const refused = await step(d, "payout", { accountHolderName: "Jane Roe" }, { final: true });
-    assert.equal(refused.status, 400);
-    assert.deepEqual(Object.keys(refused.body.errors).sort(), ["accountNumber", "payoutCountry", "payoutMethod"]);
-    assert.equal(refused.body.errors.payoutMethod, "Please choose a payment method");
-    // The stored values count: only the missing ones are reported.
-    await step(d, "payout", { payoutMethod: "bank" });
-    const second = await step(d, "payout", { payoutCountry: "IN" }, { final: true });
-    assert.deepEqual(Object.keys(second.body.errors), ["accountNumber"]);
-    assert.equal((await submit(d, {})).status, 400, "submit with a started payout");
-    assert.equal((await step(d, "payout", { payoutCountry: "IN", accountNumber: "1234567890" }, { final: true })).status, 200);
-    assert.equal((await submit(d, {})).status, 201);
+    assert.equal((await step(d, "payout", { accountHolderName: "Jane Roe" }, { final: true })).status, 200, "final save with one field");
+    assert.equal((await submit(d, {})).status, 201, "submit with a started payout");
   });
 
-  test("submit checks payout completeness itself: no final flag is involved", async () => {
-    // Incomplete payout sent in the submit body.
+  test("payout: what is typed is still checked, on the step save and on submit", async () => {
     const d = await newDoctor();
-    const res = await call(d, "POST", "/api/doctor/enrollment", {
-      doctorId: d.doctorId, onboardingVersion: 2,
-      ...uploaded(d.doctorId, { ...IDENTITY, ...LICENCE, payoutCountry: "IN", accountHolderName: "Jane Roe", bankName: "", accountNumber: "" }),
-    });
-    assert.equal(res.status, 400);
-    assert.deepEqual(Object.keys(res.body.errors).sort(), ["accountNumber", "payoutMethod"]);
-    const notSubmitted = await stored(d);
-    assert.ok(!notSubmitted?.formCompleted, "nothing was submitted");
-    assert.equal(notSubmitted?.submittedAt, undefined);
-
-    // Incomplete payout already stored by autosave (saves without final), submit body without payout fields.
-    // The free-text bank name of an older record stands in for the method.
+    const bad = await step(d, "payout", { payoutMethod: "bank", accountNumber: "12" }, { final: true });
+    assert.equal(bad.status, 400);
+    assert.ok(bad.body.errors.accountNumber, "a too-short account number is named");
+    assert.equal((await step(d, "payout", { payoutMethod: "bank", accountNumber: "1234567890" }, { final: true })).status, 200);
     const e = await newDoctor();
-    assert.equal((await step(e, "payout", { bankName: "HDFC" })).status, 200);
-    assert.equal((await step(e, "payout", { accountHolderName: "Jane Roe" })).status, 200);
-    const second = await submit(e, {});
-    assert.equal(second.status, 400);
-    assert.deepEqual(Object.keys(second.body.errors).sort(), ["accountNumber", "payoutCountry"]);
-    // A final flag sent to the submit route changes nothing.
-    const flagged = await call(e, "POST", "/api/doctor/enrollment", { doctorId: e.doctorId, onboardingVersion: 2, final: false, ...uploaded(e.doctorId, { ...IDENTITY, ...LICENCE }) });
-    assert.equal(flagged.status, 400);
-    // Completed: accepted.
-    assert.equal((await submit(e, { payoutCountry: "IN", accountNumber: "1234567890" })).status, 201);
+    const refused = await submit(e, { payoutMethod: "bank", accountNumber: "12" });
+    assert.equal(refused.status, 400);
+    assert.ok(refused.body.errors.accountNumber);
+    const notSubmitted = await stored(e);
+    assert.ok(!notSubmitted?.formCompleted, "nothing was submitted");
+    assert.equal((await submit(e, { payoutCountry: "IN", accountNumber: "1234567890", payoutMethod: "bank" })).status, 201);
   });
 
-  test("payout: untouched, or only the pre-filled own country, passes; another country alone does not", async () => {
+  test("payout: untouched, the pre-filled own country, or another country alone all pass", async () => {
     const d = await newDoctor();
     assert.equal((await step(d, "payout", {}, { final: true })).status, 200);
     assert.equal((await step(d, "payout", { payoutCountry: "" }, { final: true })).status, 200);
     assert.equal((await submit(d, { payoutCountry: "IN" })).status, 201);
     const e = await newDoctor();
-    const res = await step(e, "payout", { payoutCountry: "GB" }, { final: true });
-    assert.equal(res.status, 400);
+    assert.equal((await step(e, "payout", { payoutCountry: "GB" }, { final: true })).status, 200);
   });
 
   test("round 2: council, days, hours and account details are refused on step save; good values are stored", async () => {

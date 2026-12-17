@@ -75,6 +75,10 @@ async function joinPinRoom(baseURL, roomId, pin) {
 // Waits for a room's timeline to contain an event matching `predicate` —
 // disconnected/rejected events are logged fire-and-forget server-side, so
 // there can be a short delay after the triggering action.
+// CALL_REPORT_V3 (server flag) words a disconnect by what actually happened ("The app closed the connection"
+// for a client-side close) instead of "reason unknown", and the /leaving beacon as "They closed the tab or app".
+const CALL_REPORT_V3 = /^(1|true|on|yes)$/i.test(String(process.env.CALL_REPORT_V3 ?? "").trim());
+
 async function waitForEvent(api, roomId, predicate, timeoutMs = 8_000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
@@ -231,7 +235,8 @@ test.describe("direct call — disconnect reasons, Problems box, superadmin dele
       // exactly like a tab getting killed with zero warning.
       party.socket.disconnect();
 
-      const body = await waitForEvent(api, room.roomId, (e) => e.type === "disconnected" && /reason unknown/i.test(e.summary));
+      const noHint = CALL_REPORT_V3 ? /The app closed the connection/ : /reason unknown/i;
+      const body = await waitForEvent(api, room.roomId, (e) => e.type === "disconnected" && noHint.test(e.summary));
       const unknownProblem = (body.problems || []).find((p) => p.reason === "unknown");
       expect(unknownProblem, "expected an 'unknown' entry in problems").toBeTruthy();
       expect(unknownProblem.detectable).toBe("unknown");
@@ -253,7 +258,8 @@ test.describe("direct call — disconnect reasons, Problems box, superadmin dele
       expect(beaconRes.ok()).toBeTruthy();
       party.socket.disconnect();
 
-      const body = await waitForEvent(api, room.roomId, (e) => e.type === "disconnected" && /tab\/app closed/i.test(e.summary));
+      const closed = CALL_REPORT_V3 ? /They closed the tab or app/ : /tab\/app closed/i;
+      const body = await waitForEvent(api, room.roomId, (e) => e.type === "disconnected" && closed.test(e.summary));
       expect((body.problems || []).some((p) => p.reason === "tab_closed")).toBe(false);
     } finally {
       await api.dispose();

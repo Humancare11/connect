@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import adminPartnerApi from "../../api/adminPartnerApi";
 import {
   STATUS_META,
@@ -9,6 +9,7 @@ import {
   statusLabel,
   formatMoney,
 } from "../partner/caseConstants";
+import { appointmentStatusLabel, assignAction, clinicOf, doctorOf, isWhiteLabel, placeText, specialtyOf, visitLabel } from "./partnerCaseRows";
 import "./PartnerCases.css";
 
 const STATUS_OPTIONS = ["submitted", "assigned", "in-progress", "completed", "invoiced", "cancelled"];
@@ -16,10 +17,24 @@ const URGENCY_OPTIONS = ["routine", "urgent", "emergency"];
 
 export default function AdminPartnerCases() {
   const navigate = useNavigate();
+  const location = useLocation();
+  // Status, urgency and page live in the address, so the Assign page can bring the admin back to the same view.
+  const [searchParams, setSearchParams] = useSearchParams();
   const [q, setQ] = useState("");
-  const [status, setStatus] = useState("all");
-  const [urgency, setUrgency] = useState("all");
-  const [page, setPage] = useState(1);
+  const status = STATUS_OPTIONS.includes(searchParams.get("status")) ? searchParams.get("status") : "all";
+  const urgency = URGENCY_OPTIONS.includes(searchParams.get("urgency")) ? searchParams.get("urgency") : "all";
+  const page = Math.max(1, parseInt(searchParams.get("page"), 10) || 1);
+  const setView = (next) => {
+    const view = { status, urgency, page, ...next };
+    const params = {};
+    if (view.status !== "all") params.status = view.status;
+    if (view.urgency !== "all") params.urgency = view.urgency;
+    if (view.page > 1) params.page = String(view.page);
+    setSearchParams(params, { replace: true });
+  };
+  const setStatus = (value) => setView({ status: value, page: 1 });
+  const setUrgency = (value) => setView({ urgency: value, page: 1 });
+  const setPage = (update) => setView({ page: typeof update === "function" ? update(page) : update });
 
   const listQ = useQuery({
     queryKey: ["admin", "partner-cases", { q, status, urgency, page }],
@@ -60,10 +75,7 @@ export default function AdminPartnerCases() {
             className="pcs-field pcs-field--select"
             aria-label="Filter by status"
             value={status}
-            onChange={(e) => {
-              setPage(1);
-              setStatus(e.target.value);
-            }}
+            onChange={(e) => setStatus(e.target.value)}
           >
             <option value="all">All statuses</option>
             {STATUS_OPTIONS.map((s) => (
@@ -76,10 +88,7 @@ export default function AdminPartnerCases() {
             className="pcs-field pcs-field--select"
             aria-label="Filter by urgency"
             value={urgency}
-            onChange={(e) => {
-              setPage(1);
-              setUrgency(e.target.value);
-            }}
+            onChange={(e) => setUrgency(e.target.value)}
           >
             <option value="all">All urgencies</option>
             {URGENCY_OPTIONS.map((u) => (
@@ -97,37 +106,42 @@ export default function AdminPartnerCases() {
                 <th>Case no.</th>
                 <th>Partner</th>
                 <th>Patient</th>
-                <th>Service</th>
+                <th>Visit</th>
+                <th>Where</th>
+                <th>Doctor</th>
                 <th>Urgency</th>
                 <th>Status</th>
-                <th>Submitted</th>
                 <th>Amount</th>
+                <th>
+                  <span className="pcs-sr">Action</span>
+                </th>
               </tr>
             </thead>
             <tbody>
               {listQ.isLoading && (
                 <tr className="pcs-state-row">
-                  <td colSpan={8} className="pcs-state">
+                  <td colSpan={10} className="pcs-state">
                     Loading…
                   </td>
                 </tr>
               )}
               {listQ.isError && !listQ.isLoading && (
                 <tr className="pcs-state-row">
-                  <td colSpan={8} className="pcs-state pcs-state--error" role="alert">
+                  <td colSpan={10} className="pcs-state pcs-state--error" role="alert">
                     Failed to load partner cases.
                   </td>
                 </tr>
               )}
               {!listQ.isLoading && !listQ.isError && data.items.length === 0 && (
                 <tr className="pcs-state-row">
-                  <td colSpan={8} className="pcs-state">
+                  <td colSpan={10} className="pcs-state">
                     No partner cases found.
                   </td>
                 </tr>
               )}
               {data.items.map((c) => {
                 const m = STATUS_META[c.status] || { bg: "#e2e8f0", text: "#334155" };
+                const action = assignAction(c, location.search);
                 return (
                   <tr
                     key={c._id}
@@ -143,18 +157,24 @@ export default function AdminPartnerCases() {
                       }
                     }}
                   >
-                    <td className="pcs-num pcs-td--num">{c.caseNumber}</td>
+                    <td className="pcs-td--num">
+                      <span className="pcs-num">{c.caseNumber}</span>
+                      <div className="pcs-muted pcs-td--date">{c.createdAt ? new Date(c.createdAt).toLocaleDateString() : "—"}</div>
+                    </td>
                     <td className="pcs-td--partner">{c.partner?.companyName || "—"}</td>
                     <td className="pcs-td--patient">
                       {c.patient?.name}
                       {c.asap && <span className="adp-asap-badge">ASAP</span>}
-                      {[c.location?.city, c.location?.state, c.location?.country].filter(Boolean).length > 0 && (
-                        <div className="pcs-muted">{[c.location?.city, c.location?.state, c.location?.country].filter(Boolean).join(", ")}</div>
-                      )}
                     </td>
-                    <td className="pcs-muted pcs-td--service">
-                      {SERVICE_META[c.serviceType]?.label || c.serviceType}
+                    <td className="pcs-td--service">
+                      {visitLabel(c, SERVICE_META[c.serviceType]?.label)}
+                      {specialtyOf(c) && <div className="pcs-muted">{specialtyOf(c)}</div>}
                     </td>
+                    <td className="pcs-td--where">
+                      {placeText(c) || <span className="pcs-muted">—</span>}
+                      {clinicOf(c) && <div className="pcs-muted">{clinicOf(c)}</div>}
+                    </td>
+                    <td className="pcs-td--doctor">{doctorOf(c) || <span className="pcs-muted">Not assigned</span>}</td>
                     <td className="pcs-td--urgency">
                       <span className="pcs-dot" style={{ color: URGENCY_META[c.urgency]?.color }}>
                         {URGENCY_META[c.urgency]?.label || c.urgency}
@@ -164,12 +184,17 @@ export default function AdminPartnerCases() {
                       <span className="pcs-badge" style={{ background: m.bg, color: m.text }}>
                         {statusLabel(c.status)}
                       </span>
-                    </td>
-                    <td className="pcs-muted pcs-td--date">
-                      {c.createdAt ? new Date(c.createdAt).toLocaleDateString() : "—"}
+                      {isWhiteLabel(c) && appointmentStatusLabel(c) && <div className="pcs-muted pcs-appt-status">Booking: {appointmentStatusLabel(c)}</div>}
                     </td>
                     <td className="pcs-amount pcs-td--amount">
                       {c.source === "white-label" ? `Covered (${c.partner?.companyName || "Partner"})` : formatMoney(c.amountCents, c.currency)}
+                    </td>
+                    <td className="pcs-td--action">
+                      {action && (
+                        <Link className="pcs-btn pcs-btn--row" to={action.href} onClick={(e) => e.stopPropagation()} aria-label={`${action.label} ${c.caseNumber}`}>
+                          {action.label}
+                        </Link>
+                      )}
                     </td>
                   </tr>
                 );

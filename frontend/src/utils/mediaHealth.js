@@ -26,9 +26,11 @@ export function createCameraMonitor() {
   };
 }
 
-export function cameraNotice(problem) {
+// micShownElsewhere: the permission banner already explains the microphone.
+export function cameraNotice(problem, { micShownElsewhere = false } = {}) {
   if (!problem) return "";
   const what = problem.reason === "ended" ? "Your camera stopped" : "Your camera could not start";
+  if (!problem.audio && micShownElsewhere) return `${what}.`;
   return problem.audio ? `${what}, audio continues.` : `${what}, and your microphone is not working either.`;
 }
 
@@ -43,9 +45,10 @@ export const trackEndedEntry = (track) => ({ event: "track_ended", kind: deviceO
 
 // The report entries for a finished getUserMedia: `error` when it failed
 // outright, `deviceErrors` when only one device failed.
-export function mediaErrorEntries({ error, deviceErrors } = {}) {
+export function mediaErrorEntries({ error, deviceErrors, cameraEnded } = {}) {
   const perDevice = deviceErrors || error?.deviceErrors || {};
   const entries = [];
+  if (cameraEnded) entries.push({ event: "track_ended", kind: "camera" });
   if (perDevice.video?.name) entries.push({ event: "media_error", kind: "camera", error: perDevice.video.name });
   if (perDevice.audio?.name) entries.push({ event: "media_error", kind: "microphone", error: perDevice.audio.name });
   if (!entries.length && error?.name) entries.push({ event: "media_error", error: error.name });
@@ -77,7 +80,7 @@ export function watchMediaRequest(promise, deviceErrorsOf = () => null) {
     listeners.forEach((listener) => listener(result));
   };
   promise.then(
-    (stream) => publish({ deviceErrors: deviceErrorsOf(stream) }),
+    (stream) => publish({ deviceErrors: deviceErrorsOf(stream), cameraEnded: stream?.cameraEndedAfterMicDenial }),
     (error) => publish({ error }),
   );
   return promise;
