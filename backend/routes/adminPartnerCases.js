@@ -34,10 +34,18 @@ const populateCase = (query, full = false) =>
 // Detail and every response after a change: the full visit.
 const populateDetail = (query) => populateCase(query, true);
 
-// GET /api/admin/partner-cases — list ALL partner cases with filters + pagination
+// ?source=white-label | standard splits the two admin pages. "standard" is everything that is not white label (Partner
+// Dashboard cases carry no source at all). No parameter, or any other value, means all cases.
+const SOURCE_FILTERS = {
+  "white-label": { source: "white-label" },
+  standard: { source: { $ne: "white-label" } },
+};
+const sourceFilter = (value) => (Object.hasOwn(SOURCE_FILTERS, value) ? SOURCE_FILTERS[value] : {});
+
+// GET /api/admin/partner-cases — list partner cases with filters + pagination
 router.get("/", async (req, res) => {
   try {
-    const filter = {};
+    const filter = { ...sourceFilter(req.query.source) };
     if (PartnerCase.CASE_STATUSES.includes(req.query.status)) filter.status = req.query.status;
     if (["routine", "urgent", "emergency"].includes(req.query.urgency)) filter.urgency = req.query.urgency;
     if (req.query.partner && mongoose.Types.ObjectId.isValid(req.query.partner)) {
@@ -71,7 +79,7 @@ router.get("/", async (req, res) => {
 // GET /api/admin/partner-cases/stats — status breakdown
 router.get("/stats", async (req, res) => {
   try {
-    const rows = await PartnerCase.aggregate([{ $group: { _id: "$status", count: { $sum: 1 } } }]);
+    const rows = await PartnerCase.aggregate([{ $match: sourceFilter(req.query.source) }, { $group: { _id: "$status", count: { $sum: 1 } } }]);
     const stats = Object.fromEntries(PartnerCase.CASE_STATUSES.map((s) => [s, 0]));
     rows.forEach((r) => {
       if (r._id in stats) stats[r._id] = r.count;
@@ -108,7 +116,7 @@ function blockWhiteLabelCase(req, res, next) {
   if (req.path.endsWith("/status") && req.body?.status === "invoiced") return next();
   return res.status(409).json({
     code: "white_label_case",
-    msg: "This case is a white label booking. Assign the doctor and change its status from Admin → Appointments.",
+    msg: "This case is a white label booking. Use its Assign or Open button to assign the doctor and change its status.",
   });
 }
 

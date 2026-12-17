@@ -148,3 +148,45 @@ describe("old cases do not crash", () => {
     }
   });
 });
+
+describe("source filter (Partner Cases and White Label Cases pages)", () => {
+  let portal;
+  before(async () => {
+    // A Partner Dashboard case has no source; one saved as "partner-portal" is standard too.
+    const base = { partner: partner._id, submittedBy: new mongoose.Types.ObjectId(), serviceType: "teleconsultation", patient: { name: "Portal Patient" } };
+    portal = [
+      await PartnerCase.create({ ...base, caseNumber: `STD-${Date.now()}-1` }),
+      await PartnerCase.create({ ...base, caseNumber: `STD-${Date.now()}-2`, source: "partner-portal", status: "cancelled" }),
+    ];
+  });
+
+  const ids = (res) => res.body.items.map((c) => String(c._id));
+
+  test("white-label lists only white label cases, standard lists every other case, and the two add up to all", async () => {
+    const [all, wl, standard] = await Promise.all(["", "&source=white-label", "&source=standard"].map((q) => admins(`?limit=100${q}`)));
+    assert.ok(wl.body.items.length >= 3 && wl.body.items.every((c) => c.source === "white-label"));
+    assert.ok(standard.body.items.every((c) => c.source !== "white-label"));
+    for (const doc of portal) {
+      assert.ok(ids(standard).includes(String(doc._id)));
+      assert.ok(!ids(wl).includes(String(doc._id)));
+    }
+    assert.equal(wl.body.total + standard.body.total, all.body.total);
+  });
+
+  test("it combines with search and pagination, and an unknown value means all", async () => {
+    const searched = await admins("?source=white-label&q=Portal%20Patient");
+    assert.equal(searched.body.total, 0);
+    const paged = await admins("?source=standard&q=Portal%20Patient&limit=1");
+    assert.equal(paged.body.total, 2);
+    assert.equal(paged.body.pages, 2);
+    const [all, unknown] = await Promise.all([admins(""), admins("?source=toString")]);
+    assert.equal(unknown.body.total, all.body.total);
+  });
+
+  test("stats follow the same filter", async () => {
+    const [all, wl, standard] = await Promise.all(["", "?source=white-label", "?source=standard"].map((q) => admins(`/stats${q}`)));
+    for (const status of PartnerCase.CASE_STATUSES) assert.equal(wl.body[status] + standard.body[status], all.body[status], status);
+    assert.ok(standard.body.cancelled >= 1);
+    assert.equal(wl.body.cancelled, 0);
+  });
+});
