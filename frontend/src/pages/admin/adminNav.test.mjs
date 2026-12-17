@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildNav, NAV_ITEMS } from "./adminNav.js";
+import { WHITE_LABEL_CASES_NAME } from "./caseListKinds.js";
 
 const shape = (role, liveChat) =>
   buildNav(role, { liveChat }).map((item) =>
@@ -20,6 +21,8 @@ const SHARED = [
   { label: "Documents", children: [["Manual Invoices", "/admin-dashboard/manual-invoices"], ["Guarantee of Payment", "/admin-dashboard/gop"], ["Medical Report", "/admin-dashboard/medical-reports"]] },
   { label: "Visit Notes", to: "/admin-dashboard/visit-notes", newTab: false },
   { label: "Partner Cases", to: "/admin-dashboard/partner-cases", newTab: false },
+  // Added after the redesign baseline: white label bookings got their own page, in a group under Partner Cases.
+  { label: "White Label", children: [[WHITE_LABEL_CASES_NAME, "/admin-dashboard/white-label-cases"]] },
   { label: "Email", to: "/admin-dashboard/email", newTab: false },
 ];
 const TAIL = [
@@ -28,7 +31,7 @@ const TAIL = [
 ];
 const LIVE = { label: "Live Chat", to: "/admin-dashboard/live-chat", newTab: true };
 
-test("admin and super admin: the same fifteen entries in the same order, Live Chat (new tab) only in live-chat builds", () => {
+test("admin and super admin: the same sixteen entries in the same order, Live Chat (new tab) only in live-chat builds", () => {
   for (const role of ["admin", "superadmin"]) {
     assert.deepEqual(shape(role, true), [...SHARED, LIVE, ...TAIL], role);
     assert.deepEqual(shape(role, false), [...SHARED, ...TAIL], `${role} without live chat`);
