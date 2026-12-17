@@ -1,0 +1,1 @@
+import{m as e}from"./vendor-react-DB4Jzlvk.js";import{n as t}from"./activityEvents-Bs_25e8r.js";import{n,r}from"./supportCategories-8YUwZDuZ.js";var i=e();function a(){return(0,i.jsx)(r,{role:`patient`,categories:n,onCreated:e=>t({source:`ticket`,id:e?._id})})}export{a as default};

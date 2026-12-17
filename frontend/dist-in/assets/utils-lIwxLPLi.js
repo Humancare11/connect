@@ -1,0 +1,1 @@
+var e=(e,t)=>{if(t&&e!=null){let n=e.findIndex(e=>e.isoCode===t);return n===-1?void 0:e[n]}},t=(e,t,n)=>{if(t&&n&&e!=null){let r=e.findIndex(e=>e.isoCode===t&&e.countryCode===n);return r===-1?void 0:e[r]}};function n(e){return e.name}var r=(e,t,r=n)=>r(e)<r(t)?-1:r(e)>r(t)?1:0;export{e as n,t as r,r as t};

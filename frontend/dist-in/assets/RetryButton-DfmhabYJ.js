@@ -1,0 +1,1 @@
+import{m as e}from"./vendor-react-DB4Jzlvk.js";var t=e();function n({onRetry:e,className:n=``}){return(0,t.jsx)(`button`,{type:`button`,className:`hc-retry-btn ${n}`.trim(),onClick:e,children:`Try again`})}export{n as t};

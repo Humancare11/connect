@@ -1,0 +1,1 @@
+var e=`/assets/pediatrics-child-healthcare-services-C8RoD-nh.webp`;export{e as t};

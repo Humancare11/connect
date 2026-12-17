@@ -1,0 +1,1 @@
+var e=`/assets/general-physician-patient-health-checkup-Bw1OlS5_.webp`;export{e as t};

@@ -1,0 +1,1 @@
+var e=`/assets/pediatric-specialist-child-health-checkup-consultation-C5fHgqtu.webp`;export{e as t};

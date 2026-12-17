@@ -1,0 +1,1 @@
+var e=`/assets/chest-pain-medical-evaluation-9U7dd909.webp`;export{e as t};

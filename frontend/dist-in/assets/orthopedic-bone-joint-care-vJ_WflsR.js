@@ -1,0 +1,1 @@
+var e=`/assets/orthopedic-bone-joint-care-966ANG3e.webp`;export{e as t};

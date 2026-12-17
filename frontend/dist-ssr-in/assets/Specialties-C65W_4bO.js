@@ -1,0 +1,790 @@
+import { o as FAQ, u as SEO } from "../entry-server.js";
+import { n as CatHeroSection, t as CareHighlightsSection } from "./CareHighlightsSection-BMbYn1ia.js";
+import { Link } from "react-router-dom";
+import { Helmet } from "react-helmet-async";
+import { useMemo, useState } from "react";
+import { Fragment as Fragment$1, jsx, jsxs } from "react/jsx-runtime";
+import { Activity, ArrowRight, Baby, Bone, Brain, CheckCircle2, ChevronRight, ClipboardPlus, Clock, Ear, Eye, Globe2, Heart, HeartHandshake, HeartPulse, Mars, MessageCircle, Pill, Plane, Scale, Search, ShieldCheck, Soup, Sparkles, Stethoscope, Users, Venus, Wind } from "lucide-react";
+//#region src/pages/Specialties.jsx
+var conditionIcons = {
+	bone: Bone,
+	check: ShieldCheck,
+	heart: Heart,
+	activity: Activity,
+	brain: Brain,
+	stethoscope: Stethoscope,
+	pill: Pill
+};
+var HERO_SERVICES = [
+	{
+		id: "pediatrics",
+		icon: Stethoscope,
+		category: "Pediatrics",
+		title: "Pediatrics",
+		eyebrow: "Pediatric consultation",
+		subtitle: "Fever • Infections • Growth Concerns",
+		condition: "Fever, Infections, Growth Concerns",
+		need: "Child health evaluation + treatment plan",
+		route: "Board-certified pediatrician",
+		status: "Same-day or routine appointment",
+		tags: ["Fever", "Infections"],
+		path: "/child-and-family-care/pediatrics"
+	},
+	{
+		id: "family-medicine",
+		icon: Stethoscope,
+		category: "Family Medicine",
+		title: "Family Medicine",
+		eyebrow: "Family medicine consultation",
+		subtitle: "Common Illnesses • Chronic Care • Preventive Health",
+		condition: "Common Illnesses, Chronic Care, Preventive Health",
+		need: "Comprehensive evaluation + ongoing care plan",
+		route: "Board-certified family physician",
+		status: "Same-day or routine appointment",
+		tags: ["Common Illnesses", "Chronic Care"],
+		path: "/general-and-everyday-care/family-medicine"
+	},
+	{
+		id: "urology",
+		icon: Stethoscope,
+		category: "Urology",
+		title: "Urology",
+		eyebrow: "Urology consultation",
+		subtitle: "UTIs • Kidney Stones • Prostate Concerns",
+		condition: "UTIs, Kidney Stones, Prostate Concerns",
+		need: "Urologic evaluation + personalized treatment",
+		route: "Board-certified urologist",
+		status: "Same-day or routine appointment",
+		tags: ["UTIs", "Kidney Stones"],
+		path: "/mens-health/urology"
+	},
+	{
+		id: "travel-medicine",
+		icon: Stethoscope,
+		category: "Travel Medicine",
+		title: "Travel Medicine",
+		eyebrow: "Travel medicine consultation",
+		subtitle: "Travel Vaccinations • Jet Lag • Travel Illness",
+		condition: "Travel Vaccinations, Jet Lag, Travel Illness",
+		need: "Pre-travel assessment + health guidance",
+		route: "Travel medicine specialist",
+		status: "Pre-travel or same-day appointment",
+		tags: ["Travel Vaccinations", "Travel Illness"],
+		path: "/travel-and-global-care/travel-medicine"
+	}
+];
+var specialties = [
+	{
+		name: "General Physician (GP)",
+		icon: Stethoscope,
+		description: "Everyday care, preventive guidance, medication support, and follow-up consultations.",
+		tags: [
+			"Cold & Flu",
+			"Fever",
+			"Fatigue",
+			"Headache"
+		],
+		link: "/general-and-everyday-care/general-physician"
+	},
+	{
+		name: "Internal Medicine",
+		icon: ClipboardPlus,
+		description: "Diagnosis and management of complex or overlapping adult health conditions.",
+		tags: [
+			"Diagnosis",
+			"Lab Review",
+			"Check-ups"
+		],
+		link: "/general-and-everyday-care/internal-medicine"
+	},
+	{
+		name: "Family Medicine",
+		icon: HeartHandshake,
+		description: "Continuing care for every age and stage, from infants to grandparents.",
+		tags: [
+			"All Ages",
+			"Preventive",
+			"Check-ups"
+		],
+		link: "/general-and-everyday-care/family-medicine"
+	},
+	{
+		name: "Psychiatry",
+		icon: Brain,
+		description: "Clinical assessment and medication management for mental health conditions.",
+		tags: [
+			"Anxiety",
+			"Depression",
+			"Medication"
+		],
+		link: "/mental-health/psychiatry"
+	},
+	{
+		name: "Psychology / Counselling",
+		icon: MessageCircle,
+		description: "Talk therapy and coping strategies for stress, mood, and life transitions.",
+		tags: [
+			"Therapy",
+			"Stress",
+			"Coping Skills"
+		],
+		link: "/mental-health/psychology-counseling"
+	},
+	{
+		name: "Behavioral Health",
+		icon: Activity,
+		description: "Support for habits, routines, and behavior patterns affecting wellbeing.",
+		tags: [
+			"Habits",
+			"Burnout",
+			"Routine"
+		],
+		link: "/mental-health/behavioral-health"
+	},
+	{
+		name: "Dermatology",
+		icon: HeartPulse,
+		description: "Skin, hair, and nail concerns reviewed and treated by a specialist.",
+		tags: [
+			"Acne",
+			"Rash",
+			"Hair Loss"
+		],
+		link: "/skin-and-hair-care/dermatology"
+	},
+	{
+		name: "Obstetrics & Gynaecology (OB-GYN)",
+		icon: Venus,
+		description: "Reproductive health, pregnancy guidance, and gynaecological care.",
+		tags: [
+			"Pregnancy",
+			"Cycle Health",
+			"PCOS"
+		],
+		link: "/women-health/obstetrics-and-gynaecology"
+	},
+	{
+		name: "Menopause Care",
+		icon: Venus,
+		description: "Hormonal symptom management and guidance through perimenopause and beyond.",
+		tags: [
+			"Hot Flashes",
+			"Hormones",
+			"Sleep"
+		],
+		link: "/women-health/menopause-care"
+	},
+	{
+		name: "Women's Mental Health",
+		icon: Brain,
+		description: "Mental health support tailored to hormonal and life-stage changes.",
+		tags: [
+			"Postpartum",
+			"Mood",
+			"Anxiety"
+		],
+		link: "/women-health/women-mental-health"
+	},
+	{
+		name: "Lactation Consulting",
+		icon: Baby,
+		description: "Breastfeeding guidance and support for new and expecting parents.",
+		tags: [
+			"Breastfeeding",
+			"Latching",
+			"Newborn"
+		],
+		link: "/women-health/lactation-consulting"
+	},
+	{
+		name: "Men's Health",
+		icon: Mars,
+		description: "Preventive and condition-specific care focused on men's wellbeing.",
+		tags: [
+			"Hormones",
+			"Fitness",
+			"Screening"
+		],
+		link: "/mens-health/men-health"
+	},
+	{
+		name: "Urology",
+		icon: Activity,
+		description: "Diagnosis and treatment of urinary tract and reproductive system issues.",
+		tags: [
+			"UTI",
+			"Kidney Stones",
+			"Prostate"
+		],
+		link: "/mens-health/urology"
+	},
+	{
+		name: "Pediatrics",
+		icon: Baby,
+		description: "Growth, development, and illness care for infants, children, and teens.",
+		tags: [
+			"Growth",
+			"Vaccines",
+			"Fever"
+		],
+		link: "/child-and-family-care/pediatrics"
+	},
+	{
+		name: "Adolescent Medicine",
+		icon: Users,
+		description: "Health guidance focused on the unique needs of teenage patients.",
+		tags: [
+			"Teen Health",
+			"Puberty",
+			"Mental Health"
+		],
+		link: "/child-and-family-care/adolescent-medicine"
+	},
+	{
+		name: "Weight Management",
+		icon: Scale,
+		description: "Personalized plans and medical guidance for sustainable weight goals.",
+		tags: [
+			"Nutrition",
+			"Metabolism",
+			"Coaching"
+		],
+		link: "/weight-and-nutrition/weight-management"
+	},
+	{
+		name: "Nutrition & Dietetics",
+		icon: Soup,
+		description: "Dietary guidance from licensed professionals for health and recovery goals.",
+		tags: [
+			"Meal Plans",
+			"Allergies",
+			"Wellness"
+		],
+		link: "/weight-and-nutrition/nutrition-and-dietetics"
+	},
+	{
+		name: "Lifestyle Medicine",
+		icon: Sparkles,
+		description: "Evidence-based habit changes to prevent and manage chronic disease.",
+		tags: [
+			"Sleep",
+			"Stress",
+			"Exercise"
+		],
+		link: "/weight-and-nutrition/lifestyle-medicine"
+	},
+	{
+		name: "Cardiology",
+		icon: HeartPulse,
+		description: "Heart health evaluation, monitoring, and chronic condition management.",
+		tags: [
+			"Hypertension",
+			"Cholesterol",
+			"Heart Rate"
+		],
+		link: "/chronic-care/cardiology"
+	},
+	{
+		name: "Endocrinology",
+		icon: Activity,
+		description: "Hormone-related conditions including thyroid and metabolic disorders.",
+		tags: [
+			"Diabetes",
+			"Thyroid",
+			"Hormones"
+		],
+		link: "/chronic-care/endocrinology"
+	},
+	{
+		name: "Gastroenterology",
+		icon: Soup,
+		description: "Digestive system care, from everyday symptoms to chronic GI conditions.",
+		tags: [
+			"IBS",
+			"Acid Reflux",
+			"Bloating"
+		],
+		link: "/chronic-care/gastroenterology"
+	},
+	{
+		name: "Neurology",
+		icon: Brain,
+		description: "Evaluation and care for conditions affecting the brain and nervous system.",
+		tags: [
+			"Migraine",
+			"Dizziness",
+			"Numbness"
+		],
+		link: "/chronic-care/neurology"
+	},
+	{
+		name: "Pulmonology",
+		icon: Wind,
+		description: "Respiratory and lung condition diagnosis, treatment, and monitoring.",
+		tags: [
+			"Asthma",
+			"Cough",
+			"Breathing"
+		],
+		link: "/chronic-care/pulmonology"
+	},
+	{
+		name: "Ophthalmology",
+		icon: Eye,
+		description: "Eye health consultations covering vision changes and common conditions.",
+		tags: [
+			"Vision",
+			"Eye Strain",
+			"Irritation"
+		],
+		link: "/eye-ear-bone/ophthalmology"
+	},
+	{
+		name: "ENT (Ear, Nose & Throat)",
+		icon: Ear,
+		description: "Care for ear, nose, sinus, and throat symptoms and conditions.",
+		tags: [
+			"Sinusitis",
+			"Sore Throat",
+			"Hearing"
+		],
+		link: "/eye-ear-bone/ear-nose-throat"
+	},
+	{
+		name: "Orthopedics",
+		icon: Bone,
+		description: "Bone, joint, and muscle care for pain, injury, and mobility issues.",
+		tags: [
+			"Joint Pain",
+			"Sports Injury",
+			"Mobility"
+		],
+		link: "/eye-ear-bone/orthopedics"
+	},
+	{
+		name: "Sexual Health",
+		icon: ShieldCheck,
+		description: "Confidential consultations for sexual health concerns and screening.",
+		tags: ["STI Screening", "Confidential"],
+		link: "/sexual-health/sexual-health-and-wellness"
+	},
+	{
+		name: "Travel Medicine",
+		icon: Plane,
+		description: "Pre-trip vaccinations and care for illness while traveling abroad.",
+		tags: ["Vaccinations", "Travel Illness"],
+		link: "/travel-and-global-care/travel-medicine"
+	}
+];
+var stats = [
+	{
+		value: String(specialties.length),
+		label: "Specialties"
+	},
+	{
+		value: "11",
+		label: "Categories"
+	},
+	{
+		value: "140+",
+		label: "Conditions"
+	}
+];
+var audiences = [
+	{
+		title: "Expert Medical Insights",
+		desc: "Receive specialized medical guidance from experienced healthcare professionals with expertise in specific areas of healthcare."
+	},
+	{
+		title: "Personalized Treatment Support",
+		desc: "Get personalized care recommendations based on your symptoms, medical history, diagnosis, and individual health goals."
+	},
+	{
+		title: "Advanced Specialist Healthcare",
+		desc: "Connect with an online specialist doctor for detailed evaluations, comprehensive medical advice, and support for complex or long-term health concerns."
+	},
+	{
+		title: "Convenient Virtual Specialist Consultations",
+		desc: "Access specialist healthcare services through secure online consultations without long waiting times or unnecessary travel."
+	},
+	{
+		title: "Second Opinions & Better Healthcare Decisions",
+		desc: "Consult an online specialist doctor to gain additional medical insights, understand treatment options, and make informed decisions about your health."
+	},
+	{
+		title: "Continuous Specialist Support",
+		desc: "Stay connected with healthcare specialists for ongoing follow-ups, long-term condition management, and continuous medical guidance."
+	}
+];
+var CONDITIONS = [
+	{
+		slug: "arthritis",
+		path: "/eye-ear-bone/orthopedics/arthritis",
+		icon: "bone",
+		name: "Arthritis"
+	},
+	{
+		slug: "cancer-second-opinion",
+		path: "/online-second-medical-opinion/cancer-second-opinion",
+		icon: "check",
+		name: "Cancer Second Opinion"
+	},
+	{
+		slug: "chest-pain",
+		path: "/chronic-care/cardiology/chest-pain",
+		icon: "heart",
+		name: "Chest Pain"
+	},
+	{
+		slug: "chronic-kidney-disease",
+		path: "/chronic-kidney-disease",
+		icon: "activity",
+		name: "Chronic Kidney Disease"
+	},
+	{
+		slug: "chronic-migraine",
+		path: "/chronic-care/neurology/migraine",
+		icon: "brain",
+		name: "Chronic Migraine"
+	},
+	{
+		slug: "complex-diagnosis",
+		path: "/online-second-medical-opinion/complex-diagnosis-review",
+		icon: "stethoscope",
+		name: "Complex Diagnosis"
+	},
+	{
+		slug: "fatty-liver",
+		path: "/chronic-care/gastroenterology/fatty-liver",
+		icon: "pill",
+		name: "Fatty Liver"
+	},
+	{
+		slug: "heart-disease",
+		path: "/chronic-care/cardiology/heart-disease-follow-up",
+		icon: "heart",
+		name: "Heart Disease"
+	}
+];
+var faqGroups = [
+	{
+		label: "About Specialist Doctors",
+		icon: Clock,
+		items: [
+			{
+				q: "What is an online specialist doctor?",
+				a: "An online specialist doctor is a qualified healthcare professional with expertise in a specific medical field who provides virtual consultations, medical advice, and treatment guidance remotely."
+			},
+			{
+				q: "How do I choose the right online specialist doctor?",
+				a: "You can select a specialist based on your symptoms, health concerns, medical condition, or the type of expert care you need."
+			},
+			{
+				q: "What types of online specialist doctors are available through Humancare Connect?",
+				a: "Humancare Connect provides access to a wide range of specialists, helping you connect with the right healthcare professional for your individual medical needs."
+			},
+			{
+				q: "Can I consult an online specialist doctor from home?",
+				a: "Yes, you can connect with an online specialist doctor through secure virtual consultations and receive medical guidance from the comfort of your home."
+			},
+			{
+				q: "What if I am not sure which specialist I need?",
+				a: "If you are uncertain, you can choose the specialty closest to your health concern, and healthcare professionals can guide you toward the most appropriate specialist."
+			},
+			{
+				q: "Do I need a referral to consult an online specialist doctor?",
+				a: "Depending on the medical specialty and healthcare requirements, a referral may or may not be required before scheduling a virtual consultation."
+			}
+		]
+	},
+	{
+		label: "Consultations & Treatment",
+		icon: Globe2,
+		items: [
+			{
+				q: "Can an online specialist doctor provide treatment recommendations?",
+				a: "Yes, healthcare professionals can evaluate your symptoms, review your medical history, provide expert advice, and recommend suitable treatment options when appropriate."
+			},
+			{
+				q: "Can I receive prescriptions during an online specialist consultation?",
+				a: "When medically appropriate and permitted by applicable regulations, healthcare professionals may provide prescriptions or treatment recommendations based on your health condition."
+			},
+			{
+				q: "What should I prepare before my online specialist doctor appointment?",
+				a: "Prepare details about your symptoms, medical history, current medications, previous test results, and any questions you would like to discuss during the consultation."
+			},
+			{
+				q: "Can I get a second opinion from an online specialist doctor?",
+				a: "Yes, virtual specialist consultations allow you to receive additional medical insights and make informed decisions regarding your diagnosis or treatment plan."
+			},
+			{
+				q: "Can I discuss multiple health concerns during one consultation?",
+				a: "Yes, you can discuss multiple symptoms and medical concerns, allowing the specialist to understand your overall health and provide personalized recommendations."
+			},
+			{
+				q: "Can an online specialist doctor recommend tests or in-person care?",
+				a: "Yes, if additional diagnostic tests, examinations, or in-person treatment are required, specialists can guide you on the appropriate next steps."
+			}
+		]
+	},
+	{
+		label: "Privacy, Support & Benefits",
+		icon: CheckCircle2,
+		items: [
+			{
+				q: "Are online specialist doctor consultations private and secure?",
+				a: "Yes, Humancare Connect prioritizes patient privacy and uses secure technology to protect your personal health information and maintain confidentiality."
+			},
+			{
+				q: "Are online specialist doctors suitable for long-term health concerns?",
+				a: "Yes, specialists can provide ongoing support, follow-up care, and medical guidance for chronic conditions and long-term health management."
+			},
+			{
+				q: "Can an online specialist doctor help with preventive healthcare?",
+				a: "Yes, specialists can provide preventive health advice, wellness recommendations, health monitoring, and early medical guidance based on your healthcare needs."
+			},
+			{
+				q: "How quickly can I connect with an online specialist doctor?",
+				a: "Humancare Connect makes it simple to connect with trusted online specialist doctors through convenient and secure virtual consultations."
+			},
+			{
+				q: "What are the benefits of consulting an online specialist doctor?",
+				a: "Benefits include easy access to expert medical care, personalized treatment guidance, flexible appointments, second opinions, and convenient healthcare from home."
+			},
+			{
+				q: "Are my medical records protected during online consultations?",
+				a: "Yes, Humancare Connect follows secure practices to protect patient information and maintain confidentiality during all virtual healthcare interactions."
+			},
+			{
+				q: "Why choose Humancare Connect for an online specialist doctor consultation?",
+				a: "Humancare Connect provides secure online specialist doctor consultations, access to experienced healthcare professionals, personalized medical support, and convenient virtual healthcare designed around your needs."
+			}
+		]
+	}
+];
+function Specialties() {
+	const [query, setQuery] = useState("");
+	const [openFaq, setOpenFaq] = useState("0-0");
+	const filteredSpecialties = useMemo(() => {
+		const q = query.trim().toLowerCase();
+		if (!q) return specialties;
+		return specialties.filter((s) => s.name.toLowerCase().includes(q) || s.tags.some((t) => t.toLowerCase().includes(q)));
+	}, [query]);
+	return /* @__PURE__ */ jsxs(Fragment$1, { children: [
+		/* @__PURE__ */ jsx(SEO, {}),
+		/* @__PURE__ */ jsx(Helmet, { children: /* @__PURE__ */ jsx("meta", {
+			name: "viewport",
+			content: "width=device-width, initial-scale=1"
+		}) }),
+		/* @__PURE__ */ jsx(CatHeroSection, {
+			id: "top",
+			title: "Online Specialist Doctor Services for Your Unique Health Needs",
+			description: "Connect with an online specialist doctor through Humancare Connect and receive expert medical guidance, personalized treatment support, and secure virtual consultations designed around your specific health concerns. Our platform makes it easier to access experienced specialists from the comfort of your home.",
+			stats,
+			services: HERO_SERVICES
+		}),
+		/* @__PURE__ */ jsx("section", {
+			id: "specialties",
+			className: "specialties",
+			children: /* @__PURE__ */ jsxs("div", {
+				className: "specialties__container",
+				children: [/* @__PURE__ */ jsxs("div", {
+					className: "specialties__title-block",
+					children: [/* @__PURE__ */ jsxs("div", {
+						className: "specialties__title-text",
+						children: [/* @__PURE__ */ jsx("span", {
+							className: "specialties__eyebrow",
+							children: "All specialties"
+						}), /* @__PURE__ */ jsx("h2", {
+							className: "specialties__heading",
+							children: "Every Specialty, One Trusted Platform"
+						})]
+					}), /* @__PURE__ */ jsxs("div", {
+						className: "specialties__search",
+						children: [
+							/* @__PURE__ */ jsxs("p", {
+								className: "specialties__copy",
+								children: [
+									"Browse all ",
+									specialties.length,
+									" specialties below, or search to quickly find the right doctor for your specific health concern."
+								]
+							}),
+							/* @__PURE__ */ jsx(Search, {
+								size: 16,
+								className: "specialties__search-icon"
+							}),
+							/* @__PURE__ */ jsx("input", {
+								type: "text",
+								value: query,
+								onChange: (e) => setQuery(e.target.value),
+								placeholder: "Search specialties…",
+								"aria-label": "Search specialties"
+							})
+						]
+					})]
+				}), /* @__PURE__ */ jsxs("div", {
+					className: "specialties__grid",
+					children: [filteredSpecialties.length === 0 && /* @__PURE__ */ jsxs("div", {
+						className: "specialties__empty",
+						children: [
+							"No specialties match \"",
+							query,
+							"\"."
+						]
+					}), filteredSpecialties.map((s, i) => {
+						const Icon = s.icon;
+						return /* @__PURE__ */ jsxs("a", {
+							href: s.link,
+							className: "specialties__card",
+							style: { "--delay": `${i % 10 * 30}ms` },
+							children: [
+								/* @__PURE__ */ jsxs("div", {
+									className: "specialties__card-head",
+									children: [/* @__PURE__ */ jsx("div", {
+										className: "specialties__card-icon",
+										children: /* @__PURE__ */ jsx(Icon, { size: 18 })
+									}), /* @__PURE__ */ jsx("span", {
+										className: "specialties__card-num",
+										children: String(i + 1).padStart(2, "0")
+									})]
+								}),
+								/* @__PURE__ */ jsx("h3", {
+									className: "specialties__card-name",
+									children: s.name
+								}),
+								/* @__PURE__ */ jsx("p", {
+									className: "specialties__card-desc",
+									children: s.description
+								}),
+								/* @__PURE__ */ jsx("div", {
+									className: "specialties__card-tags",
+									children: s.tags.map((t) => /* @__PURE__ */ jsx("span", {
+										className: "specialties__card-tag",
+										children: t
+									}, t))
+								})
+							]
+						}, s.name);
+					})]
+				})]
+			})
+		}),
+		/* @__PURE__ */ jsx("section", {
+			id: "conditions",
+			className: "sp-conditions",
+			children: /* @__PURE__ */ jsxs("div", {
+				className: "sp-conditions__inner",
+				children: [
+					/* @__PURE__ */ jsxs("div", {
+						className: "sp-conditions__head",
+						children: [
+							/* @__PURE__ */ jsx("span", {
+								className: "sp-conditions__eyebrow",
+								children: "Browse by condition"
+							}),
+							/* @__PURE__ */ jsx("h2", {
+								className: "sp-conditions__title",
+								children: "Find care for your condition"
+							}),
+							/* @__PURE__ */ jsx("p", {
+								className: "sp-conditions__copy",
+								children: "Search by condition and get matched to the right specialist for your concern."
+							})
+						]
+					}),
+					/* @__PURE__ */ jsx("div", {
+						className: "cat-spec-grid",
+						children: CONDITIONS.map((sp) => {
+							const ConditionIcon = conditionIcons[sp.icon];
+							return /* @__PURE__ */ jsxs(Link, {
+								to: sp.path,
+								className: `cat-spec-item${sp.featured ? " cat-spec-item--featured" : ""}`,
+								children: [
+									/* @__PURE__ */ jsx("div", {
+										className: "cat-spec-item__icon",
+										children: ConditionIcon && /* @__PURE__ */ jsx(ConditionIcon, { size: 18 })
+									}),
+									/* @__PURE__ */ jsx("div", {
+										className: "cat-spec-item__text",
+										children: /* @__PURE__ */ jsx("div", {
+											className: "cat-spec-item__row",
+											children: /* @__PURE__ */ jsx("span", {
+												className: "cat-spec-item__name",
+												children: sp.name
+											})
+										})
+									}),
+									/* @__PURE__ */ jsx("span", {
+										className: "cat-spec-item__chevron",
+										children: /* @__PURE__ */ jsx(ChevronRight, { size: 14 })
+									})
+								]
+							}, sp.slug);
+						})
+					}),
+					/* @__PURE__ */ jsxs("a", {
+						href: "/conditions",
+						className: "sp-conditions__more",
+						children: ["Know more Conditions ", /* @__PURE__ */ jsx(ArrowRight, { size: 15 })]
+					})
+				]
+			})
+		}),
+		/* @__PURE__ */ jsx(CareHighlightsSection, {
+			id: "businesses",
+			eyebrow: "ONLINE SPECIALIST CARE",
+			title: "Expert Care from an Online Specialist Doctor",
+			description: "Humancare Connect provides convenient access to an online specialist doctor who understands your unique healthcare needs. Whether you need expert advice for a specific condition, ongoing care, or a second opinion, our virtual specialist consultations connect you with trusted healthcare professionals.",
+			items: audiences
+		}),
+		/* @__PURE__ */ jsx(FAQ, {
+			badge: "FAQ",
+			title: "Frequently Asked Questions",
+			description: "Everything you need to know about primary care at Humancare Connect. Can't find an answer?",
+			sections: faqGroups.map((group) => ({
+				title: group.label,
+				items: group.items.map((item) => ({
+					question: item.q,
+					answer: item.a
+				}))
+			}))
+		}),
+		/* @__PURE__ */ jsx("section", {
+			id: "cta",
+			className: "sp-cta",
+			children: /* @__PURE__ */ jsxs("div", {
+				className: "sp-cta__card",
+				children: [
+					/* @__PURE__ */ jsxs("span", {
+						className: "sp-cta__eyebrow",
+						children: [/* @__PURE__ */ jsx("span", { className: "sp-cta__eyebrow-dot" }), " Ready when you are"]
+					}),
+					/* @__PURE__ */ jsxs("h2", {
+						className: "sp-cta__title",
+						children: [
+							"Find your specialist",
+							/* @__PURE__ */ jsx("br", {}),
+							/* @__PURE__ */ jsx("em", { children: "in under 2 minutes." })
+						]
+					}),
+					/* @__PURE__ */ jsx("p", {
+						className: "sp-cta__copy",
+						children: "Search, book, and consult with a verified physician from — serve any eligibility across all categories."
+					}),
+					/* @__PURE__ */ jsx("div", {
+						className: "sp-cta__actions",
+						children: /* @__PURE__ */ jsxs(Link, {
+							to: "/appointment-booking",
+							state: { tab: "spec" },
+							className: "sp-cta__btn sp-cta__btn--primary",
+							children: ["Book a consultation ", /* @__PURE__ */ jsx(ArrowRight, { size: 15 })]
+						})
+					})
+				]
+			})
+		})
+	] });
+}
+//#endregion
+export { Specialties as default };

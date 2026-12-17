@@ -1,0 +1,1 @@
+var e=`/assets/dermatology-skin-care-services-W7gJceaZ.webp`;export{e as t};

@@ -1,0 +1,1 @@
+import{m as e}from"./vendor-react-DB4Jzlvk.js";import{t}from"./BookingCard-D-UPCi8_.js";var n=e();function r({priceInfo:e,categoryId:r,name:i,isPcp:a=!1}){return(0,n.jsx)(t,{priceInfo:e,ctaHref:`/category-consultant?category=${r}&specialty=${encodeURIComponent(i)}${a?`&pcp=1`:``}`})}export{r as t};

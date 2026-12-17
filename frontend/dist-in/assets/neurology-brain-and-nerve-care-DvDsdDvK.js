@@ -1,0 +1,1 @@
+var e=`/assets/neurology-brain-and-nerve-care-B1M8mI5w.webp`;export{e as t};

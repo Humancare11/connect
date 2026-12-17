@@ -1,0 +1,1 @@
+var e=`/assets/telemedicine-vs-in-person-doctor-visits-BbUXhTvw.webp`;export{e as t};

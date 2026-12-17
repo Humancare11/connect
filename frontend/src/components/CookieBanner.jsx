@@ -1,8 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import "./CookieBanner.css";
+
+const EXIT_MS = 260; // matches .cookie-banner.is-leaving animation
 
 export default function CookieBanner() {
   const [show, setShow] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const exitTimer = useRef(null);
 
   const loadGTM = () => {
     if (window.__gtmLoaded) return;
@@ -17,13 +21,10 @@ export default function CookieBanner() {
 
     const script = document.createElement("script");
     script.async = true;
-    script.src =
-      "https://www.googletagmanager.com/gtm.js?id=GTM-5DQTLVD4";
+    script.src = "https://www.googletagmanager.com/gtm.js?id=GTM-5DQTLVD4";
 
     document.head.appendChild(script);
   };
-
-
 
   useEffect(() => {
     const consent = localStorage.getItem("cookieConsent");
@@ -38,21 +39,29 @@ export default function CookieBanner() {
     }
   }, []);
 
+  useEffect(() => () => clearTimeout(exitTimer.current), []);
+
   // Tells the rest of the app (e.g. the live-chat visitor tracker) about the choice without polling.
   const announce = (value) => {
     window.dispatchEvent(new CustomEvent("hc:cookie-consent", { detail: { value } }));
   };
 
+  // Plays the exit animation, then unmounts.
+  const close = () => {
+    setLeaving(true);
+    exitTimer.current = setTimeout(() => setShow(false), EXIT_MS);
+  };
+
   const handleAccept = () => {
     localStorage.setItem("cookieConsent", "accepted");
     loadGTM();
-    setShow(false);
+    close();
     announce("accepted");
   };
 
   const handleReject = () => {
     localStorage.setItem("cookieConsent", "rejected");
-    setShow(false);
+    close();
     announce("rejected");
   };
 
@@ -66,7 +75,11 @@ export default function CookieBanner() {
 
   return (
     <div className="cookie-banner-overlay">
-      <div className="cookie-banner" role="region" aria-label="Cookie preferences">
+      <div
+        className={`cookie-banner${leaving ? " is-leaving" : ""}`}
+        role="region"
+        aria-label="Cookie preferences"
+      >
         <div className="cookie-banner-content">
           <h4>Cookie Preferences</h4>
 
@@ -78,15 +91,19 @@ export default function CookieBanner() {
 
         <div className="cookie-banner-actions">
           <button
+            type="button"
             className="cookie-btn cookie-btn-secondary"
             onClick={handleReject}
+            disabled={leaving}
           >
             Reject
           </button>
 
           <button
+            type="button"
             className="cookie-btn cookie-btn-primary"
             onClick={handleAccept}
+            disabled={leaving}
           >
             Accept All
           </button>

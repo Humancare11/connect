@@ -197,3 +197,8 @@
 @media (prefers-reduced-motion: reduce) {
   .hc-lp .hc-btn-pulse, .hc-lp .hc-btn-pulse::after, .hc-lp .hc-float-badge { animation: none; }
 }
+
+
+/* Space above and below the final CTA banner (before the site footer) */
+.hc-lp .hc-final-sec { padding: 50px 0; }
+.hc-lp main > .hc-wrap:last-child { padding-top: 50px; padding-bottom: 50px; }

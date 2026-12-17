@@ -1,0 +1,1 @@
+var e=`/assets/fever-diagnosis-treatment-services-Bq6-T9Pf.webp`;export{e as t};

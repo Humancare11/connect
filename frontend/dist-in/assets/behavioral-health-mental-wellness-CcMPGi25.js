@@ -1,0 +1,1 @@
+var e=`/assets/behavioral-health-mental-wellness-C02YPNk3.webp`;export{e as t};

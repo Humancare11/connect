@@ -1,0 +1,1 @@
+var e=`/assets/doctor-consultation-DPa_fVaP.webp`;export{e as t};

@@ -1,0 +1,1 @@
+var e=`/assets/telemedicine-D-XV0SmG.webp`,t=`/assets/top-telemedicine-platforms-DdBggyPD.webp`;export{e as n,t};

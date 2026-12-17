@@ -1,0 +1,1 @@
+var e=`/assets/ophthalmology-eye-care-services-BwR93Sls.webp`;export{e as t};

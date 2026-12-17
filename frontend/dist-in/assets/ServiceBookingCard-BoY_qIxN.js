@@ -1,0 +1,1 @@
+import{m as e}from"./vendor-react-DB4Jzlvk.js";import{t}from"./BookingCard-D-UPCi8_.js";var n=e();function r({priceInfo:e,name:r,slug:i}){return(0,n.jsx)(t,{priceInfo:e,ctaHref:`/service-consultant?service=${i||encodeURIComponent(r)}`})}export{r as t};

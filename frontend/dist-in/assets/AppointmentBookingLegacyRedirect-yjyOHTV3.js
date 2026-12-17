@@ -1,0 +1,1 @@
+import{f as e,i as t,m as n}from"./vendor-react-DB4Jzlvk.js";var r=n();function i(){let[n]=e(),i=n.get(`category`),a=n.get(`specialty`),o=n.get(`condition`);return i&&a&&o?(0,r.jsx)(t,{to:`/appointment-booking/${i}/${a}/${o}`,replace:!0}):(0,r.jsx)(t,{to:`/appointment-booking`,replace:!0})}export{i as default};

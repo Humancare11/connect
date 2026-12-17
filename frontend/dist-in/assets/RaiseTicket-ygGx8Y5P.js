@@ -1,0 +1,1 @@
+import{m as e}from"./vendor-react-DB4Jzlvk.js";import{r as t,t as n}from"./supportCategories-8YUwZDuZ.js";var r=e(),i=()=>(0,r.jsx)(t,{role:`doctor`,categories:n});export{i as default};

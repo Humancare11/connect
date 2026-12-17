@@ -1,0 +1,1 @@
+var e=`/assets/chronic-care-expert-medical-opinion-C_QRBIc3.webp`;export{e as t};

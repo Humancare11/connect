@@ -1,0 +1,1 @@
+var e=`/assets/womens-healthcare-services-GlorOY0W.webp`;export{e as t};

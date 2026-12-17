@@ -1,0 +1,1 @@
+import{t as e}from"./api-CvzMHLsy.js";var t=`/api/admin/search-analytics`,n={skipUrlNormalize:!0};function r(r,i,a){return e.get(`${t}${r}`,{params:i,signal:a,...n})}export{r as t};

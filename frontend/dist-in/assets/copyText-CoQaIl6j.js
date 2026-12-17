@@ -1,0 +1,1 @@
+async function e(e,{clipboard:t=globalThis.navigator?.clipboard,select:n,execCopy:r}={}){try{if(t?.writeText)return await t.writeText(e),`copied`}catch{}try{if(n?.(),r?.())return`copied`}catch{}return`selected`}export{e as t};

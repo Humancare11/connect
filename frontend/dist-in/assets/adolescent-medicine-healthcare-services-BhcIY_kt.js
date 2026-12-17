@@ -1,0 +1,1 @@
+var e=`/assets/adolescent-medicine-healthcare-services-CHSQP7F_.webp`;export{e as t};

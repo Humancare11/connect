@@ -1,0 +1,1 @@
+import{m as e}from"./vendor-react-DB4Jzlvk.js";var t=e();function n(){return(0,t.jsxs)(`div`,{className:`dd-card`,children:[(0,t.jsx)(`h2`,{className:`dd-card-title`,children:`Analytics`}),(0,t.jsx)(`p`,{children:`Analytics will be available once you have patient data.`})]})}export{n as default};

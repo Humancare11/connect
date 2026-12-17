@@ -1,0 +1,1 @@
+var e=[`email`,`signatures`],t=[`image/png`,`image/jpeg`];function n(e){return String(e||``).trim()}function r(e){return!!e?.image&&e.autoAdd!==!1}function i(e){return e?t.includes(e.type)?e.size>5242880?`The image is larger than 5 MB. Choose a smaller file.`:``:`Please choose a PNG or JPG image.`:`Choose an image file.`}export{r as i,i as n,n as r,e as t};

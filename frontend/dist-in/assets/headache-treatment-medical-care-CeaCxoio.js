@@ -1,0 +1,1 @@
+var e=`/assets/headache-treatment-medical-care-DINeBu_V.webp`;export{e as t};

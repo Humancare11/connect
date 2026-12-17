@@ -18,7 +18,7 @@ const ProviderTermsofService1 = () => {
                         To access the Platform as a Provider, you must:
 
                         hold a valid, unrestricted license or equivalent authorization to practice medicine or your applicable healthcare profession in each jurisdiction (country, state, or province) where you provide services, and satisfy any local credentialing requirements;
-                        maintain any registration or authorization required for prescribing activities in the jurisdictions where you practice (for example, DEA registration in the United States);
+                        maintain any registration or authorization required for prescribing activities in the jurisdictions where you practice 
                         complete Humancare Connect's credentialing and onboarding process, and keep your credentialing information current and accurate;
                         carry professional liability insurance that meets our minimum requirements; and
                         pass background screening as required by us.

@@ -1,0 +1,1 @@
+var e=`user-activity-updated`;function t(t={}){typeof window>`u`||window.dispatchEvent(new CustomEvent(e,{detail:t}))}export{t as n,e as t};

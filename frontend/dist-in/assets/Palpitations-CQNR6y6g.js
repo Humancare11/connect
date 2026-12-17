@@ -1,0 +1,1 @@
+var e=`/assets/Palpitations-DG-JWS97.webp`;export{e as t};

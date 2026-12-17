@@ -1,0 +1,1 @@
+var e=`/assets/telemedicine-services-jYkEv4dG.webp`;export{e as t};

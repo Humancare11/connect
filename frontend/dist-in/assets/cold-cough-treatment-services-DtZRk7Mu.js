@@ -1,0 +1,1 @@
+var e=`/assets/cold-cough-treatment-services-CiYtgKNY.webp`;export{e as t};

@@ -1,0 +1,1 @@
+var e=`/assets/skin-issues-dermatology-services-Dc77etsj.webp`;export{e as t};

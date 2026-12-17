@@ -1,0 +1,1 @@
+var e=`/assets/mens-health-wellness-services-Rfd2RTCa.webp`;export{e as t};

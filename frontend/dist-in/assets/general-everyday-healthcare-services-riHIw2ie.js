@@ -1,0 +1,1 @@
+var e=`/assets/general-everyday-healthcare-services-DHyLRIHn.webp`;export{e as t};

@@ -1,0 +1,1 @@
+var e=`/assets/joint-pain-orthopedic-care-gXzL90_D.webp`;export{e as t};

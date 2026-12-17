@@ -1,0 +1,1 @@
+import{a as e}from"./rolldown-runtime-COnpUsM8.js";import{g as t}from"./vendor-react-DB4Jzlvk.js";var n=e(t(),1);function r({src:e}){return e&&(0,n.preload)(e,{as:`image`,fetchPriority:`high`}),null}export{r as t};

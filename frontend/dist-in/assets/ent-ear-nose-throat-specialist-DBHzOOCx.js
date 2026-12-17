@@ -1,0 +1,1 @@
+var e=`/assets/ent-ear-nose-throat-specialist-B5q7cUGj.webp`;export{e as t};

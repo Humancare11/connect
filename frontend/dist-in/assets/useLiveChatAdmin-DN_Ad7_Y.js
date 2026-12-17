@@ -1,0 +1,1 @@
+import{a as e}from"./rolldown-runtime-COnpUsM8.js";import{_ as t}from"./vendor-react-DB4Jzlvk.js";import{t as n}from"./liveChatHub-DoYur57o.js";var r=e(t(),1);function i(){return(0,r.useSyncExternalStore)(n.subscribe,n.getSnapshot,n.getSnapshot)}export{i as t};

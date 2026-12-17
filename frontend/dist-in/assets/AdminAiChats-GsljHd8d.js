@@ -1,0 +1,1 @@
+import{m as e}from"./vendor-react-DB4Jzlvk.js";import{t}from"./ChatWorkspace-CLtWDUth.js";var n=e();function r(){return(0,n.jsx)(t,{view:`ai`})}export{r as default};
