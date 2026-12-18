@@ -16,7 +16,6 @@ export const marketingApi = {
   // The signature of the admin looking at the page: { hasImage, autoAdd, previewUrl, displayWidth, displayHeight }
   signature: () => api.get(`${BASE}/signature`, RAW).then((r) => r.data),
   // "Write text" -> HTML (saves nothing)
-  textToHtml: (text) => api.post(`${BASE}/text-to-html`, { text }, RAW).then((r) => r.data),
   mailboxes: () => api.get(`${BASE}/mailboxes`, RAW).then((r) => r.data),
   list: () => api.get(`${BASE}/campaigns`, RAW).then((r) => r.data),
   create: (payload) => api.post(`${BASE}/campaigns`, payload, RAW).then((r) => r.data),
