@@ -265,6 +265,130 @@
   outline-offset: 2px;
 }
 
+/* ------------------------------------------- White Label Cases list ----- */
+
+/* Nine columns need room: below ~1280px the panel scrolls sideways instead of squeezing them. */
+.pcs-panel--scroll {
+  overflow-x: auto;
+}
+
+.pcs-table--wl {
+  min-width: 1280px;
+}
+
+.pcs-table--wl td {
+  vertical-align: middle;
+}
+
+.pcs-ico {
+  flex: none;
+}
+
+.pcs-td--when {
+  white-space: nowrap;
+}
+
+.pcs-when__day {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.pcs-when__day .pcs-ico {
+  color: var(--pcs-muted);
+}
+
+.pcs-when__time {
+  display: block;
+  margin-top: 2px;
+  padding-left: 19px;
+  font-size: 12px;
+  color: var(--pcs-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.pcs-td--patient {
+  max-width: 220px;
+}
+
+.pcs-table--wl .pcs-patient__name,
+.pcs-patient__email {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pcs-patient__name {
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.pcs-patient__email {
+  margin-top: 1px;
+  font-size: 11.5px;
+}
+
+.pcs-visit {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.pcs-visit .pcs-ico {
+  color: var(--pcs-blue);
+}
+
+.pcs-td--doctor {
+  max-width: 190px;
+}
+
+.pcs-doctor__name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pcs-doctor__link {
+  display: inline-block;
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--pcs-blue);
+  text-decoration: none;
+}
+
+.pcs-doctor__link:hover {
+  text-decoration: underline;
+}
+
+.pcs-doctor__link:focus-visible {
+  outline: 2px solid var(--pcs-blue);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+/* One button, the same size on every row. */
+.pcs-btn--details {
+  gap: 4px;
+  min-width: 124px;
+  min-height: 34px;
+  padding: 5px 10px 5px 14px;
+  font-size: 12.5px;
+  color: var(--pcs-navy);
+  background: #fff;
+  border: 1.5px solid #cfd8e6;
+  border-radius: 9px;
+}
+
+.pcs-td--action {
+  text-align: right;
+}
+
 /* ----------------------------------------------------- tablet: compact -- */
 
 @container pcs (max-width: 899px) {
@@ -420,6 +544,52 @@
     align-self: center;
     justify-self: end;
     font-size: 14px !important;
+  }
+
+  /* White Label Cases card: no Urgency or Amount; the booking time sits under the patient. */
+  .pcs-panel--scroll {
+    overflow: visible;
+  }
+
+  .pcs-table--wl {
+    min-width: 0;
+  }
+
+  .pcs-table--wl tbody tr.pcs-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "num status"
+      "patient patient"
+      "when when"
+      "partner partner"
+      "service service"
+      "where where"
+      "doctor doctor"
+      "action action";
+  }
+
+  .pcs-td--when {
+    grid-area: when;
+    white-space: normal;
+  }
+
+  .pcs-when__time {
+    display: inline;
+    margin: 0 0 0 10px;
+    padding: 0;
+  }
+
+  .pcs-td--patient {
+    max-width: none;
+  }
+
+  .pcs-td--doctor {
+    max-width: none;
+  }
+
+  .pcs-table--wl .pcs-btn--details {
+    width: 100%;
+    min-height: 44px;
   }
 
   /* Loading / empty / error rows are a single cell, not a card. */

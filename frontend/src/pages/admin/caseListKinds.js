@@ -15,8 +15,13 @@ export const CASE_LISTS = {
     subtitle: "Care cases submitted by Partner Companies",
     empty: "No partner cases found.",
     error: "Failed to load partner cases.",
-    // Only a white label row has an Assign / Open button, so this list has no action column.
-    hasActions: false,
+    // Columns and cells. Partner Cases keeps the table exactly as it was: Urgency and Amount stay, and there is no button
+    // column (only a white label row has a booking to open).
+    layout: "standard",
+    columns: 9, // the loading, error and empty rows span them all
+    showUrgency: true,
+    showAmount: true,
+    showDetailsButton: false,
   },
   "white-label": {
     source: "white-label",
@@ -25,7 +30,13 @@ export const CASE_LISTS = {
     subtitle: "Video consultations, house calls and clinic visits booked through white label partners",
     empty: "No white label cases found.",
     error: "Failed to load white label cases.",
-    hasActions: true,
+    // White Label Cases: a separate Appointment column, the patient's email, doctor links and one "View details" button;
+    // no Urgency (the booking never asks for it) and no Amount (always covered by the partner).
+    layout: "white-label",
+    columns: 9,
+    showUrgency: false,
+    showAmount: false,
+    showDetailsButton: true,
   },
 };
 
