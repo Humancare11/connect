@@ -280,13 +280,13 @@
   padding-right: 10px;
 }
 
-.pcs-table--wl th:nth-child(1) { width: 12%; }
-.pcs-table--wl th:nth-child(2) { width: 11%; }
+.pcs-table--wl th:nth-child(1) { width: 11.5%; }
+.pcs-table--wl th:nth-child(2) { width: 14.5%; }
 .pcs-table--wl th:nth-child(3) { width: 6%; }
-.pcs-table--wl th:nth-child(4) { width: 15%; }
-.pcs-table--wl th:nth-child(5) { width: 12.5%; }
+.pcs-table--wl th:nth-child(4) { width: 14%; }
+.pcs-table--wl th:nth-child(5) { width: 11.5%; }
 .pcs-table--wl th:nth-child(6) { width: 9%; }
-.pcs-table--wl th:nth-child(7) { width: 13.5%; }
+.pcs-table--wl th:nth-child(7) { width: 12.5%; }
 .pcs-table--wl th:nth-child(8) { width: 9%; }
 .pcs-table--wl th:nth-child(9) { width: 12%; }
 
@@ -314,9 +314,16 @@
   color: var(--pcs-muted);
 }
 
+/* The ASAP chip sits on the date line; tighter than the shared chip so date and chip stay on one line. */
+.pcs-when__day .pcs-when__asap {
+  margin-left: 0;
+  padding: 1px 6px;
+  font-size: 10.5px;
+}
+
 .pcs-when__time {
   display: block;
-  white-space: normal;
+  white-space: nowrap;
   margin-top: 2px;
   padding-left: 19px;
   font-size: 12px;
@@ -672,12 +679,6 @@
   .pcs-panel--wl .pcs-td--when {
     grid-area: when;
     white-space: normal;
-  }
-
-  .pcs-panel--wl .pcs-when__time {
-    display: inline;
-    margin: 0 0 0 10px;
-    padding: 0;
   }
 
   .pcs-panel--wl .pcs-td--partner {

@@ -292,13 +292,9 @@ function WhiteLabelRow({ c, listSearch, navigate }) {
                 <path d="M16 3v4M8 3v4M3 10h18" />
               </svg>
               {when.day}
+              {when.asap && <span className="adp-asap-badge pcs-when__asap">ASAP</span>}
             </span>
-            {(when.time || when.asap) && (
-              <span className="pcs-when__time">
-                {when.time}
-                {when.asap && <span className="adp-asap-badge">ASAP</span>}
-              </span>
-            )}
+            {when.time && <span className="pcs-when__time">{when.time}</span>}
           </>
         ) : (
           <span className="pcs-muted">Not scheduled</span>
