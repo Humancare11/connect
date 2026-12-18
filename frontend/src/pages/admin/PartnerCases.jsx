@@ -88,19 +88,21 @@ export default function AdminPartnerCases({ source = "standard" }) {
               </option>
             ))}
           </select>
-          <select
-            className="pcs-field pcs-field--select"
-            aria-label="Filter by urgency"
-            value={urgency}
-            onChange={(e) => setUrgency(e.target.value)}
-          >
-            <option value="all">All urgencies</option>
-            {URGENCY_OPTIONS.map((u) => (
-              <option key={u} value={u}>
-                {URGENCY_META[u].label}
-              </option>
-            ))}
-          </select>
+          {list.showUrgency && (
+            <select
+              className="pcs-field pcs-field--select"
+              aria-label="Filter by urgency"
+              value={urgency}
+              onChange={(e) => setUrgency(e.target.value)}
+            >
+              <option value="all">All urgencies</option>
+              {URGENCY_OPTIONS.map((u) => (
+                <option key={u} value={u}>
+                  {URGENCY_META[u].label}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
 
         <div className={`pcs-panel${whiteLabel ? " pcs-panel--scroll" : ""}`}>
