@@ -27,7 +27,15 @@ const createTransporter = (overrides = {}) => {
   });
 };
 
+// Q10: mail to a white label patient's internal login address goes to their real address only when their partner
+// allows patient emails, otherwise it is dropped (services/whiteLabel/notificationGate.js). Lazy so this module still
+// loads where the models are not needed.
+const routeRecipients = (to) => require("../services/whiteLabel/notificationGate").routeEmailRecipients(to);
+
 const sendMail = async (message) => {
+  const to = await routeRecipients(message.to);
+  if (!to) return { skipped: "white-label-patient-email-off" };
+  if (to !== message.to) message = { ...message, to };
   try {
     const transporter = createTransporter();
     return await transporter.sendMail(message);

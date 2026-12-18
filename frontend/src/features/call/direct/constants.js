@@ -1,6 +1,18 @@
 // Moved unchanged from pages/DirectVideoCall.jsx (Phase 2, move only). Timing, limits and flags of the direct (guest) call. Not merged with the appointment call's constants: several have different values.
 import { flagEnabled } from "../../../utils/featureFlags";
-import { isAdaptiveVideoEnabled } from "../../../utils/adaptiveVideo";
+import { isAdaptiveVideoEnabled, isVideoPauseEnabled } from "../../../utils/adaptiveVideo";
+import { glareFixEnabled } from "../../../utils/offerGlare";
+import { precallBlockEnabled } from "../../../utils/mediaGate";
+import { permissionHelpEnabled } from "../../../utils/permissionHelp";
+import { retryRejoinEnabled } from "../../../utils/retryRejoin";
+import { mediaHealthEnabled } from "../../../utils/mediaHealth";
+import { restartNoticeEnabled } from "../../../utils/restartNotice";
+
+// How long the Retry button stays disabled after a tap.
+export const MANUAL_RETRY_GUARD_MS = 10_000;
+
+// Shown to a device whose call was taken over by another device.
+export const CONTINUED_ELSEWHERE_MESSAGE = "This call continued on another device.";
 
 export const ROOM_ERROR_MESSAGES = {
   not_found: "This meeting link is invalid.",
@@ -30,6 +42,8 @@ export const CONNECTION_STATS_INTERVAL_MS = 5000;
 export const DIRECT_CALL_STATS_DEFAULT_INTERVAL_MS = 5000;
 
 export const DIRECT_CALL_STATS_WATCHED_INTERVAL_MS = 1500;
+// direct-media-state: the server allows 5 per second per socket, so keep to 4.
+export const MEDIA_STATE_MIN_GAP_MS = 250;
 
 // "You are muted" reminder tuning — see the mutedReminderMeterRef doc
 // comment for the local-only mic-level approach. Sustain is tracked as a
@@ -74,6 +88,15 @@ export const OFFER_ANSWER_TIMEOUT_MS = 8000;
 // it after a rebuild only produces an orphaned answer on their side. Mirrors
 // VideoCall.jsx's PENDING_OFFER_MAX_AGE_MS.
 export const PENDING_OFFER_MAX_AGE_MS = 15000;
+// A stashed offer replayed only once our own RTCPeerConnection exists (it
+// arrived while we were still waiting for the camera/mic, up to
+// MEDIA_ACQUIRE_TIMEOUT_MS = 8 s) must leave the sender time to take our
+// answer: the sender rolls its offer back at OFFER_ANSWER_TIMEOUT_MS (also 8 s).
+// Answering it after that leaves the two sides with different descriptions
+// and the connection fails (seen in e2e d4, on untouched uat as well). Older
+// than this, drop it: the sender's rollback sends a fresh offer, and our own
+// first offer goes out from a clean state.
+export const REPLAY_OFFER_MAX_AGE_MS = OFFER_ANSWER_TIMEOUT_MS - 1500;
 
 // How long a disconnected/failed connection state is given to self-heal
 // (via the ICE-restart machinery above) before surfacing a manual "Retry"
@@ -129,9 +152,22 @@ export const AUTO_REBUILD_WINDOW_MS = 60000;
 
 export const KEEP_LIVE_CALL_ENABLED = flagEnabled(import.meta.env.VITE_RTC_KEEP_LIVE_CALL);
 
+export const GLARE_FIX_ENABLED = glareFixEnabled(import.meta.env.VITE_RTC_GLARE_FIX);
+
 export const PRECALL_CHECK_ENABLED = flagEnabled(import.meta.env.VITE_RTC_PRECALL_CHECK);
 
+// Joining is held while a failed camera or microphone is shown, until the user
+// picks how to go on. OFF unless VITE_RTC_PRECALL_BLOCK=1.
+export const PRECALL_BLOCK_ENABLED = precallBlockEnabled(import.meta.env.VITE_RTC_PRECALL_BLOCK);
+// In the call: a clear "Allow microphone and camera" banner when either is blocked,
+// and the other side is told. OFF unless VITE_RTC_INCALL_PERMISSION_HELP=1.
+export const INCALL_PERMISSION_HELP_ENABLED = permissionHelpEnabled(import.meta.env.VITE_RTC_INCALL_PERMISSION_HELP);
+export const RETRY_REJOIN_ENABLED = retryRejoinEnabled(import.meta.env.VITE_RTC_RETRY_REJOIN);
+export const MEDIA_HEALTH_ENABLED = mediaHealthEnabled(import.meta.env.VITE_RTC_MEDIA_HEALTH);
+export const RESTART_NOTICE_ENABLED = restartNoticeEnabled(import.meta.env.VITE_RTC_RESTART_NOTICE);
+
 export const ADAPTIVE_VIDEO_ENABLED = isAdaptiveVideoEnabled(import.meta.env.VITE_RTC_ADAPTIVE_VIDEO);
+export const VIDEO_PAUSE_ENABLED = ADAPTIVE_VIDEO_ENABLED && isVideoPauseEnabled(import.meta.env.VITE_RTC_VIDEO_PAUSE);
 
 // This page sets no sender limits of its own: the browser's defaults come back.
 export const FULL_CAMERA_TUNING = {};

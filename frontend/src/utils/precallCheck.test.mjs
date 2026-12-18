@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   gathersRelayCandidate,
+  mediaFromStream,
   relayMessage,
   relayServersFor,
   summarizePrecheck,
@@ -107,4 +108,14 @@ test("connection messages", () => {
   assert.match(relayMessage({ udp: "fail", tcp: "pass", tls: "pass" }).text, /blocks UDP/);
   assert.match(relayMessage({ udp: "fail", tcp: "fail", tls: "fail" }).text, /Could not reach/);
   assert.match(relayMessage({ udp: "not_tested", tcp: "not_tested", tls: "not_tested" }).text, /could not be tested/);
+});
+
+test("mediaFromStream reports what the live tracks hold, so a working camera is a pass", () => {
+  const stream = (...t) => ({ getTracks: () => t });
+  const trk = (kind, readyState = "live") => ({ kind, readyState });
+  assert.deepEqual(mediaFromStream(stream(trk("video"), trk("audio"))), { camera: true, microphone: true });
+  assert.deepEqual(mediaFromStream(stream(trk("audio"))), { camera: false, microphone: true });
+  assert.deepEqual(mediaFromStream(stream(trk("video", "ended"), trk("audio"))), { camera: false, microphone: true });
+  assert.deepEqual(mediaFromStream(null), { camera: false, microphone: false });
+  assert.equal(summarizePrecheck({ media: mediaFromStream(stream(trk("video"))), relay: {}, inApp: false }).camera, "pass");
 });

@@ -6,7 +6,10 @@ import { useToast } from "../../components/ui/Toast";
 import "./AdminAssignDoctor.css";
 import { alternateDoctor, assignDoctor, revertDoctor } from "./appointments/bookingApi";
 import { toTime12, toTime24 } from "./appointments/bookingFormat";
-import { buildView, doctorDisplayName, isCurrentDoctor, listUrl, rankDoctors, savedMessage } from "./appointments/assignPageLogic";
+import { buildView, clinicChoice, doctorDisplayName, isCurrentDoctor, listLabelOf, listPathOf, listUrl, listUrlForKind, rankDoctors, savedMessage } from "./appointments/assignPageLogic";
+import { useNavActive } from "./adminNavActive";
+import AssignClinicField from "./appointments/AssignClinicField";
+import { consultationTypeLabel, coveredPlace, patientPlaceText, visitLine } from "../../utils/whiteLabel/consultationType";
 
 function getCountryName(isoCode) {
   if (!isoCode) return "";
@@ -54,7 +57,7 @@ export default function AdminAssignDoctor() {
   const navigate = useNavigate();
   const toast = useToast();
   const [searchParams] = useSearchParams();
-  const backTo = listUrl(searchParams.get("from"));
+  const from = searchParams.get("from");
 
   const [view, setView] = useState(null);
   const [doctors, setDoctors] = useState([]);
@@ -65,6 +68,15 @@ export default function AdminAssignDoctor() {
   const [error, setError] = useState("");
   // Only for a Next Available category booking, where the admin picks the appointment time.
   const [appointmentTime, setAppointmentTime] = useState("");
+  // Only for a white label booking with no specialty yet.
+  const [specialty, setSpecialty] = useState("");
+  // Only for a covered clinic visit: the clinic the admin picks (see AssignClinicField).
+  const [clinic, setClinic] = useState({ mode: "list", clinicId: "", name: "", address: "" });
+
+  // Back and the lit menu entry follow the booking's own list once it is loaded (a white label booking goes to White Label Cases);
+  // until then the list the admin came from (?from=...&list=) decides.
+  const backTo = view ? listUrlForKind(from, view.listKind) : listUrl(from);
+  useNavActive(view ? listPathOf(view.listKind) : listUrl(from).split("?")[0]);
 
   useEffect(() => {
     let alive = true;
@@ -95,7 +107,11 @@ export default function AdminAssignDoctor() {
     };
   }, [id]);
 
-  const rankedDoctors = useMemo(() => (view ? rankDoctors(doctors, view.fit, query) : []), [view, doctors, query]);
+  // For a covered booking the specialty the admin picks ranks the doctors.
+  const rankedDoctors = useMemo(
+    () => (view ? rankDoctors(doctors, specialty ? { ...view.fit, specialty } : view.fit, query) : []),
+    [view, doctors, query, specialty],
+  );
 
   // Runs one save; on success it goes back to the list with a toast, on failure the server's message stays on this page.
   const save = async (action, call) => {
@@ -117,10 +133,28 @@ export default function AdminAssignDoctor() {
       setError("Enter the appointment time you're assigning before selecting a doctor.");
       return;
     }
+    if (view.needsSpecialty && !specialty) {
+      setError("Choose the specialty for this covered booking before selecting a doctor.");
+      return;
+    }
+    const picked = view.isClinicVisit ? clinicChoice(clinic) : {};
+    if (picked.error) {
+      setError(picked.error);
+      return;
+    }
+    if (view.needsClinic && !picked.clinic) {
+      setError("Choose the clinic for this clinic visit before selecting a doctor.");
+      return;
+    }
     setAssigningDoctorId(String(doctor.id));
     const ok = await (view.hasDoctor
-      ? save("alternate", () => alternateDoctor(id, { doctorId: doctor.id }))
-      : save("assign", () => assignDoctor(id, { doctorId: doctor.id, ...(view.needsTime ? { appointmentTime: appointmentTime.trim() } : {}) })));
+      ? save("alternate", () => alternateDoctor(id, { doctorId: doctor.id, clinic: picked.clinic }))
+      : save("assign", () => assignDoctor(id, {
+            doctorId: doctor.id,
+            ...(view.needsTime ? { appointmentTime: appointmentTime.trim() } : {}),
+            ...(view.needsSpecialty ? { specialty } : {}),
+            clinic: picked.clinic,
+          })));
     if (!ok) setAssigningDoctorId("");
   };
 
@@ -147,7 +181,7 @@ export default function AdminAssignDoctor() {
       <div className="aad-page">
         <div className="aad-empty">
           <p>{error}</p>
-          <Link to={backTo}>Back to appointments</Link>
+          <Link to={backTo}>Back to {backTo.startsWith(listPathOf("cases")) ? listLabelOf("cases") : "appointments"}</Link>
         </div>
       </div>
     );
@@ -234,9 +268,65 @@ export default function AdminAssignDoctor() {
             <div className="aad-appt-sep" />
             <div className="aad-appt-field">
               <span className="aad-appt-label">Specialty</span>
-              <span className="aad-appt-val">{view.specialty || "—"}</span>
+              {view.needsSpecialty ? (
+                <select
+                  aria-label="Specialty"
+                  className="aad-appt-val"
+                  value={specialty}
+                  onChange={(e) => {
+                    setSpecialty(e.target.value);
+                    setError("");
+                  }}
+                  style={{ border: "1px solid #cbd5e1", borderRadius: 6, padding: "2px 8px" }}
+                >
+                  <option value="">Choose…</option>
+                  {view.covered.specialties.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <span className="aad-appt-val">{view.specialty || "—"}</span>
+              )}
             </div>
             <div className="aad-appt-sep" />
+            {view.covered && (
+              <>
+                <div className="aad-appt-field">
+                  <span className="aad-appt-label">Fee</span>
+                  <span className="aad-appt-val">
+                    Covered ({view.covered.partnerName})
+                    {view.covered.asap && <span className="adp-asap-badge">ASAP</span>}
+                  </span>
+                </div>
+                <div className="aad-appt-sep" />
+                {coveredPlace(view.covered.location) && (
+                  <>
+                    <div className="aad-appt-field">
+                      <span className="aad-appt-label">Patient location</span>
+                      <span className="aad-appt-val">{coveredPlace(view.covered.location)}</span>
+                    </div>
+                    <div className="aad-appt-sep" />
+                  </>
+                )}
+                <div className="aad-appt-field">
+                  <span className="aad-appt-label">Type</span>
+                  <span className="aad-appt-val">
+                    {consultationTypeLabel(view.covered.consultationType)}
+                    {visitLine(view.covered.consultationType, view.covered.visit) && ` · ${visitLine(view.covered.consultationType, view.covered.visit)}`}
+                  </span>
+                </div>
+                {patientPlaceText(view.covered.consultationType, view.covered.visit) && <div className="aad-appt-sep" />}
+                {patientPlaceText(view.covered.consultationType, view.covered.visit) && (
+                  <div className="aad-appt-field">
+                    <span className="aad-appt-label">Patient address</span>
+                    <span className="aad-appt-val">{patientPlaceText(view.covered.consultationType, view.covered.visit)}</span>
+                  </div>
+                )}
+                <div className="aad-appt-sep" />
+              </>
+            )}
             <div className="aad-appt-field">
               <span className="aad-appt-label">Condition</span>
               <span className="aad-appt-val">{view.condition || "—"}</span>
@@ -270,6 +360,22 @@ export default function AdminAssignDoctor() {
             {reverting ? "Going back…" : `Go back to ${view.originalDoctorName}`}
           </button>
         </div>
+      )}
+
+      {/* ── Clinic of a covered clinic visit ── */}
+      {view.isClinicVisit && !view.closed && (
+        <AssignClinicField
+          bookingId={id}
+          patientCity={view.covered.visit?.city || view.covered.location?.city || ""}
+          current={view.covered.visit}
+          required={view.needsClinic}
+          value={clinic}
+          onChange={(next) => {
+            setClinic(next);
+            setError("");
+          }}
+          disabled={busy}
+        />
       )}
 
       {/* ── Banner ── */}

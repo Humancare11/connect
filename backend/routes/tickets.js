@@ -2,20 +2,23 @@
 const express = require("express");
 const router  = express.Router();
 const {
-  createTicket, getDoctorTickets, getAllTickets,
+  validateNewTicket, createTicket, getDoctorTickets, getAllTickets,
   createUserTicket, getUserTickets, getAllUserTickets,
   doctorReply, patientReply, adminReplyDoctor, adminReplyPatient,
   closeDoctorTicket, closePatientTicket,
 } = require("../controllers/ticketController");
 const { verifyUserToken, verifyDoctorToken, verifyAdminToken, adminOnly } = require("../middleware/verifyToken");
+const { ticketCreateLimiter } = require("../middleware/rateLimiters");
+const Ticket     = require("../models/Ticket");
+const UserTicket = require("../models/UserTicket");
 
 // Doctor routes
-router.post("/create",     verifyDoctorToken, createTicket);
+router.post("/create",     verifyDoctorToken, validateNewTicket(Ticket), ticketCreateLimiter, createTicket);
 router.get("/my",          verifyDoctorToken, getDoctorTickets);
 router.post("/:id/reply",  verifyDoctorToken, doctorReply);
 
 // Patient/User routes
-router.post("/user/create",    verifyUserToken, createUserTicket);
+router.post("/user/create",    verifyUserToken, validateNewTicket(UserTicket), ticketCreateLimiter, createUserTicket);
 router.get("/user/my",         verifyUserToken, getUserTickets);
 router.post("/user/:id/reply", verifyUserToken, patientReply);
 

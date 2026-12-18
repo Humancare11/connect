@@ -20,7 +20,10 @@ export async function ensureLocalTracksSentInAnswer(pc, localStream, log = () =>
     );
 
     const liveLocalTracks = (localStream?.getTracks() || []).filter((t) => t.readyState === "live");
-    const attached = new Set(transceivers.map((t) => t.sender?.track).filter(Boolean));
+    // A section with no mid is not in the offer being answered (a placeholder added with addTransceiver), so a track
+    // on it is not sent and still counts as spare. Seen when a doctor allows the camera before the first offer.
+    const unsent = transceivers.filter((t) => t.mid === null);
+    const attached = new Set(transceivers.filter((t) => t.mid !== null).map((t) => t.sender?.track).filter(Boolean));
 
     for (const t of transceivers) {
       if (t.currentDirection === "stopped") continue;
@@ -44,6 +47,8 @@ export async function ensureLocalTracksSentInAnswer(pc, localStream, log = () =>
       try {
         await t.sender.replaceTrack(spare);
         attached.add(spare);
+        // Take it off the placeholder, so a later camera or mic change finds the sender that is really sending.
+        for (const p of unsent) if (p !== t && p.sender?.track === spare) await p.sender.replaceTrack(null);
         const was = t.direction;
         t.direction = "sendrecv";
         log("answer:transceiver_attached_spare_track", { mid: t.mid, was, kind });
@@ -51,7 +56,30 @@ export async function ensureLocalTracksSentInAnswer(pc, localStream, log = () =>
         log("answer:transceiver_attach_failed", { mid: t.mid, kind, message: err?.message });
       }
     }
+    retirePlaceholders(transceivers, log);
   } catch (err) {
     log("answer:ensureLocalTracksSent_ERROR", { message: err?.message });
+  }
+}
+
+// A placeholder for a missing camera or microphone is not used by the offer being answered:
+// the offer brought its own section. Left as send + receive it is offered later as a second,
+// empty one, and the other screen switches to it (black picture). Mark it inactive (nothing
+// is shown for it) and answer the real section as send + receive, so allowing the device
+// later only needs replaceTrack. Not stop(): a stopped section that was never negotiated
+// makes the browser ask to renegotiate again and again (seen in Firefox and Chromium).
+function retirePlaceholders(transceivers, log) {
+  const kindOf = (t) => t.receiver?.track?.kind;
+  for (const p of transceivers) {
+    if (p.mid !== null || p.sender?.track || p.direction === "stopped" || p.direction === "inactive") continue;
+    const real = transceivers.find((t) => t.mid !== null && t.currentDirection !== "stopped" && kindOf(t) === kindOf(p));
+    if (!real) continue;
+    try {
+      if (p.direction === "sendrecv" && real.direction === "recvonly") real.direction = "sendrecv";
+      p.direction = "inactive";
+      log("answer:placeholder_retired", { kind: kindOf(p), mid: real.mid });
+    } catch (err) {
+      log("answer:placeholder_retire_failed", { kind: kindOf(p), message: err?.message });
+    }
   }
 }

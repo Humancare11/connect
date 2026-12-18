@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DOCTOR_STATE, PATIENT_STATE } from "../global-setup.js";
-import {
+import { passGate,
   assertFramesFlowing,
   expect,
   jsHeapUsed,
@@ -91,6 +91,7 @@ test.describe("appointment call — extra coverage", () => {
         doctor.page.goto(url, { timeout: 20_000, waitUntil: "domcontentloaded" }),
         patient.page.goto(url, { timeout: 20_000, waitUntil: "domcontentloaded" }),
       ]);
+      await passGate(patient.page);
       // Patient must land on the camera-error UI with a way out, not spin
       // forever on "Connecting…".
       await expect(patient.page.locator(".hc-vc__error-bar")).toBeVisible({ timeout: 15_000 });

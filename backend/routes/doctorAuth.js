@@ -5,6 +5,21 @@ const bcrypt = require("bcryptjs");
 const Doctor = require("../models/Doctor");
 const Enrollment = require("../models/Enrollment");
 const Session = require("../models/Session");
+const mongoose = require("mongoose");
+const ClinicListing = require("../models/ClinicListing");
+const { validateClinicListing, clinicNameKey, CLINIC_MESSAGES } = require("../utils/clinicListing");
+const {
+    STEP_NAMES,
+    STEP_LABELS_V2,
+    NAMED_STEP_ALLOWLIST,
+    REQUIRED_FIELDS,
+    isPresent,
+    missingFields,
+    missingLabels,
+    isStepDone,
+    countStepsDone,
+    oldStepsWithData,
+} = require("../utils/enrollmentSteps");
 const {
     issueAuthCookies,
     clearAuthCookies,
@@ -14,11 +29,18 @@ const {
 } = require("../middleware/verifyToken");
 const { createAndSendOTP, verifyOTPCode, padToMinDuration } = require("../utils/otpUtils");
 const { assertPasswordAllowed, rememberPassword } = require("../utils/passwordPolicy");
+const { isValidSignupEmail, createDoctorAccount } = require("../utils/doctorSignup");
 const { revokeSession, revokeUserSessions } = require("../utils/tokenRevocation");
+const { RESET_MESSAGES, issueResetToken, accountForReset, saveNewPassword } = require("../utils/passwordResetToken");
 const { recordFailedLogin } = require("../utils/securityMonitor");
-const { loginLimiter, otpRequestLimiter, otpVerifyLimiter, emailChangeRequestLimiter, emailChangeVerifyLimiter } = require("../middleware/rateLimiters");
+const { loginLimiter, otpRequestLimiter, otpVerifyLimiter, passwordResetLimiter, contactLimiter, emailChangeRequestLimiter, emailChangeVerifyLimiter } = require("../middleware/rateLimiters");
 const { requestEmailChange, verifyEmailChange, EmailChangeError } = require("../utils/doctorEmailChange");
 const { keyFromStoredValue } = require("../utils/uploadStorage");
+const {
+    DOCTOR_DOCUMENT_FIELDS, buildPendingProfileChanges, waitingChanges, waitingValues, mergeWaitingChanges, sameChanges, setWaitingChanges,
+} = require("../utils/doctorProfileChanges");
+const { validateEnrollmentFields, isValidName, isValidFee, MESSAGES, PAYOUT_MESSAGES, payoutMissing, cleanSchedule, keepChosenLicences, missingLicenceFiles, licenceIso } = require("../utils/doctorFieldRules");
+const { resolveDocumentFields, resolveLicenceFiles, isSignableDoctorDocumentKey, REUPLOAD_MESSAGE } = require("../utils/doctorDocuments");
 const { notifyAdminDoctorRegistered, notifyAdminEnrollmentSubmitted, notifyAdminDoctorProfileUpdated, notifyAdminDoctorDeletionRequested } = require("../utils/adminNotifications");
 const { createS3PresignedGetUrl, DEFAULT_EXPIRY_SECONDS } = require("../utils/s3PresignedUrl");
 
@@ -88,127 +110,49 @@ const applyProgress = (enrollment, nextCompletedSteps, nextCurrentStep) => {
     // is untouched. Once a doctor has fully submitted at least once, only
     // forward motion is allowed here — a genuine restart always goes through
     // the final-submit endpoint, which sets completedSteps to 5 directly.
+    // Before that, the saved data decides: the request can lower the count, never raise it.
     const completedSteps = enrollment.formCompleted
-        ? Math.max(enrollment.completedSteps || 0, requestedCompleted)
-        : requestedCompleted;
+        ? enrollment.completedSteps || 0
+        : Math.min(requestedCompleted, oldStepsWithData(enrollment.toObject()));
     const currentStep = enrollment.formCompleted
         ? Math.max(enrollment.currentStep || 1, requestedCurrent)
-        : requestedCurrent;
+        : Math.min(requestedCurrent, 4);
 
     enrollment.completedSteps = completedSteps;
     enrollment.currentStep = currentStep;
     enrollment.currentStepLabel = STEP_LABELS[currentStep - 1] || "Identity";
+    // v2 records count the steps that are actually done, whatever the client sends.
+    if (enrollment.onboardingVersion === 2) {
+        enrollment.completedSteps = countStepsDone(enrollment.stepsDone);
+        enrollment.currentStepLabel = enrollment.formCompleted ? "Submitted" : STEP_LABELS_V2[currentStep - 1];
+    }
     enrollment.applicationStatus = deriveApplicationStatus(enrollment);
 };
 
-const PROFILE_CHANGE_LABELS = {
-    firstName: "First Name",
-    surname: "Surname",
-    email: "Email",
-    countryCode: "Country Code",
-    phoneNumber: "Phone Number",
-    gender: "Gender",
-    dob: "Date of Birth",
-    country: "Country",
-    state: "State / Region",
-    city: "City",
-    zip: "ZIP / Postal Code",
-    address: "Address",
-    languagesKnown: "Languages Known",
-    licensedStates: "State/Territory Licensing",
-    internationalLicenses: "International Medical Licenses",
-    specialization: "Specialization",
-    subSpecialization: "Sub-Specialization",
-    qualification: "Qualification",
-    experience: "Years of Experience",
-    medicalSchool: "Medical School",
-    registrationYear: "Graduation Year",
-    medicalCouncilName: "Medical Council",
-    medicalRegistrationNumber: "Medical Registration Number",
-    medicalLicense: "Medical License Number",
-    consultationMode: "Consultation Mode",
-    consultantFees: "Consultation Fee",
-    feeCurrency: "Fee Currency",
-    aboutDoctor: "Professional Bio",
-    clinicName: "Clinic Name",
-    clinicAddress: "Clinic Address",
-    profilePhoto: "Profile Photo",
-    idProof: "Government ID / Nationality Proof",
-    degreeFile: "Medical Degree Certificate",
-    medicalLicenseFile: "Medical License Document",
-    malpracticeInsuranceFile: "Malpractice Insurance License",
-    bankName: "Bank Name",
-    accountHolderName: "Account Holder Name",
-    accountNumber: "Account Number",
-    ifscCode: "SWIFT / BIC Code",
-    payoutEmail: "Payout Email",
-    paypalId: "PayPal ID",
-    timezone: "Timezone",
-    availability: "Availability Schedule",
+// Payout stays optional, but a started payout needs all four fields. Judged on the saved record with the
+// new values over it. Returns { field: message } or {}.
+const payoutErrors = (stored, data) => {
+    const merged = { ...stored, ...data };
+    return Object.fromEntries(payoutMissing(merged).map((field) => [field, PAYOUT_MESSAGES[field]]));
 };
 
-const TRACKED_PROFILE_FIELDS = Object.keys(PROFILE_CHANGE_LABELS);
-const DOCTOR_DOCUMENT_FIELDS = new Set(["profilePhoto", "idProof", "degreeFile", "medicalLicenseFile", "malpracticeInsuranceFile"]);
-// Fields whose values are complex objects — compare with stable JSON (sorted keys).
-const DOCTOR_OBJECT_FIELDS = new Set(["availability"]);
-
-const normalizeComparableValue = (value) => {
-    if (value === undefined || value === null) return "";
-    if (Array.isArray(value)) return value.map((item) => String(item).trim()).filter(Boolean);
-    if (value instanceof Date) return value.toISOString();
-    if (typeof value === "number") return Number.isFinite(value) ? value : "";
-    if (typeof value === "string") return value.trim();
-    return value;
+// The 400 body of a refused enrollment save, or null when everything is fine.
+const invalidFields = (documentErrors, formatErrors) => {
+    const errors = { ...documentErrors, ...formatErrors };
+    if (!Object.keys(errors).length) return null;
+    const message = Object.keys(formatErrors).length ? "Please correct the highlighted fields." : REUPLOAD_MESSAGE;
+    return { message, errors };
 };
-
-const valuesEqual = (left, right) =>
-    JSON.stringify(normalizeComparableValue(left)) === JSON.stringify(normalizeComparableValue(right));
-
-// For document fields the frontend may send a normalised URL (e.g.
-// "/api/uploads/uploads/doctors/…") instead of the bare S3 key stored in the
-// database. Reduce both sides to their S3 key before comparing.
-const normalizeDocValue = (value) => keyFromStoredValue(value || "");
-
-// Stable JSON serialisation for complex objects (sorts keys recursively so
-// that insertion-order differences don't produce false positives).
-function stableStringify(value) {
-    if (value === null || value === undefined) return JSON.stringify(null);
-    if (typeof value !== "object" || Array.isArray(value)) return JSON.stringify(value);
-    return "{" + Object.keys(value).sort().map((k) => JSON.stringify(k) + ":" + stableStringify(value[k])).join(",") + "}";
-}
-
-const buildPendingProfileChanges = (enrollment, updates) =>
-    TRACKED_PROFILE_FIELDS
-        .filter((field) => Object.prototype.hasOwnProperty.call(updates, field))
-        .filter((field) => {
-            const stored = enrollment.get(field);
-            const submitted = updates[field];
-            if (DOCTOR_DOCUMENT_FIELDS.has(field)) {
-                return normalizeDocValue(stored) !== normalizeDocValue(submitted);
-            }
-            if (DOCTOR_OBJECT_FIELDS.has(field)) {
-                return stableStringify(stored) !== stableStringify(submitted);
-            }
-            return !valuesEqual(stored, submitted);
-        })
-        .map((field) => ({
-            field,
-            label: PROFILE_CHANGE_LABELS[field],
-            // Always store the bare S3 key for document fields so comparisons
-            // remain stable regardless of how the frontend serialises the URL.
-            previousValue: DOCTOR_DOCUMENT_FIELDS.has(field)
-                ? normalizeDocValue(enrollment.get(field))
-                : enrollment.get(field),
-            newValue: DOCTOR_DOCUMENT_FIELDS.has(field)
-                ? normalizeDocValue(updates[field])
-                : updates[field],
-        }));
 
 // ── POST /api/doctor/send-register-otp ───────────────────────────────────────
 router.post("/send-register-otp", otpRequestLimiter, async (req, res) => {
     try {
         const { email, name } = req.body;
         if (!email) return res.status(400).json({ message: "Email is required." });
+        if (!isValidSignupEmail(email))
+            return res.status(400).json({ message: "Enter a valid email." });
+        if (name && !isValidName(name))
+            return res.status(400).json({ message: MESSAGES.name });
 
         const clean = email.toLowerCase().trim();
         const exists = await Doctor.findOne({ email: clean });
@@ -234,8 +178,10 @@ router.post("/register", otpVerifyLimiter, async (req, res) => {
 
         if (!name || !email || !password || !confirmPassword || !otp)
             return res.status(400).json({ message: "All fields are required." });
-        if (!/\S+@\S+\.\S+/.test(email))
+        if (!isValidSignupEmail(email))
             return res.status(400).json({ message: "Enter a valid email." });
+        if (!isValidName(name))
+            return res.status(400).json({ message: MESSAGES.name });
         const passwordCheck = await assertPasswordAllowed({ userType: "doctor", password });
         if (!passwordCheck.valid)
             return res.status(400).json({ message: passwordCheck.errors.join(" ") });
@@ -250,25 +196,7 @@ router.post("/register", otpVerifyLimiter, async (req, res) => {
         const check = await verifyOTPCode(cleanEmail, otp, "register", "doctor");
         if (!check.valid) return res.status(400).json({ message: check.msg });
 
-        const doctor = await Doctor.create({ name, email: cleanEmail, password });
-        await rememberPassword({ userId: doctor._id, userType: "doctor", passwordHash: doctor.password });
-
-        // Auto-create a minimal enrollment so the doctor can be tracked immediately
-        const nameParts = name.trim().split(/\s+/);
-        const minimalEnrollment = await Enrollment.create({
-            doctorId: doctor._id,
-            firstName: nameParts[0] || "",
-            surname: nameParts.slice(1).join(" ") || "",
-            email: cleanEmail,
-            approvalStatus: "pending",
-            formCompleted: false,
-            completedSteps: 0,
-            currentStep: 1,
-            currentStepLabel: STEP_LABELS[0],
-            applicationStatus: "Pending",
-            pendingRequestType: "new_enrollment",
-            profileDeleteRequestStatus: "none",
-        });
+        const { doctor, enrollment: minimalEnrollment } = await createDoctorAccount({ name, email: cleanEmail, password });
 
         const session = await issueAuthCookies(res, withDoctorRole(doctor));
         const tokens = buildTokenPayload(doctor, session);
@@ -283,7 +211,8 @@ router.post("/register", otpVerifyLimiter, async (req, res) => {
     } catch (err) {
         if (err.code === 11000)
             return res.status(409).json({ message: "This email is already registered. Please login." });
-        return res.status(500).json({ message: err.message || "Server error. Please try again." });
+        console.error("registerDoctor error:", err);
+        return res.status(500).json({ message: "Server error. Please try again." });
     }
 });
 
@@ -348,7 +277,7 @@ router.post("/send-forgot-otp", otpRequestLimiter, async (req, res) => {
     const startedAt = Date.now();
     try {
         const { email } = req.body;
-        if (!email) return res.status(400).json({ message: "Email is required." });
+        if (!email || typeof email !== "string") return res.status(400).json({ message: "Email is required." });
 
         const clean = email.toLowerCase().trim();
         const doctor = await Doctor.findOne({ email: clean });
@@ -383,18 +312,16 @@ router.post("/send-forgot-otp", otpRequestLimiter, async (req, res) => {
 router.post("/verify-forgot-otp", otpVerifyLimiter, async (req, res) => {
     try {
         const { email, otp } = req.body;
-        if (!email || !otp) return res.status(400).json({ message: "Email and OTP are required." });
+        if (!email || !otp || typeof email !== "string") return res.status(400).json({ message: "Email and OTP are required." });
 
         const clean = email.toLowerCase().trim();
         const check = await verifyOTPCode(clean, otp, "forgot", "doctor");
         if (!check.valid) return res.status(400).json({ message: check.msg });
 
-        // Short-lived reset token (15 min)
-        const resetToken = jwt.sign(
-            { email: clean, role: "doctor", purpose: "password-reset" },
-            process.env.JWT_SECRET,
-            { expiresIn: "15m" }
-        );
+        const doctor = await Doctor.findOne({ email: clean });
+        if (!doctor) return res.status(400).json({ message: "OTP not found. Please request a new one." });
+        // Short-lived (15 min) and good for one password change.
+        const resetToken = issueResetToken(doctor, "doctor");
         return res.json({ message: "OTP verified.", resetToken });
     } catch (err) {
         console.error("verifyDoctorForgotOTP error:", err);
@@ -403,23 +330,14 @@ router.post("/verify-forgot-otp", otpVerifyLimiter, async (req, res) => {
 });
 
 // ── POST /api/doctor/reset-password ──────────────────────────────────────────
-router.post("/reset-password", async (req, res) => {
+router.post("/reset-password", passwordResetLimiter, async (req, res) => {
     try {
         const { resetToken, newPassword } = req.body;
-        if (!resetToken || !newPassword)
-            return res.status(400).json({ message: "Reset token and new password are required." });
+        if (!resetToken || !newPassword || typeof newPassword !== "string")
+            return res.status(400).json({ message: RESET_MESSAGES.required });
 
-        let decoded;
-        try {
-            decoded = jwt.verify(resetToken, process.env.JWT_SECRET);
-        } catch {
-            return res.status(401).json({ message: "Reset link expired. Please request a new one." });
-        }
-        if (decoded.purpose !== "password-reset" || decoded.role !== "doctor")
-            return res.status(400).json({ message: "Invalid reset token." });
-
-        const doctor = await Doctor.findOne({ email: decoded.email });
-        if (!doctor) return res.status(404).json({ message: "Doctor account not found." });
+        const { account: doctor, status, message } = await accountForReset(Doctor, resetToken, "doctor");
+        if (!doctor) return res.status(status).json({ message });
 
         const passwordCheck = await assertPasswordAllowed({
             userId: doctor._id,
@@ -431,8 +349,8 @@ router.post("/reset-password", async (req, res) => {
             return res.status(400).json({ message: passwordCheck.errors.join(" ") });
 
         // Pre-save hook in Doctor model handles hashing
-        doctor.password = newPassword;
-        await doctor.save();
+        if (!(await saveNewPassword(doctor, newPassword)))
+            return res.status(401).json({ message: RESET_MESSAGES.used });
         await rememberPassword({ userId: doctor._id, userType: "doctor", passwordHash: doctor.password });
         await revokeUserSessions(doctor._id, "password_reset");
 
@@ -524,15 +442,25 @@ router.get("/enrollment/:doctorId/documents/:field/access-url", verifyDoctorToke
         if (req.user.id !== doctorId) {
             return res.status(403).json({ message: "Access denied." });
         }
-        if (!DOCTOR_DOCUMENT_FIELDS.has(field)) {
+        const isLicence = field === "additionalLicences";
+        if (!isLicence && !DOCTOR_DOCUMENT_FIELDS.has(field)) {
             return res.status(400).json({ message: "Invalid document field." });
         }
 
         const enrollment = await Enrollment.findOne({ doctorId }).select(field).lean();
         if (!enrollment) return res.status(404).json({ message: "Enrollment not found." });
 
-        const key = keyFromStoredValue(enrollment[field]);
+        // A licence document is asked for by its place: ?kind=us_state|country&name=TX
+        const wanted = isLicence ? licenceIso(String(req.query.kind || ""), String(req.query.name || "")) : "";
+        const entry = isLicence
+            ? (enrollment.additionalLicences || []).find((item) => item.kind === req.query.kind && licenceIso(item.kind, item.name) === wanted)
+            : null;
+        const key = keyFromStoredValue(isLicence ? entry?.file : enrollment[field]);
         if (!key) return res.status(404).json({ message: "Document not uploaded." });
+        if (!isSignableDoctorDocumentKey(key)) {
+            console.warn(`Refused to sign a non-doctor document key: doctor ${doctorId}, field ${field}`);
+            return res.status(403).json({ message: "This document cannot be opened. Please upload the file again." });
+        }
 
         const signed = await createS3PresignedGetUrl(key, { expiresIn: DEFAULT_EXPIRY_SECONDS });
         return res.json({
@@ -561,6 +489,7 @@ router.post("/enrollment", verifyDoctorToken, async (req, res) => {
         // hasProfilePhoto is derived, not client-trusted — same pattern used in
         // adminController.js — so it can't be spoofed independently of profilePhoto.
         enrollmentData.hasProfilePhoto = !!enrollmentData.profilePhoto;
+        normalizeV2Fields(enrollmentData);
         if (!doctorId) return res.status(400).json({ message: "Doctor ID required" });
         if (req.user.id !== doctorId) {
             return res.status(403).json({ message: "Access denied." });
@@ -582,13 +511,77 @@ router.post("/enrollment", verifyDoctorToken, async (req, res) => {
         let notifyAsProfileUpdate = false;
         const resubmittedFrom = wasRejectedBefore ? (enrollment.updatedAt ? new Date(enrollment.updatedAt).getTime() : 0) : null;
 
-        // ZIP / Postal Code is a mandatory enrollment field. Enforce it on the
+        // Wizard v2: identity + licence must be complete. Approved doctors' edits are
+        // staged below exactly as before, so they are not re-validated here.
+        const isApproved = enrollment?.approvalStatus === "approved";
+        const isV2 = !isApproved && (req.body.onboardingVersion === 2 || enrollment?.onboardingVersion === 2);
+        const saved = enrollment ? enrollment.toObject() : {};
+        const waitingNow = isApproved ? waitingValues(enrollment) : {};
+        const documentErrors = {
+            ...resolveDocumentFields(enrollmentData, { doctorId, stored: saved, waiting: waitingNow }),
+            ...resolveLicenceFiles(enrollmentData, { doctorId, stored: saved, waiting: waitingNow }),
+        };
+        keepLicencesOfListedPlaces(enrollmentData, isApproved ? { ...saved, ...waitingNow } : saved);
+        // Every doctor who is not yet approved needs both mandatory steps, whatever the request says.
+        if (!isApproved) {
+            const merged = { ...(enrollment ? enrollment.toObject() : {}), ...enrollmentData, ...(isV2 ? { onboardingVersion: 2 } : {}) };
+            const missing = ["identity", "licence"].flatMap((name) =>
+                missingFields(name, merged).map((field) => ({ field, label: REQUIRED_FIELDS[name][field] })),
+            ).concat(
+                // A licence document for every listed state and country, named by place.
+                missingLabels("licence", merged).filter((label) => label.startsWith("Licence for ")).map((label) => ({ field: "additionalLicences", label })),
+            );
+            if (missing.length) {
+                return res.status(400).json({
+                    message: `Please complete: ${missing.map((m) => m.label).join(", ")}.`,
+                    missing: missing.map((m) => m.field),
+                });
+            }
+            if (typeof enrollmentData.zip !== "string") enrollmentData.zip = merged.zip;
+        }
+        if (isV2 && enrollment) keepOldLicenceNumber(enrollment, enrollmentData);
+
+        // Format rules: everything sent, except that an approved doctor is only checked on what
+        // they changed, so older data in untouched fields never blocks an edit.
+        const toCheck = isApproved
+            ? Object.fromEntries(buildPendingProfileChanges(enrollment, enrollmentData)
+                .map(({ field }) => [field, enrollmentData[field]]))
+            : enrollmentData;
+        // A fee is judged with the currency sent alongside it, even when only the fee changed.
+        if (isApproved && "consultantFees" in toCheck && enrollmentData.feeCurrency) toCheck.feeCurrency = enrollmentData.feeCurrency;
+        // A new payment method is judged together with the account details it will be used with.
+        if (isApproved && "payoutMethod" in toCheck && !("accountNumber" in toCheck)) {
+            toCheck.accountNumber = "accountNumber" in enrollmentData ? enrollmentData.accountNumber : saved.accountNumber;
+        }
+        // An approved doctor who changes the listed states or countries, or their documents, needs a document for each.
+        if (isApproved) {
+            const licenceFields = ["registrationCountry", "licensedStates", "internationalLicenses", "additionalLicences"];
+            const touched = buildPendingProfileChanges(enrollment, enrollmentData).some(({ field }) => licenceFields.includes(field));
+            const lacking = touched ? missingLicenceFiles({ ...saved, ...waitingNow, ...enrollmentData }) : [];
+            if (lacking.length) {
+                return res.status(400).json({
+                    message: `Please complete: ${lacking.map((m) => m.label).join(", ")}.`,
+                    missing: ["additionalLicences"],
+                });
+            }
+        }
+        const { errors: formatErrors } = validateEnrollmentFields(toCheck, { stored: saved });
+        // An older profile may keep a currency the list no longer offers.
+        if (isApproved && enrollmentData.feeCurrency && enrollmentData.feeCurrency === saved.feeCurrency) delete formatErrors.feeCurrency;
+        const invalid = invalidFields(documentErrors, {
+            ...formatErrors,
+            ...(isApproved ? {} : payoutErrors(saved, enrollmentData)),
+        });
+        if (invalid) return res.status(400).json(invalid);
+
+        // ZIP / Postal Code is a mandatory field of the OLD enrollment form. Enforce it on the
         // initial submission and on resubmission after rejection (mirrors
-        // validateS1() on the frontend). Approved doctors' profile edits are
-        // staged through the diff flow below and keep their existing value, so
-        // they are intentionally excluded here — this guard never touches the
-        // autosave, progress, or admin-approval paths.
-        if (!enrollment || enrollment.approvalStatus !== "approved") {
+        // validateS1() of that form). The wizard (v2) has ZIP optional, like its step saves and
+        // the admin approval check (REQUIRED_FIELDS), so v2 is not held to it here. Approved
+        // doctors' profile edits are staged through the diff flow below and keep their
+        // existing value, so they are intentionally excluded here — this guard never touches
+        // the autosave, progress, or admin-approval paths.
+        if (!isV2 && (!enrollment || enrollment.approvalStatus !== "approved")) {
             const submittedZip =
                 typeof enrollmentData.zip === "string" ? enrollmentData.zip.trim() : "";
             if (!submittedZip) {
@@ -600,19 +593,22 @@ router.post("/enrollment", verifyDoctorToken, async (req, res) => {
         if (enrollment) {
             const wasApproved = enrollment.approvalStatus === "approved";
             const wasRejected = enrollment.approvalStatus === "rejected";
-            const pendingProfileChanges = wasApproved
-                ? buildPendingProfileChanges(enrollment, enrollmentData)
+            // Changes already waiting for review stay, unless this edit changes them again.
+            const changesForReview = wasApproved
+                ? mergeWaitingChanges(enrollment, enrollmentData, { withdraw: req.body.showsPendingChanges === true })
                 : [];
-            const profileUpdateSnapshot = pendingProfileChanges.reduce((snapshot, change) => {
-                snapshot[change.field] = change.previousValue;
-                return snapshot;
-            }, {});
 
-            if (wasApproved && pendingProfileChanges.length === 0) {
+            if (wasApproved && sameChanges(changesForReview, waitingChanges(enrollment))) {
                 return res.status(200).json({
                     message: "No profile changes detected.",
                     enrollment,
                 });
+            }
+            if (wasApproved && changesForReview.length === 0) {
+                setWaitingChanges(enrollment, []);
+                enrollment.updatedAt = new Date();
+                await enrollment.save();
+                return res.status(200).json({ message: "Your pending changes were withdrawn.", enrollment });
             }
 
             // New enrollments and resubmissions after rejection update the live
@@ -631,17 +627,17 @@ router.post("/enrollment", verifyDoctorToken, async (req, res) => {
             enrollment.completedSteps = 5;
             enrollment.currentStep = 5;
             enrollment.currentStepLabel = STEP_LABELS[4];
+            // Submission dates: first submission is kept; approved doctors' edits do not touch them.
+            if (!wasApproved) {
+                const submittedNow = new Date();
+                if (!enrollment.submittedAt) enrollment.submittedAt = submittedNow;
+                enrollment.lastSubmittedAt = submittedNow;
+            }
             if (wasApproved) {
                 enrollment.approvalStatus = "approved";
                 enrollment.verified = true;
-                enrollment.pendingRequestType = "profile_update";
-                enrollment.profileUpdateRequestedAt = new Date();
-                enrollment.profileUpdateReviewedAt = undefined;
-                enrollment.profileUpdateRequestStatus = "pending";
-                enrollment.pendingProfileChanges = pendingProfileChanges;
-                enrollment.profileUpdateSnapshot = profileUpdateSnapshot;
-                enrollment.markModified("pendingProfileChanges");
-                enrollment.markModified("profileUpdateSnapshot");
+                setWaitingChanges(enrollment, changesForReview);
+                enrollment.rejectedFee = undefined;
                 responseMessage = "Update request submitted and pending admin approval.";
                 notifyAsProfileUpdate = true;
             } else if (wasRejected) {
@@ -663,6 +659,7 @@ router.post("/enrollment", verifyDoctorToken, async (req, res) => {
             }
             enrollment.profileDeleteRequestStatus = "none";
             enrollment.applicationStatus = deriveApplicationStatus(enrollment);
+            if (isV2) applyV2Submission(enrollment);
             enrollment.updatedAt = new Date();
             await enrollment.save();
         } else {
@@ -676,7 +673,10 @@ router.post("/enrollment", verifyDoctorToken, async (req, res) => {
                 applicationStatus: "Pending",
                 pendingRequestType: "new_enrollment",
                 profileDeleteRequestStatus: "none",
+                submittedAt: new Date(),
+                lastSubmittedAt: new Date(),
             });
+            if (isV2) applyV2Submission(enrollment);
             await enrollment.save();
         }
 
@@ -689,6 +689,9 @@ router.post("/enrollment", verifyDoctorToken, async (req, res) => {
         if (notifyAsProfileUpdate) void notifyAdminDoctorProfileUpdated({ enrollment, doctor });
     } catch (err) {
         console.error(err);
+        if (err.name === "ValidationError" || err.name === "CastError") {
+            return res.status(400).json({ message: "Some of the details are not valid. Please check them and try again." });
+        }
         res.status(500).json({ message: "Server error" });
     }
 });
@@ -750,7 +753,7 @@ const STEP_FIELD_ALLOWLIST = {
     2: [
         "specialization", "subSpecialization", "qualification", "experience",
         "medicalSchool", "registrationYear", "medicalCouncilName",
-        "medicalRegistrationNumber", "medicalLicense", "consultationMode",
+        "medicalRegistrationNumber", "npiNumber", "medicalLicense", "consultationMode",
         "consultantFees", "feeCurrency", "clinicName", "clinicAddress",
         "aboutDoctor", "licensedStates", "internationalLicenses", "idProof",
         "degreeFile", "medicalLicenseFile", "malpracticeInsuranceFile",
@@ -758,22 +761,61 @@ const STEP_FIELD_ALLOWLIST = {
     3: ["availability", "timezone"],
     4: [
         "accountHolderName", "payoutEmail", "payoutFrequency", "bankName",
-        "accountNumber", "ifscCode", "paypalId",
+        "accountNumber", "ifscCode", "paypalId", "payoutMethod",
     ],
 };
 // Array / Mixed-type schema fields need markModified() after .set(), since
 // Mongoose doesn't always detect in-place changes to these on its own.
 const STEP_ARRAY_OR_MIXED_FIELDS = new Set([
-    "languagesKnown", "licensedStates", "internationalLicenses", "availability",
+    "languagesKnown", "licensedStates", "internationalLicenses", "additionalLicences", "availability",
 ]);
+
+// The licence documents follow the listed states and countries: a place taken off the list loses its document.
+// `data` is what is being saved, `saved` the stored record; the lists and documents it does not mention come from there.
+function keepLicencesOfListedPlaces(data, saved) {
+    const touched = ["licensedStates", "internationalLicenses", "additionalLicences"].some((key) => Object.prototype.hasOwnProperty.call(data, key));
+    if (!touched) return;
+    const entries = Object.prototype.hasOwnProperty.call(data, "additionalLicences") ? data.additionalLicences : saved.additionalLicences;
+    data.additionalLicences = keepChosenLicences(entries, { ...saved, ...data });
+}
 
 // Union of every step's allowed fields — used by POST /enrollment (full
 // wizard submit), which receives all steps' data in one payload instead of
 // one step at a time. Deriving from STEP_FIELD_ALLOWLIST instead of
 // duplicating the field list prevents the two from drifting apart.
 const ENROLLMENT_FIELD_ALLOWLIST = Array.from(
-    new Set(Object.values(STEP_FIELD_ALLOWLIST).flat())
+    new Set([...Object.values(STEP_FIELD_ALLOWLIST), ...Object.values(NAMED_STEP_ALLOWLIST)].flat())
 );
+
+// An unset select arrives as "", which the enum would reject.
+function normalizeV2Fields(data) {
+    if (data.feeInputMode === "" || data.feeInputMode === null) delete data.feeInputMode;
+}
+
+// The v2 wizard copies the registration number into medicalLicense. A v1 record can
+// hold a different licence number there (US: NPI + licence), so that one is kept.
+function keepOldLicenceNumber(enrollment, data) {
+    const license = String(enrollment.medicalLicense || "").trim();
+    const number = String(enrollment.medicalRegistrationNumber || "").trim();
+    if (license && license !== number) delete data.medicalLicense;
+}
+
+function applyV2Submission(enrollment) {
+    enrollment.onboardingVersion = 2;
+    const filled = {
+        professional: [enrollment.specialization, enrollment.qualification, enrollment.experience, enrollment.aboutDoctor],
+        availability: [enrollment.consultantFees, enrollment.houseCallFee, enrollment.clinicVisitFee, enrollment.availableDaysText, enrollment.availableHoursText],
+        payout: [enrollment.accountHolderName, enrollment.payoutMethod, enrollment.bankName, enrollment.accountNumber],
+    };
+    enrollment.stepsDone.identity = true;
+    enrollment.stepsDone.licence = true;
+    for (const [name, values] of Object.entries(filled)) {
+        if (values.some(isPresent)) enrollment.stepsDone[name] = true;
+    }
+    enrollment.completedSteps = countStepsDone(enrollment.stepsDone);
+    enrollment.currentStep = 5;
+    enrollment.currentStepLabel = "Submitted";
+}
 
 function pickAllowedStepFields(data, allowedKeys) {
     const out = {};
@@ -790,7 +832,7 @@ function pickAllowedStepFields(data, allowedKeys) {
 // in place when present: empty → null, anything outside the list is rejected,
 // and the free text is kept (trimmed, max 100) only for "others".
 // Returns an error message, or null when fine. Keys that are absent are left alone.
-const REFERRAL_SOURCES = ["indeed", "facebook", "instagram", "linkedin", "ai", "google", "others"];
+const REFERRAL_SOURCES = ["indeed", "facebook", "instagram", "linkedin", "ai", "google", "others", "referral", "online_search", "social_media", "colleague"];
 function normalizeReferral(data) {
     if (Object.prototype.hasOwnProperty.call(data, "referralSource")) {
         const raw = data.referralSource;
@@ -818,13 +860,15 @@ function normalizeReferral(data) {
 // final submit.
 router.patch("/enrollment/step", verifyDoctorToken, async (req, res) => {
     try {
-        const { doctorId, step, data } = req.body;
+        const { doctorId, step, data, final } = req.body;
         if (!doctorId) return res.status(400).json({ message: "Doctor ID required" });
         if (req.user.id !== doctorId) return res.status(403).json({ message: "Access denied." });
 
-        const stepNum = Number(step);
-        if (!Number.isInteger(stepNum) || stepNum < 1 || stepNum > 4) {
-            return res.status(400).json({ message: "step must be an integer between 1 and 4." });
+        // v2 sends a step name; older open tabs still send 1-4.
+        const stepName = typeof step === "string" && STEP_NAMES.includes(step) ? step : null;
+        const stepNum = stepName ? null : Number(step);
+        if (!stepName && (!Number.isInteger(stepNum) || stepNum < 1 || stepNum > 4)) {
+            return res.status(400).json({ message: `step must be one of ${STEP_NAMES.join(", ")} (or 1 to 4).` });
         }
 
         const doctor = await Doctor.findById(doctorId);
@@ -860,20 +904,58 @@ router.patch("/enrollment/step", verifyDoctorToken, async (req, res) => {
             });
         }
 
-        const safeData = pickAllowedStepFields(data, STEP_FIELD_ALLOWLIST[stepNum]);
+        const safeData = pickAllowedStepFields(data, stepName ? NAMED_STEP_ALLOWLIST[stepName] : STEP_FIELD_ALLOWLIST[stepNum]);
+        normalizeV2Fields(safeData);
+        if (stepName) {
+            keepOldLicenceNumber(enrollment, safeData);
+            if (Object.prototype.hasOwnProperty.call(safeData, "profilePhoto")) {
+                safeData.hasProfilePhoto = !!safeData.profilePhoto;
+            }
+        }
         const referralError = normalizeReferral(safeData);
         if (referralError) return res.status(400).json({ message: referralError });
+        const saved = enrollment.toObject();
+        const skippedLicences = [];
+        const skippedLicencePlaces = [];
+        const documentErrors = {
+            ...resolveDocumentFields(safeData, { doctorId, stored: saved }),
+            // A draft save never fails because of one licence file it cannot vouch for: that file is left out and named in
+            // `licenceNotice`, while the lists and the other places' files are stored.
+            ...resolveLicenceFiles(safeData, { doctorId, stored: saved, tolerant: true, skipped: skippedLicences, skippedPlaces: skippedLicencePlaces }),
+        };
+        if (skippedLicences.length) console.warn(`saveEnrollmentStep: licence file not accepted (doctor ${doctorId}, step ${stepName || stepNum}): ${skippedLicences.join(" | ")}`);
+        keepLicencesOfListedPlaces(safeData, saved);
+        // "Save" and "Continue" send final: true and need a complete payout; autosave saves field by field.
+        const invalid = invalidFields(documentErrors, {
+            ...validateEnrollmentFields(safeData, { partial: true, stored: saved }).errors,
+            ...(final === true && stepName === "payout" ? payoutErrors(saved, safeData) : {}),
+        });
+        if (invalid) return res.status(400).json(invalid);
         enrollment.set(safeData);
         for (const key of Object.keys(safeData)) {
             if (STEP_ARRAY_OR_MIXED_FIELDS.has(key)) enrollment.markModified(key);
         }
+        if (stepName) {
+            enrollment.onboardingVersion = 2;
+            enrollment.stepsDone[stepName] = isStepDone(stepName, enrollment);
+            // A change (such as a new country) can leave a mandatory step incomplete again.
+            for (const name of ["identity", "licence"]) {
+                if (enrollment.stepsDone[name] && missingLabels(name, enrollment).length) enrollment.stepsDone[name] = false;
+            }
+            enrollment.completedSteps = countStepsDone(enrollment.stepsDone);
+            enrollment.currentStep = STEP_NAMES.indexOf(stepName) + 1;
+            enrollment.currentStepLabel = enrollment.formCompleted ? "Submitted" : STEP_LABELS_V2[enrollment.currentStep - 1];
+        }
         enrollment.updatedAt = new Date();
         await enrollment.save();
 
-        return res.status(200).json({ message: "Step saved", enrollment });
+        return res.status(200).json({ message: "Step saved", enrollment, ...(skippedLicences.length ? { licenceNotice: skippedLicences, licenceRefused: skippedLicencePlaces } : {}) });
     } catch (err) {
         console.error("saveEnrollmentStep error:", err);
-        return res.status(500).json({ message: "Server error.", error: err.message });
+        if (err.name === "ValidationError" || err.name === "CastError") {
+            return res.status(400).json({ message: "Some of the details are not valid. Please check them and try again." });
+        }
+        return res.status(500).json({ message: "Server error." });
     }
 });
 
@@ -915,28 +997,55 @@ router.post("/profile-delete-request", verifyDoctorToken, async (req, res) => {
     }
 });
 
+// An approved doctor's new fee waits for an admin like any other profile edit; the live fee (public profile, booking,
+// payments) changes only on approval. Before approval the fee is part of the application and is saved directly.
 router.patch("/enrollment/:doctorId/consultation-fee", verifyDoctorToken, async (req, res) => {
     try {
         if (req.user.id !== req.params.doctorId) {
             return res.status(403).json({ message: "Access denied." });
         }
-        const { consultantFees } = req.body;
-        const fee = Number(consultantFees);
-        if (isNaN(fee) || fee < 0)
-            return res.status(400).json({ message: "Invalid fee amount." });
+        const sent = req.body?.consultantFees;
+        const enrollment = await Enrollment.findOne({ doctorId: req.params.doctorId });
+        if (!enrollment) return res.status(404).json({ message: "Enrollment not found." });
+        const isApproved = enrollment.approvalStatus === "approved";
+        const currency = (isApproved && waitingValues(enrollment).feeCurrency) || enrollment.feeCurrency;
+        if (!isValidFee(sent, currency)) return res.status(400).json({ message: MESSAGES.fee });
+        const fee = Number(sent);
 
-        const enrollment = await Enrollment.findOneAndUpdate(
-            { doctorId: req.params.doctorId },
-            { consultantFees: fee, updatedAt: new Date() },
-            { returnDocument: 'after' }
-        );
-        if (!enrollment)
-            return res.status(404).json({ message: "Enrollment not found." });
+        if (!isApproved) {
+            enrollment.consultantFees = fee;
+            enrollment.updatedAt = new Date();
+            await enrollment.save();
+            return res.json({ message: "Consultation fee updated.", consultantFees: fee });
+        }
 
-        return res.json({ message: "Consultation fee updated.", consultantFees: enrollment.consultantFees });
+        if (enrollment.profileDeleteRequestStatus === "pending") {
+            return res.status(409).json({ message: "You have a profile deletion request waiting for review." });
+        }
+        const before = waitingChanges(enrollment);
+        const changes = mergeWaitingChanges(enrollment, { consultantFees: fee }, { withdraw: true });
+        const reply = (message) => res.json({
+            message,
+            consultantFees: enrollment.consultantFees,
+            feeCurrency: enrollment.feeCurrency,
+            pendingConsultantFees: waitingValues(enrollment).consultantFees ?? null,
+        });
+        if (sameChanges(changes, before)) {
+            return reply(before.some((c) => c.field === "consultantFees") ? "This fee is already waiting for admin approval." : "This is already your current fee.");
+        }
+        setWaitingChanges(enrollment, changes);
+        enrollment.rejectedFee = undefined;
+        enrollment.updatedAt = new Date();
+        await enrollment.save();
+        if (!changes.some((c) => c.field === "consultantFees")) return reply("Your pending fee change was withdrawn.");
+        reply("Your new fee was sent for admin approval. Your current fee stays active until then.");
+        const doctor = await Doctor.findById(req.user.id).select("name").lean();
+        // After the response: never throws, deduplicated per request.
+        void notifyAdminDoctorProfileUpdated({ enrollment, doctor });
+        return;
     } catch (err) {
         console.error("update consultation fee error:", err);
-        return res.status(500).json({ message: "Server error." });
+        if (!res.headersSent) return res.status(500).json({ message: "Server error." });
     }
 });
 
@@ -990,7 +1099,7 @@ router.get("/profile/:doctorId", async (req, res) => {
             consultationMode: e.consultationMode || "",
             medicalRegistrationNumber: e.medicalRegistrationNumber || "",
             medicalCouncilName: e.medicalCouncilName || "",
-            availability: e.availability || null,
+            availability: cleanSchedule(e.availability),
             timezone: e.timezone || "",
         };
 
@@ -1002,6 +1111,118 @@ router.get("/profile/:doctorId", async (req, res) => {
     } catch (err) {
         console.error("getDoctorByNumericId error:", err);
         return res.status(500).json({ message: "Server error" });
+    }
+});
+
+// ── Clinic listing ("List your clinic") ──────────────────────────────────────
+// One listing per clinic per doctor: a second listing with the same clinic name (any case or spacing)
+// is refused with 409 and the id of the existing one, which the doctor can edit instead.
+// What the doctor may see of a listing: never the admin's internal note.
+const DOCTOR_LISTING_FIELDS = "-internalNote -statusUpdatedBy -clinicNameKey";
+
+async function ownDuplicateListing(doctorId, key, exceptId) {
+    const notThis = exceptId ? { _id: { $ne: exceptId } } : {};
+    const keyed = await ClinicListing.findOne({ submittedByDoctorId: doctorId, clinicNameKey: key, ...notThis }).select("_id").lean();
+    if (keyed) return keyed._id;
+    // Older listings were saved without the key.
+    const older = await ClinicListing.find({ submittedByDoctorId: doctorId, clinicNameKey: { $exists: false }, ...notThis }).select("clinicName").lean();
+    return older.find((l) => clinicNameKey(l.clinicName) === key)?._id || null;
+}
+// "Remove pin" arrives as two nulls: stored as no pin at all.
+const dropRemovedPin = (data) => (data.latitude === null ? { ...data, latitude: undefined, longitude: undefined } : data);
+const duplicateReply = (res, existingId) =>
+    res.status(409).json({ message: CLINIC_MESSAGES.duplicate, code: "DUPLICATE_CLINIC", existingId: String(existingId) });
+const invalidReply = (res, errors) =>
+    res.status(400).json({ message: "Please correct the highlighted fields.", errors });
+
+router.post("/clinic-listing", verifyDoctorToken, contactLimiter, async (req, res) => {
+    try {
+        const { data, errors } = validateClinicListing(req.body);
+        if (Object.keys(errors).length) return invalidReply(res, errors);
+        const existing = await ownDuplicateListing(req.user.id, data.clinicNameKey);
+        if (existing) return duplicateReply(res, existing);
+        const created = await ClinicListing.create({ ...dropRemovedPin(data), submittedByDoctorId: req.user.id });
+        const listing = await ClinicListing.findById(created._id).select(DOCTOR_LISTING_FIELDS).lean();
+        return res.status(201).json({ message: "Clinic listing submitted.", listing });
+    } catch (err) {
+        // Two submits at the same moment: the unique index lets only one through.
+        if (err?.code === 11000) {
+            const existing = await ownDuplicateListing(req.user.id, clinicNameKey(req.body?.clinicName)).catch(() => null);
+            return duplicateReply(res, existing || "");
+        }
+        console.error("createClinicListing error:", err);
+        return res.status(500).json({ message: "Server error." });
+    }
+});
+
+// All of the doctor's own listings, newest first, for the dashboard "My Clinics" page. A whitelist, so a field added to
+// the model later is never sent to the doctor by accident (no internalNote, no admin ids).
+const DOCTOR_LISTING_LIST_FIELDS =
+    "clinicName clinicType serviceList services website contactPerson email phoneCode phone countryIso country state city zip street address latitude longitude additionalInfo status statusUpdatedAt doctorUpdatedAt createdAt";
+router.get("/clinic-listings", verifyDoctorToken, async (req, res) => {
+    try {
+        const listings = await ClinicListing.find({ submittedByDoctorId: req.user.id })
+            .select(DOCTOR_LISTING_LIST_FIELDS)
+            .sort({ createdAt: -1, _id: -1 })
+            .limit(200)
+            .lean();
+        return res.json({ listings });
+    } catch (err) {
+        console.error("getClinicListings error:", err);
+        return res.status(500).json({ message: "Server error." });
+    }
+});
+
+// The doctor's latest listing (the form opens it for editing).
+router.get("/clinic-listing", verifyDoctorToken, async (req, res) => {
+    try {
+        const listing = await ClinicListing.findOne({ submittedByDoctorId: req.user.id }).sort({ createdAt: -1 }).select(DOCTOR_LISTING_FIELDS).lean();
+        return res.json({ listing });
+    } catch (err) {
+        console.error("getClinicListing error:", err);
+        return res.status(500).json({ message: "Server error." });
+    }
+});
+
+// One of the doctor's own listings. Someone else's answers 404, like a missing one.
+router.get("/clinic-listing/:id", verifyDoctorToken, async (req, res) => {
+    try {
+        if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: "Listing not found." });
+        const listing = await ClinicListing.findOne({ _id: req.params.id, submittedByDoctorId: req.user.id }).select(DOCTOR_LISTING_FIELDS).lean();
+        if (!listing) return res.status(404).json({ message: "Listing not found." });
+        return res.json({ listing });
+    } catch (err) {
+        console.error("getClinicListingById error:", err);
+        return res.status(500).json({ message: "Server error." });
+    }
+});
+
+// Edit one of the doctor's own listings. The admin note is kept; the status is kept too, except that a closed listing goes back to new.
+router.put("/clinic-listing/:id", verifyDoctorToken, contactLimiter, async (req, res) => {
+    try {
+        if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: "Listing not found." });
+        const listing = await ClinicListing.findOne({ _id: req.params.id, submittedByDoctorId: req.user.id });
+        if (!listing) return res.status(404).json({ message: "Listing not found." });
+        const { data, errors } = validateClinicListing(req.body);
+        if (Object.keys(errors).length) return invalidReply(res, errors);
+        const existing = await ownDuplicateListing(req.user.id, data.clinicNameKey, listing._id);
+        if (existing) return duplicateReply(res, existing);
+        const now = new Date();
+        listing.set({ ...dropRemovedPin(data), doctorUpdatedAt: now });
+        // A closed listing that the doctor changes goes back to the admin as new. New, contacted and approved keep their status
+        // (the doctor can never set one: the validator returns no status).
+        if (listing.status === "closed") {
+            listing.status = "new";
+            listing.statusUpdatedAt = now;
+            listing.statusUpdatedBy = undefined;
+        }
+        await listing.save();
+        const saved = await ClinicListing.findById(listing._id).select(DOCTOR_LISTING_FIELDS).lean();
+        return res.json({ message: "Clinic listing updated.", listing: saved });
+    } catch (err) {
+        if (err?.code === 11000) return duplicateReply(res, "");
+        console.error("updateClinicListing error:", err);
+        return res.status(500).json({ message: "Server error." });
     }
 });
 
@@ -1094,7 +1315,7 @@ router.get("/:id", async (req, res) => {
             consultationMode: e.consultationMode || "",
             medicalRegistrationNumber: e.medicalRegistrationNumber || "",
             medicalCouncilName: e.medicalCouncilName || "",
-            availability: e.availability || null,
+            availability: cleanSchedule(e.availability),
             timezone: e.timezone || "",
         };
 

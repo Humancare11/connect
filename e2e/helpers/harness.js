@@ -310,6 +310,18 @@ export async function liveMediaTracks(page) {
   });
 }
 
+// Whether the frontend under test was built with the pre-call gate. Mirrors
+// playwright.config.js (unset means on for e2e) and precallBlockEnabled() in
+// frontend/src/utils/mediaGate.js.
+export const GATE_ON = /^(1|true|on|yes)$/i.test(String(process.env.VITE_RTC_PRECALL_BLOCK ?? "1").trim());
+
+// The pre-call camera/mic gate: take its big "join anyway" button. With the
+// gate off there is nothing to pass: the call joins by itself, as before it.
+export async function passGate(page) {
+  if (!GATE_ON) return;
+  await page.getByTestId("gate-continue").click({ timeout: 20_000 });
+}
+
 export { newParty, overrideGetUserMedia, setGumMode, jsHeapUsed };
 
 // ── Fixture: a doctor + a patient, each in its own context ─────────────────
@@ -319,7 +331,8 @@ async function newParty(browser, role, storageState, baseURL, contextOptions = {
   const context = await browser.newContext({
     baseURL,
     ...(storageState ? { storageState } : {}),
-    permissions: ["camera", "microphone"],
+    // Only Chromium knows these names; Firefox / WebKit fake devices need no grant.
+    ...(browser.browserType().name() === "chromium" ? { permissions: ["camera", "microphone"] } : {}),
     ...contextOptions,
   });
   await context.addInitScript(TRACK_PCS);

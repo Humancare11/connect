@@ -1,16 +1,32 @@
 const { recordSecurityEvent } = require("../utils/securityMonitor");
+const { readResetToken } = require("../utils/passwordResetToken");
 
 const registrationStore = new Map();
 const contactStore = new Map();
 const loginStore = new Map();
 const otpRequestStore = new Map();
 const otpVerifyStore = new Map();
+const passwordResetStore = new Map();
 const emailChangeRequestStore = new Map();
 const emailChangeVerifyStore = new Map();
 const presignStore = new Map();
 const uploadStore = new Map();
 const directVideoRoomPublicStore = new Map();
+const registerDraftStore = new Map();
+const ticketCreateStore = new Map();
 const doctorSignatureStore = new Map();
+const whiteLabelSessionStore = new Map();
+const whiteLabelRefreshStore = new Map();
+const whiteLabelPublicStore = new Map();
+const whiteLabelBookingStore = new Map();
+const whiteLabelReadStore = new Map();
+const whiteLabelFileLinkStore = new Map();
+const wlCompanyLoginStore = new Map();
+const wlCompanyLoginIpStore = new Map();
+const wlCompanyForgotStore = new Map();
+const wlCompanyForgotIpStore = new Map();
+const wlCompanyTokenStore = new Map();
+const wlCompanyReadStore = new Map();
 
 function getEntry(store, key) {
   return store.get(key) || { count: 0, firstAttemptAt: Date.now() };
@@ -27,7 +43,7 @@ function pruneExpired(store, windowMs) {
 // Retry-After + recordSecurityEvent response. keyFn derives the bucket key
 // from the request (e.g. email or authenticated user id), falling back to IP.
 function buildKeyedLimiter({ windowMs, max, message, store, keyFn, describeKey }) {
-  return (req, res, next) => {
+  const limiter = (req, res, next) => {
     pruneExpired(store, windowMs);
 
     const key = keyFn(req) || req.ip;
@@ -64,6 +80,9 @@ function buildKeyedLimiter({ windowMs, max, message, store, keyFn, describeKey }
     store.set(key, entry);
     next();
   };
+  // Forgets every count (tests that reuse one account).
+  limiter.reset = () => store.clear();
+  return limiter;
 }
 
 function buildEmailLimiter({ windowMs, max, message, store }) {
@@ -95,6 +114,97 @@ const doctorSignatureLimiter = buildUserLimiter({
   windowMs: 10 * 60 * 1000,
   max:      20,
   message:  "Too many signature uploads. Please wait {min} minutes and try again.",
+});
+
+// New support tickets, per doctor or patient: each one emails every admin. Runs after the ticket is checked,
+// so a refused ticket is not counted. Replies to an open ticket are not limited here.
+const ticketCreateLimiter = buildUserLimiter({
+  store:    ticketCreateStore,
+  windowMs: 60 * 60 * 1000,
+  max:      5,
+  message:  "You have raised too many tickets. Please wait {min} minutes, or reply to an existing ticket.",
+});
+
+// White label (partner customers opening the booking page). All three are per client address: the endpoints are
+// reached before any account exists, and a partner's WebView users are spread over many addresses.
+const byAddress = { keyFn: () => "", describeKey: (req, key) => `ip:${key}` };
+
+const whiteLabelSessionLimiter = buildKeyedLimiter({
+  ...byAddress,
+  store:    whiteLabelSessionStore,
+  windowMs: 5 * 60 * 1000,
+  max:      30,
+  message:  "Too many attempts. Please wait {min} minutes and try again.",
+});
+
+const whiteLabelRefreshLimiter = buildKeyedLimiter({
+  ...byAddress,
+  store:    whiteLabelRefreshStore,
+  windowMs: 5 * 60 * 1000,
+  max:      120,
+  message:  "Too many requests. Please wait {min} minutes and try again.",
+});
+
+
+// White label company login. Sign-in and "forgot password" are limited per email AND per address; the one-time
+// token endpoint per address; dashboard reads per signed-in company user.
+const wlCompanyLoginLimiter = buildEmailLimiter({
+  store: wlCompanyLoginStore, windowMs: 15 * 60 * 1000, max: 10,
+  message: "Too many sign-in attempts. Please wait {min} minutes and try again.",
+});
+const wlCompanyLoginIpLimiter = buildKeyedLimiter({
+  ...byAddress, store: wlCompanyLoginIpStore, windowMs: 15 * 60 * 1000, max: 30,
+  message: "Too many sign-in attempts. Please wait {min} minutes and try again.",
+});
+const wlCompanyForgotLimiter = buildEmailLimiter({
+  store: wlCompanyForgotStore, windowMs: 60 * 60 * 1000, max: 3,
+  message: "Too many requests. Please wait {min} minutes and try again.",
+});
+const wlCompanyForgotIpLimiter = buildKeyedLimiter({
+  ...byAddress, store: wlCompanyForgotIpStore, windowMs: 60 * 60 * 1000, max: 10,
+  message: "Too many requests. Please wait {min} minutes and try again.",
+});
+const wlCompanyTokenLimiter = buildKeyedLimiter({
+  ...byAddress, store: wlCompanyTokenStore, windowMs: 15 * 60 * 1000, max: 20,
+  message: "Too many attempts. Please wait {min} minutes and try again.",
+});
+const wlCompanyReadLimiter = buildKeyedLimiter({
+  store: wlCompanyReadStore, windowMs: 60 * 1000, max: 120,
+  keyFn: (req) => (req.wlCompany?.user?._id ? String(req.wlCompany.user._id) : ""),
+  describeKey: (req, key) => `wl-company-user:${key}`,
+  message: "Too many requests. Please wait {min} minutes and try again.",
+});
+
+// White label booking requests, per signed-in patient: a real customer makes a few; this stops a script filling slots.
+const whiteLabelBookingLimiter = buildUserLimiter({
+  store:    whiteLabelBookingStore,
+  windowMs: 60 * 60 * 1000,
+  max:      10,
+  message:  "Too many booking requests. Please wait {min} minutes and try again.",
+});
+
+// Every signed-in white label call, per patient: generous for a person, a ceiling for a script.
+const whiteLabelReadLimiter = buildUserLimiter({
+  store:    whiteLabelReadStore,
+  windowMs: 60 * 1000,
+  max:      300,
+  message:  "Too many requests. Please wait a moment and try again.",
+});
+
+// Signed file links, per patient: each one is a short-lived URL to a stored file.
+const whiteLabelFileLinkLimiter = buildUserLimiter({
+  store:    whiteLabelFileLinkStore,
+  windowMs: 60 * 1000,
+  max:      30,
+  message:  "Too many file requests. Please wait a moment and try again.",
+});
+
+const whiteLabelPublicLimiter = buildKeyedLimiter({
+  ...byAddress,
+  store:    whiteLabelPublicStore,
+  windowMs: 60 * 1000,
+  max:      120,
+  message:  "Too many requests. Please wait a moment and try again.",
 });
 
 const registrationLimiter = buildEmailLimiter({
@@ -149,6 +259,19 @@ const otpVerifyLimiter = buildEmailLimiter({
 
 // Doctor email-change OTPs: keyed by the authenticated doctor (not the target
 // email) so one account can't be used to email-bomb arbitrary addresses.
+// "Set the new password" step. Counted per account for a genuine reset token (the token is verified first, so
+// nobody can use up someone else's attempts), otherwise per IP.
+const passwordResetLimiter = buildKeyedLimiter({
+  store:    passwordResetStore,
+  windowMs: 15 * 60 * 1000,
+  max:      10,
+  message:  "Too many password reset attempts. Please wait {min} minutes and try again.",
+  keyFn:    (req) => {
+    const id = readResetToken(req.body?.resetToken)?.id;
+    return id ? `account:${id}` : "";
+  },
+});
+
 const emailChangeRequestLimiter = buildUserLimiter({
   store:    emailChangeRequestStore,
   windowMs: 15 * 60 * 1000,
@@ -270,6 +393,18 @@ const transcriptionConfigLimiter = buildUserLimiter({
 // re-fetches); the cap is well above that but bounds someone scripting the
 // /ice-servers endpoint, which mints short-lived TURN (HMAC) credentials on
 // every call.
+// Consultation recording uploads (services/consultationRecording). The doctor's browser sends one piece about every
+// 10 seconds, plus retries after a network drop, so 60 a minute per device and call leaves plenty of room.
+const consultationRecordingStore = new Map();
+const consultationRecordingLimiter = buildKeyedLimiter({
+  store:    consultationRecordingStore,
+  windowMs: 60 * 1000,
+  max:      60,
+  message:  "Too many recording uploads. Please wait a moment and try again.",
+  keyFn:    (req) => `${req.ip}:${req.params?.refId || ""}`,
+  describeKey: (req, key) => `ip+call:${key}`,
+});
+
 const directVideoRoomPublicLimiter = buildKeyedLimiter({
   store:    directVideoRoomPublicStore,
   windowMs: 60 * 1000,
@@ -277,6 +412,19 @@ const directVideoRoomPublicLimiter = buildKeyedLimiter({
   message:  "Too many requests for this meeting. Please wait a moment and try again.",
   keyFn:    (req) => `${req.ip}:${req.params?.roomId || ""}`,
   describeKey: (req, key) => `ip+room:${key}`,
+});
+
+// Public live draft of the patient register form (POST /api/auth/register-draft). Keyed by IP
+// only (no login; the email changes while typing). A person filling the form sends roughly
+// 5-20 saves; 120 per 15 minutes bounds a script. Saving is best-effort, so a client that hits
+// the limit simply stops saving drafts for a while (the form itself is unaffected).
+const registerDraftLimiter = buildKeyedLimiter({
+  store:    registerDraftStore,
+  windowMs: 15 * 60 * 1000,
+  max:      120,
+  message:  "Too many requests. Please wait {min} minutes and try again.",
+  keyFn:    (req) => `ip:${req.ip}`,
+  describeKey: (req, key) => key,
 });
 
 // Public Healthcare Discovery Search (POST /api/search). Keyed by IP only -
@@ -407,6 +555,12 @@ const appVersionLimiter = buildKeyedLimiter({
 });
 
 module.exports = {
+  whiteLabelSessionLimiter,
+  whiteLabelRefreshLimiter,
+  whiteLabelPublicLimiter,
+  whiteLabelBookingLimiter,
+  whiteLabelReadLimiter,
+  whiteLabelFileLinkLimiter,
   doctorSignatureLimiter,
   liveChatUploadLimiter,
   liveChatContactLimiter,
@@ -421,11 +575,15 @@ module.exports = {
   loginLimiter,
   otpRequestLimiter,
   otpVerifyLimiter,
+  passwordResetLimiter,
+  ticketCreateLimiter,
   emailChangeRequestLimiter,
   emailChangeVerifyLimiter,
   presignLimiter,
   uploadLimiter,
   directVideoRoomPublicLimiter,
+  consultationRecordingLimiter,
+  registerDraftLimiter,
   searchLimiter,
   searchSettleLimiter,
   searchAnalyticsAdminLimiter,
@@ -437,4 +595,10 @@ module.exports = {
   transcriptWriteLimiter,
   transcriptReadLimiter,
   transcriptionConfigLimiter,
+  wlCompanyLoginLimiter,
+  wlCompanyLoginIpLimiter,
+  wlCompanyForgotLimiter,
+  wlCompanyForgotIpLimiter,
+  wlCompanyTokenLimiter,
+  wlCompanyReadLimiter,
 };

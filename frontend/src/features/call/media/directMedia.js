@@ -1,4 +1,9 @@
 // Moved unchanged from pages/DirectVideoCall.jsx (Phase 2, move only). Camera and microphone helpers of the direct call. Not merged with appointmentMedia.js: the constraints and the error texts differ.
+import { watchMediaRequest } from "../../../utils/mediaHealth";
+import { deviceErrorsOf, recordDeviceErrors } from "../../../utils/mediaErrors";
+import { noteMediaRequest, reviveCameraAfterMicDenial } from "../../../utils/permissionHelp";
+import { INCALL_PERMISSION_HELP_ENABLED, MEDIA_HEALTH_ENABLED } from "../direct/constants.js";
+
 export const MEDIA_CONSTRAINTS = {
   audio: {
     echoCancellation: true,
@@ -32,7 +37,29 @@ export const mediaErrorMessage = (err) => {
   }
 };
 
-export async function getCallMediaStream() {
+// Every camera/mic request is also noted for the call report (media health).
+export function getCallMediaStream() {
+  const request = requestCallMediaStream();
+  if (INCALL_PERMISSION_HELP_ENABLED) noteMediaRequest(request, deviceErrorsOf);
+  return MEDIA_HEALTH_ENABLED ? watchMediaRequest(request, deviceErrorsOf) : request;
+}
+
+// In-call retry with the permission help on: ask only for what is missing, so a
+// working microphone is not captured again just because the camera was blocked.
+export function getMissingMediaStream(need) {
+  const ask = (video) =>
+    navigator.mediaDevices.getUserMedia({
+      audio: need.audio ? MEDIA_CONSTRAINTS.audio : false,
+      video: need.video ? video : false,
+    });
+  const request = ask(MEDIA_CONSTRAINTS.video).catch((err) =>
+    err?.name === "OverconstrainedError" && need.video ? ask(true) : Promise.reject(err),
+  );
+  noteMediaRequest(request, deviceErrorsOf);
+  return request;
+}
+
+async function requestCallMediaStream() {
   try {
     return await navigator.mediaDevices.getUserMedia(MEDIA_CONSTRAINTS);
   } catch {
@@ -48,6 +75,8 @@ export async function getCallMediaStream() {
     } catch (secondErr) {
       const partialStream = new MediaStream();
       let lastErr = secondErr;
+      let videoError = null;
+      let audioError = null;
       try {
         const videoOnly = await navigator.mediaDevices.getUserMedia({
           audio: false,
@@ -56,6 +85,7 @@ export async function getCallMediaStream() {
         videoOnly.getTracks().forEach((track) => partialStream.addTrack(track));
       } catch (videoErr) {
         lastErr = videoErr;
+        videoError = videoErr;
       }
       try {
         const audioOnly = await navigator.mediaDevices.getUserMedia({
@@ -65,8 +95,18 @@ export async function getCallMediaStream() {
         audioOnly.getTracks().forEach((track) => partialStream.addTrack(track));
       } catch (audioErr) {
         lastErr = audioErr;
+        audioError = audioErr;
       }
-      if (partialStream.getTracks().length > 0) return partialStream;
+
+      await reviveCameraAfterMicDenial(partialStream, audioError, (c) => navigator.mediaDevices.getUserMedia(c), MEDIA_CONSTRAINTS.video);
+      if (partialStream.getTracks().length > 0) {
+        return recordDeviceErrors(partialStream, { video: videoError, audio: audioError });
+      }
+      try {
+        lastErr.deviceErrors = { video: videoError, audio: audioError };
+      } catch {
+        // A frozen error object: the pre-call check falls back to its name.
+      }
       throw lastErr;
     }
   }

@@ -15,13 +15,37 @@ router.use(verifyAdminToken, adminOnly);
 
 const actor = (req) => ({ id: req.user.id, name: req.user.name || req.user.email || "Admin", role: req.user.role });
 
-const populateCase = (query) =>
-  query.populate("partner", "companyName partnerCode status").populate("assignedDoctor", "name email");
+// A white label case follows its linked appointment (specialty, visit type, status, where). The appointment is read, not
+// copied: only the fields the admin pages need are selected. The list gets the ZIP and the clinic but NOT the patient's
+// address; the detail response (`full`) adds visit.address and visit.patientAddress. Admin routes only: the partner
+// serializers never go through this file.
+const APPOINTMENT_LIST_FIELDS = "specialty consultationType status date time doctorId visit.zip visit.clinicName visit.clinicAddress visit.city";
+const APPOINTMENT_DETAIL_FIELDS = `${APPOINTMENT_LIST_FIELDS} visit.address visit.patientAddress`;
 
-// GET /api/admin/partner-cases — list ALL partner cases with filters + pagination
+const populateCase = (query, full = false) =>
+  query
+    .populate("partner", "companyName partnerCode status")
+    .populate("assignedDoctor", "name email")
+    .populate({
+      path: "linkedAppointment",
+      select: full ? APPOINTMENT_DETAIL_FIELDS : APPOINTMENT_LIST_FIELDS,
+      populate: { path: "doctorId", select: "name" },
+    });
+// Detail and every response after a change: the full visit.
+const populateDetail = (query) => populateCase(query, true);
+
+// ?source=white-label | standard splits the two admin pages. "standard" is everything that is not white label (Partner
+// Dashboard cases carry no source at all). No parameter, or any other value, means all cases.
+const SOURCE_FILTERS = {
+  "white-label": { source: "white-label" },
+  standard: { source: { $ne: "white-label" } },
+};
+const sourceFilter = (value) => (Object.hasOwn(SOURCE_FILTERS, value) ? SOURCE_FILTERS[value] : {});
+
+// GET /api/admin/partner-cases — list partner cases with filters + pagination
 router.get("/", async (req, res) => {
   try {
-    const filter = {};
+    const filter = { ...sourceFilter(req.query.source) };
     if (PartnerCase.CASE_STATUSES.includes(req.query.status)) filter.status = req.query.status;
     if (["routine", "urgent", "emergency"].includes(req.query.urgency)) filter.urgency = req.query.urgency;
     if (req.query.partner && mongoose.Types.ObjectId.isValid(req.query.partner)) {
@@ -55,7 +79,7 @@ router.get("/", async (req, res) => {
 // GET /api/admin/partner-cases/stats — status breakdown
 router.get("/stats", async (req, res) => {
   try {
-    const rows = await PartnerCase.aggregate([{ $group: { _id: "$status", count: { $sum: 1 } } }]);
+    const rows = await PartnerCase.aggregate([{ $match: sourceFilter(req.query.source) }, { $group: { _id: "$status", count: { $sum: 1 } } }]);
     const stats = Object.fromEntries(PartnerCase.CASE_STATUSES.map((s) => [s, 0]));
     rows.forEach((r) => {
       if (r._id in stats) stats[r._id] = r.count;
@@ -72,7 +96,7 @@ async function loadCase(req, res, next) {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(404).json({ msg: "Case not found." });
     }
-    const doc = await populateCase(PartnerCase.findById(req.params.id));
+    const doc = await populateDetail(PartnerCase.findById(req.params.id));
     if (!doc) return res.status(404).json({ msg: "Case not found." });
     req.partnerCase = doc;
     next();
@@ -82,13 +106,27 @@ async function loadCase(req, res, next) {
   }
 }
 
+// White label bookings are driven by their linked Appointment: assignDoctor,
+// doctor confirm, complete and cancel keep the case status in step
+// (services/whiteLabel/bookingSync). Moving the case by hand here would make
+// the two disagree, so only the billing step (completed -> invoiced) is left.
+function blockWhiteLabelCase(req, res, next) {
+  const doc = req.partnerCase;
+  if (doc.source !== "white-label") return next();
+  if (req.path.endsWith("/status") && req.body?.status === "invoiced") return next();
+  return res.status(409).json({
+    code: "white_label_case",
+    msg: "This case is a white label booking. Use its Assign or Open button to assign the doctor and change its status.",
+  });
+}
+
 // GET /api/admin/partner-cases/:id
 router.get("/:id", loadCase, (req, res) => {
   res.json(req.partnerCase);
 });
 
 // PATCH /api/admin/partner-cases/:id/status — advance through the flow
-router.patch("/:id/status", loadCase, async (req, res) => {
+router.patch("/:id/status", loadCase, blockWhiteLabelCase, async (req, res) => {
   try {
     const doc = req.partnerCase;
     const next = req.body.status;
@@ -108,7 +146,7 @@ router.patch("/:id/status", loadCase, async (req, res) => {
       createdAt: new Date(),
     });
     await doc.save();
-    res.json(await populateCase(PartnerCase.findById(doc._id)));
+    res.json(await populateDetail(PartnerCase.findById(doc._id)));
   } catch (err) {
     console.error("admin update partner case status error:", err);
     res.status(500).json({ msg: "Server error." });
@@ -116,7 +154,7 @@ router.patch("/:id/status", loadCase, async (req, res) => {
 });
 
 // PATCH /api/admin/partner-cases/:id/assign — assign a doctor
-router.patch("/:id/assign", loadCase, async (req, res) => {
+router.patch("/:id/assign", loadCase, blockWhiteLabelCase, async (req, res) => {
   try {
     const doc = req.partnerCase;
     const { doctorId } = req.body;
@@ -146,7 +184,7 @@ router.patch("/:id/assign", loadCase, async (req, res) => {
       createdAt: new Date(),
     });
     await doc.save();
-    res.json(await populateCase(PartnerCase.findById(doc._id)));
+    res.json(await populateDetail(PartnerCase.findById(doc._id)));
   } catch (err) {
     console.error("admin assign partner case error:", err);
     res.status(500).json({ msg: "Server error." });
@@ -165,7 +203,7 @@ router.patch("/:id/billing", loadCase, async (req, res) => {
     const currency = cleanText(req.body.currency, 8).toLowerCase();
     if (currency) doc.currency = currency;
     await doc.save();
-    res.json(await populateCase(PartnerCase.findById(doc._id)));
+    res.json(await populateDetail(PartnerCase.findById(doc._id)));
   } catch (err) {
     console.error("admin partner case billing error:", err);
     res.status(500).json({ msg: "Server error." });
@@ -197,7 +235,7 @@ router.post("/:id/messages", loadCase, async (req, res) => {
       createdAt: new Date(),
     });
     await req.partnerCase.save();
-    res.status(201).json(await populateCase(PartnerCase.findById(req.partnerCase._id)));
+    res.status(201).json(await populateDetail(PartnerCase.findById(req.partnerCase._id)));
   } catch (err) {
     console.error("admin partner case message error:", err);
     res.status(500).json({ msg: "Server error." });

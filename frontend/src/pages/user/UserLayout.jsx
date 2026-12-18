@@ -4,6 +4,7 @@ import ErrorBoundary from "../../components/ui/ErrorBoundary";
 import { useAuth } from "../../context/AuthContext";
 import { getUserAuthToken } from "../../api";
 import socket from "../../socket";
+import { onEveryConnect } from "../../utils/onEveryConnect";
 import "./user.css";
 
 /* ── SVG icon set ─────────────────────────────────────────────── */
@@ -112,11 +113,14 @@ export default function UserLayout({ children }) {
     // Explicit, role-scoped token — see the matching comment on the
     // server's "user-online" handler for why this must not rely on the
     // socket connection's cookie snapshot alone.
-    socket.emit("user-online", {
-      userId: user._id,
-      role: user.role,
-      token: getUserAuthToken(user.role),
-    });
+    // Sent again after every reconnect, or notifications stop arriving.
+    return onEveryConnect(socket, () =>
+      socket.emit("user-online", {
+        userId: user._id,
+        role: user.role,
+        token: getUserAuthToken(user.role),
+      }),
+    );
   }, [user]);
 
   /* Close drawer on route change */

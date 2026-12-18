@@ -47,6 +47,24 @@ const userSchema = new mongoose.Schema(
       index: true,
     },
 
+    // White label customers only (see services/whiteLabel/sessionService.js). `externalId` is the partner's own id for
+    // the customer; `email` is then an internal, never-emailed login address and `contactEmail` is the real one.
+    externalId: { type: String, default: "" },
+    contactEmail: { type: String, default: "", lowercase: true, trim: true },
+    whiteLabel: {
+      type: new mongoose.Schema(
+        {
+          policyNumber: { type: String, default: "" },
+          policyValidTo: { type: String, default: "" },
+          lastSessionAt: { type: Date, default: null },
+          // The home address the partner sent (optional `address` claim); only prefills the house call address.
+          address: { type: String, default: "" },
+        },
+        { _id: false }
+      ),
+      default: undefined,
+    },
+
     mobile: { type: String, default: "" },
 
     dob: { type: String, default: "" },
@@ -113,6 +131,12 @@ const userSchema = new mongoose.Schema(
     },
   },
   { timestamps: true }
+);
+
+// One account per (partner, partner's customer id). Partial, so every existing user (no externalId) is unaffected.
+userSchema.index(
+  { partner: 1, externalId: 1 },
+  { unique: true, partialFilterExpression: { externalId: { $type: "string", $gt: "" } } }
 );
 
 userSchema.pre("validate", async function assignPatientId() {

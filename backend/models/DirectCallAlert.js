@@ -9,7 +9,15 @@ const directCallAlertSchema = new mongoose.Schema({
   type: {
     type: String,
     required: true,
-    enum: ["room_full", "repeated_retries", "never_connected", "pin_brute_force"],
+    enum: [
+      "room_full",
+      "repeated_retries",
+      "never_connected",
+      "pin_brute_force",
+      "cant_join",
+      "dropped_out",
+      "signaling_errors",
+    ],
   },
   message: { type: String, default: "" },
   doctorName: { type: String, default: "" },

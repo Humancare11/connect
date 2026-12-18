@@ -6,6 +6,8 @@
 // frames increasing on BOTH sides, sendrecv negotiated, no error screen, and
 // the signaling socket connected again.
 import {
+  GATE_ON,
+  passGate,
   assertFramesFlowing,
   bothRecovered,
   expect,
@@ -238,6 +240,10 @@ test.describe("appointment call — resilience", () => {
         doctor.page.goto(url, { waitUntil: "domcontentloaded" }),
         patient.page.goto(url, { waitUntil: "domcontentloaded" }),
       ]);
+      if (GATE_ON) {
+        await expect(patient.page.getByRole("button", { name: "Join with audio only" })).toBeVisible({ timeout: 20_000 });
+        await passGate(patient.page);
+      }
       try {
         await expect.poll(async () => (await inboundBytes(doctor.page)).audio, { timeout: 40_000 }).toBeGreaterThan(0);
       } catch (err) {

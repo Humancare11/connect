@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import api from "../../api";
 import socket, { setSocketAuthRole } from "../../socket";
+import { onEveryConnect } from "../../utils/onEveryConnect";
 import { useAdmin } from "../../context/AdminContext";
 import "./AdminDirectVideoConsultation.css";
 import { formatDate, roleLabel } from "./callReport/reportUtils";
@@ -9,6 +10,7 @@ import ProblemsCard from "./callReport/ProblemsCard";
 import ParticipantsCard from "./callReport/ParticipantsCard";
 import LiveCard from "./callReport/LiveCard";
 import TimelineCard from "./callReport/TimelineCard";
+import RecordingCard from "./callReport/RecordingCard";
 
 const DIRECT_PARTICIPANT_COLUMNS = [
   { header: "Role", render: (p) => roleLabel(p.role) },
@@ -19,6 +21,9 @@ const DIRECT_PARTICIPANT_COLUMNS = [
   { header: "Mic", render: (p) => (p.isMicOff === null ? "-" : p.isMicOff ? "Off" : "On") },
   { header: "Camera", render: (p) => (p.isCamOff === null ? "-" : p.isCamOff ? "Off" : "On") },
   { header: "IP (masked)", render: (p) => p.maskedIp || "-" },
+  { header: "Country", render: (p) => p.country || "-" },
+  { header: "Network (ISP)", render: (p) => p.network || "-" },
+  { header: "VPN / proxy", render: (p) => p.vpnHintLabel || "-" },
 ];
 
 export default function AdminDirectVideoCallDetail() {
@@ -38,6 +43,7 @@ export default function AdminDirectVideoCallDetail() {
   const [liveOpen, setLiveOpen] = useState(false);
   const [liveSamples, setLiveSamples] = useState({});
   const liveOpenRef = useRef(false);
+  const stopRewatchRef = useRef(null);
 
   const handleLiveSample = useCallback((sample) => {
     if (!sample?.guestId) return;
@@ -48,6 +54,8 @@ export default function AdminDirectVideoCallDetail() {
     if (!liveOpenRef.current) return;
     liveOpenRef.current = false;
     setLiveOpen(false);
+    stopRewatchRef.current?.();
+    stopRewatchRef.current = null;
     socket.emit("admin-unwatch-direct-room", { roomId });
     socket.off("direct-call-stats", handleLiveSample);
   }, [roomId, handleLiveSample]);
@@ -80,7 +88,9 @@ export default function AdminDirectVideoCallDetail() {
     setLiveOpen(true);
     setLiveSamples({});
     socket.on("direct-call-stats", handleLiveSample);
-    socket.emit("admin-watch-direct-room", { roomId });
+    // Subscribe again after every reconnect, or the live view stays empty.
+    stopRewatchRef.current?.();
+    stopRewatchRef.current = onEveryConnect(socket, () => socket.emit("admin-watch-direct-room", { roomId }));
   }, [roomId, handleLiveSample]);
 
   // Auto-join the watcher room on mount, leave on unmount (navigating away)
@@ -180,6 +190,8 @@ export default function AdminDirectVideoCallDetail() {
       </div>
 
       <ProblemsCard problems={problems} />
+
+      <RecordingCard kind="direct" refId={roomId} />
 
       <div className="dvc-card">
         <div className="dvc-form__title">

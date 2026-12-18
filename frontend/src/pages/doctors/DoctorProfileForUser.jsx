@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import api from "../../api";
+import { cleanSchedule } from "./enrollment/fieldRules";
 import { useCurrency } from "../../hooks/useCurrency";
 import { useAuth } from "../../context/AuthContext";
 import { useDoctorAuth } from "../../context/DoctorAuthContext";
@@ -444,7 +445,7 @@ export default function DoctorProfileForUser({
     year: "numeric",
   });
 
-  const avail = doctor.availability;
+  const avail = cleanSchedule(doctor.availability);
   const hasAvailability =
     avail && typeof avail === "object" && Object.keys(avail).length > 0;
   const isDayAvailable = (day) =>

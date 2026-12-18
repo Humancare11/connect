@@ -19,15 +19,18 @@ import { isRetryableDirectCode, nextJoinRetryDelay } from "../utils/roomDenyRetr
 import { iceRecoveryBudgetRefilled } from "../utils/iceRecoveryBudget";
 import { createRestartRequestBackoff } from "../utils/retryBackoff";
 import { buildCallStatsSample } from "../utils/callStatsSample";
+import { makeLocalOffer } from "../utils/offerGlare";
 import AudioOnlyOffer from "../components/AudioOnlyOffer";
+import { videoStateMessage } from "../utils/adaptiveVideo";
+import WeakNetworkNotice from "../components/WeakNetworkNotice";
+import VpnHintNotice from "../components/VpnHintNotice";
+import { useVpnHint } from "../utils/useVpnHint";
+import { directWaitingView } from "../utils/directCallStatus";
 import { useAdaptiveVideo } from "../utils/useAdaptiveVideo";
 import PreCallCheck from "../components/PreCallCheck";
 import { usePrecallCheck } from "../utils/usePrecallCheck";
-import {
-  REMOTE_VIDEO_CHECK_MS,
-  createRemoteVideoWatch,
-  presentedFrames,
-} from "../utils/remoteVideoWatch";
+import { mediaFromStream } from "../utils/precallCheck";
+import { startRemoteVideoMonitor, waitingForVideoText } from "../utils/remoteVideoWatch";
 import {
   HELD_CALL_CHECK_MS,
   RESTART_BEFORE_REBUILD_MS,
@@ -36,6 +39,34 @@ import {
   shouldHoldCall,
 } from "../utils/keepLiveCall";
 import { probeSocketAlive } from "../utils/socketLiveness";
+import { createNetworkRecovery, fastReconnectEnabled } from "../utils/networkRecovery";
+import { deviceErrorsOf, mediaProblems } from "../utils/mediaErrors";
+import MediaGate from "../components/MediaGate";
+import { createRetryRejoin } from "../utils/retryRejoin";
+import { cameraNotice } from "../utils/mediaHealth";
+import { useMediaHealth } from "../utils/useMediaHealth";
+import { useRestartNotice } from "../utils/useRestartNotice";
+import { gateChecks, gateChoice, gateReasons } from "../utils/mediaGate";
+import PermissionHelpBanner from "../components/PermissionHelpBanner";
+import { PeerMediaStatus, TileCover } from "../components/PeerMediaStatus";
+import {
+  camHidden,
+  consumeAutoJoin,
+  localMediaState,
+  mediaStatePayload,
+  peerMediaState,
+  publishLocalTrack,
+} from "../utils/permissionHelp";
+import { useGateReport } from "../utils/useGateReport";
+import {
+  DIRECT_NOT_IN_ROOM_EVENTS,
+  JOIN_CONFIRM_TIMEOUT_MS,
+  RESEND_WINDOW_MS,
+  SHORT_SIGNAL_TTL_MS,
+  candidateIsCurrent,
+  createRejoinBudget,
+  createSignalingGate,
+} from "../utils/signalingGate";
 import { useSlowConnectNotice } from "../utils/slowConnectNotice";
 import { createLocalMediaRecovery, hasEndedTrack } from "../utils/localMediaRecovery";
 import { createPinActionRunner } from "../utils/directPinRunner";
@@ -49,6 +80,8 @@ import {
 } from "../utils/inAppBrowser";
 import { createMicLevelMeter } from "../utils/micLevelMeter";
 import { apiBaseOf } from "../features/livechat/apiBase";
+import { useConsultationRecording, useRecordingNotice } from "../features/consultationRecording/useConsultationRecording";
+import RecordingNotice from "../features/consultationRecording/RecordingNotice";
 import {
   FiMic,
   FiMicOff,
@@ -74,17 +107,23 @@ import {
   CHAT_SEND_COOLDOWN_MS,
   CONNECTION_FAIL_TIMEOUT_MS,
   CONNECTION_STATS_INTERVAL_MS,
+  CONTINUED_ELSEWHERE_MESSAGE,
   DIRECT_CALL_STATS_DEFAULT_INTERVAL_MS,
   DIRECT_CALL_STATS_WATCHED_INTERVAL_MS,
   FULL_CAMERA_TUNING,
+  GLARE_FIX_ENABLED,
   ICE_FETCH_RETRY_DELAYS_MS,
   ICE_MAX_RECOVERY_ATTEMPTS,
   ICE_RECOVERY_COOLDOWN_MS,
   ICE_RESTART_DELAY_MS,
+  INCALL_PERMISSION_HELP_ENABLED,
   KEEP_LIVE_CALL_ENABLED,
+  MANUAL_RETRY_GUARD_MS,
   MAX_RECONNECT_STALL_RETRIES,
+  MEDIA_HEALTH_ENABLED,
   MEDIA_STALL_COOLDOWN_MS,
   MEDIA_STALL_NEVER_CONNECTED_MS,
+  MEDIA_STATE_MIN_GAP_MS,
   MUTED_REMINDER_COOLDOWN_MS,
   MUTED_REMINDER_LEVEL_THRESHOLD,
   MUTED_REMINDER_SUSTAIN_MS,
@@ -93,14 +132,20 @@ import {
   OFFER_ANSWER_TIMEOUT_MS,
   ORPHANED_ANSWER_RECHECK_MS,
   PENDING_OFFER_MAX_AGE_MS,
+  PRECALL_BLOCK_ENABLED,
   PRECALL_CHECK_ENABLED,
   REBUILD_GRACE_MS,
   RECONNECT_STALL_MS,
+  REPLAY_OFFER_MAX_AGE_MS,
+  RESTART_NOTICE_ENABLED,
   RETRY_MEDIA_TIMEOUT_MS,
+  RETRY_REJOIN_ENABLED,
   ROOM_ERROR_MESSAGES,
+  VIDEO_PAUSE_ENABLED,
 } from "../features/call/direct/constants.js";
 import {
   getCallMediaStream,
+  getMissingMediaStream,
   mediaErrorMessage,
   playVideoElement,
   watchVideoOrientation,
@@ -209,6 +254,18 @@ export default function DirectVideoCall() {
   const [previewMicOn, setPreviewMicOn] = useState(true);
   const [previewCamOn, setPreviewCamOn] = useState(true);
   const [previewError, setPreviewError] = useState("");
+  // The devices that failed, for the pre-join gate: [{ device, reason, message }].
+  const [mediaBlock, setMediaBlock] = useState([]);
+  const [joinAnyway, setJoinAnyway] = useState(false);
+  const joinAnywayRef = useRef(false);
+  const joinFormRef = useRef(null);
+  const gateInfoRef = useRef({}); // reason codes and choice, for the call report
+  useGateReport(stage === "prejoin" && mediaBlock.length > 0 && !joinAnyway, () => ({
+    roomId,
+    guestId: guestIdRef.current,
+    sessionToken: sessionTokenRef.current,
+    checks: gateChecks(mediaBlock),
+  }));
   // 0..1 local mic loudness for the pre-join preview's level bar — see
   // utils/micLevelMeter.js. Never sent anywhere.
   const [previewMicLevel, setPreviewMicLevel] = useState(0);
@@ -247,6 +304,9 @@ export default function DirectVideoCall() {
   const beingMonitoredRef = useRef(false);
   const [peerLeftNotice, setPeerLeftNotice] = useState(false);
   const [peerName, setPeerName] = useState("");
+  // Whether the other person is in the room. Display only (see directCallStatus.js):
+  // nothing but the waiting text and the peer's label reads it.
+  const [peerPresent, setPeerPresent] = useState(false);
   // Guards an accidental exit (mobile back-swipe / gesture, tab close) from
   // silently dropping the call — the user has to confirm.
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
@@ -257,6 +317,13 @@ export default function DirectVideoCall() {
   // handleMediaState). Never touched by any local media check.
   const [peerMicOff, setPeerMicOff] = useState(false);
   const [peerCamOff, setPeerCamOff] = useState(false);
+  // What the other person told us (null until we hear from them): off vs blocked.
+  const [peerMediaMsg, setPeerMediaMsg] = useState(null);
+  const [peerCameraStopped, setPeerCameraStopped] = useState(false);
+  const restarting = useRestartNotice(socket, RESTART_NOTICE_ENABLED);
+  const cameraStoppedRef = useRef(false);
+  const outgoingPausedRef = useRef(false);
+  const [peerVideoPaused, setPeerVideoPaused] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [messages, setMessages] = useState([]);
   const [chatText, setChatText] = useState("");
@@ -279,6 +346,10 @@ export default function DirectVideoCall() {
   // use by another app, or no mic on the device) — surfaced so the guest
   // isn't left believing they're audible when they aren't.
   const [localAudioMissing, setLocalAudioMissing] = useState(false);
+  // Only read when INCALL_PERMISSION_HELP_ENABLED: no camera track in the local stream.
+  const [localVideoMissing, setLocalVideoMissing] = useState(false);
+  const [permHelpVisible, setPermHelpVisible] = useState(false);
+  const localMissingRef = useRef({ audio: false, video: false });
   // In-call "retry camera/microphone" — for a guest who joined with a device
   // denied/busy and has since fixed it, without making them leave and rejoin.
   const [retryingInCallMedia, setRetryingInCallMedia] = useState(false);
@@ -288,6 +359,7 @@ export default function DirectVideoCall() {
   // permissive networks, but will fail across strict NATs — tell the guest
   // rather than letting it silently hang on "Connecting…".
   const [iceRelayWarning, setIceRelayWarning] = useState(false);
+  const [vpnHint, dismissVpnHint] = useVpnHint(socket);
 
   const previewVideoRef = useRef(null);
   const nameInputRef = useRef(null);
@@ -307,6 +379,23 @@ export default function DirectVideoCall() {
   // preview effect's teardown.
   const localMediaPromiseRef = useRef(null);
   const remoteStreamRef = useRef(new MediaStream());
+
+  // ── Consultation recording (doctor's browser only) ────────────────
+  // Only PIN rooms know who the doctor is, so only those are recorded. The recorder only reads the call's
+  // streams and never touches the connection, so a recording problem can't affect the call itself.
+  const inCallStage = stage === "call";
+  const { isRecording } = useConsultationRecording({
+    enabled: role === "doctor" && inCallStage,
+    active: callStatus === "connected",
+    kind: "direct",
+    refId: roomId,
+    getSessionToken: () => sessionTokenRef.current,
+    getLocalStream: () => localStreamRef.current,
+    getRemoteStream: () => remoteStreamRef.current,
+    remoteLabel: "Patient",
+    localLabel: "Doctor",
+  });
+  const recordingNotice = useRecordingNotice(role === "patient" && inCallStage);
   const pcRef = useRef(null);
   // Monotonic token for setupPeerConnection runs. It now awaits the ICE-server
   // fetch and local-media capture before assigning pcRef.current, so a peer
@@ -335,6 +424,8 @@ export default function DirectVideoCall() {
   // (setupPeerConnection applying the pre-join choice to freshly-captured
   // tracks; the toggle handlers) without a stale closure.
   const micOnRef = useRef(true);
+  const mediaStateLastSentAtRef = useRef(0);
+  const mediaStateTimerRef = useRef(null);
   const camOnRef = useRef(true);
   const previewMicOnRef = useRef(true);
   const previewCamOnRef = useRef(true);
@@ -375,7 +466,8 @@ export default function DirectVideoCall() {
   const staleResumeTimerRef = useRef(null);
   const heldCallTimerRef = useRef(null);
   // utils/remoteVideoWatch.js: the notice, and the connection's restart action.
-  const [videoPaused, setVideoPaused] = useState(false);
+  const [remoteVideoState, setRemoteVideoState] = useState(null); // null | "waiting" | "paused"
+  const remoteVideoMonitorRef = useRef(null);
   const remoteVideoRestartRef = useRef(() => {});
   const peerCamOffRef = useRef(false);
   // Last RTT/jitter/quality sampled by the 5s stats poll below — read by the
@@ -472,6 +564,11 @@ export default function DirectVideoCall() {
   // socket's transport are independent failure domains), instead of only
   // reacting to the next scheduled ICE-restart timer tick or socket
   // reconnect event.
+  // Fast recovery after a network change (see utils/networkRecovery.js). Off unless
+  // VITE_RTC_FAST_RECONNECT is set at build time. The effect further down creates
+  // the controller; the big call effect fills restartIceForRecoveryRef.
+  const fastRecoveryRef = useRef(null);
+  const restartIceForRecoveryRef = useRef(() => {});
   const kickIceRecoveryRef = useRef(() => {});
   // Same cross-effect invocation pattern as kickIceRecoveryRef just above —
   // assigned inside the Step-3 effect (where handleConnectedState and
@@ -503,6 +600,24 @@ export default function DirectVideoCall() {
   const joinedOnceRef = useRef(false);
   const joinRetryTimerRef = useRef(null);
   const rejoinRoomRef = useRef(() => {});
+  const lastRetryTapAtRef = useRef(0);
+  const [retryRejoin] = useState(() => createRetryRejoin({ enabled: RETRY_REJOIN_ENABLED }));
+  const forceReconnectRef = useRef(() => {});
+  // Every offer, answer, ICE candidate and the like goes through this gate. It
+  // holds them until the server has answered this socket's join with
+  // "direct-room-joined" - the server drops signaling from a socket that is not
+  // in the room (not_in_room), and a join can be refused or still on its way
+  // after a reconnect. See utils/signalingGate.js. Never call socket.emit for
+  // an event in DIRECT_GATED_EVENTS directly (src/utils/directSignalingEmits.test.mjs).
+  const directGateRef = useRef(null);
+  if (!directGateRef.current) {
+    directGateRef.current = createSignalingGate({
+      emit: (event, payload) => socket.emit(event, payload),
+      currentSocketId: () => (socket.connected ? socket.id || "" : ""),
+      candidateEvent: "direct-ice-candidate",
+    });
+  }
+  const directGate = directGateRef.current;
   // The stall banner reads "Waiting for the other person to reconnect…"
   // instead of the generic text — set immediately on the server's
   // peer-socket-down event (this side's own connection is fine, only the
@@ -587,7 +702,10 @@ export default function DirectVideoCall() {
       // so use it to kick an immediate recovery check (and reconnect the
       // socket right away rather than waiting out its backoff delay).
       if (!socket.connected) socket.connect();
-      else {
+      else if (fastReconnectEnabled(import.meta.env.VITE_RTC_FAST_RECONNECT)) {
+        // The fast-recovery controller (below) does its own probe and reconnect;
+        // two of them would restart each other's new socket.
+      } else {
         void probeSocketAlive(socket).then((alive) => {
           if (alive) return;
           socket.disconnect();
@@ -606,6 +724,47 @@ export default function DirectVideoCall() {
     return () => {
       window.removeEventListener("offline", handleOffline);
       window.removeEventListener("online", handleOnline);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!fastReconnectEnabled(import.meta.env.VITE_RTC_FAST_RECONNECT)) return undefined;
+    const ctl = createNetworkRecovery({
+      isOnline: () => typeof navigator === "undefined" || navigator.onLine !== false,
+      isCallActive: () => stageRef.current === "call",
+      probeSocket: () => probeSocketAlive(socket, 2000),
+      reconnectSocket: () => {
+        // Not connected: connect() is a no-op while an attempt is already running,
+        // so a slow handshake is not restarted. Connected but dead: new socket.
+        if (!socket.connected) {
+          socket.connect();
+          return;
+        }
+        socket.disconnect();
+        socket.connect();
+      },
+      isJoinConfirmed: () => socket.connected && directGate.isOpen(),
+      isIceHealthy: () => {
+        const pc = pcRef.current;
+        return Boolean(pc) && (pc.connectionState === "connected" || pc.iceConnectionState === "connected" || pc.iceConnectionState === "completed");
+      },
+      restartIce: () => restartIceForRecoveryRef.current(),
+      log: (event, detail) => console.info("[network-recovery]", event, detail),
+    });
+    fastRecoveryRef.current = ctl;
+    const onOnline = () => ctl.trigger("online");
+    const onOffline = () => ctl.trigger("offline");
+    const onConnectionChange = () => ctl.trigger("connection_change");
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    const conn = typeof navigator !== "undefined" ? navigator.connection : null;
+    conn?.addEventListener?.("change", onConnectionChange);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+      conn?.removeEventListener?.("change", onConnectionChange);
+      ctl.dispose();
+      fastRecoveryRef.current = null;
     };
   }, []);
 
@@ -643,7 +802,7 @@ export default function DirectVideoCall() {
   useEffect(() => {
     let alive = true;
     api
-      .get(`/api/direct-video-room/${roomId}/status`)
+      .get(`/api/direct-video-room/${roomId}/status`, { params: { guestId: guestIdRef.current } })
       .then((res) => {
         if (!alive) return;
         if (!res.data?.valid) {
@@ -784,6 +943,9 @@ export default function DirectVideoCall() {
   useEffect(() => {
     if (stage !== "prejoin") return;
     setPreviewError("");
+    setMediaBlock([]);
+    setJoinAnyway(false);
+    joinAnywayRef.current = false;
     let cancelled = false;
     let micMeter = null;
     let micMeterRaf = null;
@@ -834,10 +996,13 @@ export default function DirectVideoCall() {
         setPreviewMicOn(stream.getAudioTracks().length > 0);
         setPreviewCamOn(stream.getVideoTracks().length > 0);
         setPreviewError("");
-        setPrecallMedia({
-          camera: stream.getVideoTracks().length > 0,
-          microphone: stream.getAudioTracks().length > 0,
-        });
+        setPrecallMedia(mediaFromStream(stream));
+        const problems = PRECALL_BLOCK_ENABLED ? mediaProblems({ stream }) : [];
+        if (problems.length) gateInfoRef.current = gateReasons(problems);
+        else if (gateInfoRef.current.cameraReason || gateInfoRef.current.microphoneReason) {
+          gateInfoRef.current = { ...gateInfoRef.current, choice: "retry_fixed" };
+        }
+        setMediaBlock(problems);
         startMicMeter(stream);
       }
     };
@@ -856,11 +1021,23 @@ export default function DirectVideoCall() {
         setPreviewError(
           "Camera/microphone access is taking too long. Check permissions and try again, or join without them.",
         );
-        setPrecallMedia({ camera: false, microphone: false });
+        // Not "camera: false": the prompt is only slow, nothing has failed. The
+        // pre-call check is sent once, so it waits for the real answer below.
+        if (PRECALL_BLOCK_ENABLED) {
+          const problems = ["camera", "microphone"].map((device) => ({
+            device,
+            reason: "timeout",
+            message: `${device === "camera" ? "Camera" : "Microphone"}: the browser has not answered yet. Answer its permission prompt or close the app using it, then retry.`,
+          }));
+          gateInfoRef.current = gateReasons(problems);
+          setMediaBlock(problems);
+        }
         // Don't abandon it — adopt it if it eventually arrives instead of
         // leaving a live stream nobody ever attaches.
         mediaPromise.then(adopt).catch((err) => {
-          if (!cancelled) setPreviewError(mediaErrorMessage(err));
+          if (cancelled) return;
+          setPreviewError(mediaErrorMessage(err));
+          setPrecallMedia({ camera: false, microphone: false });
         });
         return;
       }
@@ -870,6 +1047,11 @@ export default function DirectVideoCall() {
         if (!cancelled) {
           setPreviewError(mediaErrorMessage(err));
           setPrecallMedia({ camera: false, microphone: false });
+          if (PRECALL_BLOCK_ENABLED) {
+            const problems = mediaProblems({ error: err, secure: Boolean(navigator.mediaDevices?.getUserMedia) });
+            gateInfoRef.current = gateReasons(problems);
+            setMediaBlock(problems);
+          }
         }
       }
     })();
@@ -898,9 +1080,9 @@ export default function DirectVideoCall() {
   const precallRoomJoinedRef = useRef(false);
   const sendPrecheck = useCallback(() => {
     if (!precallRoomJoinedRef.current || !precallSummaryRef.current || !socket.connected) return;
-    socket.emit("direct-precall-check", { roomId, checks: precallSummaryRef.current });
+    directGate.send("direct-precall-check", { roomId, checks: { ...precallSummaryRef.current, ...gateInfoRef.current } }, { ttlMs: SHORT_SIGNAL_TTL_MS });
     precallSummaryRef.current = null;
-  }, [roomId]);
+  }, [roomId, directGate]);
   const keepPrecheck = useCallback(
     (checks) => {
       precallSummaryRef.current = checks;
@@ -1353,6 +1535,8 @@ export default function DirectVideoCall() {
     directCallStatsTimerRef.current = null;
     if (cleanupDoneRef.current) return;
     cleanupDoneRef.current = true;
+    // Nothing queued may go out after the call is over.
+    directGate.reset();
     socket.emit("leave-direct-room", { roomId });
     clearTimeout(iceRestartTimerRef.current);
     iceRestartTimerRef.current = null;
@@ -1373,6 +1557,7 @@ export default function DirectVideoCall() {
     pendingRemoteOfferRef.current = null;
     pendingCandidatesRef.current = [];
     peerPresentRef.current = false;
+    setPeerPresent(false);
     // Invalidate any in-flight setupPeerConnection run.
     pcSetupGenerationRef.current += 1;
     localMediaPromiseRef.current = null;
@@ -1394,7 +1579,7 @@ export default function DirectVideoCall() {
     }
     stopCallTimer();
     stopStatsCollection();
-  }, [roomId, stopCallTimer, stopStatsCollection, stopMutedReminderMeter]);
+  }, [roomId, directGate, stopCallTimer, stopStatsCollection, stopMutedReminderMeter]);
 
   // Connected, the other camera on, but no new picture: utils/remoteVideoWatch.js.
   useEffect(() => {
@@ -1402,30 +1587,22 @@ export default function DirectVideoCall() {
   }, [peerCamOff]);
   useEffect(() => {
     if (stage !== "call" || !KEEP_LIVE_CALL_ENABLED) return undefined;
-    const watch = createRemoteVideoWatch();
-    const timer = setInterval(() => {
-      const video = isSwappedRef.current ? pipVideoRef.current : mainVideoRef.current;
-      const stream = remoteStreamRef.current;
-      const result = watch.update(Date.now(), {
-        eligible: Boolean(
-          pcRef.current?.connectionState === "connected" &&
-            !peerCamOffRef.current &&
-            stream?.getVideoTracks().length &&
-            document.visibilityState === "visible",
-        ),
-        frames: presentedFrames(video),
-      });
-      setVideoPaused(result !== "ok");
-      if (result === "reattach") {
-        remoteStreamRef.current = new MediaStream(stream.getTracks());
+    const monitor = startRemoteVideoMonitor({
+      getPc: () => pcRef.current,
+      getStream: () => remoteStreamRef.current,
+      isCamHidden: () => peerCamOffRef.current,
+      onState: setRemoteVideoState,
+      onReattach: () => {
+        remoteStreamRef.current = new MediaStream(remoteStreamRef.current.getTracks());
         assignStreams(isSwappedRef.current);
-      } else if (result === "restart") {
-        remoteVideoRestartRef.current();
-      }
-    }, REMOTE_VIDEO_CHECK_MS);
+      },
+      onRestart: () => remoteVideoRestartRef.current(),
+    });
+    remoteVideoMonitorRef.current = monitor;
     return () => {
-      clearInterval(timer);
-      setVideoPaused(false);
+      monitor.stop();
+      remoteVideoMonitorRef.current = null;
+      setRemoteVideoState(null);
     };
   }, [stage, assignStreams]);
 
@@ -1449,6 +1626,50 @@ export default function DirectVideoCall() {
 
     startedRef.current = true;
     iceConfigPromiseRef.current = fetchDirectRoomIceConfig(roomId);
+
+    // Join / refusal / rejoin state for the signaling gate (see directGateRef).
+    // `signalingStopped`: a refusal (superseded, duplicate tab, seat taken over,
+    // room closed or refused) ended this attempt - nothing is sent or rejoined.
+    let signalingStopped = false;
+    let joinConfirmTimer = null;
+    let rejoinTimer = null;
+    let lastJoin = null;
+    let freshSocketTried = false;
+    const rejoinBudget = createRejoinBudget();
+    const clearJoinTimers = () => {
+      window.clearTimeout(joinConfirmTimer);
+      joinConfirmTimer = null;
+    };
+    const stopSignaling = () => {
+      signalingStopped = true;
+      clearJoinTimers();
+      window.clearTimeout(rejoinTimer);
+      rejoinTimer = null;
+      directGate.reset();
+    };
+
+    // An offer (or restart offer) goes out only while it is still the pending
+    // one on its own connection; a resend after a refusal is dropped otherwise.
+    const sendOfferThroughGate = (pc, offerId) => {
+      directGate.send(
+        "direct-video-offer",
+        { roomId, offer: pc.localDescription, offerId },
+        {
+          id: offerId,
+          ttlMs: SHORT_SIGNAL_TTL_MS,
+          isCurrent: () =>
+            pcRef.current === pc &&
+            pc.signalingState === "have-local-offer" &&
+            pendingOfferIdRef.current === offerId,
+        },
+      );
+    };
+    const isStillUnhealthy = (pc) =>
+      Boolean(pc) &&
+      pc.signalingState !== "closed" &&
+      pc.connectionState !== "connected" &&
+      pc.iceConnectionState !== "connected" &&
+      pc.iceConnectionState !== "completed";
 
     const flushPendingCandidates = async () => {
       const pc = pcRef.current;
@@ -1555,6 +1776,18 @@ export default function DirectVideoCall() {
     // Shared by the peer-requested restart handler and scheduleIceRestart's
     // own self-heal path — both just need "create an iceRestart offer, tag
     // it, send it, and arm the answer watchdog."
+    // Only the patient's side (not the initiator) gives way - utils/offerGlare.js.
+    const makeOfferUnlessYielding = (pc, options) =>
+      makeLocalOffer({
+        pc,
+        options,
+        takeStash: () => (GLARE_FIX_ENABLED && !isInitiatorRef.current ? takeStashedOffer() : null),
+        rollback: safeRollback,
+        restash: (offer) => {
+          pendingRemoteOfferRef.current = offer;
+        },
+      });
+
     const createAndSendIceRestartOffer = async () => {
       const pc = pcRef.current;
       if (!pc || makingOfferRef.current) return;
@@ -1564,11 +1797,12 @@ export default function DirectVideoCall() {
       // VideoCall.jsx's createAndSendOffer guard; the next scheduleIceRestart
       // cycle (or the peer's own retry) picks this back up once stable.
       if (pc.signalingState !== "stable") return;
+      let yieldedTo = null;
       try {
         makingOfferRef.current = true;
-        const offer = await pc.createOffer({ iceRestart: true });
-        if (!mountedRef.current || pc.signalingState === "closed") return;
-        await pc.setLocalDescription(offer);
+        const made = await makeOfferUnlessYielding(pc, { iceRestart: true });
+        yieldedTo = made.stashed || null;
+        if (!mountedRef.current || made.outcome !== "send") return;
         const offerId = makeOfferId();
         pendingOfferIdRef.current = offerId;
         // TEMPORARY (RETRY_DEBUG)
@@ -1582,12 +1816,13 @@ export default function DirectVideoCall() {
             dtlsFingerprint: extractDtlsFingerprint(pc.localDescription?.sdp),
           },
         );
-        socket.emit("direct-video-offer", { roomId, offer: pc.localDescription, offerId });
+        sendOfferThroughGate(pc, offerId);
         armOfferAnswerTimeout(offerId);
       } catch (err) {
         console.error("[direct-video-call] ICE restart offer failed", err);
       } finally {
         makingOfferRef.current = false;
+        if (yieldedTo) void handleOffer(yieldedTo);
       }
     };
 
@@ -1771,12 +2006,12 @@ export default function DirectVideoCall() {
     };
 
     // Takes (and clears) the stashed remote offer, dropping it when stale.
-    const takeStashedOffer = () => {
+    const takeStashedOffer = (maxAgeMs = PENDING_OFFER_MAX_AGE_MS) => {
       const stashed = pendingRemoteOfferRef.current;
       pendingRemoteOfferRef.current = null;
       if (!stashed) return null;
       const ageMs = Date.now() - (stashed.receivedAt || Date.now());
-      if (ageMs <= PENDING_OFFER_MAX_AGE_MS) return stashed;
+      if (ageMs <= maxAgeMs) return stashed;
       // TEMPORARY (RETRY_DEBUG)
       retryDebugLog(isInitiatorRef.current ? "initiator" : "guest", roomId, "stashedOffer:dropped_stale", {
         offerId: stashed.offerId || null,
@@ -1985,7 +2220,15 @@ export default function DirectVideoCall() {
         retryDebugLog(retryDebugRole, roomId, "handleOffer:answer_sent", {
           offerId: incomingOfferId || null,
         });
-        socket.emit("direct-video-answer", { roomId, answer: pc.localDescription, offerId: incomingOfferId });
+        directGate.send(
+          "direct-video-answer",
+          { roomId, answer: pc.localDescription, offerId: incomingOfferId },
+          {
+            id: incomingOfferId,
+            ttlMs: SHORT_SIGNAL_TTL_MS,
+            isCurrent: () => pcRef.current === pc && pc.signalingState === "stable",
+          },
+        );
         // TEMPORARY (RETRY_DEBUG): watch whether media actually starts
         // flowing on this pc after answering this offer.
         retryDebugPollInboundVideoStats(pc, retryDebugRole, roomId, "handleOffer:post_answer");
@@ -2170,6 +2413,7 @@ export default function DirectVideoCall() {
         clearWaitingForOldPeer();
       }
       peerPresentRef.current = true;
+      setPeerPresent(true);
       setPeerLeftNotice(false);
       setPeerName(name || "");
       // The peer's mic/camera state before this (re)join is unknown until
@@ -2179,6 +2423,9 @@ export default function DirectVideoCall() {
       // or two until their announcement arrives).
       setPeerMicOff(false);
       setPeerCamOff(false);
+      setPeerMediaMsg(null);
+      setPeerCameraStopped(false);
+      setPeerVideoPaused(false);
       // They just (re)joined and may have missed our last toggle (e.g. they
       // reconnected) — make sure they get our current state again.
       announceMediaState();
@@ -2365,6 +2612,7 @@ export default function DirectVideoCall() {
       // ICE-restart offers / restart-requests into an empty room and raising
       // a "Reconnecting…" banner over a call that's really just waiting.
       peerPresentRef.current = false;
+      setPeerPresent(false);
       setPeerLeftNotice(true);
       setPeerName("");
       setCallStatus("waiting");
@@ -2427,6 +2675,7 @@ export default function DirectVideoCall() {
 
     const handleRoomClosed = ({ msg } = {}) => {
       if (!mountedRef.current) return;
+      stopSignaling();
       setEndedReason("closed");
       setClosedMsg(msg || "");
       cleanupCall();
@@ -2435,6 +2684,7 @@ export default function DirectVideoCall() {
 
     const handleDuplicateSession = () => {
       if (!mountedRef.current) return;
+      stopSignaling();
       cleanupCall();
       setStage("error");
       setErrorInfo({ code: "duplicate_session", msg: "This meeting was opened in another tab or window." });
@@ -2446,11 +2696,12 @@ export default function DirectVideoCall() {
     // cleanly here; the new tab's own call is unaffected by this one.
     const handleSeatTakenOver = () => {
       if (!mountedRef.current) return;
+      stopSignaling();
       cleanupCall();
       setStage("error");
       setErrorInfo({
         code: "seat_taken_over",
-        msg: "This call is now open in another browser or device.",
+        msg: CONTINUED_ELSEWHERE_MESSAGE,
       });
     };
 
@@ -2466,10 +2717,15 @@ export default function DirectVideoCall() {
       if (typeof ack === "function") ack();
     };
 
-    const handleMediaState = ({ isMicOff, isCamOff } = {}) => {
+    const handleMediaState = ({ isMicOff, isCamOff, stopped, videoPaused: theirVideoPaused, micBlocked, cameraBlocked } = {}) => {
       if (!mountedRef.current) return;
+      if (VIDEO_PAUSE_ENABLED) setPeerVideoPaused(Boolean(theirVideoPaused));
+      if (MEDIA_HEALTH_ENABLED) setPeerCameraStopped(Boolean(stopped));
       setPeerMicOff(Boolean(isMicOff));
       setPeerCamOff(Boolean(isCamOff));
+      if (INCALL_PERMISSION_HELP_ENABLED) {
+        setPeerMediaMsg({ isMicOff: Boolean(isMicOff), isCamOff: Boolean(isCamOff), micBlocked: Boolean(micBlocked), cameraBlocked: Boolean(cameraBlocked) });
+      }
     };
 
     // An admin's report page toggles this for everyone currently in the
@@ -2482,6 +2738,7 @@ export default function DirectVideoCall() {
 
     const handleRoomError = ({ code, msg } = {}) => {
       if (!mountedRef.current) return;
+      stopSignaling();
       cleanupCall();
       // A PIN room's stored sessionToken turned out to be invalid (malformed/
       // tampered — a genuinely superseded-but-well-formed token gets
@@ -2502,12 +2759,15 @@ export default function DirectVideoCall() {
     // device, or an admin regenerated this role's PIN with "end current
     // session" checked. Either way the old PIN/token no longer works, so
     // send this device back to PIN entry with the server's own message.
-    const handleSessionSuperseded = ({ msg } = {}) => {
+    const handleSessionSuperseded = () => {
       if (!mountedRef.current) return;
+      stopSignaling();
       cleanupCall();
       storeSessionToken(roomId, "");
       sessionTokenRef.current = "";
-      setPinError(msg || "Your session has ended. Please enter the PIN again.");
+      // The server says only that this session is no longer the current one: the
+      // call was taken over from another device, or its PIN was replaced.
+      setPinError(CONTINUED_ELSEWHERE_MESSAGE + " Enter the PIN to bring it back to this device.");
       setPinDigits("");
       setStage("pin");
     };
@@ -2560,7 +2820,11 @@ export default function DirectVideoCall() {
 
     const requestPeerIceRestart = () => {
       if (!restartBackoffRef.current.tryAcquire()) return;
-      socket.emit("direct-ice-restart-request", { roomId });
+      directGate.send(
+        "direct-ice-restart-request",
+        { roomId },
+        { ttlMs: SHORT_SIGNAL_TTL_MS, isCurrent: () => isStillUnhealthy(pcRef.current) },
+      );
     };
 
     // Self-heals a degraded/dropped connection instead of only waiting on
@@ -2705,10 +2969,11 @@ export default function DirectVideoCall() {
       // peer connection up) — fired once per call, on the first connect
       // only, not on every reconnect. See server.js's "connected" handler.
       if (!hasConnectedOnceRef.current) {
-        socket.emit("direct-call-connected", { roomId });
+        directGate.send("direct-call-connected", { roomId });
       }
       hasConnectedOnceRef.current = true;
       peerPresentRef.current = true;
+      setPeerPresent(true);
       // The "resuming an earlier session" story ends once we're connected —
       // any later peer-join is a fresh negotiation and should read as such.
       resumedSessionRef.current = false;
@@ -2857,18 +3122,11 @@ export default function DirectVideoCall() {
               }
               lateStream.getTracks().forEach((track) => {
                 track.enabled = track.kind === "audio" ? micOnRef.current : camOnRef.current;
-                const transceiver = latePc
-                  .getTransceivers()
-                  .find((t) => t.receiver?.track?.kind === track.kind && !t.sender.track);
-                if (transceiver) {
-                  transceiver.sender.replaceTrack(track).catch(() => {});
-                  transceiver.direction = "sendrecv"; // fires negotiationneeded
-                } else {
-                  latePc.addTrack(track, lateStream);
-                }
+                publishLocalTrack(latePc, track, lateStream).catch(() => {}); // fires negotiationneeded if needed
               });
               localStreamRef.current = lateStream;
               setLocalAudioMissing(lateStream.getAudioTracks().length === 0);
+              setLocalVideoMissing(lateStream.getVideoTracks().length === 0);
               assignStreams(isSwappedRef.current);
               // This stream never went through setupMutedReminderMeter (that
               // only runs at ensureLocalMedia()'s own return, which already
@@ -2904,6 +3162,7 @@ export default function DirectVideoCall() {
 
       const stream = localStreamRef.current;
       setLocalAudioMissing((stream?.getAudioTracks().length ?? 0) === 0);
+      setLocalVideoMissing((stream?.getVideoTracks().length ?? 0) === 0);
       return stream;
     };
 
@@ -2980,7 +3239,16 @@ export default function DirectVideoCall() {
 
       pc.onicecandidate = (event) => {
         if (event.candidate) {
-          socket.emit("direct-ice-candidate", { roomId, candidate: event.candidate });
+          const candidate = event.candidate;
+          directGate.send(
+            "direct-ice-candidate",
+            { roomId, candidate },
+            {
+              // Not for a connection that was rebuilt or restarted since.
+              isCurrent: () =>
+                pcRef.current === pc && candidateIsCurrent(candidate, pc.localDescription?.sdp),
+            },
+          );
         }
       };
 
@@ -3024,6 +3292,7 @@ export default function DirectVideoCall() {
           track.onunmute = () => {
             if (!mountedRef.current) return;
             refreshRemoteStreamBinding();
+            remoteVideoMonitorRef.current?.arrived();
           };
         });
 
@@ -3071,13 +3340,14 @@ export default function DirectVideoCall() {
           ignoreOfferRef.current
         )
           return;
+        let yieldedTo = null;
         try {
           makingOfferRef.current = true;
           // Explicit createOffer()/setLocalDescription(offer) — the implicit
           // no-arg form isn't supported on older Safari / in-app WebViews.
-          const offer = await pc.createOffer();
-          if (pc.signalingState !== "stable") return; // a remote offer raced in
-          await pc.setLocalDescription(offer);
+          const made = await makeOfferUnlessYielding(pc);
+          yieldedTo = made.stashed || null;
+          if (made.outcome !== "send") return; // raced, or answering theirs
           const offerId = makeOfferId();
           pendingOfferIdRef.current = offerId;
           // TEMPORARY (RETRY_DEBUG)
@@ -3091,12 +3361,13 @@ export default function DirectVideoCall() {
               dtlsFingerprint: extractDtlsFingerprint(pc.localDescription?.sdp),
             },
           );
-          socket.emit("direct-video-offer", { roomId, offer: pc.localDescription, offerId });
+          sendOfferThroughGate(pc, offerId);
           armOfferAnswerTimeout(offerId);
         } catch (err) {
           console.error("[direct-video-call] negotiationneeded failed", err);
         } finally {
           makingOfferRef.current = false;
+          if (yieldedTo) void handleOffer(yieldedTo);
         }
       };
 
@@ -3135,6 +3406,7 @@ export default function DirectVideoCall() {
         });
         retryDebugPrevIceStateRef.current = pc.iceConnectionState;
         if (!mountedRef.current) return;
+        fastRecoveryRef.current?.onIceState(pc.iceConnectionState);
         if (pc.iceConnectionState === "connected" || pc.iceConnectionState === "completed") {
           handleConnectedState();
         } else if (
@@ -3173,8 +3445,11 @@ export default function DirectVideoCall() {
       const localAudioCount = stream ? stream.getAudioTracks().length : 0;
       const localVideoCount = stream ? stream.getVideoTracks().length : 0;
       try {
-        if (localAudioCount === 0) pc.addTransceiver("audio", { direction: "recvonly" });
-        if (localVideoCount === 0) pc.addTransceiver("video", { direction: "recvonly" });
+        // With the in-call permission help the missing kind is send+receive with no
+        // track yet, so a later "Allow" is a plain replaceTrack (no second offer).
+        const missingDirection = INCALL_PERMISSION_HELP_ENABLED ? "sendrecv" : "recvonly";
+        if (localAudioCount === 0) pc.addTransceiver("audio", { direction: missingDirection });
+        if (localVideoCount === 0) pc.addTransceiver("video", { direction: missingDirection });
       } catch (err) {
         console.warn("[direct-video-call] addTransceiver fallback failed", err);
       }
@@ -3183,7 +3458,7 @@ export default function DirectVideoCall() {
       // pendingRemoteOfferRef. Any ICE candidates buffered alongside it are
       // drained by flushPendingCandidates() inside handleOffer once the
       // remote description is set.
-      const bufferedOffer = takeStashedOffer();
+      const bufferedOffer = takeStashedOffer(REPLAY_OFFER_MAX_AGE_MS);
       if (bufferedOffer) {
         void handleOffer(bufferedOffer);
       }
@@ -3195,6 +3470,16 @@ export default function DirectVideoCall() {
     // See kickIceRecoveryRef's declaration — invoked directly from the
     // browser's "online" event so a network path recovering while the
     // socket itself never dropped still gets a prompt recovery check.
+    restartIceForRecoveryRef.current = () => {
+      const pc = pcRef.current;
+      if (!mountedRef.current || !peerPresentRef.current || !isStillUnhealthy(pc)) return;
+      restartBackoffRef.current.reset();
+      // Same split as scheduleIceRestart: only the initiator sends the offer, the
+      // guest asks. Nothing here touches a media track.
+      if (isInitiatorRef.current) void createAndSendIceRestartOffer();
+      else requestPeerIceRestart();
+    };
+
     kickIceRecoveryRef.current = () => {
       const pc = pcRef.current;
       if (
@@ -3246,7 +3531,7 @@ export default function DirectVideoCall() {
       }
     };
 
-    const joinRoom = () => {
+    const emitJoin = () =>
       socket.emit("join-direct-room", {
         roomId,
         guestId: guestIdRef.current,
@@ -3254,7 +3539,90 @@ export default function DirectVideoCall() {
         sessionToken: sessionTokenRef.current,
         tabId,
       });
+
+    // The join is answered with "direct-room-joined" (success) or a refusal
+    // event. Until that arrives nothing else is sent (the gate). If it does not
+    // arrive: ask once more on this same socket, then take a fresh socket once,
+    // then stop and offer Retry. Never "send anyway": a refused or unanswered
+    // socket stays silent.
+    const armJoinConfirm = (socketId) => {
+      clearJoinTimers();
+      const stillWaiting = () =>
+        mountedRef.current &&
+        !signalingStopped &&
+        socket.connected &&
+        socket.id === socketId &&
+        !directGate.isOpen();
+      joinConfirmTimer = window.setTimeout(() => {
+        if (!stillWaiting()) return;
+        console.warn("[direct-video-call] direct_room_join_unconfirmed - asking again", { socketId });
+        emitJoin();
+        joinConfirmTimer = window.setTimeout(() => {
+          if (!stillWaiting()) return;
+          if (!freshSocketTried) {
+            freshSocketTried = true;
+            console.warn("[direct-video-call] direct_room_join_unconfirmed - taking a fresh socket", { socketId });
+            // "connect" on the new socket runs joinRoom.
+            socket.disconnect();
+            socket.connect();
+            return;
+          }
+          console.warn("[direct-video-call] direct_room_join_unconfirmed - giving up", { socketId });
+          setJoinRetryPhase("failed");
+        }, JOIN_CONFIRM_TIMEOUT_MS);
+      }, JOIN_CONFIRM_TIMEOUT_MS);
+    };
+
+    // Every way of joining (connect, retry after a refusal, rejoin after
+    // not_in_room, the Retry button) comes through here, so the join always
+    // remembers which socket and which gate epoch it was sent for.
+    const joinRoom = () => {
+      if (signalingStopped) return;
+      if (!socket.connected) {
+        socket.connect(); // "connect" joins
+        return;
+      }
+      lastJoin = { socketId: socket.id, epoch: directGate.epochNow() };
+      emitJoin();
+      armJoinConfirm(lastJoin.socketId);
       resyncConnectionStateFromPeerConnection();
+    };
+
+    // The socket left the room, or may have: hold everything from now on.
+    const handleSocketDisconnect = () => {
+      clearJoinTimers();
+      window.clearTimeout(rejoinTimer);
+      rejoinTimer = null;
+      directGate.close();
+    };
+
+    // The server says this socket is not in the room although it was told it
+    // was (a restart lost it, or the join was overtaken): join again, then
+    // send again what was refused. Never after a refusal event (superseded,
+    // duplicate, seat taken, closed) - that sets signalingStopped.
+    const handleNotInRoom = (event) => {
+      if (!DIRECT_NOT_IN_ROOM_EVENTS.includes(event)) return;
+      // Not open: a join is already on its way (or this is a repeat).
+      if (rejoinTimer || signalingStopped || !directGate.isOpen()) return;
+      const delay = rejoinBudget.next();
+      if (delay === null) {
+        console.warn("[direct-video-call] direct_signaling_not_in_room_exhausted - stopping signaling", { event });
+        directGate.reset();
+        setJoinRetryPhase("failed");
+        return;
+      }
+      directGate.close();
+      directGate.requeueSince(Date.now() - RESEND_WINDOW_MS);
+      console.warn("[direct-video-call] direct_signaling_not_in_room_rejoining", { event, delayMs: delay });
+      rejoinTimer = window.setTimeout(() => {
+        rejoinTimer = null;
+        if (!mountedRef.current || signalingStopped || !socket.connected) return;
+        joinRoom();
+      }, delay);
+    };
+    const handleSignalingError = ({ event, code } = {}) => {
+      if (!mountedRef.current || signalingStopped) return;
+      if (code === "not_in_room") handleNotInRoom(event);
     };
 
     // Socket.IO v4 event order on a reconnect: the Manager's "reconnect"
@@ -3390,15 +3758,23 @@ export default function DirectVideoCall() {
     };
 
     socket.on("connect", joinRoom);
+    socket.on("disconnect", handleSocketDisconnect);
+    socket.on("signaling-error", handleSignalingError);
     socket.io.on("reconnect", handleSocketReconnect);
     // Socket-originated refusals only: "full" and "server_error" can clear on
     // their own (the guest's own stale socket still being evicted, a DB blip),
     // so they are retried with backoff; every other code is final. Local
     // failures (e.g. RTCPeerConnection construction) still go straight to
     // handleRoomError.
-    rejoinRoomRef.current = joinRoom;
+    rejoinRoomRef.current = () => {
+      freshSocketTried = false;
+      joinRoom();
+    };
     const handleJoinRefused = (payload = {}) => {
       if (!mountedRef.current) return;
+      // Refused: no confirmation will come for this join. The gate stays closed.
+      clearJoinTimers();
+      directGate.close();
       if (!isRetryableDirectCode(payload.code) || (payload.code === "full" && !joinedOnceRef.current)) {
         handleRoomError(payload);
         return;
@@ -3418,12 +3794,24 @@ export default function DirectVideoCall() {
       }, delay);
     };
     const handleJoinAccepted = (payload) => {
+      if (!mountedRef.current || signalingStopped) return;
+      // First: open the gate for the socket and epoch this join was sent for, so
+      // what was waiting goes out, in order, before anything below sends more.
+      // A reply that does not belong to the current connection is ignored.
+      const confirmed = lastJoin
+        ? directGate.confirm(lastJoin.socketId, lastJoin.epoch)
+        : directGate.confirm(socket.id);
+      if (!confirmed) return;
+      clearJoinTimers();
+      freshSocketTried = false;
       joinedOnceRef.current = true;
       joinDenyAttemptRef.current = 0;
       window.clearTimeout(joinRetryTimerRef.current);
       setJoinRetryPhase(null);
       precallRoomJoinedRef.current = true;
       sendPrecheck();
+      // A Retry that had to join first: rebuild now that the join is confirmed.
+      if (retryRejoin.confirmed()) window.setTimeout(() => forceReconnectRef.current(), 0);
       handleRoomJoined(payload);
     };
 
@@ -3459,8 +3847,13 @@ export default function DirectVideoCall() {
       // running setup again after this cleanup completes.
       startedRef.current = false;
       socket.off("connect", joinRoom);
+      socket.off("disconnect", handleSocketDisconnect);
+      socket.off("signaling-error", handleSignalingError);
       socket.io.off("reconnect", handleSocketReconnect);
       window.clearTimeout(joinRetryTimerRef.current);
+      clearJoinTimers();
+      window.clearTimeout(rejoinTimer);
+      rejoinTimer = null;
       socket.off("direct-room-joined", handleJoinAccepted);
       socket.off("direct-room-error", handleJoinRefused);
       socket.off("direct-peer-joined", handlePeerJoined);
@@ -3521,6 +3914,8 @@ export default function DirectVideoCall() {
     (event) => {
       event.preventDefault();
       if (joining) return;
+      // A failed camera or microphone: not until fixed or chosen on the gate.
+      if (mediaBlock.length > 0 && !joinAnywayRef.current) return;
 
       // PIN rooms identify each side by role (Doctor/Patient), not a typed
       // name — the server never uses guestName for them (see
@@ -3557,8 +3952,34 @@ export default function DirectVideoCall() {
       joinedRef.current = true;
       setStage("call");
     },
-    [joining, guestName, previewMicOn, previewCamOn, hasPin],
+    [joining, guestName, previewMicOn, previewCamOn, hasPin, mediaBlock],
   );
+
+  // Own state (off vs blocked) and the other person's, for tiles and tags.
+  const selfMedia = localMediaState({
+    micMissing: localAudioMissing,
+    camMissing: localVideoMissing,
+    micOn,
+    camOn,
+  });
+  const selfName = (hasPin && role ? (role === "doctor" ? "Doctor" : "Patient") : guestName) || "You";
+  const peerMedia = peerMediaState(peerMediaMsg);
+  const peerRoleName = role === "doctor" ? "patient" : role === "patient" ? "doctor" : "";
+
+  // After the permission banner's "Reload": the PIN session and guest id are in
+  // localStorage, so we land on the join screen; press Join once, automatically.
+  const autoJoinTriedRef = useRef(false);
+  const joinMeetingRef = useRef(null);
+  joinMeetingRef.current = joinMeeting;
+  useEffect(() => {
+    if (!INCALL_PERMISSION_HELP_ENABLED || stage !== "prejoin" || autoJoinTriedRef.current) return undefined;
+    autoJoinTriedRef.current = true;
+    if (!consumeAutoJoin(window.sessionStorage, roomId)) return undefined;
+    window.setTimeout(() => {
+      if (stageRef.current === "prejoin") joinMeetingRef.current?.({ preventDefault() {} });
+    }, 400);
+    return undefined;
+  }, [stage, roomId]);
 
   // Side effect (enabling/disabling the track) is kept out of the setState
   // updater; state is derived from a ref so rapid toggles stay consistent.
@@ -3569,14 +3990,67 @@ export default function DirectVideoCall() {
   // A socket.io server that hasn't deployed the direct-media-state handler
   // yet just never relays this — this side's own UI is unaffected either
   // way, it only ever reads what the PEER announces.
-  const announceMediaState = useCallback(() => {
+  //
+  // The server accepts at most 5 of these per second per socket and drops the
+  // rest ("rate_limited"). Allowing a blocked mic/camera fires several in a
+  // burst (each missing kind clears, the tracks are re-published), and if the
+  // LAST one is dropped the other side keeps showing "blocked" for the rest of
+  // the call. So at most one goes out per MEDIA_STATE_MIN_GAP_MS; a call inside
+  // that gap schedules one trailing send, which reads the refs when it fires
+  // and so always carries the newest state.
+  const sendMediaStateNow = useCallback(() => {
     if (!socket.connected) return;
-    socket.emit("direct-media-state", {
+    mediaStateLastSentAtRef.current = Date.now();
+    directGate.send("direct-media-state", {
       roomId,
-      isMicOff: !micOnRef.current,
-      isCamOff: !camOnRef.current,
+      // With the permission help on, a mic/camera that was never granted counts
+      // as off for the other side too (micOn stays true when no track exists).
+      isMicOff: !micOnRef.current || (INCALL_PERMISSION_HELP_ENABLED && localMissingRef.current.audio),
+      ...videoStateMessage({
+        userOff: !camOnRef.current || (INCALL_PERMISSION_HELP_ENABLED && localMissingRef.current.video),
+        stopped: cameraStoppedRef.current,
+        paused: outgoingPausedRef.current,
+      }),
+      // Why: "blocked" (no device access) is told apart from "turned off".
+      ...(INCALL_PERMISSION_HELP_ENABLED
+        ? (({ micBlocked, cameraBlocked }) => ({ micBlocked, cameraBlocked }))(
+            mediaStatePayload({
+              micMissing: localMissingRef.current.audio,
+              camMissing: localMissingRef.current.video,
+              micOn: micOnRef.current,
+              camOn: camOnRef.current,
+            }),
+          )
+        : {}),
     });
-  }, [roomId]);
+  }, [roomId, directGate]);
+
+  const announceMediaState = useCallback(() => {
+    if (mediaStateTimerRef.current) return; // the trailing send reads the newest state
+    const wait = mediaStateLastSentAtRef.current + MEDIA_STATE_MIN_GAP_MS - Date.now();
+    if (wait <= 0) {
+      sendMediaStateNow();
+      return;
+    }
+    mediaStateTimerRef.current = window.setTimeout(() => {
+      mediaStateTimerRef.current = null;
+      if (mountedRef.current) sendMediaStateNow();
+    }, wait);
+  }, [sendMediaStateNow]);
+
+  useEffect(
+    () => () => {
+      if (mediaStateTimerRef.current) window.clearTimeout(mediaStateTimerRef.current);
+      mediaStateTimerRef.current = null;
+    },
+    [],
+  );
+
+  // Tell the peer again when a blocked mic/camera gets fixed (or breaks).
+  useEffect(() => {
+    localMissingRef.current = { audio: localAudioMissing, video: localVideoMissing };
+    if (INCALL_PERMISSION_HELP_ENABLED && stage === "call") announceMediaState();
+  }, [localAudioMissing, localVideoMissing, stage, announceMediaState]);
 
   const toggleMic = useCallback(() => {
     const audioTracks = localStreamRef.current?.getAudioTracks() ?? [];
@@ -3610,13 +4084,72 @@ export default function DirectVideoCall() {
   // device, so they don't have to leave and rejoin. replaceTrack on an
   // existing sender needs no renegotiation; addTrack for a kind we weren't
   // sending triggers the normal onnegotiationneeded path.
-  const retryInCallMedia = useCallback(async () => {
+  const retryInCallMedia = useCallback(async (providedStream) => {
     const pc = pcRef.current;
+    if (INCALL_PERMISSION_HELP_ENABLED && !pc && stageRef.current === "call" && !retryingInCallMediaRef.current) {
+      // Allowed before the connection exists (the other person is still joining):
+      // keep the new media; the connection picks it up when it is built.
+      retryingInCallMediaRef.current = true;
+      setRetryingInCallMedia(true);
+      try {
+        const live = (kind) =>
+          Boolean(localStreamRef.current?.getTracks().some((t) => t.kind === kind && t.readyState === "live"));
+        const need = { audio: !live("audio"), video: !live("video") };
+        const fresh =
+          providedStream && typeof providedStream.getTracks === "function"
+            ? providedStream
+            : need.audio || need.video
+              ? await getMissingMediaStream(need)
+              : null;
+        if (fresh && mountedRef.current && !pcRef.current) {
+          const base = localStreamRef.current || new MediaStream();
+          for (const track of fresh.getTracks()) {
+            if (!live(track.kind)) {
+              if (track.kind === "audio") {
+                micOnRef.current = true;
+                setMicOn(true);
+              } else {
+                camOnRef.current = true;
+                setCamOn(true);
+              }
+            }
+            track.enabled = track.kind === "audio" ? micOnRef.current : camOnRef.current;
+            base.getTracks().filter((t) => t.kind === track.kind).forEach((old) => {
+              old.stop();
+              base.removeTrack(old);
+            });
+            base.addTrack(track);
+          }
+          localStreamRef.current = base;
+          setLocalAudioMissing(base.getAudioTracks().length === 0);
+          setLocalVideoMissing(base.getVideoTracks().length === 0);
+          assignStreams(isSwappedRef.current);
+          setupMutedReminderMeter(base);
+        } else if (fresh) {
+          fresh.getTracks().forEach((t) => t.stop());
+        }
+      } catch (err) {
+        console.warn("[direct-video-call] early media retry failed:", err?.message || err);
+      } finally {
+        retryingInCallMediaRef.current = false;
+        if (mountedRef.current) setRetryingInCallMedia(false);
+      }
+      return;
+    }
     if (!pc || pc.signalingState === "closed" || retryingInCallMediaRef.current) return;
     retryingInCallMediaRef.current = true;
     setRetryingInCallMedia(true);
     try {
-      const pendingMedia = getCallMediaStream();
+      const liveKind = (kind) =>
+        Boolean(localStreamRef.current?.getTracks().some((t) => t.kind === kind && t.readyState === "live"));
+      const need = { audio: !liveKind("audio"), video: !liveKind("video") };
+      // A stream handed over by the browser's <usermedia> button is used as it is.
+      const pendingMedia =
+        providedStream && typeof providedStream.getTracks === "function"
+          ? Promise.resolve(providedStream)
+          : INCALL_PERMISSION_HELP_ENABLED && (need.audio || need.video)
+            ? getMissingMediaStream(need)
+            : getCallMediaStream();
       const timedOut = await mediaAcquireTimedOut(pendingMedia, RETRY_MEDIA_TIMEOUT_MS);
       if (timedOut) {
         const role = isInitiatorRef.current ? "initiator" : "guest";
@@ -3637,8 +4170,60 @@ export default function DirectVideoCall() {
         return;
       }
       const base = localStreamRef.current || new MediaStream();
-      fresh.getTracks().forEach((track) => {
+      for (const track of fresh.getTracks()) {
+        // A device that was missing (blocked) and has just arrived starts ON: the
+        // join screen had set it to "off" because there was nothing to turn on.
+        if (
+          INCALL_PERMISSION_HELP_ENABLED &&
+          !base.getTracks().some((t) => t.kind === track.kind && t.readyState === "live")
+        ) {
+          if (track.kind === "audio") {
+            micOnRef.current = true;
+            setMicOn(true);
+          } else {
+            camOnRef.current = true;
+            setCamOn(true);
+          }
+        }
         track.enabled = track.kind === "audio" ? micOnRef.current : camOnRef.current;
+        if (INCALL_PERMISSION_HELP_ENABLED) {
+          // Works whether the call began with no sender of this kind (blocked at
+          // join), an idle receive-only transceiver, or a sender to replace.
+          const previousTracks = base.getTracks().filter((t) => t.kind === track.kind && t !== track);
+          try {
+            const result = await publishLocalTrack(pc, track, base);
+            retryDebugLog(isInitiatorRef.current ? "initiator" : "guest", roomId, "retryInCallMedia:published", {
+              kind: track.kind,
+              ...result,
+            });
+            if (result.needsNegotiation) {
+              // The browser fires negotiationneeded by itself; if that was missed
+              // (we were mid-handshake) nudge it until the new track is really sent.
+              [1500, 4000, 8000].forEach((delay) =>
+                window.setTimeout(() => {
+                  if (!mountedRef.current || pcRef.current !== pc || pc.signalingState !== "stable") return;
+                  const unsent = pc
+                    .getTransceivers()
+                    .some(
+                      (t) =>
+                        t.sender?.track?.readyState === "live" &&
+                        t.currentDirection !== "sendrecv" &&
+                        t.currentDirection !== "sendonly",
+                    );
+                  if (unsent) pc.onnegotiationneeded?.();
+                }, delay),
+              );
+            }
+          } catch (err) {
+            console.warn("[direct-video-call] publishing the new track failed", err);
+          }
+          previousTracks.forEach((previous) => {
+            previous.stop();
+            base.removeTrack(previous);
+          });
+          if (!base.getTrackById(track.id)) base.addTrack(track);
+          continue;
+        }
         const sender = pc
           .getSenders()
           .find((s) => s.track && s.track.kind === track.kind);
@@ -3655,9 +4240,10 @@ export default function DirectVideoCall() {
           pc.addTrack(track, base);
         }
         if (!base.getTrackById(track.id)) base.addTrack(track);
-      });
+      }
       localStreamRef.current = base;
       setLocalAudioMissing(base.getAudioTracks().length === 0);
+      setLocalVideoMissing(base.getVideoTracks().length === 0);
       assignStreams(isSwappedRef.current);
       // The old audio track (if any) that setupMutedReminderMeter's clone
       // was tracking may have just been replaced/stopped above — rebuild
@@ -3724,10 +4310,28 @@ export default function DirectVideoCall() {
   }, [stage]);
 
   // Weak network: a smaller outgoing picture.
+  const mediaHealth = useMediaHealth({
+    enabled: MEDIA_HEALTH_ENABLED,
+    active: stage === "call",
+    getStream: () => localStreamRef.current,
+    camWanted: () => camOnRef.current,
+    cameraError: (stream) => Boolean(deviceErrorsOf(stream)?.video),
+    report: (media) => directGate.send("direct-media-health", { roomId, media }, { many: true }),
+    onCameraStopped: (stopped) => {
+      cameraStoppedRef.current = stopped;
+      announceMediaState();
+    },
+  });
+
   const adaptiveVideo = useAdaptiveVideo({
     enabled: ADAPTIVE_VIDEO_ENABLED,
+    videoPause: VIDEO_PAUSE_ENABLED,
     pcRef,
     full: FULL_CAMERA_TUNING,
+    onPausedChange: (value) => {
+      outgoingPausedRef.current = value;
+      announceMediaState();
+    },
   });
 
   const toggleSwap = useCallback(() => {
@@ -3831,6 +4435,19 @@ export default function DirectVideoCall() {
   // connect. Mirrors VideoCall.jsx's forceReconnect.
   const forceReconnect = useCallback(() => {
     if (reconnectInProgressRef.current) return;
+    const step = retryRejoin.tap({ connected: socket.connected, gateOpen: directGate.isOpen() });
+    if (step === "ignore") return;
+    if (step === "rejoin") {
+      joinDenyAttemptRef.current = 0;
+      setJoinRetryPhase("retrying");
+      rejoinRoomRef.current();
+      return;
+    }
+    // Not while the join is still being confirmed (a reconnect or rejoin is
+    // pending), and not again within 10 s of the last tap.
+    if (socket.connected && !directGate.isOpen()) return;
+    if (Date.now() - lastRetryTapAtRef.current < MANUAL_RETRY_GUARD_MS) return;
+    lastRetryTapAtRef.current = Date.now();
     // TEMPORARY (RETRY_DEBUG)
     retryDebugLog(isInitiatorRef.current ? "initiator" : "guest", roomId, "forceReconnect:TAPPED", {
       pcConnectionState: pcRef.current?.connectionState ?? null,
@@ -3857,10 +4474,12 @@ export default function DirectVideoCall() {
     // releaseManualReconnectGuard) or 5s pass, whichever comes first — NOT
     // merely until the rebuild call returns, which is well before the new
     // connection actually works.
-    manualReconnectCooldownTimerRef.current = window.setTimeout(releaseManualReconnectGuard, 5000);
+    manualReconnectCooldownTimerRef.current = window.setTimeout(releaseManualReconnectGuard, MANUAL_RETRY_GUARD_MS);
 
     if (socket.connected) {
-      socket.emit("direct-manual-retry", { roomId });
+      // Recorded server-side only. Never queued: a retry that waited for a
+      // rejoin would be recorded long after the tap. Not sent while not in the room.
+      if (directGate.isOpen()) socket.emit("direct-manual-retry", { roomId });
       // The actual teardown/rebuild is delegated to requestPcRebuild
       // (manual: true) — it bypasses the automatic-rebuild rate limit and,
       // if an automatic rebuild happens to already be in flight, preempts
@@ -3873,7 +4492,8 @@ export default function DirectVideoCall() {
       socket.connect();
       releaseManualReconnectGuard();
     }
-  }, [roomId, releaseManualReconnectGuard]);
+  }, [roomId, directGate, releaseManualReconnectGuard, retryRejoin]);
+  forceReconnectRef.current = forceReconnect;
 
   const sendChatMessage = useCallback(
     (event) => {
@@ -3881,7 +4501,7 @@ export default function DirectVideoCall() {
       if (chatSendCooldownTimerRef.current) return;
       const text = chatText.trim();
       if (!text) return;
-      socket.emit("direct-room-message", { roomId, text });
+      directGate.send("direct-room-message", { roomId, text }, { many: true });
       setMessages((prev) => [
         ...prev,
         {
@@ -3899,7 +4519,7 @@ export default function DirectVideoCall() {
         setChatSendCoolingDown(false);
       }, CHAT_SEND_COOLDOWN_MS);
     },
-    [chatText, roomId, guestName],
+    [chatText, roomId, guestName, directGate],
   );
 
   useEffect(() => () => window.clearTimeout(chatSendCooldownTimerRef.current), []);
@@ -3952,6 +4572,11 @@ export default function DirectVideoCall() {
         </div>
         <h2>Can't join this meeting</h2>
         <p>{errorInfo?.msg}</p>
+        {errorInfo?.code === "seat_taken_over" && (
+          <button type="button" className="hc-vc__gate-btn" onClick={() => window.location.reload()}>
+            Bring the call back to this device
+          </button>
+        )}
         <Link to="/" className="hc-vc__gate-btn">
           Return Home
         </Link>
@@ -4110,7 +4735,21 @@ export default function DirectVideoCall() {
             </div>
           )}
 
-          {previewError && (
+          {mediaBlock.length > 0 && !joinAnyway && (
+            <MediaGate
+              problems={mediaBlock}
+              onContinue={() => {
+                gateInfoRef.current = { ...gateInfoRef.current, choice: gateChoice(mediaBlock).choice };
+                joinAnywayRef.current = true;
+                setJoinAnyway(true);
+                joinFormRef.current?.requestSubmit();
+              }}
+              onRetry={retryPreview}
+              phoneHint={hasPin ? "Open this link on your phone and enter your PIN there." : "Open this link on your phone."}
+            />
+          )}
+
+          {previewError && !(mediaBlock.length > 0 && !joinAnyway) && (
             <button type="button" className="dvcall-btn-secondary" onClick={retryPreview}>
               Retry Camera/Mic
             </button>
@@ -4129,7 +4768,7 @@ export default function DirectVideoCall() {
             <PreCallCheck className="dvcall-precall" media={precallMedia} relay={precallRelay} />
           )}
 
-          <form className="dvcall-prejoin-form" onSubmit={joinMeeting}>
+          <form className="dvcall-prejoin-form" onSubmit={joinMeeting} ref={joinFormRef}>
             {hasPin ? (
               role && (
                 <p className="dvcall-prejoin-role">
@@ -4157,7 +4796,11 @@ export default function DirectVideoCall() {
                 {nameError}
               </p>
             )}
-            <button type="submit" className="dvcall-btn-primary" disabled={joining}>
+            <button
+              type="submit"
+              className="dvcall-btn-primary"
+              disabled={joining || (mediaBlock.length > 0 && !joinAnyway)}
+            >
               {joining ? "Joining…" : "Join now"}
             </button>
           </form>
@@ -4166,10 +4809,9 @@ export default function DirectVideoCall() {
     );
   }
 
-  const waitingForPeer = callStatus === "waiting";
-  const connecting = callStatus === "connecting";
-  const reconnecting = callStatus === "reconnecting";
   const connected = callStatus === "connected";
+  // The words shown while not connected: only waiting when nobody else is in the room.
+  const waitingView = directWaitingView({ callStatus, peerPresent, hasPin, role, peerName });
 
   const pipStyle =
     pipPos.x !== null
@@ -4208,6 +4850,7 @@ export default function DirectVideoCall() {
 
   return (
     <div className="hc-vc__page" ref={pageRef}>
+      <RecordingNotice recording={isRecording} notice={role === "patient" && recordingNotice} />
       <div className="hc-vc__ctrlbar-meta">
         <div className="hc-vc__meta-left">
           <div className="hc-vc__logo-mark">
@@ -4221,9 +4864,9 @@ export default function DirectVideoCall() {
           </span>
           <div className="hc-vc__meta-party-text">
             <span className="hc-vc__infobar-label">Participant</span>
-            <span className="hc-vc__infobar-name">{peerName || "Guest"}</span>
+            <span className="hc-vc__infobar-name">{waitingView.peerLabel}</span>
           </div>
-          {connected && (peerMicOff || peerCamOff) && (
+          {!INCALL_PERMISSION_HELP_ENABLED && connected && (peerMicOff || peerCamOff) && (
             <div className="hc-vc__peer-media-badges">
               {peerMicOff && (
                 <span className="hc-vc__peer-media-badge">
@@ -4253,6 +4896,8 @@ export default function DirectVideoCall() {
         </div>
       )}
 
+      <VpnHintNotice hint={vpnHint} onDismiss={dismissVpnHint} />
+
       {showMutedToast && (
         <div className="dvcall-muted-toast" role="status">
           <FiMicOff /> You&apos;re muted
@@ -4270,7 +4915,52 @@ export default function DirectVideoCall() {
               className={`hc-vc__main-video${isSwapped ? " hc-vc__video--local" : ""}${isMainVideoPortrait ? " hc-vc__main-video--portrait" : ""}`}
             />
 
-            {mediaRecovery && (
+            {INCALL_PERMISSION_HELP_ENABLED && connected && camHidden(peerMedia.cam) && !isSwapped && (
+              <TileCover variant="peer" name={peerName} />
+            )}
+            {INCALL_PERMISSION_HELP_ENABLED && camHidden(selfMedia.cam) && isSwapped && (
+              <TileCover variant={selfMedia.cam === "blocked" ? "self-blocked" : "self-off"} name={selfName} />
+            )}
+            {INCALL_PERMISSION_HELP_ENABLED && connected && (
+              <PeerMediaStatus mic={peerMedia.mic} cam={peerMedia.cam} peerRole={peerRoleName} />
+            )}
+
+            {mediaHealth.problem && (
+              <div className="hc-vc__reconnect-stalled-notice" role="status">
+                <span>
+                  <FiAlertTriangle />
+                </span>
+                <span>{cameraNotice(mediaHealth.problem, { micShownElsewhere: INCALL_PERMISSION_HELP_ENABLED && localAudioMissing })}</span>
+                <button
+                  type="button"
+                  className="hc-vc__rx-btn-primary"
+                  disabled={retryingInCallMedia}
+                  onClick={retryInCallMedia}
+                >
+                  {retryingInCallMedia ? "Retrying…" : "Retry"}
+                </button>
+              </div>
+            )}
+
+            {restarting && (
+              <div className="hc-vc__reconnect-stalled-notice" role="status">
+                <span>
+                  <FiAlertTriangle />
+                </span>
+                <span>Server restarting, your call continues.</span>
+              </div>
+            )}
+
+            {peerCameraStopped && (
+              <div className="hc-vc__reconnect-stalled-notice" role="status">
+                <span>
+                  <FiAlertTriangle />
+                </span>
+                <span>Their camera stopped.</span>
+              </div>
+            )}
+
+            {mediaRecovery && !mediaHealth.problem && (
               <div className="hc-vc__reconnect-stalled-notice">
                 <span>
                   <FiAlertTriangle />
@@ -4292,7 +4982,23 @@ export default function DirectVideoCall() {
               </div>
             )}
 
-            {localAudioMissing && (
+            {INCALL_PERMISSION_HELP_ENABLED && (
+              <PermissionHelpBanner
+                audioMissing={localAudioMissing}
+                videoMissing={localVideoMissing}
+                retry={retryInCallMedia}
+                retrying={retryingInCallMedia}
+                isStillMissing={() =>
+                  (localStreamRef.current?.getAudioTracks().length ?? 0) === 0 ||
+                  (localStreamRef.current?.getVideoTracks().length ?? 0) === 0
+                }
+                roomId={roomId}
+                otherRole={role === "doctor" ? "patient" : role === "patient" ? "doctor" : ""}
+                onVisibleChange={setPermHelpVisible}
+              />
+            )}
+
+            {localAudioMissing && !(INCALL_PERMISSION_HELP_ENABLED && permHelpVisible) && (
               <div className="hc-vc__local-audio-notice">
                 <FiMicOff />
                 <span>
@@ -4320,16 +5026,8 @@ export default function DirectVideoCall() {
                     </span>
                   </div>
                 </div>
-                <p className="hc-vc__waiting-title">
-                  {waitingForPeer && "Waiting for the other participant to join..."}
-                  {connecting && `Connecting${peerName ? ` to ${peerName}` : ""}...`}
-                  {reconnecting && "Reconnecting..."}
-                </p>
-                <p className="hc-vc__waiting-sub">
-                  {waitingForPeer && "Share the meeting link with the other person to begin."}
-                  {connecting && "Both participants are ready. Video starting soon."}
-                  {reconnecting && "Restoring your connection to the call."}
-                </p>
+                <p className="hc-vc__waiting-title">{waitingView.title}</p>
+                <p className="hc-vc__waiting-sub">{waitingView.sub}</p>
               </div>
             )}
 
@@ -4363,6 +5061,17 @@ export default function DirectVideoCall() {
                 (manualReconnecting): the tap itself clears reconnectStalled,
                 which used to make the banner — and its "Reconnecting…"
                 button — vanish the instant it was pressed. */}
+            {(adaptiveVideo.weak || adaptiveVideo.paused || peerVideoPaused) && (
+              <WeakNetworkNotice
+                weak={adaptiveVideo.weak && camOn}
+                paused={adaptiveVideo.paused && camOn}
+                peerPaused={peerVideoPaused}
+                onAudioOnly={adaptiveVideo.audioOnly}
+                onVideoOn={adaptiveVideo.videoOn}
+                onDismiss={adaptiveVideo.dismiss}
+              />
+            )}
+
             {adaptiveVideo.offerAudioOnly && camOn && (
               <AudioOnlyOffer
                 onAccept={() => {
@@ -4373,12 +5082,17 @@ export default function DirectVideoCall() {
               />
             )}
 
-            {videoPaused && (
+            {remoteVideoState === "paused" && (
               <div className="hc-vc__reconnect-stalled-notice hc-vc__video-paused" role="status">
                 <span>
                   <FiAlertTriangle />
                 </span>
                 <span>Video paused - reconnecting</span>
+              </div>
+            )}
+            {remoteVideoState === "waiting" && (
+              <div className="hc-vc__reconnect-stalled-notice hc-vc__video-waiting" role="status">
+                <span>{waitingForVideoText(peerRoleName)}</span>
               </div>
             )}
 
@@ -4401,7 +5115,7 @@ export default function DirectVideoCall() {
                     type="button"
                     className="hc-vc__rx-btn-primary"
                     onClick={forceReconnect}
-                    disabled={manualReconnecting}
+                    disabled={manualReconnecting || joinRetryPhase === "retrying"}
                   >
                     {manualReconnecting ? "Reconnecting…" : "Retry"}
                   </button>
@@ -4466,7 +5180,13 @@ export default function DirectVideoCall() {
                 className={`hc-vc__pip-video${!isSwapped ? " hc-vc__video--local" : ""}${isPipVideoPortrait ? " hc-vc__pip-video--portrait" : ""}`}
               />
 
-              {!camOn && !isSwapped && (
+              {INCALL_PERMISSION_HELP_ENABLED && connected && camHidden(peerMedia.cam) && isSwapped && (
+                <TileCover variant="peer" name={peerName} />
+              )}
+              {INCALL_PERMISSION_HELP_ENABLED && camHidden(selfMedia.cam) && !isSwapped && (
+                <TileCover variant={selfMedia.cam === "blocked" ? "self-blocked" : "self-off"} name={selfName} />
+              )}
+              {!camOn && !isSwapped && !INCALL_PERMISSION_HELP_ENABLED && (
                 <div className="hc-vc__pip-cam-off">
                   <span>
                     <FiVideoOff />

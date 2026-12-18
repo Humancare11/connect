@@ -1,5 +1,9 @@
 // Moved unchanged from pages/VideoCall.jsx (Phase 2, move only). Camera, microphone, screen and sender helpers of the appointment call.
 import createLogger from "../../../utils/logger";
+import { watchMediaRequest } from "../../../utils/mediaHealth";
+import { deviceErrorsOf, recordDeviceErrors } from "../../../utils/mediaErrors";
+import { noteMediaRequest, reviveCameraAfterMicDenial } from "../../../utils/permissionHelp";
+import { INCALL_PERMISSION_HELP_ENABLED, MEDIA_HEALTH_ENABLED } from "../appointment/constants.js";
 
 const logger = createLogger("video-call");
 
@@ -58,7 +62,28 @@ export const screenShareErrorMessage = (err) => {
   }
 };
 
-export const getConsultationMediaStream = async () => {
+// Every camera/mic request is also noted for the call report (media health).
+export const getConsultationMediaStream = () => {
+  const request = requestConsultationMediaStream();
+  if (INCALL_PERMISSION_HELP_ENABLED) noteMediaRequest(request, deviceErrorsOf);
+  return MEDIA_HEALTH_ENABLED ? watchMediaRequest(request, deviceErrorsOf) : request;
+};
+
+// In-call retry with the permission help on: only what is missing.
+export const getMissingConsultationStream = (need) => {
+  const ask = (video) =>
+    navigator.mediaDevices.getUserMedia({
+      audio: need.audio ? MEDIA_CONSTRAINTS.audio : false,
+      video: need.video ? video : false,
+    });
+  const request = ask(MEDIA_CONSTRAINTS.video).catch((err) =>
+    err?.name === "OverconstrainedError" && need.video ? ask(true) : Promise.reject(err),
+  );
+  noteMediaRequest(request, deviceErrorsOf);
+  return request;
+};
+
+const requestConsultationMediaStream = async () => {
   try {
     return await navigator.mediaDevices.getUserMedia(MEDIA_CONSTRAINTS);
   } catch (firstErr) {
@@ -82,6 +107,8 @@ export const getConsultationMediaStream = async () => {
       );
       const partialStream = new MediaStream();
       let lastErr = secondErr;
+      let videoError = null;
+      let audioError = null;
 
       try {
         const videoOnly = await navigator.mediaDevices.getUserMedia({
@@ -92,6 +119,7 @@ export const getConsultationMediaStream = async () => {
       } catch (videoErr) {
         logger.warn("Video-only media failed:", videoErr.name);
         lastErr = videoErr;
+        videoError = videoErr;
       }
 
       try {
@@ -103,12 +131,20 @@ export const getConsultationMediaStream = async () => {
       } catch (audioErr) {
         logger.warn("Audio-only media failed:", audioErr.name);
         lastErr = audioErr;
+        audioError = audioErr;
       }
+
+      await reviveCameraAfterMicDenial(partialStream, audioError, (c) => navigator.mediaDevices.getUserMedia(c), MEDIA_CONSTRAINTS.video);
 
       if (partialStream.getTracks().length > 0) {
-        return partialStream;
+        return recordDeviceErrors(partialStream, { video: videoError, audio: audioError });
       }
 
+      try {
+        lastErr.deviceErrors = { video: videoError, audio: audioError };
+      } catch {
+        // A frozen error object: the pre-call check falls back to its name.
+      }
       throw lastErr;
     }
   }
@@ -205,12 +241,17 @@ export const setTrackHint = (track, hint) => {
 
 export const getSenderForKind = (pc, kind) => {
   if (!pc) return null;
+  const transceivers = pc.getTransceivers?.() || [];
+  const ofKind = (transceiver) => transceiver.receiver?.track?.kind === kind;
   return (
     pc.getSenders?.().find((sender) => sender.track?.kind === kind) ||
-    pc
-      .getTransceivers?.()
-      .find((transceiver) => transceiver.receiver?.track?.kind === kind)
-      ?.sender ||
+    // Prefer a section the other side already knows (it has a mid). A doctor that
+    // joined without a camera has a never-negotiated placeholder from
+    // ensureMediaTransceivers next to the negotiated receive-only video section;
+    // a track put on the placeholder is never sent, because the doctor only
+    // answers and cannot add a section of its own.
+    transceivers.find((transceiver) => transceiver.mid != null && ofKind(transceiver))?.sender ||
+    transceivers.find(ofKind)?.sender ||
     null
   );
 };
@@ -242,11 +283,15 @@ export const ensureMediaTransceivers = (pc, { audio = true, video = true } = {})
 // branch of the media-acquisition effect for why this exists.
 export const ensureRecvOnlyTransceivers = (pc) => {
   if (!pc?.addTransceiver || pc.signalingState === "closed") return;
+  // With the in-call permission help the missing kind gets a send+receive
+  // transceiver with no track yet, so a later "Allow" is a plain replaceTrack
+  // (no new offer needed). The other side only sees an empty sendrecv section.
+  const direction = INCALL_PERMISSION_HELP_ENABLED ? "sendrecv" : "recvonly";
   if (!hasTransceiverForKind(pc, "audio")) {
-    pc.addTransceiver("audio", { direction: "recvonly" });
+    pc.addTransceiver("audio", { direction });
   }
   if (!hasTransceiverForKind(pc, "video")) {
-    pc.addTransceiver("video", { direction: "recvonly" });
+    pc.addTransceiver("video", { direction });
   }
 };
 

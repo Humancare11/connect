@@ -52,7 +52,23 @@ export function sourcePageText(page) {
   return page.clickedOn ? `${head} (clicked on ${page.clickedOn})` : head;
 }
 
-export const tabFromParam = (value) => (TAB_ORDER.includes(value) ? value : DEFAULT_TAB);
+export const tabFromParam = (value, fallback = DEFAULT_TAB) => (TAB_ORDER.includes(value) ? value : fallback);
+
+// The Partner dropdown: "all" and "direct" are fixed, each white label company is added after them (from the server).
+// The value is also the ?partner= in the page URL and the API. "all" is the default and is left out of the URL.
+export const PARTNER_FILTER_FIXED = [
+  ["all", "All"],
+  ["direct", "Direct"],
+];
+export const partnerFromParam = (value) => (value === "direct" || /^[a-f0-9]{24}$/i.test(String(value || "")) ? value : "all");
+
+// The Partner column: the company a white label booking came from, or "Direct" for every other booking.
+export const partnerName = (row) => row?.partner?.name || "Direct";
+
+// The Appointments list page. `visitType` is what the API is asked for; `defaultTab` is where the page opens.
+export const LIST_PAGES = {
+  video: { visitType: "video", noun: "appointments", searchHint: "Search patient, doctor, source page, booking ID...", defaultTab: DEFAULT_TAB },
+};
 
 export function pageFromParam(value) {
   const n = Number(value);

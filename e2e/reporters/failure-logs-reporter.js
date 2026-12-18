@@ -4,6 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { failureDir } from "../helpers/failureDir.js";
+import { liveBackendLogPath } from "../helpers/backendLog.js";
 
 const MAX_LINES = 200_000;
 const LEAD_MS = 5_000; // also keep what was printed just before the test
@@ -24,8 +25,23 @@ export default class FailureLogsReporter {
   collect(chunk) {
     const at = Date.now();
     const plain = chunk.toString().replace(/\u001b\[[0-9;]*m/g, ""); // no colours
+    const kept = [];
     for (const text of plain.split(/\r?\n/)) {
-      if (text) this.lines.push({ at, text });
+      if (text) {
+        this.lines.push({ at, text });
+        kept.push(text);
+      }
+    }
+    // The whole backend log, live, so a test can assert on what the backend
+    // printed while it ran (helpers/backendLog.js).
+    if (kept.length) {
+      try {
+        const file = liveBackendLogPath();
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.appendFileSync(file, `${kept.join("\n")}\n`);
+      } catch {
+        // Never let logging break the run.
+      }
     }
     if (this.lines.length > MAX_LINES) this.lines.splice(0, this.lines.length - MAX_LINES);
   }

@@ -482,32 +482,50 @@ export default function HomePage() {
     {
       id: 1,
       quote:
-        "Saw a doctor within 4 minutes of signing up. Had my prescription at the pharmacy an hour later. This completely changed how I think about healthcare.",
-      name: "Alex M.",
+        "Brilliant, quality and very fast service. I was able to go to the closest hospital and get checked",
+      name: "Yasmina Abdusamatova",
     },
     {
       id: 2,
       quote:
-        "As someone without insurance, the flat, upfront fee was a revelation. Dr. Nair took 45 full minutes with me. I felt truly heard for the first time in years.",
-      name: "Jordan S.",
+        "I’m very grateful for the help and support I received. Everything was arranged, and I received the medical care I needed. The doctor was very attentive and caring. Thank you so much for your support!",
+      name: "Irina Ogirenko",
     },
     {
       id: 3,
       quote:
-        "My daughter had a fever at 2am. We got a same-night video call with a pediatrician who was calm, thorough, and reassuring. Absolute lifesaver.",
-      name: "Rachel P.",
+        "Wir waren mit dem Arztbesuch sehr zufrieden. Der Arzt war sehr aufmerksam, freundlich und kompetent. Er hat sich ausreichend Zeit genommen, alle Fragen verständlich beantwortet und einen sehr professionellen Eindruck gemacht. Vielen Dank für die schnelle und unkomplizierte Hilfe!",
+      name: "Inna B",
     },
     {
       id: 4,
       quote:
-        "Managing my chronic condition used to mean multiple in-office visits a month. Now I check in via video and my health has genuinely improved — costs way down too.",
-      name: "David T.",
+        "Dr. Abdallah was very helpful advising us on a recent Covid case. There was no arrogance or impatience in his manner; he was thorough, respectful, and kind",
+      name: "Andy Shull",
     },
     {
       id: 5,
       quote:
-        "My therapist on Humancare Connect remembers every detail, follows up proactively, and has been a genuine partner in my recovery. Exceptional mental health care.",
-      name: "Laura K.",
+        "This was incredibly helpful. I accidentally left my medications at home when I left for a trip outside the US. Their response was very speedy and I was able to get all of my medications in just a couple of days. The timing contributed to the delay, I was very happy with the service!",
+      name: "Lalla McGee",
+    },
+    {
+      id: 6,
+      quote:
+        "Highly recommend Humancare Connect Very satisfied with the service provided by Humancare Connect. They booked a doctor for me, shared the exact address, and handled the payment process directly with the clinic. Everything was transparent and professional. I really appreciate the quick follow-up the next day. Excellent job!",
+      name: "Elizaveta Salazkina",
+    },
+    {
+      id: 7,
+      quote:
+        "My Humancare Connect experience was fantastic! The doctors are knowledgeable and friendly and the customer service is top-notch. I highly recommend Humancare connect!",
+      name: "Nina Cucurillo",
+    },
+    {
+      id: 8,
+      quote:
+        "Everyone was so attentive, punctual and kind. I was able to receive a telemedicine visit quickly and received prescribed medications that were suited to my needs. Thank you!!!",
+      name: "Tammy",
     },
   ];
 

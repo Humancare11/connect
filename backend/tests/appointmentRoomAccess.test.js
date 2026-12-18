@@ -123,7 +123,7 @@ describe("appointment call room access", () => {
     assert.match(source, /return decideAppointmentAccess\(identity, appointmentId\);/);
     assert.match(
       source,
-      /socket\.emit\("room-access-denied", \{\s*msg: deniedMessage\(access\.reason, access\.identity\?\.role\),\s*reason: normalizeDenyReason\(access\.reason\),\s*\}\);/
+      /socket\.emit\("room-access-denied", \{\s*msg: deniedMessage\(access\.reason, access\.identity\?\.role\),\s*reason: normalizeDenyReason\(access\.reason\),/
     );
   });
 

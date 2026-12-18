@@ -16,7 +16,7 @@ const ticketSchema = new mongoose.Schema(
     },
     category: {
       type: String,
-      enum: ["technical", "appointment", "payments", "profile", "account", "other"],
+      enum: ["technical", "appointment", "payments", "profile", "account", "other", "onboarding"],
       default: "other",
     },
     status: {

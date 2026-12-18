@@ -8,6 +8,7 @@ import DirectCallAlertsBell from "./DirectCallAlertsBell";
 import { LiveChatAdminProvider } from "./livechat/LiveChatAdminProvider";
 import { useAdminRegistrationVoice } from "./useAdminRegistrationVoice";
 import { NAV_ITEMS, buildNav, pathMatches, targetOf } from "./adminNav";
+import { NavActiveContext } from "./adminNavActive";
 import { marketingApi } from "../../api/emailMarketingApi";
 
 const svg = (children) => (
@@ -322,6 +323,7 @@ export default function AdminLayout({ children }) {
   useAdminRegistrationVoice(user); // spoken "New patient registered" (admin + superadmin only)
   const [sideOpen, setSideOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(readCollapsed);
+  const [navOverride, setNavOverride] = useState(null);
   // Which submenu is open (a NavItem key), or undefined = "not chosen yet" (the
   // phone drawer then shows the group containing the current page).
   const [openKey, setOpenKey] = useState(undefined);
@@ -383,28 +385,6 @@ export default function AdminLayout({ children }) {
   const pathname = location.pathname;
   const leavesOf = (item) => (item.children ? item.children : [item]);
 
-  // Topbar title: the best (longest) match among ALL pages, either route variant —
-  // a detail page under a menu page resolves to that page.
-  const EXTRA_TITLES = {
-    "/payment-admin/payment-links": "Payment Links",
-  };
-  let titleLeaf = null;
-  let titleParent = null;
-  let titleLength = -1;
-  NAV_ITEMS.forEach((item) => {
-    leavesOf(item).forEach((leaf) => {
-      [leaf.path, leaf.paymentAdminPath].filter(Boolean).forEach((candidate) => {
-        if (pathMatches(candidate, pathname, leaf.exact) && candidate.length > titleLength) {
-          titleLeaf = leaf;
-          titleParent = item.children ? item.label : null;
-          titleLength = candidate.length;
-        }
-      });
-    });
-  });
-  const pageTitle = (titleLeaf && (titleLeaf.title || titleLeaf.label)) || EXTRA_TITLES[pathname] || "Admin";
-  const crumbParent = titleParent || "Workspace";
-
   // Menu entries this role can see (see adminNav.js).
   const visibleItems = buildNav(user.role, { liveChat: import.meta.env.VITE_LIVECHAT_ENABLED === "true", emailMarketing: marketingAllowed });
 
@@ -416,6 +396,33 @@ export default function AdminLayout({ children }) {
       activeTarget = leaf.target;
     }
   });
+  // A page can name the entry to highlight (a white label booking's detail page belongs to White Label Cases): used when that entry is visible.
+  const leaves = visibleItems.flatMap((item) => (item.links ? item.links : [{ ...item, target: targetOf(item, user.role) }]));
+  const overridden = Boolean(navOverride) && leaves.some((leaf) => leaf.target === navOverride);
+  if (overridden) activeTarget = navOverride;
+  const titlePath = overridden ? navOverride : pathname;
+
+  // Topbar title: the best (longest) match among ALL pages, either route variant —
+  // a detail page under a menu page resolves to that page, unless the page named another entry (see above).
+  const EXTRA_TITLES = {
+    "/payment-admin/payment-links": "Payment Links",
+  };
+  let titleLeaf = null;
+  let titleParent = null;
+  let titleLength = -1;
+  NAV_ITEMS.forEach((item) => {
+    leavesOf(item).forEach((leaf) => {
+      [leaf.path, leaf.paymentAdminPath].filter(Boolean).forEach((candidate) => {
+        if (pathMatches(candidate, titlePath, leaf.exact) && candidate.length > titleLength) {
+          titleLeaf = leaf;
+          titleParent = item.children ? item.label : null;
+          titleLength = candidate.length;
+        }
+      });
+    });
+  });
+  const pageTitle = (titleLeaf && (titleLeaf.title || titleLeaf.label)) || EXTRA_TITLES[pathname] || "Admin";
+  const crumbParent = titleParent || "Workspace";
   const isLinkActive = (link) => link.target === activeTarget;
 
   const closeDrawer = () => setSideOpen(false);
@@ -544,7 +551,7 @@ export default function AdminLayout({ children }) {
           </div>
         </header>
 
-        <div className="ad-content"><ErrorBoundary resetKey={location.pathname}>{children}</ErrorBoundary></div>
+        <div className="ad-content"><NavActiveContext.Provider value={setNavOverride}><ErrorBoundary resetKey={location.pathname}>{children}</ErrorBoundary></NavActiveContext.Provider></div>
       </main>
     </div>
   );

@@ -23,7 +23,6 @@ import {
   useSyncExternalStore,
 } from "react";
 import "./App.css";
-
 import Header from "./components/Header";
 import Footer from "./components/Footer";
 import CallErrorBoundary from "./components/CallErrorBoundary";
@@ -35,6 +34,12 @@ import { TextWidget } from "@livechat/widget-react";
 import LiveChatTracker from "./features/livechat/LiveChatTracker";
 import LiveChatWidgetLoader from "./features/livechat/LiveChatWidgetLoader";
 import { isTrackablePath as isPublicPagePath } from "./features/livechat/useVisitorTracker";
+
+import UtiPage from "./pages/googleads/UtiPage";
+import ColdFluPage from "./pages/googleads/ColdFluPage";
+import DoctorsNotePage from "./pages/googleads/DoctorsNotePage";
+import RxRefillPage from "./pages/googleads/RxRefillPage";
+
 
 const CookieBanner = lazy(() => import("./components/CookieBanner"));
 
@@ -792,6 +797,9 @@ const CertificatePreview = lazy(
 );
 const DoctorMessages = lazy(() => import("./pages/doctors/DoctorMessages"));
 const DoctorNotes = lazy(() => import("./pages/doctors/DoctorNotes"));
+const MyClinics = lazy(() => import("./pages/doctors/clinics/MyClinics"));
+const ClinicListingView = lazy(() => import("./pages/doctors/clinics/ClinicListingView"));
+const ClinicListingEdit = lazy(() => import("./pages/doctors/clinics/ClinicListingEdit"));
 const VisitNoteDraft = lazy(() => import("./pages/doctors/VisitNoteDraft"));
 const VisitNoteReview = lazy(() => import("./pages/doctors/VisitNoteReview"));
 const VisitNotePreview = lazy(() => import("./pages/doctors/VisitNotePreview"));
@@ -813,10 +821,13 @@ const AdminDashboard = lazy(() => import("./pages/admin/AdminDashboard"));
 const SearchAnalytics = lazy(() => import("./pages/admin/SearchAnalytics"));
 const OurDoctors = lazy(() => import("./pages/admin/OurDoctors"));
 const ManageDoctors = lazy(() => import("./pages/admin/ManageDoctors"));
+const ClinicListings = lazy(() => import("./pages/admin/ClinicListings"));
+const ClinicListingDetail = lazy(() => import("./pages/admin/ClinicListingDetail"));
 const AdminDoctorProfile = lazy(
   () => import("./pages/admin/AdminDoctorProfile"),
 );
 const ManageUsers = lazy(() => import("./pages/admin/ManageUsers"));
+const IncompleteProfiles = lazy(() => import("./pages/admin/IncompleteProfiles"));
 const AdminUserProfile = lazy(() => import("./pages/admin/AdminUserProfile"));
 const AdminDeletionRequests = lazy(
   () => import("./pages/admin/AdminDeletionRequests"),
@@ -921,6 +932,8 @@ const PaymentHistory = lazy(() => import("./pages/user/PaymentHistory"));
 const UserRaiseTicket = lazy(() => import("./pages/user/RaiseTicket"));
 
 const PaymentLinkCheckout = lazy(() => import("./pages/PaymentLinkCheckout"));
+const WhiteLabelApp = lazy(() => import("./pages/whiteLabel/WhiteLabelApp"));
+const WhiteLabelCompanyApp = lazy(() => import("./pages/whiteLabelCompany/CompanyApp"));
 
 //Main pages of categories, specialties and conditions
 const Specialties = lazy(() => import("./pages/Specialties"));
@@ -1272,6 +1285,32 @@ function SiteCookieBanner() {
 export function AppLayout() {
   const location = useLocation();
 
+  // White label pages are a partner's customer inside the partner's own app: no site header, footer, chat, trackers or cookie banner.
+  if (location.pathname.startsWith("/white-label/")) {
+    return (
+      <MotionConfig reducedMotion="user">
+        <Suspense fallback={<RouteFallback />}>
+          <Routes>
+            <Route path="/white-label/:partnerSlug/*" element={<WhiteLabelApp />} />
+          </Routes>
+        </Suspense>
+      </MotionConfig>
+    );
+  }
+
+  // The white label company dashboard is a plain app of its own too: no site header, footer, chat or cookie banner.
+  if (location.pathname.startsWith("/white-label-company")) {
+    return (
+      <MotionConfig reducedMotion="user">
+        <Suspense fallback={<RouteFallback />}>
+          <Routes>
+            <Route path="/white-label-company/*" element={<WhiteLabelCompanyApp />} />
+          </Routes>
+        </Suspense>
+      </MotionConfig>
+    );
+  }
+
   const hideLayout =
     location.pathname.startsWith("/doctor-dashboard") ||
     location.pathname.startsWith("/admin") ||
@@ -1592,6 +1631,38 @@ export function AppLayout() {
                   }
                 />
                 <Route
+                  path="/doctor-dashboard/clinics"
+                  element={
+                    <DoctorLayout>
+                      <MyClinics />
+                    </DoctorLayout>
+                  }
+                />
+                <Route
+                  path="/doctor-dashboard/clinics/new"
+                  element={
+                    <DoctorLayout>
+                      <ClinicListingEdit />
+                    </DoctorLayout>
+                  }
+                />
+                <Route
+                  path="/doctor-dashboard/clinics/:id/edit"
+                  element={
+                    <DoctorLayout>
+                      <ClinicListingEdit />
+                    </DoctorLayout>
+                  }
+                />
+                <Route
+                  path="/doctor-dashboard/clinics/:id"
+                  element={
+                    <DoctorLayout>
+                      <ClinicListingView />
+                    </DoctorLayout>
+                  }
+                />
+                <Route
                   path="/doctor-dashboard/raise-ticket"
                   element={
                     <DoctorLayout>
@@ -1741,7 +1812,18 @@ export function AppLayout() {
                   element={
                     <PrivateRoute allowedRoles={["admin", "superadmin"]}>
                       <AdminLayout>
-                        <AdminPartnerCases />
+                        <AdminPartnerCases key="standard" source="standard" />
+                      </AdminLayout>
+                    </PrivateRoute>
+                  }
+                />
+                <Route
+                  path="/admin-dashboard/white-label-cases"
+                  element={
+                    <PrivateRoute allowedRoles={["admin", "superadmin"]}>
+                      <AdminLayout>
+                        {/* Same list as Partner Cases. The key keeps search text and rows from carrying over. */}
+                        <AdminPartnerCases key="white-label" source="white-label" />
                       </AdminLayout>
                     </PrivateRoute>
                   }
@@ -2074,6 +2156,26 @@ export function AppLayout() {
                   }
                 />
                 <Route
+                  path="/admin-dashboard/clinic-listings"
+                  element={
+                    <PrivateRoute allowedRoles={["admin", "superadmin"]}>
+                      <AdminLayout>
+                        <ClinicListings />
+                      </AdminLayout>
+                    </PrivateRoute>
+                  }
+                />
+                <Route
+                  path="/admin-dashboard/clinic-listings/:id"
+                  element={
+                    <PrivateRoute allowedRoles={["admin", "superadmin"]}>
+                      <AdminLayout>
+                        <ClinicListingDetail />
+                      </AdminLayout>
+                    </PrivateRoute>
+                  }
+                />
+                <Route
                   path="/admin-dashboard/doctor-profile/:id"
                   element={
                     <PrivateRoute allowedRoles={["admin", "superadmin"]}>
@@ -2089,6 +2191,16 @@ export function AppLayout() {
                     <PrivateRoute allowedRoles={["admin", "superadmin"]}>
                       <AdminLayout>
                         <ManageUsers />
+                      </AdminLayout>
+                    </PrivateRoute>
+                  }
+                />
+                <Route
+                  path="/admin-dashboard/incomplete-profiles"
+                  element={
+                    <PrivateRoute allowedRoles={["admin", "superadmin"]}>
+                      <AdminLayout>
+                        <IncompleteProfiles />
                       </AdminLayout>
                     </PrivateRoute>
                   }
@@ -2128,6 +2240,16 @@ export function AppLayout() {
                       </AdminLayout>
                     </PrivateRoute>
                   }
+                />
+                <Route
+                  // The House Call Requests and Clinic Visit Requests pages were removed: white label bookings are handled
+                  // from White Label Cases. Old bookmarks and saved notification links land there.
+                  path="/admin-dashboard/house-call-requests"
+                  element={<Navigate to="/admin-dashboard/white-label-cases" replace />}
+                />
+                <Route
+                  path="/admin-dashboard/clinic-visit-requests"
+                  element={<Navigate to="/admin-dashboard/white-label-cases" replace />}
                 />
                 <Route
                   path="/admin-dashboard/appointment-entries"
@@ -3391,6 +3513,12 @@ export function AppLayout() {
                   path="/telehealth-for-hypertension"
                   element={<TelehealthforHypertension />}
                 />
+
+
+                <Route path="/uti-treatment-online" element={<UtiPage />} />
+<Route path="/cold-flu-treatment-online" element={<ColdFluPage />} />
+<Route path="/doctors-note-online" element={<DoctorsNotePage />} />
+<Route path="/prescription-refill-online" element={<RxRefillPage />} />
                 {/* PRIVACY  */}
                 {/* <Route path="/privacy-concerns" element={<PrivacyConcerns />} /> */}
                 {/* demo */}

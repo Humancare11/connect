@@ -18,10 +18,17 @@ const CategoryConsultation = require("../models/CategoryConsultation");
 const User = require("../models/User");
 const Doctor = require("../models/Doctor");
 const Enrollment = require("../models/Enrollment");
+// Registers the model behind billing.partner (white label bookings), which the row query populates.
+const Partner = require("../models/Partner");
 const { SOURCE_FILTERS, sourceRowFields, sourceFilterMatch, sourceSearchClauses } = require("./bookingSource");
+const { getConfig } = require("../services/whiteLabel/partnerConfig");
 
 const STATUS_KEYS = ["upcoming", "assigned", "pending", "confirmed", "complete", "cancelled"];
 const TAB_KEYS = ["all", ...STATUS_KEYS, "testing"];
+
+// The visit types a list can be limited to. Video also matches a booking with no consultationType (every old and
+// every normal booking), so an empty value always counts as video.
+const VISIT_TYPES = ["video", "house-call", "in-clinic"];
 
 const DEFAULT_LIMIT = 25;
 const MAX_LIMIT = 100;
@@ -93,9 +100,21 @@ function parseListQuery(query = {}) {
     throw new ListQueryError(`Invalid source. Allowed values: all, ${SOURCE_FILTERS.join(", ")}.`);
   }
 
+  const partnerRaw = String(query.partner || "all").trim();
+  const partner = partnerRaw.toLowerCase() === "all" || partnerRaw === "" ? "all" : partnerRaw.toLowerCase() === "direct" ? "direct" : partnerRaw;
+  if (partner !== "all" && partner !== "direct" && !mongoose.isValidObjectId(partner)) {
+    throw new ListQueryError("Invalid partner. Allowed values: all, direct, or a partner id.");
+  }
+  const visitType = String(query.visitType || "").toLowerCase();
+  if (visitType && !VISIT_TYPES.includes(visitType)) {
+    throw new ListQueryError(`Invalid visitType. Allowed values: ${VISIT_TYPES.join(", ")}.`);
+  }
+
   return {
     status,
     source: SOURCE_FILTERS.includes(source) ? source : "",
+    partner,
+    visitType,
     page,
     limit: Math.min(limit, MAX_LIMIT),
     hideTesting: hideRaw === "true" || hideRaw === "1",
@@ -122,6 +141,31 @@ function statusFilters({ status, hideTesting }) {
   };
 }
 
+// The Partner and visit-type filters, as one query per collection. Both the rows and the tab counts use it.
+//   partner   all | direct (no partner pays) | <partner id>
+//   visitType "" (any) | video (incl. empty; never a white label booking) | house-call | in-clinic
+// House call and clinic visit only exist as white label bookings, so asking for one also limits the list to partner
+// bookings. Category consultations are never partner bookings and never house calls or clinic visits: they are left out
+// of the list whenever that would be wrong (a partner id, or a house call / clinic visit list).
+const NO_ROWS = { _id: null };
+function scopeFilters({ partner = "all", visitType = "" } = {}) {
+  const appointment = [];
+  let category = true;
+  if (partner === "direct") appointment.push({ "billing.type": { $ne: "partner" } });
+  else if (partner !== "all") {
+    appointment.push({ "billing.type": "partner", "billing.partner": new mongoose.Types.ObjectId(partner) });
+    category = false;
+  }
+  // The Appointments list (video): white label bookings are handled from Partner Cases, so they are left out here. The
+  // exclusion is part of the scope, so the rows, the total and the tab counts agree.
+  if (visitType === "video") appointment.push({ consultationType: { $in: [null, "", "video"] }, "billing.type": { $ne: "partner" } });
+  else if (visitType) {
+    appointment.push({ "billing.type": "partner", consultationType: visitType });
+    category = false;
+  }
+  return { appointment: appointment.length ? { $and: appointment } : {}, category: category ? {} : NO_ROWS };
+}
+
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // Search narrows the rows only (never the tab counts). Matches booking id (full
@@ -131,7 +175,7 @@ async function searchFilters(q) {
   if (!q) return null;
   const rx = new RegExp(escapeRegex(q), "i");
 
-  const [users, doctors, enrollments] = await Promise.all([
+  const [users, doctors, enrollments, partners] = await Promise.all([
     User.find({ $or: [{ name: rx }, { email: rx }] }).select("_id").limit(300).lean(),
     Doctor.find({ name: rx }).select("_id").limit(300).lean(),
     Enrollment.find({
@@ -140,6 +184,7 @@ async function searchFilters(q) {
       .select("_id")
       .limit(300)
       .lean(),
+    Partner.find({ companyName: rx }).select("_id").limit(100).lean(),
   ]);
 
   const idClause = /^[0-9a-f]+$/i.test(q)
@@ -157,6 +202,7 @@ async function searchFilters(q) {
         { specialty: rx },
         { condition: rx },
         { originalDoctorName: rx },
+        ...(partners.length ? [{ "billing.partner": { $in: partners.map((p) => p._id) } }] : []),
         ...sourceSearchClauses(rx),
       ],
     },
@@ -195,13 +241,17 @@ function computeCounts(groups, hideTesting) {
 }
 
 // `sourceMatch`: the Source filter, when one is on (the tab counts follow it, like the testing toggle).
-async function loadCountGroups(sourceMatch = null) {
+// `scope`: the Partner / visit-type filters ({ appointment, category }); the counts follow them too.
+async function loadCountGroups(sourceMatch = null, scope = { appointment: {}, category: {} }) {
   const testing = { $eq: ["$isTesting", true] };
-  const scope = sourceMatch ? [{ $match: sourceMatch }] : [];
+  const matchOf = (...filters) => {
+    const parts = filters.filter((f) => f && Object.keys(f).length);
+    return parts.length ? [{ $match: parts.length === 1 ? parts[0] : { $and: parts } }] : [];
+  };
   const [appointments, categories] = await Promise.all([
-    Appointment.aggregate([...scope, { $group: { _id: { status: "$status", testing }, n: { $sum: 1 } } }]),
+    Appointment.aggregate([...matchOf(sourceMatch, scope.appointment), { $group: { _id: { status: "$status", testing }, n: { $sum: 1 } } }]),
     CategoryConsultation.aggregate([
-      ...scope,
+      ...matchOf(sourceMatch, scope.category),
       {
         $group: {
           _id: {
@@ -244,6 +294,14 @@ const patientOf = (doc) => ({
   country: doc.patientDetails?.country || doc.patientId?.country || "",
 });
 
+// Which white label partner a booking came from ({ id, name }), or null for a direct booking.
+function partnerOf(a) {
+  if (a.billing?.type !== "partner" || !a.billing.partner) return null;
+  const p = a.billing.partner;
+  const populated = typeof p === "object" && p.companyName !== undefined;
+  return { id: String(populated ? p._id : p), name: (populated && p.companyName) || "Partner" };
+}
+
 function toAppointmentRow(a) {
   const hasDoctor = Boolean(a.doctorId);
   return {
@@ -265,7 +323,30 @@ function toAppointmentRow(a) {
     isTesting: a.isTesting === true,
     paid: a.paymentStatus === "paid",
     paymentGateway: a.paymentGateway || "",
+    partner: partnerOf(a),
     ...sourceRowFields(a.source),
+    ...coveredRowFields(a),
+  };
+}
+
+// A white label booking the partner pays for: the list shows "Covered (<Partner>)" instead of a fee, and the assign
+// page asks for a specialty (one the partner offers) when the booking has none yet. Absent for every other booking.
+function coveredRowFields(a) {
+  if (a.billing?.type !== "partner") return {};
+  const partner = a.billing.partner && typeof a.billing.partner === "object" ? a.billing.partner : null;
+  return {
+    covered: {
+      partnerName: partner?.companyName || "Partner",
+      specialty: a.specialty || "",
+      // getConfig fills the default list for a partner that never saved one.
+      specialties: getConfig(partner || {}).specialties,
+      // Q7: how the consultation happens, and where for a house call or clinic visit (a request the admin confirms).
+      consultationType: a.consultationType || "video",
+      // Where the patient said they are, and whether they asked for the earliest time.
+      location: { country: a.patientCountry || "", state: a.patientState || "", city: a.patientCity || "" },
+      asap: a.asap === true,
+      visit: a.visit ? { address: a.visit.address || "", patientAddress: a.visit.patientAddress || "", zip: a.visit.zip || "", clinicId: a.visit.clinicId ? String(a.visit.clinicId) : "", clinicName: a.visit.clinicName || "", clinicAddress: a.visit.clinicAddress || "", city: a.visit.city || "" } : null,
+    },
   };
 }
 
@@ -294,15 +375,17 @@ function toCategoryRow(c) {
     isTesting: c.isTesting === true,
     paid: c.paymentStatus === "paid",
     paymentGateway: c.paymentGateway || "",
+    partner: null,
     ...sourceRowFields(c.source),
   };
 }
 
 const findAppointmentRows = (idFilter) =>
   Appointment.find({ _id: idFilter })
-    .select("patientId patientDetails doctorId category date time patientTimezone consultationPrice paymentAmount paymentCurrency paymentStatus paymentGateway status assignedBy originalDoctorName isTesting rescheduleCount lastRescheduledAt bookedAt createdAt source")
+    .select("patientId patientDetails doctorId category specialty date time patientTimezone consultationPrice paymentAmount paymentCurrency paymentStatus paymentGateway status assignedBy originalDoctorName isTesting rescheduleCount lastRescheduledAt bookedAt createdAt source billing consultationType visit patientCountry patientState patientCity asap")
     .populate("patientId", "name country")
     .populate("doctorId", "name")
+    .populate("billing.partner", "companyName whiteLabel.specialties")
     .lean();
 
 const findCategoryRows = (idFilter) =>
@@ -336,14 +419,15 @@ const combine = (...filters) => {
 };
 
 async function listAdminBookings(query) {
-  const { status, source, page, limit, hideTesting, sort, q } = parseListQuery(query);
+  const { status, source, partner, visitType, page, limit, hideTesting, sort, q } = parseListQuery(query);
   const direction = SORTS[sort];
 
   const tab = statusFilters({ status, hideTesting });
   const search = await searchFilters(q);
   const sourceMatch = sourceFilterMatch(source);
-  const appointmentFilter = combine(tab.appointment, sourceMatch, search?.appointment);
-  const categoryFilter = combine(tab.category, sourceMatch, search?.category);
+  const scope = scopeFilters({ partner, visitType });
+  const appointmentFilter = combine(tab.appointment, sourceMatch, scope.appointment, search?.appointment);
+  const categoryFilter = combine(tab.category, sourceMatch, scope.category, search?.category);
 
   const start = (page - 1) * limit;
   const need = start + limit;
@@ -351,7 +435,7 @@ async function listAdminBookings(query) {
   const categoryOrder = { createdAt: direction, _id: direction };
 
   const [groups, appointmentTotal, categoryTotal, appointmentKeys, categoryKeys] = await Promise.all([
-    loadCountGroups(sourceMatch),
+    loadCountGroups(sourceMatch, scope),
     Appointment.countDocuments(appointmentFilter),
     CategoryConsultation.countDocuments(categoryFilter),
     Appointment.find(appointmentFilter).select("_id bookedAt createdAt").sort(order).limit(need).lean(),
@@ -387,13 +471,32 @@ async function listAdminBookings(query) {
     totalPages: Math.ceil(total / limit),
     status,
     source,
+    partner,
+    visitType,
     hideTesting,
     sort,
   };
 }
 
+// The white label companies for the Partner filter: those switched on, and any that has bookings even if it was disabled
+// since. A standard Partner Company is never listed (it has no covered bookings).
+async function listBookingPartners() {
+  const used = await Appointment.distinct("billing.partner", { "billing.type": "partner" });
+  const companies = await Partner.find({
+    $and: [Partner.WHITE_LABEL_FILTER, { $or: [{ "whiteLabel.enabled": true }, { _id: { $in: used.filter(Boolean) } }] }],
+  })
+    .select("companyName")
+    .lean();
+  return companies
+    .map((p) => ({ id: String(p._id), name: p.companyName || "Partner" }))
+    .sort((x, y) => x.name.localeCompare(y.name));
+}
+
 module.exports = {
   ListQueryError,
+  VISIT_TYPES,
+  scopeFilters,
+  listBookingPartners,
   STATUS_KEYS,
   TAB_KEYS,
   unifiedStatus,

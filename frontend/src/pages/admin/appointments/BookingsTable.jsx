@@ -10,8 +10,9 @@ import { copyText } from "./copyText";
 import { assignUrl } from "./assignPageLogic";
 import {
   CARD_BELOW, assignedByHint, canAlternate, canAssign, canReschedule, formatBookedOn, formatConsultation, formatFee, originalDoctorHint, rowActions, rowNumber,
-  shortBookingId, sourcePageText,
+  shortBookingId, sourcePageText, partnerName,
 } from "./bookingFormat";
+import { consultationTypeLabel, coveredPlace, visitLine } from "../../../utils/whiteLabel/consultationType";
 
 function getCountryName(value) {
   if (!value) return "";
@@ -84,6 +85,7 @@ function BookingIdCell({ row }) {
 
 // "Assign doctor" and "Alternate doctor" open the full-page assign screen (the same page for both), which brings the
 // admin back to this tab and page after saving.
+
 function DoctorLink({ row, allowed, busy, className, children }) {
   const [searchParams] = useSearchParams();
   if (busy || !allowed) {
@@ -202,6 +204,16 @@ function useIsNarrow(ref, max = CARD_BELOW) {
   return narrow;
 }
 
+// The company a white label booking came from, as a small badge; "Direct" (grey) for every other booking.
+function PartnerCell({ row }) {
+  const name = partnerName(row);
+  return (
+    <span className={`adp-partner-badge${row.partner ? "" : " adp-partner-badge--direct"}`} title={row.partner ? `White label partner: ${name}` : "Booked directly on Humancare"}>
+      {name}
+    </span>
+  );
+}
+
 export default function BookingsTable({ rows, page, callSummaries = {}, actions, selection, bulk, isSuperAdmin = false }) {
   const block = useRef(null);
   const narrow = useIsNarrow(block);
@@ -223,6 +235,7 @@ export default function BookingsTable({ rows, page, callSummaries = {}, actions,
             <col className="adp-bk-col-num" />
             <col className="adp-bk-col-id" />
             <col />
+            <col className="adp-bk-col-partner" />
             <col />
             <col className="adp-bk-c-src" />
             <col className="adp-bk-col-booked adp-bk-c-booked" />
@@ -239,6 +252,7 @@ export default function BookingsTable({ rows, page, callSummaries = {}, actions,
               </th>
               <th>Booking ID</th>
               <th>Patient</th>
+              <th>Partner</th>
               <th>Doctor</th>
               <th className="adp-bk-c-src">Source page</th>
               <th className="adp-bk-c-booked">Booked</th>
@@ -278,6 +292,7 @@ export default function BookingsTable({ rows, page, callSummaries = {}, actions,
                       <span>{country || "—"}</span>
                     </div>
                   </td>
+                  <td data-label="Partner" className="adp-bk-partner"><PartnerCell row={row} /></td>
                   <td data-label="Doctor" className="adp-bk-cut"><DoctorCell row={row} busy={busy} /></td>
                   <td data-label="Source page" className="adp-bk-cut adp-bk-c-src">
                     <SourcePageCell row={row} />
@@ -293,7 +308,22 @@ export default function BookingsTable({ rows, page, callSummaries = {}, actions,
                       <span className="adp-bk-muted">Not scheduled</span>
                     )}
                   </td>
-                  <td data-label="Fee" className="adp-bk-fee">{formatFee(row.fee, row.currency)}</td>
+                  <td data-label="Fee" className="adp-bk-fee">{row.covered ? (
+                    <>
+                      Covered ({row.covered.partnerName})
+                      {row.covered.asap && <span className="adp-asap-badge" title="Asked for the earliest time">ASAP</span>}
+                      {coveredPlace(row.covered.location) && (
+                        <span className="adp-bk-muted" title="Where the patient is">
+                          <br />{coveredPlace(row.covered.location)}
+                        </span>
+                      )}
+                      {row.covered.consultationType && row.covered.consultationType !== "video" && (
+                        <span className="adp-bk-muted" title={visitLine(row.covered.consultationType, row.covered.visit)}>
+                          <br />{consultationTypeLabel(row.covered.consultationType)}
+                        </span>
+                      )}
+                    </>
+                  ) : formatFee(row.fee, row.currency)}</td>
                   <td data-label="Status" className="adp-bk-status"><StatusCell row={row} actions={actions} /></td>
                   <td data-label="Call" className="adp-bk-c-call"><CallBadge summary={callSummaries[row.id]} row={row} /></td>
                   <td data-label="Actions" className="adp-bk-actions-cell"><ActionsCell row={row} actions={actions} busy={busy} isSuperAdmin={isSuperAdmin} /></td>

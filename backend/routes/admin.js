@@ -2,7 +2,7 @@ const express = require("express");
 const router  = express.Router();
 const {
   getAdminStats, getAllDoctors, getDoctorById, updateDoctorByAdmin,
-  getDoctorDocumentAccessUrl,
+  getDoctorDocumentAccessUrl, getDoctorPayoutAccount,
   approveDoctor, rejectDoctor,
   approveDoctorDeleteRequest, rejectDoctorDeleteRequest,
   getAllUsers, deleteUser, approveUserDeleteRequest, rejectUserDeleteRequest,
@@ -11,6 +11,9 @@ const {
   processDoctorPayout,
 } = require("../controllers/adminController");
 const { getDeletionRequests } = require("../controllers/deletionRequestController");
+const {
+  listIncompleteProfiles, getIncompleteProfile, deleteIncompleteProfile, bulkDeleteIncompleteProfiles,
+} = require("../controllers/incompleteProfilesController");
 const { verifyAdminToken, adminOnly, superAdminOnly } = require("../middleware/verifyToken");
 
 router.get("/stats", verifyAdminToken, adminOnly, getAdminStats);
@@ -20,8 +23,11 @@ router.get("/approved-doctors",       verifyAdminToken, adminOnly, getApprovedDo
 // Super Admin download of doctor data (.xlsx). Must stay above /doctors/:id.
 router.use("/doctors", require("./adminDoctorExport"));
 router.get("/doctors/:id/documents/:field/access-url", verifyAdminToken, adminOnly, getDoctorDocumentAccessUrl);
+router.get("/doctors/:id/payout-account", verifyAdminToken, superAdminOnly, getDoctorPayoutAccount);
 router.get("/doctors/:id",            verifyAdminToken, adminOnly, getDoctorById);
 router.put("/doctors/:id",            verifyAdminToken, adminOnly, updateDoctorByAdmin);
+// "List your clinic" submissions from doctor onboarding: list, export, one listing, status and note.
+router.use("/clinic-listings", require("./adminClinicListings"));
 router.get("/doctor-workflow-stats",  verifyAdminToken, adminOnly, getDoctorWorkflowStats);
 router.put("/doctors/:id/approve",    verifyAdminToken, adminOnly, approveDoctor);
 router.put("/doctors/:id/reject",     verifyAdminToken, adminOnly, rejectDoctor);
@@ -39,6 +45,12 @@ router.put("/users/:id/disable",       verifyAdminToken, superAdminOnly, disable
 router.delete("/users/:id", verifyAdminToken, adminOnly, deleteUser);
 router.put("/users/:id/delete-request/approve", verifyAdminToken, adminOnly, approveUserDeleteRequest);
 router.put("/users/:id/delete-request/reject",  verifyAdminToken, adminOnly, rejectUserDeleteRequest);
+
+// Incomplete Profiles: signups that started but have no account yet. bulk-delete stays above /:id.
+router.get("/incomplete-profiles",               verifyAdminToken, adminOnly, listIncompleteProfiles);
+router.post("/incomplete-profiles/bulk-delete",  verifyAdminToken, adminOnly, bulkDeleteIncompleteProfiles);
+router.get("/incomplete-profiles/:id",           verifyAdminToken, adminOnly, getIncompleteProfile);
+router.delete("/incomplete-profiles/:id",        verifyAdminToken, adminOnly, deleteIncompleteProfile);
 
 router.get("/doctor-payments",                  verifyAdminToken, adminOnly,      getDoctorPayments);
 router.put("/doctor-payments/:id/mark-paid",    verifyAdminToken, superAdminOnly, markDoctorPayout);

@@ -364,3 +364,14 @@ test("ticket tab query: only patient or doctor are honoured", () => {
   assert.equal(ticketTabFromQuery("patient"), "patient");
   for (const bad of [null, undefined, "", "admin", "DOCTOR", "doctor ", "__proto__", "1"]) assert.equal(ticketTabFromQuery(bad), null);
 });
+
+test("white label booking notifications open their Partner Case; the old request page links still resolve (they redirect)", () => {
+  const caseId = "c".repeat(24);
+  for (const link of [`/admin-dashboard/partner-cases/${caseId}`, "/admin-dashboard/house-call-requests", "/admin-dashboard/clinic-visit-requests"]) {
+    assert.equal(isSafeAdminPath(link), true, link);
+    assert.equal(notificationLink({ type: "appointment_created", refType: "appointment", refId: "a".repeat(24), link }), link);
+  }
+  // An older notification keeps opening the booking's page, which still exists.
+  const id = "b".repeat(24);
+  assert.equal(notificationLink({ type: "appointment_created", refType: "appointment", refId: id, link: `/admin-dashboard/appointments/${id}` }), `/admin-dashboard/appointments/${id}`);
+});

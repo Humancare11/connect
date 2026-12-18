@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate, Link, useLocation } from "react-router-dom";
 import ErrorBoundary from "../../components/ui/ErrorBoundary";
 import socket from "../../socket";
+import { onEveryConnect } from "../../utils/onEveryConnect";
 import "./DoctorLayout.css";
 import api, { getUserAuthToken } from "../../api";
 import { useDoctorAuth } from "../../context/DoctorAuthContext";
@@ -88,6 +89,23 @@ const IconNotes = () => (
     <path d="M14 2v6h6" />
     <path d="M8 13h8" />
     <path d="M8 17h6" />
+  </svg>
+);
+const IconClinic = () => (
+  <svg
+    width="16"
+    height="16"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M3 21V8l9-5 9 5v13" />
+    <path d="M9 21v-6h6v6" />
+    <path d="M12 9v4" />
+    <path d="M10 11h4" />
   </svg>
 );
 const IconTicket = () => (
@@ -180,6 +198,11 @@ const menuItems = [
     icon: <IconNotes />,
   },
   {
+    path: "/doctor-dashboard/clinics",
+    label: "My Clinics",
+    icon: <IconClinic />,
+  },
+  {
     path: "/doctor-dashboard/raise-ticket",
     label: "Raise Ticket",
     icon: <IconTicket />,
@@ -244,7 +267,9 @@ export default function DoctorLayout({ children }) {
 
   useEffect(() => {
     if (!socket.connected) socket.connect();
-    if (doctor?._id || doctor?.id) {
+    if (!(doctor?._id || doctor?.id)) return undefined;
+    // Sent again after every reconnect, or notifications stop arriving.
+    return onEveryConnect(socket, () => {
       // Pass an explicit, doctor-scoped token so the server can verify this
       // registration fresh instead of relying only on whatever this socket
       // connection's cookies looked like when it first connected — see the
@@ -256,7 +281,7 @@ export default function DoctorLayout({ children }) {
         role: "doctor",
         token: getUserAuthToken("doctor"),
       });
-    }
+    });
   }, [doctor]);
 
   /* Close drawer on route change */

@@ -189,6 +189,31 @@
   background: currentColor;
 }
 
+.pcs-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.pcs-td--date,
+.pcs-appt-status {
+  font-size: 12px;
+}
+
+/* The row button (Assign / Open) is a link to the existing assign page. */
+.pcs-btn--row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  padding: 5px 14px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
 .pcs-state {
   padding: 36px 16px !important;
   text-align: center;
@@ -309,7 +334,10 @@
       "patient patient patient"
       "partner partner partner"
       "service service service"
-      "urgency date amount";
+      "where where where"
+      "doctor doctor doctor"
+      "urgency amount amount"
+      "action action action";
     column-gap: 12px;
     row-gap: 4px;
     margin-bottom: 12px;
@@ -364,10 +392,26 @@
     align-self: center;
   }
 
-  .pcs-td--date {
-    grid-area: date;
+  .pcs-td--where {
+    grid-area: where;
+  }
+
+  .pcs-td--doctor {
+    grid-area: doctor;
+  }
+
+  .pcs-td--action {
+    grid-area: action;
     margin-top: 8px;
-    align-self: center;
+  }
+
+  .pcs-td--action:empty {
+    display: none;
+  }
+
+  .pcs-td--action .pcs-btn--row {
+    width: 100%;
+    min-height: 44px;
   }
 
   .pcs-td--amount {
@@ -405,7 +449,7 @@
 }
 
 /* 700–759px keeps the single-row toolbar; only the table becomes cards
-   (8 columns are cramped below ~760px). */
+   (10 columns are cramped below ~760px). */
 @container pcs (min-width: 700px) and (max-width: 759px) {
   .pcs-toolbar {
     display: flex;
@@ -430,3 +474,5 @@
     order: -1;
   }
 }
+
+.adp-asap-badge { display:inline-block; margin-left:6px; padding:1px 7px; border-radius:999px; background:#fff3e0; color:#b45309; font-size:11px; font-weight:700; letter-spacing:.04em; vertical-align:middle; }

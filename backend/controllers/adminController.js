@@ -12,23 +12,26 @@ const { recordActivity } = require("../utils/activityLogger");
 const { sendDoctorApprovalEmail } = require("../utils/sendEmail");
 const { notifyAdminDoctorDecision } = require("../utils/adminNotifications");
 const { sendAccountDeletionEmail } = require("../utils/accountDeletionEmail");
+const { PAYOUT_METHODS, MESSAGES, validateEnrollmentFields, isValidFee, licenceIso, licenceLabel, keepChosenLicences } = require("../utils/doctorFieldRules");
+const {
+  PROFILE_CHANGE_LABELS, DOCTOR_DOCUMENT_FIELDS, buildPendingProfileChanges, stableStringify,
+  waitingChanges, setWaitingChanges, withLinkedFields,
+} = require("../utils/doctorProfileChanges");
 const deletionHistory = require("../utils/accountDeletionHistory");
 const { randomInt } = require("crypto");
 const { recordSecurityEvent } = require("../utils/securityMonitor");
 const { revokeUserSessions } = require("../utils/tokenRevocation");
 const { keyFromStoredValue } = require("../utils/uploadStorage");
+const { isSignableDoctorDocumentKey, REUPLOAD_MESSAGE } = require("../utils/doctorDocuments");
 const { toAdminUser } = require("../utils/signupMethod");
 const { usersNeedingCountryReview } = require("../utils/countryChangeLog");
 const { createS3PresignedGetUrl, DEFAULT_EXPIRY_SECONDS } = require("../utils/s3PresignedUrl");
 
+const { countStepsDone, computeStepStatus, missingForApproval, emptiedByChanges } = require("../utils/enrollmentSteps");
+const { reviewCode, REVIEW_MESSAGES } = require("../utils/doctorReviewCode");
+const ClinicListing = require("../models/ClinicListing");
+const AdminNotification = require("../models/AdminNotification");
 const STEP_LABELS = ["Identity", "Professional", "Availability", "Payout", "Submitted"];
-const DOCTOR_DOCUMENT_FIELDS = new Set([
-  "profilePhoto",
-  "idProof",
-  "degreeFile",
-  "medicalLicenseFile",
-  "malpracticeInsuranceFile",
-]);
 
 const inferProgressFromFields = (enrollment) => {
   if (!enrollment) return { completedSteps: 0, currentStep: 1 };
@@ -105,7 +108,11 @@ const normalizeEnrollmentWorkflow = (enrollment) => {
   // (e.g. after re-opening the wizard to review/edit) even though every
   // field of data is complete. Mirrors the values the submit/approve
   // endpoints already write.
-  const completedSteps = enrollment.formCompleted
+  // Onboarding v2 submissions keep the real number of finished steps (optional ones may be open).
+  const isV2 = enrollment.onboardingVersion === 2 && enrollment.approvalStatus !== "approved";
+  const completedSteps = isV2
+    ? countStepsDone(enrollment.stepsDone)
+    : enrollment.formCompleted
     ? 5
     : Number.isFinite(Number(enrollment.completedSteps))
       ? Number(enrollment.completedSteps)
@@ -129,6 +136,81 @@ const normalizeEnrollmentWorkflow = (enrollment) => {
     profileUpdateRequestStatus: enrollment.profileUpdateRequestStatus || (enrollment.pendingRequestType === "profile_update" ? "pending" : "none"),
     profileDeleteRequestStatus: enrollment.profileDeleteRequestStatus || "none",
   };
+};
+
+// ── Single-doctor admin view ─────────────────────────────────────────────────
+// The View Profile page never receives the full payout account number: only the last four digits.
+// Superadmins can fetch the full number on demand (getDoctorPayoutAccount).
+const last4 = (value) => String(value ?? "").replace(/\s+/g, "").slice(-4);
+// Payout details can be an email (PayPal, Wise) or a UPI ID: those show the first letter and the
+// domain ("j•••@gmail.com", "•••@okaxis"), anything else the last four characters ("•••• 4321").
+const maskAccount = (value, dots = "••••") => {
+  const text = String(value ?? "").replace(/\s+/g, "");
+  const at = text.lastIndexOf("@");
+  if (at > 0) {
+    const domain = text.slice(at + 1);
+    return domain.includes(".") ? `${text[0]}•••@${domain}` : `•••@${domain}`;
+  }
+  return `${dots} ${last4(text)}`;
+};
+const maskedChange = (change) => (change && change.field === "accountNumber"
+  ? { ...change, previousValue: change.previousValue ? maskAccount(change.previousValue) : change.previousValue, newValue: change.newValue ? maskAccount(change.newValue) : change.newValue }
+  : change);
+
+// Submission dates for records saved before submittedAt existed: the admin "enrollment submitted"
+// notification for this doctor is created right after the submit, so its time marks it. Nothing is
+// written back. Notifications expire after 90 days, so older records may have none ("—" in the page).
+const submissionDatesFallback = async (enrollment) => {
+  const id = String(enrollment._id);
+  const first = await AdminNotification.findOne({ type: "doctor_enrollment_submitted", dedupeKey: `doctor_enrollment_submitted:${id}` }).select("createdAt").lean();
+  const escaped = id.replace(/[^a-f0-9]/gi, "");
+  const latest = await AdminNotification.findOne({ type: "doctor_enrollment_submitted", refId: id, dedupeKey: new RegExp(`^doctor_enrollment_submitted:${escaped}`) })
+    .sort({ createdAt: -1 }).select("createdAt").lean();
+  return { submittedAt: first?.createdAt || null, lastSubmittedAt: latest?.createdAt || first?.createdAt || null };
+};
+
+const buildAdminDoctorView = async (rawEnrollment) => {
+  const normalized = normalizeEnrollmentWorkflow(rawEnrollment);
+  const stepStatus = computeStepStatus(rawEnrollment);
+  const accountNumber = rawEnrollment.accountNumber;
+  const view = { ...normalized, stepStatus, reviewCode: reviewCode(rawEnrollment) };
+  delete view.accountNumber;
+  view.hasAccountNumber = Boolean(String(accountNumber ?? "").trim());
+  view.accountNumberLast4 = view.hasAccountNumber ? last4(accountNumber) : "";
+  view.accountNumberMasked = view.hasAccountNumber ? maskAccount(accountNumber, "•••• ••••") : "";
+  if (Array.isArray(view.pendingProfileChanges)) view.pendingProfileChanges = view.pendingProfileChanges.map(maskedChange);
+  if (view.profileUpdateSnapshot && typeof view.profileUpdateSnapshot === "object" && "accountNumber" in view.profileUpdateSnapshot) {
+    view.profileUpdateSnapshot = { ...view.profileUpdateSnapshot, accountNumber: maskAccount(view.profileUpdateSnapshot.accountNumber) };
+  }
+
+  // Submission dates: the stored ones, else the notification time, else null.
+  let { submittedAt, lastSubmittedAt } = rawEnrollment;
+  let datesFrom = submittedAt ? "record" : "none";
+  if (!submittedAt) {
+    try {
+      const fallback = await submissionDatesFallback(rawEnrollment);
+      if (fallback.submittedAt) { submittedAt = fallback.submittedAt; lastSubmittedAt = lastSubmittedAt || fallback.lastSubmittedAt; datesFrom = "notification"; }
+    } catch (err) { console.warn("submission date fallback failed:", err.message); }
+  }
+  view.submittedAt = submittedAt || null;
+  view.lastSubmittedAt = lastSubmittedAt || submittedAt || null;
+  view.submissionDatesSource = datesFrom;
+
+  // Clinic listing summary for the Step 3 box (listings are keyed by the Doctor account).
+  const accountId = rawEnrollment.doctorId?._id || rawEnrollment.doctorId;
+  let clinicListing = { count: 0, latest: null };
+  if (accountId) {
+    try {
+      const filter = { submittedByDoctorId: accountId };
+      const [count, latest] = await Promise.all([
+        ClinicListing.countDocuments(filter),
+        ClinicListing.findOne(filter).sort({ createdAt: -1 }).select("status createdAt").lean(),
+      ]);
+      clinicListing = { count, latest: latest ? { status: latest.status, createdAt: latest.createdAt } : null };
+    } catch (err) { console.warn("clinic listing summary failed:", err.message); }
+  }
+  view.clinicListing = clinicListing;
+  return view;
 };
 
 const getAdminStats = async (req, res) => {
@@ -193,9 +275,31 @@ const approveDoctor = async (req, res) => {
       return res.status(400).json({ msg: "This record has a pending delete request. Use delete approval action instead." });
     }
 
+    // The admin approves what the page showed them, nothing newer.
+    const sentCode = req.body?.reviewCode;
+    if (typeof sentCode !== "string" || !sentCode) return res.status(409).json({ msg: REVIEW_MESSAGES.missing, code: "REVIEW_REQUIRED" });
+    const reviewed = enrollment.toObject();
+    if (sentCode !== reviewCode(reviewed)) return res.status(409).json({ msg: REVIEW_MESSAGES.changed, code: "REVIEW_CHANGED" });
+
     const isProfileUpdateRequest = enrollment.pendingRequestType === "profile_update";
     const wasApproved = enrollment.approvalStatus === "approved";
     const decidedFrom = enrollment.updatedAt ? new Date(enrollment.updatedAt).getTime() : 0;
+
+    // ⛔ Guard: an application is approved only when it was submitted and its required fields are there. A doctor who
+    // is already approved is not checked again, but an edit may not empty a required field.
+    if (!wasApproved && !enrollment.formCompleted) {
+      return res.status(400).json({ msg: "Cannot approve: the doctor has not submitted the application yet." });
+    }
+    const missing = wasApproved
+      ? emptiedByChanges(reviewed, isProfileUpdateRequest ? reviewed.pendingProfileChanges : [])
+      : missingForApproval(reviewed);
+    if (missing.length) return res.status(400).json({ msg: `Cannot approve. Missing: ${missing.join(", ")}.`, missing });
+    // A waiting fee goes live now, so it is judged again, in the currency it will have.
+    const requested = Object.fromEntries((isProfileUpdateRequest ? reviewed.pendingProfileChanges : []).map((c) => [c.field, c.newValue]));
+    if ("consultantFees" in requested && requested.consultantFees != null && requested.consultantFees !== ""
+      && !isValidFee(requested.consultantFees, requested.feeCurrency || reviewed.feeCurrency)) {
+      return res.status(400).json({ msg: "Cannot approve: the requested consultation fee is not valid." });
+    }
 
     if (isProfileUpdateRequest) {
       (enrollment.pendingProfileChanges || []).forEach((change) => {
@@ -205,24 +309,8 @@ const approveDoctor = async (req, res) => {
       enrollment.markModified("languagesKnown");
       enrollment.markModified("licensedStates");
       enrollment.markModified("internationalLicenses");
+      enrollment.markModified("additionalLicences");
       enrollment.markModified("availability");
-    }
-
-    // ⛔ Guard: never allow approval of an enrollment that isn't actually complete.
-    // A profile-update request is a different flow (editing an already-approved
-    // doctor), so it's exempt — but a fresh/re-submitted enrollment must have
-    // genuinely finished all 5 steps before it can be approved.
-    if (!isProfileUpdateRequest) {
-      const progress = inferProgressFromFields(enrollment);
-      const completedSteps = Number.isFinite(Number(enrollment.completedSteps))
-        ? Number(enrollment.completedSteps)
-        : progress.completedSteps;
-
-      if (!enrollment.formCompleted && completedSteps < 5) {
-        return res.status(400).json({
-          msg: `Cannot approve: doctor has only completed ${completedSteps}/5 enrollment steps.`,
-        });
-      }
     }
 
     enrollment.approvalStatus = "approved";
@@ -236,13 +324,22 @@ const approveDoctor = async (req, res) => {
     enrollment.profileUpdateRequestedAt = undefined;
     enrollment.profileUpdateReviewedAt = isProfileUpdateRequest ? new Date() : undefined;
     enrollment.profileUpdateRequestStatus = isProfileUpdateRequest ? "approved" : "none";
+    enrollment.rejectedFee = undefined;
     enrollment.pendingProfileChanges = [];
     enrollment.profileUpdateSnapshot = undefined;
     enrollment.profileDeleteRequestStatus = "none";
     enrollment.updatedAt = new Date();
     enrollment.markModified("pendingProfileChanges");
     enrollment.markModified("profileUpdateSnapshot");
-    await enrollment.save();
+    // Saved only if nothing was written since the check above.
+    enrollment.$where = { updatedAt: reviewed.updatedAt ?? null };
+    try {
+      await enrollment.save();
+    } catch (err) {
+      if (!["DocumentNotFoundError", "VersionError"].includes(err?.name)) throw err;
+      return res.status(409).json({ msg: REVIEW_MESSAGES.changed, code: "REVIEW_CHANGED" });
+    }
+    enrollment.$where = undefined;
 
     if (enrollment.doctorId) {
       await Doctor.findByIdAndUpdate(enrollment.doctorId._id || enrollment.doctorId, { isEnrolled: true });
@@ -261,7 +358,7 @@ const approveDoctor = async (req, res) => {
       await notifyDoctorApproved(enrollment);
     }
 
-    res.status(200).json({ msg: "Doctor approved", enrollment: normalizeEnrollmentWorkflow(enrollment.toObject()) });
+    res.status(200).json({ msg: "Doctor approved", enrollment: await buildAdminDoctorView(enrollment.toObject()) });
     // In-app admin notification for a genuine first approval, after the response: never throws.
     if (!isProfileUpdateRequest && !wasApproved) {
       void notifyAdminDoctorDecision({ enrollment, doctor: enrollment.doctorId, decision: "approved", decidedFrom });
@@ -282,10 +379,17 @@ const rejectDoctor = async (req, res) => {
     const wasRejected = enrollment.approvalStatus === "rejected";
     const decidedFrom = enrollment.updatedAt ? new Date(enrollment.updatedAt).getTime() : 0;
     if (isProfileUpdateRequest) {
-      const snapshot = enrollment.profileUpdateSnapshot || {};
-      Object.entries(snapshot).forEach(([field, value]) => {
-        enrollment.set(field, value);
+      // The live profile never had the waiting values, so there is normally nothing to undo. Only a record from before
+      // changes were staged holds one live; a field an admin edited meanwhile keeps the admin's value.
+      const changes = enrollment.toObject().pendingProfileChanges || [];
+      const same = (a, b) => stableStringify(JSON.parse(JSON.stringify(a ?? null))) === stableStringify(JSON.parse(JSON.stringify(b ?? null)));
+      changes.forEach(({ field, previousValue, newValue }) => {
+        if (field && field !== "email" && same(enrollment.get(field), newValue)) enrollment.set(field, previousValue);
       });
+      const fee = changes.find((c) => c.field === "consultantFees")?.newValue;
+      enrollment.rejectedFee = Number(fee) > 0
+        ? { amount: Number(fee), currency: changes.find((c) => c.field === "feeCurrency")?.newValue || enrollment.feeCurrency || "USD" }
+        : undefined;
       enrollment.approvalStatus = "approved";
       enrollment.verified = true;
       enrollment.formCompleted = true;
@@ -304,6 +408,7 @@ const rejectDoctor = async (req, res) => {
       enrollment.markModified("languagesKnown");
       enrollment.markModified("licensedStates");
       enrollment.markModified("internationalLicenses");
+      enrollment.markModified("additionalLicences");
       enrollment.markModified("availability");
     } else {
       enrollment.approvalStatus = "rejected";
@@ -326,7 +431,7 @@ const rejectDoctor = async (req, res) => {
 
     res.status(200).json({
       msg: isProfileUpdateRequest ? "Profile update rejected. Previous approved profile restored." : "Doctor rejected",
-      enrollment: normalizeEnrollmentWorkflow(enrollment.toObject()),
+      enrollment: await buildAdminDoctorView(enrollment.toObject()),
     });
     // In-app admin notification for a genuine rejection, after the response: never throws.
     if (!isProfileUpdateRequest && !wasRejected) {
@@ -394,7 +499,7 @@ const rejectDoctorDeleteRequest = async (req, res) => {
 
     return res.status(200).json({
       msg: "Doctor delete request rejected.",
-      enrollment: normalizeEnrollmentWorkflow(enrollment.toObject()),
+      enrollment: await buildAdminDoctorView(enrollment.toObject()),
     });
   } catch (error) {
     console.error("rejectDoctorDeleteRequest error:", error);
@@ -869,7 +974,14 @@ const migrateDoctorIds = async (req, res) => {
 // GET /api/admin/approved-doctors — approved doctors with phone for "Our Doctors" table
 const getApprovedDoctors = async (req, res) => {
   try {
+    // Payout, identity document and personal details never leave the server from this list.
+    // pendingProfileChanges / profileUpdateSnapshot can repeat any of them, so they are dropped too.
     const enrollments = await Enrollment.find({ approvalStatus: "approved" })
+      .select(
+        "-accountNumber -bankName -accountHolderName -ifscCode -stripeAccountId -paypalId -payoutEmail " +
+        "-idProof -degreeFile -medicalLicense -medicalLicenseFile -malpracticeInsuranceFile -signatureKey " +
+        "-dob -address -pendingProfileChanges -profileUpdateSnapshot",
+      )
       .populate("doctorId", "name email doctorId isEnrolled")
       .sort({ updatedAt: -1 })
       .lean();
@@ -1103,6 +1215,60 @@ const processDoctorPayout = async (req, res) => {
   }
 };
 
+// The 400 body for an admin edit with invalid values, or null. Only fields the admin changed are checked, so older
+// values in untouched fields never block a save.
+const ADMIN_ONLY_EDIT_LABELS = { idProofType: "ID Proof Type", stripeAccountId: "Stripe Account ID" };
+const adminEditErrors = (enrollment, updates) => {
+  const stored = enrollment.toObject();
+  const changed = Object.fromEntries(buildPendingProfileChanges(enrollment, updates).map(({ field }) => [field, updates[field]]));
+  for (const field of Object.keys(ADMIN_ONLY_EDIT_LABELS)) {
+    if (updates[field] !== undefined && String(updates[field] ?? "") !== String(stored[field] ?? "")) changed[field] = updates[field];
+  }
+  const toCheck = { ...changed };
+  // A fee is judged in its currency, also when only the fee changed.
+  if ("consultantFees" in toCheck) toCheck.feeCurrency = updates.feeCurrency || stored.feeCurrency || "USD";
+  for (const [fee, currency] of [["houseCallFee", "houseCallCurrency"], ["clinicVisitFee", "clinicVisitCurrency"]]) {
+    if (fee in toCheck) toCheck[currency] = updates[currency] || stored[currency] || "USD";
+  }
+  const { errors } = validateEnrollmentFields(toCheck, { stored });
+  if (!("feeCurrency" in changed)) delete errors.feeCurrency;
+  for (const currency of ["houseCallCurrency", "clinicVisitCurrency"]) if (!(currency in changed)) delete errors[currency];
+  for (const field of DOCTOR_DOCUMENT_FIELDS) {
+    if (changed[field] && !isSignableDoctorDocumentKey(changed[field])) errors[field] = REUPLOAD_MESSAGE;
+  }
+  // Every text field must be text: an object would be stored as "[object Object]" or fail in the database.
+  for (const [field, value] of Object.entries(changed)) {
+    if (!errors[field] && value && typeof value === "object" && !["availability", "languagesKnown", "licensedStates", "internationalLicenses", "additionalLicences"].includes(field)) {
+      errors[field] = MESSAGES.plainText;
+    }
+  }
+  if (!Object.keys(errors).length) return null;
+  const labels = { ...PROFILE_CHANGE_LABELS, ...ADMIN_ONLY_EDIT_LABELS };
+  return { msg: `Please correct: ${Object.entries(errors).map(([field, message]) => `${labels[field] || field} (${message})`).join("; ")}`, errors };
+};
+
+// The licence documents an admin sends: [{ kind, name, file }]. The admin session is trusted (like the other document
+// fields), so a file is checked for what it is, not for an upload token: a PDF key inside the doctors folder. Places
+// that are not listed are dropped; a place without a file is simply not stored. Returns { entries } or { error }.
+const PDF_KEY = /\.pdf$/i;
+const adminLicenceEntries = (sent, listed) => {
+  if (!Array.isArray(sent)) return { error: "Licence documents must be a list." };
+  const byPlace = new Map();
+  for (const item of sent) {
+    const kind = item && item.kind;
+    const iso = licenceIso(kind, item && item.name);
+    if (!iso) return { error: "A licence document is for a place that does not exist." };
+    const file = item.file === undefined || item.file === null ? "" : item.file;
+    if (file === "") continue;
+    const key = typeof file === "string" ? keyFromStoredValue(file) : typeof file === "object" && typeof file.key === "string" ? keyFromStoredValue(file.key) : "";
+    if (!key || key.length > 300 || !PDF_KEY.test(key) || !isSignableDoctorDocumentKey(key)) {
+      return { error: `${licenceLabel(kind, iso)}: only a PDF can be used. Please upload the file again.` };
+    }
+    byPlace.set(`${kind}:${iso}`, { kind, name: iso, file: key });
+  }
+  return { entries: keepChosenLicences([...byPlace.values()], listed) };
+};
+
 // PUT /api/admin/doctors/:id — admin edits a doctor's enrollment record (all fields)
 const updateDoctorByAdmin = async (req, res) => {
   try {
@@ -1119,7 +1285,7 @@ const updateDoctorByAdmin = async (req, res) => {
       // Professional
       specialization, subSpecialization, qualification, experience,
       medicalSchool, registrationYear, medicalCouncilName,
-      medicalRegistrationNumber, medicalLicense, idProofType,
+      medicalRegistrationNumber, medicalLicense, idProofType, npiNumber,
       consultationMode, consultantFees, feeCurrency,
       clinicName, clinicAddress, aboutDoctor,
       // Languages (array or CSV string)
@@ -1130,12 +1296,20 @@ const updateDoctorByAdmin = async (req, res) => {
       profilePhoto, idProof, degreeFile, medicalLicenseFile, malpracticeInsuranceFile,
       // Payout
       bankName, accountNumber, accountHolderName, ifscCode,
-      paypalId, payoutEmail, stripeAccountId,
+      paypalId, payoutEmail, stripeAccountId, payoutMethod,
       // Availability
       timezone, availability,
+      // Licence documents, service fees and the payout country (the same rules as the doctor's own form)
+      additionalLicences, houseCallFee, houseCallCurrency, clinicVisitFee, clinicVisitCurrency, feeInputMode, payoutCountry,
+      // Licence expiry and the available days and hours (checked by the shared rules, like the doctor's own form)
+      licenseExpiryDate, availableDaysText, availableHoursText,
     } = req.body;
 
     const updates = {};
+    if (payoutMethod !== undefined && payoutMethod !== "" && !PAYOUT_METHODS.includes(payoutMethod)) {
+      return res.status(400).json({ msg: "Choose a valid payment method." });
+    }
+    const textOrEmpty = (value) => value === undefined || value === null || ["string", "number"].includes(typeof value);
     const normalizedFileFields = {
       profilePhoto: profilePhoto === undefined || profilePhoto === "" ? profilePhoto : keyFromStoredValue(profilePhoto),
       idProof: idProof === undefined || idProof === "" ? idProof : keyFromStoredValue(idProof),
@@ -1150,21 +1324,35 @@ const updateDoctorByAdmin = async (req, res) => {
       country, state, city, zip, address,
       specialization, subSpecialization, qualification,
       medicalSchool, registrationYear, medicalCouncilName,
-      medicalRegistrationNumber, medicalLicense, idProofType,
+      medicalRegistrationNumber, medicalLicense, idProofType, npiNumber,
       consultationMode, feeCurrency,
       clinicName, clinicAddress, aboutDoctor,
       bankName, accountNumber, accountHolderName, ifscCode,
-      paypalId, payoutEmail, stripeAccountId,
+      paypalId, payoutEmail, stripeAccountId, payoutMethod,
       // File URL strings
       ...normalizedFileFields,
       // Availability
       timezone,
+      houseCallCurrency, clinicVisitCurrency, feeInputMode, payoutCountry,
+      licenseExpiryDate, availableDaysText, availableHoursText,
     };
+    // A blank fee mode keeps the stored one.
+    if (strings.feeInputMode === "") delete strings.feeInputMode;
+    // A blank account number means "keep the stored one": the page never receives the full number.
+    if (typeof strings.accountNumber === "string" && !strings.accountNumber.trim()) delete strings.accountNumber;
     Object.entries(strings).forEach(([k, v]) => { if (v !== undefined) updates[k] = v; });
 
     // ── Numeric fields ────────────────────────────────────────────────
-    if (experience !== undefined) updates.experience = Number(experience) || 0;
-    if (consultantFees !== undefined) updates.consultantFees = Number(consultantFees) || 0;
+    // An empty fee keeps the stored one; text that is not a number is refused by the checks below.
+    const toNumber = (value) => (textOrEmpty(value) && Number.isFinite(Number(value)) ? Number(value) : String(value));
+    if (experience !== undefined) updates.experience = toNumber(experience);
+    if (consultantFees !== undefined && consultantFees !== null && consultantFees !== "") updates.consultantFees = toNumber(consultantFees);
+
+    // A service fee: blank means "not offered" (cleared); anything else is judged below, in its currency.
+    for (const [name, value] of [["houseCallFee", houseCallFee], ["clinicVisitFee", clinicVisitFee]]) {
+      if (value === undefined) continue;
+      updates[name] = value === null || value === "" ? null : toNumber(value);
+    }
 
     // ── Languages — accept array or comma-separated string ────────────
     if (languagesKnown !== undefined) {
@@ -1186,8 +1374,28 @@ const updateDoctorByAdmin = async (req, res) => {
     }
 
     // ── Availability (Mixed) ──────────────────────────────────────────
-    if (availability !== undefined && typeof availability === "object") {
+    if (availability !== undefined && availability !== null) {
       updates.availability = availability;
+    }
+
+    const invalid = adminEditErrors(enrollment, updates);
+    if (invalid) return res.status(400).json(invalid);
+
+    // Licence documents: only for places that are listed after this save.
+    if (additionalLicences !== undefined) {
+      const listed = {
+        licensedStates: updates.licensedStates !== undefined ? updates.licensedStates : enrollment.licensedStates,
+        internationalLicenses: updates.internationalLicenses !== undefined ? updates.internationalLicenses : enrollment.internationalLicenses,
+      };
+      const licences = adminLicenceEntries(additionalLicences, listed);
+      if (licences.error) return res.status(400).json({ msg: `Please correct: Licence documents (${licences.error})`, errors: { additionalLicences: licences.error } });
+      updates.additionalLicences = licences.entries;
+    } else if (updates.licensedStates !== undefined || updates.internationalLicenses !== undefined) {
+      // A place taken off a list takes its document with it.
+      updates.additionalLicences = keepChosenLicences(enrollment.additionalLicences, {
+        licensedStates: updates.licensedStates !== undefined ? updates.licensedStates : enrollment.licensedStates,
+        internationalLicenses: updates.internationalLicenses !== undefined ? updates.internationalLicenses : enrollment.internationalLicenses,
+      });
     }
 
     // ── Derived boolean flags ─────────────────────────────────────────
@@ -1202,11 +1410,17 @@ const updateDoctorByAdmin = async (req, res) => {
 
     updates.updatedAt = new Date();
 
+    // Changes the doctor has waiting for review stay, except those the admin has just settled by editing the field.
+    const settled = withLinkedFields(buildPendingProfileChanges(enrollment, updates).map(({ field }) => field));
+    const stillWaiting = waitingChanges(enrollment).filter(({ field }) => !settled.has(field));
+    const requestedAt = enrollment.profileUpdateRequestedAt;
+
     enrollment.set(updates);
     enrollment.markModified("languagesKnown");
     if (licensedStates !== undefined) enrollment.markModified("licensedStates");
     if (internationalLicenses !== undefined) enrollment.markModified("internationalLicenses");
     if (availability !== undefined) enrollment.markModified("availability");
+    if (updates.additionalLicences !== undefined) enrollment.markModified("additionalLicences");
     const syncedApprovalStatus = approvalStatusFromApplicationStatus(enrollment.applicationStatus);
     if (syncedApprovalStatus) {
       enrollment.approvalStatus = syncedApprovalStatus;
@@ -1216,14 +1430,7 @@ const updateDoctorByAdmin = async (req, res) => {
         enrollment.completedSteps = 5;
         enrollment.currentStep = 5;
         enrollment.currentStepLabel = STEP_LABELS[4];
-        enrollment.pendingRequestType = "none";
-        enrollment.profileUpdateRequestedAt = undefined;
-        enrollment.profileUpdateReviewedAt = undefined;
-        enrollment.profileUpdateRequestStatus = "none";
-        enrollment.pendingProfileChanges = [];
-        enrollment.profileUpdateSnapshot = undefined;
-        enrollment.markModified("pendingProfileChanges");
-        enrollment.markModified("profileUpdateSnapshot");
+        setWaitingChanges(enrollment, stillWaiting, { requestedAt });
       }
     }
     enrollment.applicationStatus = deriveApplicationStatus(enrollment);
@@ -1241,7 +1448,7 @@ const updateDoctorByAdmin = async (req, res) => {
 
     return res.status(200).json({
       msg: "Doctor profile updated successfully.",
-      enrollment: normalizeEnrollmentWorkflow(enrollment.toObject()),
+      enrollment: await buildAdminDoctorView(enrollment.toObject()),
     });
   } catch (error) {
     console.error("updateDoctorByAdmin error:", error);
@@ -1252,15 +1459,36 @@ const updateDoctorByAdmin = async (req, res) => {
 const getDoctorDocumentAccessUrl = async (req, res) => {
   try {
     const { id, field } = req.params;
-    if (!DOCTOR_DOCUMENT_FIELDS.has(field)) {
+    // The licence document of one state or country: ?kind=us_state|country&name=TX[&source=pending]. "pending" is
+    // the file of a change that waits for approval, the default is the live one.
+    const isLicence = field === "additionalLicences";
+    if (!isLicence && !DOCTOR_DOCUMENT_FIELDS.has(field)) {
       return res.status(400).json({ msg: "Invalid document field." });
     }
 
-    const enrollment = await Enrollment.findById(id).select(`${field} doctorId email firstName surname`).lean();
+    const enrollment = await Enrollment.findById(id)
+      .select(isLicence ? "additionalLicences pendingRequestType pendingProfileChanges doctorId" : `${field} doctorId email firstName surname`).lean();
     if (!enrollment) return res.status(404).json({ msg: "Enrollment not found" });
 
-    const key = keyFromStoredValue(enrollment[field]);
+    let stored = enrollment[field];
+    if (isLicence) {
+      const kind = String(req.query.kind || "");
+      const place = licenceIso(kind, String(req.query.name || ""));
+      const waiting = req.query.source === "pending"
+        ? (enrollment.pendingRequestType === "profile_update"
+          ? (enrollment.pendingProfileChanges || []).find((change) => change.field === "additionalLicences")?.newValue
+          : null)
+        : enrollment.additionalLicences;
+      stored = place && Array.isArray(waiting)
+        ? (waiting.find((item) => item && item.kind === kind && licenceIso(kind, item.name) === place) || {}).file
+        : "";
+    }
+    const key = keyFromStoredValue(stored);
     if (!key) return res.status(404).json({ msg: "Document not uploaded." });
+    if (!isSignableDoctorDocumentKey(key)) {
+      console.warn(`Refused to sign a non-doctor document key: doctor ${enrollment.doctorId}, field ${field}`);
+      return res.status(403).json({ msg: "This document cannot be opened. Ask the doctor to upload it again." });
+    }
 
     const signed = await createS3PresignedGetUrl(key, { expiresIn: DEFAULT_EXPIRY_SECONDS });
     await recordActivity(req, {
@@ -1287,13 +1515,39 @@ const getDoctorDocumentAccessUrl = async (req, res) => {
   }
 };
 
+// Superadmin only (route guard). Returns the full payout account number and logs who asked.
+const getDoctorPayoutAccount = async (req, res) => {
+  try {
+    const enrollment = await Enrollment.findById(req.params.id).select("accountNumber doctorId").lean();
+    if (!enrollment) return res.status(404).json({ msg: "Enrollment not found" });
+    await recordActivity(req, {
+      action: "ADMIN_PAYOUT_ACCOUNT_REVEALED",
+      resource: "Enrollment",
+      resourceId: req.params.id,
+      userId: req.user?.id,
+      userEmail: req.user?.email || "",
+      userRole: req.user?.role || "superadmin",
+      details: { doctorId: String(enrollment.doctorId || "") },
+    });
+    // recordActivity is a deliberate no-op in this project (see utils/activityLogger.js), so also
+    // leave a line in the server log. The account number itself is never logged.
+    console.info(`[audit] payout account revealed: enrollment=${req.params.id} by=${req.user?.id} role=${req.user?.role}`);
+    res.set("Cache-Control", "no-store");
+    return res.json({ accountNumber: enrollment.accountNumber || "" });
+  } catch (error) {
+    if (error.name === "CastError") return res.status(404).json({ msg: "Enrollment not found" });
+    console.error("getDoctorPayoutAccount error:", error);
+    return res.status(500).json({ msg: "Could not load the account number." });
+  }
+};
+
 const getDoctorById = async (req, res) => {
   try {
     const enrollment = await Enrollment.findById(req.params.id)
       .populate("doctorId", "name email doctorId isEnrolled")
       .lean();
     if (!enrollment) return res.status(404).json({ msg: "Enrollment not found" });
-    res.status(200).json(normalizeEnrollmentWorkflow(enrollment));
+    res.status(200).json(await buildAdminDoctorView(enrollment));
   } catch (error) {
     if (error.name === "CastError") return res.status(404).json({ msg: "Enrollment not found" });
     console.error("getDoctorById error:", error);
@@ -1302,9 +1556,11 @@ const getDoctorById = async (req, res) => {
 };
 
 module.exports = {
+  buildAdminDoctorView,
   getAdminStats,
   getAllDoctors,
   getDoctorById,
+  getDoctorPayoutAccount,
   getDoctorDocumentAccessUrl,
   updateDoctorByAdmin,
   approveDoctor,

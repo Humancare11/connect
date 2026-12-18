@@ -3,7 +3,7 @@ import { useParams, useNavigate, useLocation } from "react-router-dom";
 import socket, { setSocketAuthRole } from "../socket";
 import "./videocall.css";
 import HumancareLogo from "../assets/VideoCallingImage.png";
-import api, { getUserAuthToken } from "../api";
+import api, { getUserAuthToken, refreshWhiteLabelSession } from "../api";
 import CallMoreMenu from "../components/CallMoreMenu";
 import { useTranscriptionEngine } from "../features/translation/useTranscription";
 import { createCloseTransport } from "../features/translation/closeTransport";
@@ -15,6 +15,7 @@ import useMobileCallControls from "../hooks/useMobileCallControls";
 import { useAuth } from "../context/AuthContext";
 import { useDoctorAuth } from "../context/DoctorAuthContext";
 import { uploadFileDirectToS3 } from "../utils/directUpload";
+import { WHITE_LABEL_EXIT, patientCallExits } from "../utils/callExit";
 import createLogger from "../utils/logger";
 import {
   retryDebugLog,
@@ -26,6 +27,10 @@ import { MEDIA_ACQUIRE_TIMEOUT_MS, mediaAcquireTimedOut } from "../utils/mediaTi
 import { isTerminalDenyReason, nextJoinRetryDelay } from "../utils/roomDenyRetry";
 import { iceRecoveryBudgetRefilled } from "../utils/iceRecoveryBudget";
 import { createRestartRequestBackoff } from "../utils/retryBackoff";
+import { createRetryRejoin } from "../utils/retryRejoin";
+import { cameraNotice } from "../utils/mediaHealth";
+import { useMediaHealth } from "../utils/useMediaHealth";
+import { useRestartNotice } from "../utils/useRestartNotice";
 import {
   REJOIN_RESTART_HOLD_MS,
   canRequestPeerRestart,
@@ -38,8 +43,28 @@ import {
   isPeerDrivenRebuild,
 } from "../utils/negotiationRules";
 import AudioOnlyOffer from "../components/AudioOnlyOffer";
+import { videoStateMessage } from "../utils/adaptiveVideo";
+import WeakNetworkNotice from "../components/WeakNetworkNotice";
+import VpnHintNotice from "../components/VpnHintNotice";
+import { useVpnHint } from "../utils/useVpnHint";
 import { useAdaptiveVideo } from "../utils/useAdaptiveVideo";
 import PreCallCheck from "../components/PreCallCheck";
+import { deviceErrorsOf, mediaProblems } from "../utils/mediaErrors";
+import MediaGate from "../components/MediaGate";
+import { callPath, signInFor } from "../utils/callReturn";
+import { gateChecks, gateChoice, gateReasons } from "../utils/mediaGate";
+import PermissionHelpBanner from "../components/PermissionHelpBanner";
+import { PeerMediaStatus, TileCover } from "../components/PeerMediaStatus";
+import {
+  audioPacketsReceived,
+  camHidden,
+  createSilenceWatch,
+  hasMediaSettled,
+  localMediaState,
+  mediaStatePayload,
+  peerMediaState,
+} from "../utils/permissionHelp";
+import { useGateReport } from "../utils/useGateReport";
 import { detectInAppBrowser } from "../utils/inAppBrowser";
 import { usePrecallCheck } from "../utils/usePrecallCheck";
 import {
@@ -50,11 +75,7 @@ import {
   createRejoinBudget,
   createSignalingGate,
 } from "../utils/signalingGate";
-import {
-  REMOTE_VIDEO_CHECK_MS,
-  createRemoteVideoWatch,
-  presentedFrames,
-} from "../utils/remoteVideoWatch";
+import { startRemoteVideoMonitor, waitingForVideoText } from "../utils/remoteVideoWatch";
 import {
   HELD_CALL_CHECK_MS,
   RESTART_BEFORE_REBUILD_MS,
@@ -71,8 +92,11 @@ import { probeSocketAlive } from "../utils/socketLiveness";
 import { buildCallStatsSample } from "../utils/callStatsSample";
 import { useSlowConnectNotice } from "../utils/slowConnectNotice";
 import { createLocalMediaRecovery, hasEndedTrack } from "../utils/localMediaRecovery";
+import { canSendCallStats, statsGateEnabled } from "../utils/callStatsGate";
 import { ensureLocalTracksSentInAnswer } from "../utils/webrtcTransceivers";
 import VisitNoteEditor from "../components/VisitNoteEditor";
+import { useConsultationRecording, useRecordingNotice } from "../features/consultationRecording/useConsultationRecording";
+import RecordingNotice from "../features/consultationRecording/RecordingNotice";
 import {
   FiAlertTriangle,
   FiCheckCircle,
@@ -108,24 +132,31 @@ import {
   ICE_MAX_RECOVERY_ATTEMPTS,
   ICE_RECOVERY_COOLDOWN_MS,
   ICE_RESTART_DELAY_MS,
+  INCALL_PERMISSION_HELP_ENABLED,
   KEEP_LIVE_CALL_ENABLED,
   MANUAL_RECONNECT_HOLD_MS,
   MAX_RECONNECT_STALL_RETRIES,
+  MEDIA_HEALTH_ENABLED,
   MEDIA_STALL_COOLDOWN_MS,
   MEDIA_STALL_NEVER_CONNECTED_MS,
   MEDIA_WATCHDOG_INTERVAL_MS,
   OFFER_ANSWER_TIMEOUT_MS,
   OLD_PEER_ICE_RESTART_RECHECK_MS,
   ORPHANED_ANSWER_RECHECK_MS,
+  PEER_AUDIO_SILENT_MS,
   PEER_REBUILD_WAIT_MS,
   PENDING_OFFER_MAX_AGE_MS,
+  PRECALL_BLOCK_ENABLED,
   PRECALL_CHECK_ENABLED,
   REBUILD_GRACE_MS,
   REBUILD_IN_PROGRESS_SAFETY_MS,
   REPORTED_VIDEO_EVENTS,
+  RESTART_NOTICE_ENABLED,
   RETRY_MEDIA_PERMISSIONS_TIMEOUT_MS,
+  RETRY_REJOIN_ENABLED,
   STATS_INTERVAL_MS,
   TELEMETRY_QUEUE_MAX,
+  VIDEO_PAUSE_ENABLED,
   WEB_CLIENT_CAPABILITIES,
 } from "../features/call/appointment/constants.js";
 import {
@@ -140,6 +171,7 @@ import {
   ensureRecvOnlyTransceivers,
   getConsultationMediaStream,
   getDeviceCheckSummary,
+  getMissingConsultationStream,
   getSenderForKind,
   isIPhoneSafari,
   mediaErrorMessage,
@@ -165,13 +197,35 @@ import { InCallPrescriptionModal } from "../features/call/plugins/prescription/I
 
 const logger = createLogger("video-call");
 
-export default function VideoCall() {
+// exitMode "white-label": a partner's customer joins from the white label pages (pages/whiteLabel/WhiteLabelCall.jsx).
+// The call itself is the same; only who the patient is (whiteLabelUser, from the white label session rather than the
+// normal patient login), which token the requests and the socket use ("whitelabel"), how the session is kept alive,
+// and where leaving the call goes (to /white-label/:slug/complete/:id, the Visit complete screen) differ. Such a page is never the doctor.
+export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {}) {
   const { appointmentId } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
 
-  const { doctor, loading: doctorLoading } = useDoctorAuth();
-  const { user, loading: userLoading } = useAuth();
+  const isWhiteLabel = exitMode === WHITE_LABEL_EXIT;
+  const doctorAuth = useDoctorAuth() || {};
+  const userAuth = useAuth() || {};
+  const doctor = isWhiteLabel ? null : doctorAuth.doctor;
+  const doctorLoading = isWhiteLabel ? false : doctorAuth.loading;
+  const user = isWhiteLabel ? whiteLabelUser : userAuth.user;
+  const userLoading = isWhiteLabel ? !whiteLabelUser : userAuth.loading;
+  // The api.js token bucket for the patient side of this call.
+  const patientAuthRole = isWhiteLabel ? "whitelabel" : "user";
+  const apiRoleFor = useCallback((role) => (role === "user" ? patientAuthRole : role), [patientAuthRole]);
+  const patientExits = useMemo(() => patientCallExits({ exitMode, pathname: location.pathname }), [exitMode, location.pathname]);
+  // Keeps the session alive / renews it before a socket reconnect. White label sessions renew through their own
+  // endpoint (api.js refreshWhiteLabelSession); POST /api/auth/refresh has no session for them and would end the call.
+  const refreshCallSession = useCallback(
+    (doctorSide) =>
+      isWhiteLabel && !doctorSide
+        ? refreshWhiteLabelSession()
+        : api.post("/api/auth/refresh", null, { authRole: doctorSide ? "doctor" : "user" }),
+    [isWhiteLabel],
+  );
   const doctorId = doctor?._id || doctor?.id || "";
   const userId = user?._id || "";
 
@@ -385,7 +439,8 @@ export default function VideoCall() {
   const parkedRestartPcRef = useRef(null);
   const askedPatientRebuildForRef = useRef(null);
   // utils/remoteVideoWatch.js: the notice, and the connection's restart action.
-  const [videoPaused, setVideoPaused] = useState(false);
+  const [remoteVideoState, setRemoteVideoState] = useState(null); // null | "waiting" | "paused"
+  const remoteVideoMonitorRef = useRef(null);
   const remoteVideoRestartRef = useRef(() => {});
   // Correlates a video-answer back to the specific video-offer it's meant to
   // answer. Socket.IO's connectionStateRecovery (server.js) replays buffered
@@ -550,8 +605,29 @@ export default function VideoCall() {
   const [connectionState, setConnectionState] = useState("idle");
   const [callClock] = useState(createCallClock);
   const [isMuted, setIsMuted] = useState(false);
+  const [vpnHint, dismissVpnHint] = useVpnHint(socket);
   const [isCamOff, setIsCamOff] = useState(false);
   const [isScreenSharing, setIsScreenSharing] = useState(false);
+
+  // ── Consultation recording (doctor's browser only) ────────────────
+  // Records the patient's and doctor's audio and video while both are connected. It only reads the call's
+  // streams and never touches the connection, so a recording problem can't affect the call itself.
+  const { isRecording } = useConsultationRecording({
+    enabled: Boolean(isDoctor && inCall),
+    active: isRemoteConnected,
+    kind: "appointment",
+    refId: appointmentId,
+    // A screen share carries no sound, so while sharing, record the shared picture with the doctor's mic.
+    getLocalStream: () => {
+      const own = localStreamRef.current;
+      const screen = screenSharingRef.current && screenStreamRef.current;
+      return screen ? new MediaStream([...screen.getVideoTracks(), ...(own?.getAudioTracks() || [])]) : own;
+    },
+    getRemoteStream: () => remoteStreamRef.current,
+    remoteLabel: "Patient",
+    localLabel: "Doctor",
+  });
+  const recordingNotice = useRecordingNotice(Boolean(!isDoctor && inCall));
   const [isSwapped, setIsSwapped] = useState(false);
   const [isSelfViewMinimized, setIsSelfViewMinimized] = useState(false);
   const [isMainVideoPortrait, setIsMainVideoPortrait] = useState(false);
@@ -567,6 +643,33 @@ export default function VideoCall() {
     labelsAvailable: false,
   });
   const [retryingMedia, setRetryingMedia] = useState(false);
+  // The failed devices while joining is held: [{ device, reason, message }].
+  const [gateProblems, setGateProblems] = useState([]);
+  const gateProblemsRef = useRef([]);
+  const gateDoneRef = useRef(false); // chosen, or already joined: never held again
+  const gateInfoRef = useRef({}); // reason codes and choice, for the call report
+  const joinAnywayRef = useRef(null);
+  const gateApplies = () => PRECALL_BLOCK_ENABLED && !gateDoneRef.current;
+  const holdJoin = (problems) => {
+    gateProblemsRef.current = problems;
+    gateInfoRef.current = gateReasons(problems);
+    setGateProblems(problems);
+    setCamError(true);
+    setCamErrorReason(problems.map((problem) => problem.message).join(" "));
+    setDeviceCheck((prev) => ({ ...prev, status: "failed" }));
+  };
+  const releaseHold = (choice) => {
+    if (gateProblemsRef.current.length) gateInfoRef.current = { ...gateInfoRef.current, choice };
+    gateProblemsRef.current = [];
+    setGateProblems([]);
+  };
+  useGateReport(gateProblems.length > 0, () => ({
+    appointmentId,
+    userId: isDoctor ? doctorId : userId,
+    role: isDoctor ? "doctor" : "user",
+    token: getUserAuthToken(isDoctor ? "doctor" : "user"),
+    checks: gateChecks(gateProblemsRef.current),
+  }));
   const [completing, setCompleting] = useState(false);
   const [peerLeft, setPeerLeft] = useState(false);
   const [apptClosedByOther, setApptClosedByOther] = useState("");
@@ -593,8 +696,64 @@ export default function VideoCall() {
   const [signalingLost, setSignalingLost] = useState(false);
   // null | { phase: "recovering" | "failed" } - local camera/mic died mid-call.
   const [mediaRecovery, setMediaRecovery] = useState(null);
+  const [peerCameraStopped, setPeerCameraStopped] = useState(false);
+  const [peerAudioSilent, setPeerAudioSilent] = useState(false);
+  const [peerCamOff, setPeerCamOff] = useState(false);
+  // What the other person told us via "media-state" (null: old client or server): off vs blocked.
+  const [peerMediaMsg, setPeerMediaMsg] = useState(null);
+  const peerMediaMsgRef = useRef(null);
+  // Our own camera/mic have no live track (once a camera/mic request has finished).
+  const [localMissing, setLocalMissing] = useState({ audio: false, video: false });
+  const localVideoMissingRef = useRef(false);
+  const [permHelpVisible, setPermHelpVisible] = useState(false);
+  const restarting = useRestartNotice(socket, RESTART_NOTICE_ENABLED);
+  const announceCameraRef = useRef(() => {});
+  const cameraStoppedRef = useRef(false);
+  const outgoingPausedRef = useRef(false);
+  const [peerVideoPaused, setPeerVideoPaused] = useState(false);
   const localMediaRecoveryRef = useRef(null);
   const retryMediaPermissionsRef = useRef(null);
+
+  useEffect(() => {
+    if (!INCALL_PERMISSION_HELP_ENABLED) return undefined;
+    const tick = () => {
+      if (!hasMediaSettled()) return;
+      const tracks = localStreamRef.current?.getTracks() ?? [];
+      const live = (kind) => tracks.some((t) => t.kind === kind && t.readyState === "live");
+      const next = { audio: !live("audio"), video: !live("video") };
+      setLocalMissing((prev) => (prev.audio === next.audio && prev.video === next.video ? prev : next));
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // Their microphone off or blocked, seen from our side without any server
+  // support: inbound audio packets stop growing for PEER_AUDIO_SILENT_MS.
+  // Cleared the moment audio arrives again.
+  useEffect(() => {
+    if (!INCALL_PERMISSION_HELP_ENABLED || !inCall) return undefined;
+    const watch = createSilenceWatch({ silentMs: PEER_AUDIO_SILENT_MS });
+    let busy = false;
+    const timer = window.setInterval(async () => {
+      const pc = pcRef.current;
+      if (busy || !pc || pc.connectionState !== "connected") return;
+      busy = true;
+      try {
+        // No inbound audio stat at all (they send no audio track) counts as 0 packets.
+        const packets = audioPacketsReceived(await pc.getStats()) ?? 0;
+        setPeerAudioSilent(watch.sample(packets, Date.now()));
+      } catch {
+        // stats unavailable: keep the last answer
+      } finally {
+        busy = false;
+      }
+    }, 1000);
+    return () => {
+      window.clearInterval(timer);
+      setPeerAudioSilent(false);
+    };
+  }, [inCall]);
   // Latest relay credentials (refreshed before the TTL runs out) for any
   // RTCPeerConnection built after the page first loaded them.
   const freshIceServersRef = useRef(null);
@@ -796,7 +955,7 @@ export default function VideoCall() {
             role === "doctor"
               ? `/api/appointments/doctor/${appointmentId}`
               : `/api/appointments/patient/${appointmentId}`;
-          const res = await api.get(endpoint, { authRole: role });
+          const res = await api.get(endpoint, { authRole: apiRoleFor(role) });
           if (cancelled) return;
           setAppt(res.data);
           setActiveRole(role);
@@ -820,7 +979,7 @@ export default function VideoCall() {
     return () => {
       cancelled = true;
     };
-  }, [appointmentId, doctorKey, userKey, doctorLoading, userLoading, requestedRole]);
+  }, [appointmentId, doctorKey, userKey, doctorLoading, userLoading, requestedRole, apiRoleFor]);
 
   // ── Fetch ICE server config once the role is known ────────────────
   // A fresh, short-lived TURN credential is minted server-side on every
@@ -858,7 +1017,7 @@ export default function VideoCall() {
       if (!(ttlSeconds > 0)) return;
       refreshTimer = window.setTimeout(async () => {
         try {
-          const res = await api.get("/api/rtc/ice-servers", { authRole: activeRole });
+          const res = await api.get("/api/rtc/ice-servers", { authRole: apiRoleFor(activeRole) });
           if (cancelled) return;
           const fresh = sanitizeIceServers(res.data?.iceServers);
           if (validateIceServers(fresh)) throw new Error("unusable ICE config");
@@ -877,7 +1036,7 @@ export default function VideoCall() {
 
     const attemptFetch = (attempt) => {
       api
-        .get("/api/rtc/ice-servers", { authRole: activeRole })
+        .get("/api/rtc/ice-servers", { authRole: apiRoleFor(activeRole) })
         .then((res) => {
           if (cancelled) return;
           const iceServers = sanitizeIceServers(res.data?.iceServers);
@@ -1029,10 +1188,10 @@ export default function VideoCall() {
       return "/doctor-dashboard/patients";
     }
     if (apptPatientId && userId && String(apptPatientId) === String(userId)) {
-      return "/user/dashboard";
+      return patientExits.home;
     }
-    return isDoctor ? "/doctor-dashboard/patients" : "/user/dashboard";
-  }, [apptDoctorId, doctorId, apptPatientId, userId, isDoctor]);
+    return isDoctor ? "/doctor-dashboard/patients" : patientExits.home;
+  }, [apptDoctorId, doctorId, apptPatientId, userId, isDoctor, patientExits]);
 
   const showInlineMessage = useCallback((message, duration = 4000) => {
     // Cancel any pending clear from a previous toast so an older timer
@@ -1078,15 +1237,15 @@ export default function VideoCall() {
   const [precallMedia, setPrecallMedia] = useState(null);
   useEffect(() => {
     // Once the first camera/microphone request has settled, either way.
-    if (precallMedia || !(isReady || camError)) return;
+    if (precallMedia || gateProblems.length || !(isReady || camError)) return;
     const tracks = localStreamRef.current?.getTracks() || [];
     setPrecallMedia({
       camera: tracks.some((t) => t.kind === "video" && t.readyState === "live"),
       microphone: tracks.some((t) => t.kind === "audio" && t.readyState === "live"),
     });
-  }, [isReady, camError, precallMedia]);
+  }, [isReady, camError, precallMedia, gateProblems]);
   const reportPrecheck = useCallback(
-    (checks) => reportCallEvent("precall_check", undefined, { checks }),
+    (checks) => reportCallEvent("precall_check", undefined, { checks: { ...checks, ...gateInfoRef.current } }),
     [reportCallEvent],
   );
   const precallRelay = usePrecallCheck({
@@ -1222,7 +1381,8 @@ export default function VideoCall() {
     let stopped = false;
     const sendSample = (final) => {
       const sample = lastCallSampleRef.current;
-      if (!sample || !socket.connected) return;
+      const enabled = statsGateEnabled(import.meta.env.VITE_RTC_STATS_GATE);
+      if (!sample || !canSendCallStats({ enabled, connected: socket.connected, gateOpen: signalGate.isOpen() })) return;
       socket.emit("call-stats", { appointmentId, ...sample, reconnects: socketDropsRef.current, ...(final ? { final: true } : {}) });
       lastCallSampleSentRef.current = true;
     };
@@ -1265,7 +1425,7 @@ export default function VideoCall() {
       socket.off("disconnect", onDrop);
       sendFinalCallStatsRef.current = () => { };
     };
-  }, [appointmentId]);
+  }, [appointmentId, signalGate]);
 
   useEffect(() => {
     socket.on("disconnect", signalGate.close);
@@ -1276,13 +1436,18 @@ export default function VideoCall() {
     };
   }, [signalGate]);
 
+  const [retryRejoin] = useState(() => createRetryRejoin({ enabled: RETRY_REJOIN_ENABLED }));
+  const forceReconnectRef = useRef(() => {});
+
   const confirmJoin = useCallback(
     (socketId, epoch) => {
       if (!signalGate.confirm(socketId, epoch)) return;
       clearTimeout(joinConfirmTimerRef.current);
       flushCallEvents();
+      // A Retry that had to join first: rebuild now that the join is confirmed.
+      if (retryRejoin.confirmed()) window.setTimeout(() => forceReconnectRef.current(), 0);
     },
-    [signalGate, flushCallEvents],
+    [signalGate, flushCallEvents, retryRejoin],
   );
 
   // Call-level requests (restart, rebuild, camera state) stay valid across a
@@ -1295,10 +1460,26 @@ export default function VideoCall() {
     [appointmentId, signalGate],
   );
 
+  // Our camera as the other side should see it (stopped or paused included).
+  const sendCameraState = useCallback(
+    () =>
+      sendRequest(
+        "camera-state",
+        videoStateMessage({
+          // A camera that was never granted counts as off for the other side too.
+          userOff: isCamOffRef.current || (INCALL_PERMISSION_HELP_ENABLED && localVideoMissingRef.current),
+          stopped: cameraStoppedRef.current,
+          paused: outgoingPausedRef.current,
+        }),
+      ),
+    [sendRequest],
+  );
+
   const emitOnlineAndJoinRoom = useCallback(() => {
     if (!socket.connected || !isReadyRef.current) return false;
     if (joinedSocketIdRef.current === socket.id) return true;
 
+    gateDoneRef.current = true;
     joinedSocketIdRef.current = socket.id || "";
     setConnectionState((prev) => (prev === "connected" ? prev : "connecting"));
 
@@ -1308,7 +1489,7 @@ export default function VideoCall() {
     // independently and asynchronously on the server, so "join-appointment-room"
     // can't assume "user-online" (sent just before it) has already finished
     // resolving identity. See the server's resolveSocketIdentity for why.
-    const authToken = getUserAuthToken(activeRole);
+    const authToken = getUserAuthToken(apiRoleFor(activeRole));
     if (activeUserId) {
       socket.emit("user-online", {
         userId: activeUserId,
@@ -1358,7 +1539,7 @@ export default function VideoCall() {
     }
     logVideoEvent("appointment_room_join_requested", { socketId: socket.id });
     return true;
-  }, [appointmentId, confirmJoin, doctorId, isDoctor, logVideoEvent, signalGate, userId]);
+  }, [appointmentId, confirmJoin, doctorId, isDoctor, logVideoEvent, signalGate, userId, apiRoleFor]);
 
   // Re-attempts the room join on the live socket (local media untouched). When
   // `refreshAuth` is set the session cookie is refreshed first and the socket
@@ -1368,14 +1549,12 @@ export default function VideoCall() {
       if (completedRef.current) return;
       if (refreshAuth) {
         try {
-          await api.post("/api/auth/refresh", null, {
-            authRole: isDoctor ? "doctor" : "user",
-          });
+          await refreshCallSession(isDoctor);
         } catch {
           // Still retried below; the backoff decides when to give up.
         }
         if (completedRef.current) return;
-        setSocketAuthRole(isDoctor ? "doctor" : "user");
+        setSocketAuthRole(isDoctor ? "doctor" : patientAuthRole);
         joinedSocketIdRef.current = "";
         // "connect" re-runs the join with the fresh handshake credentials.
         socket.disconnect();
@@ -1389,7 +1568,7 @@ export default function VideoCall() {
       }
       emitOnlineAndJoinRoom();
     },
-    [emitOnlineAndJoinRoom, isDoctor],
+    [emitOnlineAndJoinRoom, isDoctor, patientAuthRole, refreshCallSession],
   );
 
   const retryJoinManually = useCallback(() => {
@@ -1601,7 +1780,10 @@ export default function VideoCall() {
       }
 
       if (previousStream && previousStream !== stream) {
-        previousStream.getTracks().forEach((track) => track.stop());
+        const kept = new Set(stream.getTracks());
+        previousStream.getTracks().forEach((track) => {
+          if (!kept.has(track)) track.stop();
+        });
       }
 
       assignStreams(isSwappedRef.current);
@@ -2473,6 +2655,25 @@ export default function VideoCall() {
       scheduleIceRestart();
     };
 
+    // The gate's big button: enter the room with what there is.
+    joinAnywayRef.current = () => {
+      if (!mounted) return;
+      const tracks = localStreamRef.current?.getTracks() || [];
+      releaseHold(gateChoice(gateProblemsRef.current).choice);
+      gateDoneRef.current = true;
+      // The patient makes the offer: it must still ask for what it cannot send.
+      if (!isDoctor) ensureRecvOnlyTransceivers(pc);
+      setIsReady(true);
+      isReadyRef.current = true;
+      logVideoEvent("join_anyway", { tracks: tracks.map((t) => t.kind) });
+      if (socket.connected) joinRoom();
+      if (!tracks.some((t) => t.kind === "video")) {
+        window.setTimeout(() => {
+          if (mounted) sendRequest("camera-state", { isCamOff: true });
+        }, 500);
+      }
+    };
+
     // Get local media after a lightweight device check.
     (async () => {
       try {
@@ -2493,7 +2694,15 @@ export default function VideoCall() {
           retryDebugLog(isDoctor ? "doctor" : "patient", appointmentId, "media:acquire_timed_out", {
             timeoutMs: MEDIA_ACQUIRE_TIMEOUT_MS,
           });
-          if (mounted) {
+          if (mounted && gateApplies()) {
+            holdJoin(
+              ["camera", "microphone"].map((device) => ({
+                device,
+                reason: "timeout",
+                message: `${device === "camera" ? "Camera" : "Microphone"}: the browser has not answered yet. Answer its permission prompt or close the app using it, then retry.`,
+              })),
+            );
+          } else if (mounted) {
             setCamError(true);
             setCamErrorReason(
               "Your camera or microphone is taking too long to respond. The call will connect without it — tap Retry, or check that no other app is using it.",
@@ -2517,6 +2726,17 @@ export default function VideoCall() {
               }
               await attachLocalMediaStream(lateStream, pc);
               void verifyLocalPlaybackLiveness(lateStream, pc);
+              if (gateProblemsRef.current.length) {
+                const problems = gateApplies() ? mediaProblems({ stream: lateStream }) : [];
+                if (problems.length) {
+                  holdJoin(problems);
+                  return;
+                }
+                releaseHold("retry_fixed");
+                setIsReady(true);
+                isReadyRef.current = true;
+                if (socket.connected) joinRoom();
+              }
               setCamError(false);
               setCamErrorReason("");
               setDeviceCheck((prev) => ({ ...prev, status: "ready" }));
@@ -2550,6 +2770,15 @@ export default function VideoCall() {
         await attachLocalMediaStream(stream, pc);
         void verifyLocalPlaybackLiveness(stream, pc);
 
+        if (mounted && gateApplies()) {
+          const problems = mediaProblems({ stream });
+          if (problems.length) {
+            logVideoEvent("join_held_media", { problems: problems.map((p) => `${p.device}:${p.reason}`) });
+            holdJoin(problems);
+            resolveLocalReady(true);
+            return;
+          }
+        }
         if (mounted) {
           setIsReady(true);
           isReadyRef.current = true;
@@ -2581,6 +2810,13 @@ export default function VideoCall() {
           name: err.name,
           message: err.message,
         });
+        if (mounted && gateApplies()) {
+          const problems = mediaProblems({ error: err, secure: Boolean(navigator.mediaDevices?.getUserMedia) });
+          logVideoEvent("join_held_media", { problems: problems.map((p) => `${p.device}:${p.reason}`) });
+          holdJoin(problems);
+          resolveLocalReady(false);
+          return;
+        }
         if (mounted) {
           setCamError(true);
           setCamErrorReason(mediaErrorMessage(err));
@@ -2685,6 +2921,7 @@ export default function VideoCall() {
         track.onunmute = () => {
           logVideoEvent("remote_track_unmuted", { kind: track.kind, id: track.id });
           if (!mounted) return;
+          if (track.kind === "video") remoteVideoMonitorRef.current?.arrived();
           // Same track object, same MediaStream — force a genuine source
           // change the same way the trackWasReplaced branch below already
           // does, so the element actually repaints instead of treating this
@@ -3641,12 +3878,40 @@ export default function VideoCall() {
     // today — native mobile stops sending video entirely when a track is
     // disabled, unlike browsers). Feeds the media watchdog so a deliberately
     // off remote camera is never read as a stall.
-    const handleCameraState = ({ isCamOff } = {}) => {
+    const handleCameraState = ({ isCamOff, stopped, videoPaused: theirVideoPaused } = {}) => {
       if (!mounted) return;
+      if (VIDEO_PAUSE_ENABLED) setPeerVideoPaused(Boolean(theirVideoPaused));
+      if (MEDIA_HEALTH_ENABLED) setPeerCameraStopped(Boolean(stopped));
       remoteCamOffRef.current = Boolean(isCamOff);
+      if (INCALL_PERMISSION_HELP_ENABLED) setPeerCamOff(Boolean(isCamOff));
       retryDebugLog(isDoctor ? "doctor" : "patient", appointmentId, "camera-state:received", {
         isCamOff: Boolean(isCamOff),
       });
+    };
+
+    const handleMediaStateMsg = ({ isMicOff, isCamOff, micBlocked, cameraBlocked } = {}) => {
+      if (!mounted || !INCALL_PERMISSION_HELP_ENABLED) return;
+      const next = {
+        isMicOff: Boolean(isMicOff),
+        isCamOff: Boolean(isCamOff),
+        micBlocked: Boolean(micBlocked),
+        cameraBlocked: Boolean(cameraBlocked),
+      };
+      const prev = peerMediaMsgRef.current;
+      peerMediaMsgRef.current = next;
+      setPeerMediaMsg(next);
+      // The other person's blocked camera/mic just started working. Only the
+      // patient makes offers in this call, so the patient renegotiates on the
+      // existing connection (no rebuild) to receive the new track.
+      const cleared = prev && ((prev.micBlocked && !next.micBlocked) || (prev.cameraBlocked && !next.cameraBlocked));
+      if (cleared && !isDoctor) {
+        window.setTimeout(() => {
+          const activePc = pcRef.current;
+          if (mounted && activePc && activePc.signalingState === "stable") {
+            void createAndSendOfferRef.current?.({ iceRestart: false });
+          }
+        }, 500);
+      }
     };
 
     // The peer's socket just dropped (server-side "disconnect", before its
@@ -4046,7 +4311,7 @@ export default function VideoCall() {
       if (["complete", "completed"].includes(status) && !isDoctor) {
         trActionsRef.current.stop(); // the call is over: no more transcript on the "completed" screen
         setShowCompletedOverlay(true);
-        setTimeout(() => navigate("/user/dashboard", { replace: true }), 4000);
+        setTimeout(() => navigate(patientExits.home, { replace: true }), 4000);
         return;
       }
       // Patient-side cancellation had no handling here at all previously —
@@ -4087,8 +4352,15 @@ export default function VideoCall() {
       setTimeout(() => setPrescriptionNotif(null), 10000);
     };
 
-    const handleRoomDenied = ({ msg, reason } = {}) => {
+    const handleRoomDenied = ({ msg, reason, appointmentStatus } = {}) => {
       if (!mounted) return;
+      // Completed or cancelled while we were offline: the same ending as the
+      // live "appointment-updated" we missed, not an "Access Denied" screen.
+      if (reason === "appointment_ended" && appointmentStatus) {
+        roomClosedRef.current = true;
+        handleApptUpdated({ status: appointmentStatus });
+        return;
+      }
       // Only a refusal that waiting cannot fix ends the call. Anything else
       // (expired token, server/DB error, room briefly full, or a reason an
       // older server never sent) is retried with backoff while the camera,
@@ -4178,6 +4450,7 @@ export default function VideoCall() {
     socket.on("request-peer-rebuild", handlePeerRebuildRequest);
     socket.on("signaling-error", handleSignalingError);
     socket.on("camera-state", handleCameraState);
+    socket.on("media-state", handleMediaStateMsg);
 
     const joinRoom = () => {
       setSignalingLost(false);
@@ -4372,12 +4645,12 @@ export default function VideoCall() {
         if (!mounted) return;
         logVideoEvent("resume_socket_probe_failed", { via: "visibilitychange" });
         try {
-          await api.post("/api/auth/refresh", null, { authRole: isDoctor ? "doctor" : "user" });
+          await refreshCallSession(isDoctor);
         } catch {
           // Non-fatal - the rejoin retries below handle a still-bad session.
         }
         if (!mounted) return;
-        setSocketAuthRole(isDoctor ? "doctor" : "user");
+        setSocketAuthRole(isDoctor ? "doctor" : patientAuthRole);
         joinedSocketIdRef.current = "";
         socket.disconnect();
         socket.connect();
@@ -4389,7 +4662,7 @@ export default function VideoCall() {
     // setSocketAuthRole's own comment for why that matters. Set before any
     // connect()/reconnect_attempt below so the very next handshake already
     // carries the right token.
-    setSocketAuthRole(isDoctor ? "doctor" : "user");
+    setSocketAuthRole(isDoctor ? "doctor" : patientAuthRole);
 
     if (socket.connected && !socketAuthRefreshedRef.current) {
       socketAuthRefreshedRef.current = true;
@@ -4615,6 +4888,7 @@ export default function VideoCall() {
       // A rebuild supersedes a postponed one; leaving the call cancels it.
       window.clearTimeout(peerRebuildRetryTimerRef.current);
       socket.off("camera-state", handleCameraState);
+      socket.off("media-state", handleMediaStateMsg);
       pc.ontrack = null;
       pc.onicecandidate = null;
       pc.onconnectionstatechange = null;
@@ -4694,6 +4968,9 @@ export default function VideoCall() {
     assignStreams,
     playAssignedVideos,
     isDoctor,
+    patientAuthRole,
+    patientExits.home,
+    refreshCallSession,
     attachLocalMediaStream,
     verifyLocalPlaybackLiveness,
     emitOnlineAndJoinRoom,
@@ -4717,37 +4994,33 @@ export default function VideoCall() {
   // Connected, the other camera on, but no new picture: utils/remoteVideoWatch.js.
   useEffect(() => {
     if (!KEEP_LIVE_CALL_ENABLED) return undefined;
-    const watch = createRemoteVideoWatch();
-    const timer = setInterval(() => {
-      const pc = pcRef.current;
-      const video = isSwappedRef.current ? pipVideoRef.current : mainVideoRef.current;
-      const stream = remoteStreamRef.current;
-      const result = watch.update(Date.now(), {
-        eligible: Boolean(
-          pc?.connectionState === "connected" &&
-            !remoteCamOffRef.current &&
-            stream?.getVideoTracks().length &&
-            document.visibilityState === "visible",
-        ),
-        frames: presentedFrames(video),
-      });
-      setVideoPaused(result !== "ok");
-      if (result === "reattach") {
-        remoteStreamRef.current = new MediaStream(stream.getTracks());
+    const monitor = startRemoteVideoMonitor({
+      getPc: () => pcRef.current,
+      getStream: () => remoteStreamRef.current,
+      isCamHidden: () => remoteCamOffRef.current || Boolean(peerMediaMsgRef.current?.isCamOff),
+      onState: setRemoteVideoState,
+      onReattach: () => {
+        remoteStreamRef.current = new MediaStream(remoteStreamRef.current.getTracks());
         assignStreams(isSwappedRef.current);
-      } else if (result === "restart") {
-        remoteVideoRestartRef.current();
-      }
-    }, REMOTE_VIDEO_CHECK_MS);
+      },
+      onRestart: () => remoteVideoRestartRef.current(),
+    });
+    remoteVideoMonitorRef.current = monitor;
     return () => {
-      clearInterval(timer);
-      setVideoPaused(false);
+      monitor.stop();
+      remoteVideoMonitorRef.current = null;
+      setRemoteVideoState(null);
     };
   }, [assignStreams]);
 
   // Weak network: a smaller outgoing picture, never while sharing the screen.
   const adaptiveVideo = useAdaptiveVideo({
     enabled: ADAPTIVE_VIDEO_ENABLED,
+    videoPause: VIDEO_PAUSE_ENABLED,
+    onPausedChange: (value) => {
+      outgoingPausedRef.current = value;
+      sendCameraState();
+    },
     pcRef,
     full: FULL_CAMERA_TUNING,
     isSuspended: () =>
@@ -4777,10 +5050,7 @@ export default function VideoCall() {
     authRefreshFailureCountRef.current = 0;
     const heartbeat = setInterval(
       () => {
-        api
-          .post("/api/auth/refresh", null, {
-            authRole: isDoctor ? "doctor" : "user",
-          })
+        refreshCallSession(isDoctor)
           .then(() => {
             authRefreshFailureCountRef.current = 0;
           })
@@ -4794,7 +5064,12 @@ export default function VideoCall() {
             // never on a single failure, so one dropped request can't tear
             // down an otherwise-healthy call.
             const status = err?.response?.status;
-            const isConfirmedAuthFailure = status === 401 || status === 403;
+            // A white label renewal fails with { code } instead: only "network" (and an unverified policy, which the
+            // session keeps) is passing; any other code means that session is over.
+            const isConfirmedAuthFailure =
+              status === 401 ||
+              status === 403 ||
+              (isWhiteLabel && !status && Boolean(err?.code) && !["network", "policy_unverified"].includes(err.code));
             if (
               !isConfirmedAuthFailure &&
               authRefreshFailureCountRef.current < AUTH_REFRESH_FAILURE_THRESHOLD
@@ -4821,7 +5096,7 @@ export default function VideoCall() {
       4 * 60 * 1000,
     );
     return () => clearInterval(heartbeat);
-  }, [inCall, isDoctor, performCleanup]);
+  }, [inCall, isDoctor, isWhiteLabel, performCleanup, refreshCallSession]);
 
   useEffect(() => {
     trActionsRef.current.setMuted(isMuted);
@@ -5211,6 +5486,12 @@ export default function VideoCall() {
     // Ignore taps while a previous Retry is still being held (see
     // MANUAL_RECONNECT_HOLD_MS / releaseManualReconnectGuard).
     if (manualReconnectCooldownRef.current) return;
+    const step = retryRejoin.tap({ connected: socket.connected, gateOpen: signalGate.isOpen() });
+    if (step === "ignore") return;
+    if (step === "rejoin") {
+      void retryJoin();
+      return;
+    }
     // TEMPORARY (RETRY_DEBUG)
     retryDebugLog(isDoctor ? "doctor" : "patient", appointmentId, "forceReconnect:TAPPED", {
       pcConnectionState: pcRef.current?.connectionState ?? null,
@@ -5231,7 +5512,8 @@ export default function VideoCall() {
     // the patient to rebuild (request-peer-rebuild) — see requestPcRebuild.
     reportCallEvent("manual_retry");
     void requestPcRebuild("manual_retry", { manual: true });
-  }, [appointmentId, isDoctor, requestPcRebuild, reportCallEvent]);
+  }, [appointmentId, isDoctor, requestPcRebuild, reportCallEvent, retryJoin, retryRejoin, signalGate]);
+  forceReconnectRef.current = forceReconnect;
 
   // "Still trying" notice (observational only - never touches recovery).
   // Held back only while a join retry / manual Retry / media recovery is in
@@ -5262,7 +5544,7 @@ export default function VideoCall() {
     [],
   );
 
-  const retryMediaPermissions = useCallback(async () => {
+  const retryMediaPermissions = useCallback(async (providedStream) => {
     if (retryingMedia) return;
     const pc = pcRef.current;
     if (!pc || pc.signalingState === "closed") {
@@ -5282,7 +5564,17 @@ export default function VideoCall() {
       setDeviceCheck({ ...summary, status: "checking" });
       logVideoEvent("media_retry_started", summary);
 
-      const mediaAttempt = getConsultationMediaStream();
+      // With the permission help on: ask only for what is missing, or use the stream
+      // the browser's <usermedia> button handed over.
+      const liveKind = (kind) =>
+        Boolean(localStreamRef.current?.getTracks().some((t) => t.kind === kind && t.readyState === "live"));
+      const need = { audio: !liveKind("audio"), video: !liveKind("video") };
+      const mediaAttempt =
+        INCALL_PERMISSION_HELP_ENABLED && providedStream && typeof providedStream.getTracks === "function"
+          ? Promise.resolve(providedStream)
+          : INCALL_PERMISSION_HELP_ENABLED && localStreamRef.current && (need.audio !== need.video)
+            ? getMissingConsultationStream(need)
+            : getConsultationMediaStream();
       if (await mediaAcquireTimedOut(mediaAttempt, RETRY_MEDIA_PERMISSIONS_TIMEOUT_MS)) {
         // A stuck permission prompt must not leave the button reading
         // "Retrying…" forever with no way out — give up on this attempt and
@@ -5302,9 +5594,39 @@ export default function VideoCall() {
         mediaAttempt.then((lateStream) => lateStream.getTracks().forEach((t) => t.stop())).catch(() => { });
         return;
       }
-      const stream = await mediaAttempt;
+      let stream = await mediaAttempt;
+      if (INCALL_PERMISSION_HELP_ENABLED && localStreamRef.current) {
+        // Only the missing kind was asked for: keep the working one as it is.
+        const keep = localStreamRef.current
+          .getTracks()
+          .filter((t) => t.readyState === "live" && !stream.getTracks().some((n) => n.kind === t.kind));
+        if (keep.length) stream = new MediaStream([...stream.getTracks(), ...keep]);
+      }
       await attachLocalMediaStream(stream, pc);
       void verifyLocalPlaybackLiveness(stream, pc);
+      if (INCALL_PERMISSION_HELP_ENABLED) {
+        // Tell the other side now (not on the next 1 s tick) that this works.
+        const live = (kind) => stream.getTracks().some((t) => t.kind === kind && t.readyState === "live");
+        sendRequest(
+          "media-state",
+          mediaStatePayload({
+            micMissing: !live("audio"),
+            camMissing: !live("video"),
+            micOn: !isMutedRef.current,
+            camOn: !isCamOffRef.current,
+          }),
+        );
+      }
+
+      // Still held at the gate: let in by Retry only once every device works.
+      if (gateProblemsRef.current.length) {
+        const problems = gateApplies() ? mediaProblems({ stream }) : [];
+        if (problems.length) {
+          holdJoin(problems);
+          return;
+        }
+        releaseHold("retry_fixed");
+      }
 
       setIsReady(true);
       isReadyRef.current = true;
@@ -5323,6 +5645,8 @@ export default function VideoCall() {
       // "connected but silent" and self-heal, instead of staying suppressed
       // forever by a now-stale "camera off" signal.
       sendRequest("camera-state", { isCamOff: false });
+      // Still no camera (sound only came back): say so again.
+      announceCameraRef.current();
 
       emitOnlineAndJoinRoom();
 
@@ -5376,13 +5700,36 @@ export default function VideoCall() {
         // patient to rebuild (the same request-peer-rebuild handshake the
         // manual reconnect Retry already uses): its fresh offer lets our
         // now-attached tracks get answered properly this time.
-        sendRequest("request-peer-rebuild");
-        retryDebugLog("doctor", appointmentId, "retryMediaPermissions:requested_peer_rebuild", {});
+        if (INCALL_PERMISSION_HELP_ENABLED) {
+          // The patient renegotiates on the existing connection when it sees our
+          // "media-state". If our new track still is not being sent after a few
+          // seconds (old server without the relay, or the offer was lost), fall
+          // back to the rebuild request.
+          window.setTimeout(() => {
+            const activePc = pcRef.current;
+            if (!activePc || activePc.signalingState === "closed") return;
+            const sending = activePc
+              .getTransceivers()
+              .filter((t) => t.sender?.track && t.sender.track.readyState === "live")
+              .every((t) => t.currentDirection === "sendrecv" || t.currentDirection === "sendonly");
+            if (!sending) {
+              sendRequest("request-peer-rebuild");
+              retryDebugLog("doctor", appointmentId, "retryMediaPermissions:requested_peer_rebuild_fallback", {});
+            }
+          }, 4000);
+        } else {
+          sendRequest("request-peer-rebuild");
+          retryDebugLog("doctor", appointmentId, "retryMediaPermissions:requested_peer_rebuild", {});
+        }
       }
     } catch (err) {
-      setCamError(true);
-      setCamErrorReason(mediaErrorMessage(err));
-      setDeviceCheck((prev) => ({ ...prev, status: "failed" }));
+      if (gateProblemsRef.current.length && gateApplies()) {
+        holdJoin(mediaProblems({ error: err, secure: Boolean(navigator.mediaDevices?.getUserMedia) }));
+      } else {
+        setCamError(true);
+        setCamErrorReason(mediaErrorMessage(err));
+        setDeviceCheck((prev) => ({ ...prev, status: "failed" }));
+      }
       logVideoEvent("media_retry_failed", {
         name: err.name,
         message: err.message,
@@ -5403,6 +5750,56 @@ export default function VideoCall() {
   ]);
 
   retryMediaPermissionsRef.current = retryMediaPermissions;
+
+  const mediaHealth = useMediaHealth({
+    enabled: MEDIA_HEALTH_ENABLED,
+    active: Boolean(canJoinConsultation),
+    getStream: () => localStreamRef.current,
+    camWanted: () => !isCamOffRef.current,
+    cameraError: (stream) => Boolean(deviceErrorsOf(stream)?.video),
+    suspended: () => completedRef.current,
+    report: (media) => reportCallEvent("media_health", "", { media }),
+    onCameraStopped: (stopped) => {
+      cameraStoppedRef.current = stopped;
+      sendCameraState();
+    },
+  });
+  announceCameraRef.current = () => {
+    if (cameraStoppedRef.current || outgoingPausedRef.current || (INCALL_PERMISSION_HELP_ENABLED && localVideoMissingRef.current)) sendCameraState();
+  };
+  useEffect(() => {
+    // The other person (re)joined and has not heard it yet.
+    if (peerJoined) announceCameraRef.current();
+    else {
+      setPeerCameraStopped(false);
+      setPeerVideoPaused(false);
+      setPeerCamOff(false);
+      setPeerMediaMsg(null);
+      peerMediaMsgRef.current = null;
+    }
+  }, [peerJoined]);
+
+  // Tell the other side again when our camera becomes missing or comes back.
+  useEffect(() => {
+    if (!INCALL_PERMISSION_HELP_ENABLED) return;
+    localVideoMissingRef.current = localMissing.video;
+    if (peerJoined) sendCameraState();
+  }, [localMissing.video, peerJoined, sendCameraState]);
+
+  // Mic + camera, with why (off by choice vs blocked), whenever it changes and
+  // when the other person (re)joins. A server without the relay just ignores it.
+  useEffect(() => {
+    if (!INCALL_PERMISSION_HELP_ENABLED || !peerJoined) return;
+    sendRequest(
+      "media-state",
+      mediaStatePayload({
+        micMissing: localMissing.audio,
+        camMissing: localMissing.video,
+        micOn: !isMuted,
+        camOn: !isCamOff,
+      }),
+    );
+  }, [localMissing.audio, localMissing.video, isMuted, isCamOff, peerJoined, sendRequest]);
 
   // Local camera/mic that ENDS mid-call (device unplugged, Bluetooth headset
   // dropped, tab backgrounded and the OS reclaimed the camera, permission
@@ -5532,7 +5929,7 @@ export default function VideoCall() {
       }
       setUploadingFile(true);
       try {
-        const uploaded = await uploadFileDirectToS3(file);
+        const uploaded = await uploadFileDirectToS3(file, isWhiteLabel ? { authRole: "whitelabel", appointmentId } : undefined);
         socket.emit("appointment-message", {
           appointmentId,
           senderId: currentUser.id,
@@ -5550,10 +5947,21 @@ export default function VideoCall() {
         setUploadingFile(false);
       }
     },
-    [appointmentId, currentUser, showInlineMessage],
+    [appointmentId, currentUser, showInlineMessage, isWhiteLabel],
   );
 
   // ── Other party info ──────────────────────────────────────────────
+  // Off by choice vs blocked, for our own tile and for the other person's.
+  const selfMedia = localMediaState({
+    micMissing: localMissing.audio,
+    camMissing: localMissing.video,
+    micOn: !isMuted,
+    camOn: !isCamOff,
+  });
+  const peerMedia = peerMediaMsg
+    ? peerMediaState(peerMediaMsg)
+    : { ...peerMediaState(null, { silentGuess: peerAudioSilent }), cam: peerCamOff ? "off" : "on" };
+
   const otherParty = useMemo(() => {
     if (!appt) return null;
     if (isDoctor)
@@ -5578,13 +5986,24 @@ export default function VideoCall() {
   }
 
   if (apptError) {
+    // Signed out (typically a phone that just scanned the link): sign in and come
+    // back here. Both accounts are offered when the link does not say which.
+    const signInRoles = user || doctor ? [] : requestedRole ? [requestedRole] : ["user", "doctor"];
     return (
       <div className="hc-vc__gate">
         <div className="hc-vc__gate-icon">
           <FiAlertTriangle />
         </div>
-        <h2>Access Denied</h2>
+        <h2>{signInRoles.length ? "Sign in to join your call" : "Access Denied"}</h2>
         <p>{apptError}</p>
+        {signInRoles.map((role) => {
+          const { to, state } = signInFor(appointmentId, role);
+          return (
+            <button key={role} className="hc-vc__gate-btn" onClick={() => navigate(to, { state })}>
+              Sign in as {role === "doctor" ? "doctor" : "patient"}
+            </button>
+          );
+        })}
         {/* navigate(-1) previously relied on the back-button trap effect's
             own extra pushState entry being gone by the time this renders,
             and even then just went back one history step — unreliable, and
@@ -5747,6 +6166,7 @@ export default function VideoCall() {
   // ── Main call UI ──────────────────────────────────────────────────
   return (
     <div className="hc-vc__page" ref={pageRef}>
+      <RecordingNotice recording={isRecording} notice={!isDoctor && recordingNotice} />
       <div className="hc-vc__ctrlbar-meta">
         <div className="hc-vc__meta-left">
           <div className="hc-vc__logo-mark">
@@ -5770,6 +6190,8 @@ export default function VideoCall() {
           </div>
         )}
       </div>
+
+      <VpnHintNotice hint={vpnHint} onDismiss={dismissVpnHint} />
 
       {/* ── Offline banner ───────────────────────────────────────── */}
       {isOffline && (
@@ -5854,7 +6276,7 @@ export default function VideoCall() {
         </div>
       )}
 
-      {deviceCheck.status !== "idle" && deviceCheck.status !== "ready" && (
+      {deviceCheck.status !== "idle" && deviceCheck.status !== "ready" && !(INCALL_PERMISSION_HELP_ENABLED && permHelpVisible) && (
         <div
           style={{
             position: "fixed",
@@ -5912,7 +6334,7 @@ export default function VideoCall() {
                 onClick={() => {
                   setLeaveConfirm(false);
                   performCleanup();
-                  navigate(pendingLeaveRef.current || "/user/dashboard", {
+                  navigate(pendingLeaveRef.current || patientExits.home, {
                     replace: true,
                   });
                 }}
@@ -5950,7 +6372,7 @@ export default function VideoCall() {
           </span>
           <button
             className="hc-vc__rx-notif-view"
-            onClick={() => navigate("/user/my-records")}
+            onClick={() => navigate(patientExits.records)}
           >
             View
           </button>
@@ -6021,6 +6443,17 @@ export default function VideoCall() {
               </div>
             )}
 
+            {(adaptiveVideo.weak || adaptiveVideo.paused || peerVideoPaused) && (
+              <WeakNetworkNotice
+                weak={adaptiveVideo.weak && !isCamOff && !isScreenSharing}
+                paused={adaptiveVideo.paused && !isCamOff && !isScreenSharing}
+                peerPaused={peerVideoPaused}
+                onAudioOnly={adaptiveVideo.audioOnly}
+                onVideoOn={adaptiveVideo.videoOn}
+                onDismiss={adaptiveVideo.dismiss}
+              />
+            )}
+
             {adaptiveVideo.offerAudioOnly && !isCamOff && !isScreenSharing && (
               <AudioOnlyOffer
                 onAccept={() => {
@@ -6031,7 +6464,7 @@ export default function VideoCall() {
               />
             )}
 
-            {videoPaused && (
+            {remoteVideoState === "paused" && (
               <div className="hc-vc__reconnect-stalled-notice hc-vc__video-paused" role="status">
                 <span>
                   <FiAlertTriangle />
@@ -6039,8 +6472,13 @@ export default function VideoCall() {
                 <span>Video paused - reconnecting</span>
               </div>
             )}
+            {remoteVideoState === "waiting" && (
+              <div className="hc-vc__reconnect-stalled-notice hc-vc__video-waiting" role="status">
+                <span>{waitingForVideoText((isDoctor ? "patient" : "doctor"))}</span>
+              </div>
+            )}
 
-            {signalingLost && peerJoined && (
+            {signalingLost && peerJoined && !restarting && (
               <div className="hc-vc__reconnect-stalled-notice">
                 <span>
                   <FiAlertTriangle />
@@ -6049,7 +6487,52 @@ export default function VideoCall() {
               </div>
             )}
 
-            {mediaRecovery && !(mediaRecovery.phase === "failed" && camError) && (
+            {mediaHealth.problem && !camError && (
+              <div className="hc-vc__reconnect-stalled-notice" role="status">
+                <span>
+                  <FiAlertTriangle />
+                </span>
+                <span>{cameraNotice(mediaHealth.problem, { micShownElsewhere: INCALL_PERMISSION_HELP_ENABLED && localMissing.audio })}</span>
+                <button
+                  type="button"
+                  className="hc-vc__rx-btn-primary"
+                  disabled={retryingMedia}
+                  onClick={retryMediaPermissions}
+                >
+                  {retryingMedia ? "Retrying…" : "Retry"}
+                </button>
+              </div>
+            )}
+
+            {restarting && (
+              <div className="hc-vc__reconnect-stalled-notice" role="status">
+                <span>
+                  <FiAlertTriangle />
+                </span>
+                <span>Server restarting, your call continues.</span>
+              </div>
+            )}
+
+            {INCALL_PERMISSION_HELP_ENABLED && isRemoteConnected && camHidden(peerMedia.cam) && !isSwapped && (
+              <TileCover variant="peer" name={otherParty.name} />
+            )}
+            {INCALL_PERMISSION_HELP_ENABLED && camHidden(selfMedia.cam) && isSwapped && (
+              <TileCover variant={selfMedia.cam === "blocked" ? "self-blocked" : "self-off"} name={currentUser.name} />
+            )}
+            {INCALL_PERMISSION_HELP_ENABLED && isRemoteConnected && (
+              <PeerMediaStatus mic={peerMedia.mic} cam={peerMedia.cam} peerRole={isDoctor ? "patient" : "doctor"} />
+            )}
+
+            {peerCameraStopped && (
+              <div className="hc-vc__reconnect-stalled-notice" role="status">
+                <span>
+                  <FiAlertTriangle />
+                </span>
+                <span>Their camera stopped.</span>
+              </div>
+            )}
+
+            {mediaRecovery && !mediaHealth.problem && !(mediaRecovery.phase === "failed" && camError) && (
               <div className="hc-vc__reconnect-stalled-notice">
                 <span>
                   <FiAlertTriangle />
@@ -6194,7 +6677,13 @@ export default function VideoCall() {
                 className={`hc-vc__pip-video${!isSwapped ? " hc-vc__video--local" : ""}${isPipVideoPortrait ? " hc-vc__pip-video--portrait" : ""}`}
               />
 
-              {isCamOff && !isSwapped && (
+              {INCALL_PERMISSION_HELP_ENABLED && isRemoteConnected && camHidden(peerMedia.cam) && isSwapped && (
+                <TileCover variant="peer" name={otherParty.name} />
+              )}
+              {INCALL_PERMISSION_HELP_ENABLED && camHidden(selfMedia.cam) && !isSwapped && (
+                <TileCover variant={selfMedia.cam === "blocked" ? "self-blocked" : "self-off"} name={currentUser.name} />
+              )}
+              {isCamOff && !isSwapped && !INCALL_PERMISSION_HELP_ENABLED && (
                 <div className="hc-vc__pip-cam-off">
                   <span>
                     <FiVideoOff />
@@ -6532,9 +7021,39 @@ export default function VideoCall() {
           )}
         </div>
       </div>
+      {gateProblems.length > 0 && (
+        <MediaGate
+          className="hc-gate--overlay"
+          problems={gateProblems}
+          onContinue={() => joinAnywayRef.current?.()}
+          onRetry={retryMediaPermissions}
+          retrying={retryingMedia}
+          onLeave={() => navigate(resolveHomePath(), { replace: true })}
+          phoneHint="Open this link on your phone and sign in if asked."
+          phoneLink={`${window.location.origin}${callPath(appointmentId, isDoctor ? "doctor" : "user")}`}
+        />
+      )}
       {/* Cam error banner */}
-      {camError && (
-        <div className="hc-vc__error-bar">
+      {/* Always mounted (it renders nothing when fine) so its "steps" state
+          survives retryMediaPermissions clearing camError while it retries. */}
+      {INCALL_PERMISSION_HELP_ENABLED && gateProblems.length === 0 && (
+        <PermissionHelpBanner
+          audioMissing={localMissing.audio || camError || retryingMedia}
+          videoMissing={localMissing.video || camError || retryingMedia}
+          retry={retryMediaPermissions}
+          retrying={retryingMedia}
+          otherRole={isDoctor ? "patient" : "doctor"}
+          isStillMissing={() => {
+            const tracks = localStreamRef.current?.getTracks() ?? [];
+            return !["audio", "video"].every((k) => tracks.some((t) => t.kind === k && t.readyState === "live"));
+          }}
+          onVisibleChange={setPermHelpVisible}
+        />
+      )}
+      {camError && gateProblems.length === 0 && !(INCALL_PERMISSION_HELP_ENABLED && permHelpVisible) && (
+        // With the gate, the reason names each failed device and is long:
+        // let it wrap so the Retry button stays on screen.
+        <div className={`hc-vc__error-bar${PRECALL_BLOCK_ENABLED ? " hc-vc__error-bar--wrap" : ""}`}>
           <FiAlertTriangle />{" "}
           {camErrorReason ||
             "Camera or microphone access denied. Check browser permissions and retry."}

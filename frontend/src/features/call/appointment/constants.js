@@ -1,6 +1,11 @@
 // Moved unchanged from pages/VideoCall.jsx (Phase 2, move only). Timing, limits and flags of the appointment call.
-import { isAdaptiveVideoEnabled } from "../../../utils/adaptiveVideo";
+import { isAdaptiveVideoEnabled, isVideoPauseEnabled } from "../../../utils/adaptiveVideo";
 import { flagEnabled } from "../../../utils/featureFlags";
+import { retryRejoinEnabled } from "../../../utils/retryRejoin";
+import { mediaHealthEnabled } from "../../../utils/mediaHealth";
+import { restartNoticeEnabled } from "../../../utils/restartNotice";
+import { precallBlockEnabled } from "../../../utils/mediaGate";
+import { permissionHelpEnabled } from "../../../utils/permissionHelp";
 
 export const BITRATE_PROFILE = {
   cameraVideo: Number(import.meta.env.VITE_RTC_CAMERA_BITRATE || 1_200_000),
@@ -11,6 +16,7 @@ export const BITRATE_PROFILE = {
 };
 
 export const ADAPTIVE_VIDEO_ENABLED = isAdaptiveVideoEnabled(import.meta.env.VITE_RTC_ADAPTIVE_VIDEO);
+export const VIDEO_PAUSE_ENABLED = ADAPTIVE_VIDEO_ENABLED && isVideoPauseEnabled(import.meta.env.VITE_RTC_VIDEO_PAUSE);
 
 // The camera's normal tuning, restored after a weak spell.
 export const FULL_CAMERA_TUNING = {
@@ -136,8 +142,20 @@ export const WEB_CLIENT_CAPABILITIES = { peerRebuild: true, iceRestart: true };
 export const DOCTOR_ICE_RESTART_ENABLED = flagEnabled(import.meta.env.VITE_RTC_DOCTOR_ICE_RESTART);
 
 export const KEEP_LIVE_CALL_ENABLED = flagEnabled(import.meta.env.VITE_RTC_KEEP_LIVE_CALL);
+export const RETRY_REJOIN_ENABLED = retryRejoinEnabled(import.meta.env.VITE_RTC_RETRY_REJOIN);
+export const MEDIA_HEALTH_ENABLED = mediaHealthEnabled(import.meta.env.VITE_RTC_MEDIA_HEALTH);
+export const RESTART_NOTICE_ENABLED = restartNoticeEnabled(import.meta.env.VITE_RTC_RESTART_NOTICE);
 
 export const PRECALL_CHECK_ENABLED = flagEnabled(import.meta.env.VITE_RTC_PRECALL_CHECK);
+// Joining is held while a failed camera or microphone is shown, until the user
+// picks how to go on. OFF unless VITE_RTC_PRECALL_BLOCK=1.
+export const PRECALL_BLOCK_ENABLED = precallBlockEnabled(import.meta.env.VITE_RTC_PRECALL_BLOCK);
+// In the call: an "Allow microphone and camera" banner when access is blocked, and a
+// notice when the other person's audio is silent (off or blocked). OFF unless
+// VITE_RTC_INCALL_PERMISSION_HELP=1.
+export const INCALL_PERMISSION_HELP_ENABLED = permissionHelpEnabled(import.meta.env.VITE_RTC_INCALL_PERMISSION_HELP);
+// No inbound audio packets for this long = their microphone is off or blocked.
+export const PEER_AUDIO_SILENT_MS = 4500;
 
 // Doctor-side downgrade for a peer that lacks peerRebuild (an older mobile
 // build): instead of rebuilding the doctor's pc — which that peer could not

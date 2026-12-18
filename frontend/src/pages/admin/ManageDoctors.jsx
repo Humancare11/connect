@@ -8,6 +8,9 @@ import DoctorFilters from "../../components/admin/DoctorFilters";
 import "./AdminDashboard.css";
 
 const STEP_LABELS = ["Identity", "Professional", "Availability", "Payout", "Submitted"];
+// Onboarding v2: one bar per named step (stepsDone), "Submitted" is only a status label.
+const STEP_LABELS_V2 = ["Identity", "Medical Licence", "Professional", "Availability", "Payout"];
+const STEP_KEYS_V2 = ["identity", "licence", "professional", "availability", "payout"];
 
 function getCountryName(isoCode) {
   if (!isoCode) return "";
@@ -75,7 +78,11 @@ function getProgress(enrollment) {
   const safeCompleted = Math.max(0, Math.min(5, completedSteps));
   const safeCurrent = Math.max(1, Math.min(5, currentStep));
 
+  const v2 = enrollment?.onboardingVersion === 2;
+
   return {
+    barLabels: v2 ? STEP_LABELS_V2 : STEP_LABELS,
+    barsDone: v2 && !isApproved ? STEP_KEYS_V2.map((key) => enrollment.stepsDone?.[key] === true) : null,
     completedSteps: safeCompleted,
     currentStep: safeCurrent,
     currentStepLabel: enrollment?.currentStepLabel || STEP_LABELS[Math.max(0, Math.min(4, safeCurrent - 1))],
@@ -96,9 +103,9 @@ function ProgressCell({ progress }) {
   return (
     <div style={{ minWidth: 120 }}>
       <div style={{ display: "flex", gap: 3, alignItems: "center", marginBottom: 4 }}>
-        {STEP_LABELS.map((label, idx) => {
+        {progress.barLabels.map((label, idx) => {
           const stepNo = idx + 1;
-          const done = stepNo <= progress.completedSteps;
+          const done = progress.barsDone ? progress.barsDone[idx] : stepNo <= progress.completedSteps;
           const active = stepNo === progress.currentStep && !done;
           return (
             <div
@@ -233,16 +240,6 @@ export default function ManageDoctors() {
     setEnrollments((prev) => prev.map((row) => (row._id === enrollment._id ? enrollment : row)));
   };
 
-  const approveDoctor = async (id) => {
-    try {
-      const res = await api.put(`/api/admin/doctors/${id}/approve`, {});
-      upsertEnrollment(res.data?.enrollment);
-      showToast("Doctor approved successfully.");
-    } catch (err) {
-      showToast(err?.response?.data?.msg || "Approve action failed.", false);
-    }
-  };
-
   const rejectDoctor = async (id) => {
     try {
       const res = await api.put(`/api/admin/doctors/${id}/reject`, {});
@@ -298,6 +295,8 @@ export default function ManageDoctors() {
         email.toLowerCase().includes(q) ||
         doctorNumericId === q;
       if (!matchSearch) return false;
+      // A typed search looks across every tab; the tabs apply only when the box is empty.
+      if (q) return true;
 
       const status = getProgress(row).status;
       const requestType = getRequestType(row);
@@ -364,6 +363,12 @@ export default function ManageDoctors() {
 
         <DoctorFilters {...doctorFilters} />
 
+        {search.trim() && (
+          <p className="adp-sub" role="status" style={{ padding: "10px 22px 0" }}>
+            Showing search results from all tabs
+          </p>
+        )}
+
         {loading ? (
           <div className="adp-loading">
             <div className="adp-spinner" />
@@ -404,7 +409,10 @@ export default function ManageDoctors() {
                     requestType === "profile_update" && (row.profileUpdateRequestStatus || "pending") === "pending";
                   const canApprove =
                     hasPendingProfileUpdate ||
-                    (row.approvalStatus !== "approved" && (progress.completedSteps >= 4 || row.approvalStatus === "rejected"));
+                    (row.approvalStatus !== "approved" &&
+                      (progress.completedSteps >= 4 || row.approvalStatus === "rejected" ||
+                        // v2 can be submitted with only the two mandatory steps done.
+                        (row.onboardingVersion === 2 && row.formCompleted)));
 
                   return (
                     <tr key={row._id}>
@@ -489,7 +497,15 @@ export default function ManageDoctors() {
                           ) : (
                             <>
                               {canApprove && (
-                                <button className="adp-btn adp-btn--approve" onClick={() => approveDoctor(row._id)}>Approve</button>
+                                // Approval happens on the profile page, where the admin sees what is approved.
+                                <a
+                                  className="adp-btn adp-btn--approve"
+                                  href={`/admin-dashboard/doctor-profile/${row._id}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                >
+                                  Review &amp; Approve
+                                </a>
                               )}
                               {(row.approvalStatus !== "rejected" || hasPendingProfileUpdate) && (
                                 <button className="adp-btn adp-btn--reject" onClick={() => rejectDoctor(row._id)}>Reject</button>

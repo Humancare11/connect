@@ -7,6 +7,9 @@
 const { describeClientLabel } = require("./clientDescriptor");
 const { summarizeStats, connectionTypeLabel } = require("./callStatsAggregator");
 const { describePrecheck } = require("./precallChecks");
+const { describeMediaHealth } = require("./mediaHealth");
+const { problemsV2Enabled, precheckProblem } = require("./callReportProblems");
+const { callReportV3Enabled, readableDisconnect, HINT_TEXT } = require("./callReportV3");
 
 const ROLE_LABEL = { doctor: "Doctor", patient: "Patient" };
 const who = (role) => ROLE_LABEL[role] || "Someone";
@@ -29,9 +32,17 @@ const dur = (sec) => {
   return s ? `${m}m ${s}s` : `${m}m`;
 };
 
-function describeEvent(event) {
+function describeEvent(event, { v3 = callReportV3Enabled() } = {}) {
   const d = event.detail || {};
   const name = who(event.role);
+  if (v3 && event.type === "disconnected") {
+    const text = readableDisconnect({ socketIoReason: d.reason });
+    if (text) return `${name} disconnected - ${text}`;
+  }
+  if (v3 && event.type === "network_hint") {
+    const where = [d.country, d.network].filter(Boolean).join(", ");
+    return `${name} connected${where ? ` from ${where}` : ""} - ${HINT_TEXT[d.hint] || d.hint}`;
+  }
   switch (event.type) {
     case "joined":
       return `${name} joined${d.client ? ` from ${d.client}` : ""}`;
@@ -67,6 +78,10 @@ function describeEvent(event) {
       return `${name}'s video connection was rebuilt${d.reason ? ` (${d.reason.replace(/_/g, " ")})` : ""}`;
     case "ice_failed":
       return `${name}'s network path failed`;
+    case "media_health":
+      return `${name}: ${describeMediaHealth(d.media)}`;
+    case "gate_abandoned":
+      return `${name} left at the camera/mic check without joining${d.checks ? `: ${describePrecheck(d.checks)}` : ""}`;
     case "precall_check":
       return `${name}'s pre-call check: ${describePrecheck(d.checks)}`;
     default:
@@ -74,12 +89,25 @@ function describeEvent(event) {
   }
 }
 
-function buildProblems(report) {
+function buildProblems(report, { v2 = problemsV2Enabled() } = {}) {
   const problems = [];
   const events = report.events || [];
+  // Who has left and not come back, as of the event being read (v2 only).
+  const gone = {};
   for (const e of events) {
     const name = who(e.role);
     const d = e.detail || {};
+    const before = problems.length;
+    if (v2) {
+      const precheck = precheckProblem({ type: e.type, at: e.at, who: name, checks: d.checks });
+      if (precheck) problems.push(precheck);
+    }
+    if (e.type === "network_hint" && callReportV3Enabled()) {
+      problems.push({
+        at: e.at, who: name, label: HINT_TEXT[d.hint] || "Possible VPN or proxy", detectable: "best-effort", severity: "low",
+        suggestion: "A VPN or proxy can make a call unstable. Ask them to turn it off and rejoin if the call is poor.",
+      });
+    }
     if (e.type === "disconnected" && NETWORK_REASONS.has(d.reason)) {
       problems.push({
         at: e.at, who: name, label: `Connection dropped (${d.reason})`, detectable: "server",
@@ -97,6 +125,13 @@ function buildProblems(report) {
           ? "This is usually temporary (the app retries automatically). If it repeats, check the server logs around this time."
           : "The appointment may have ended or been cancelled.",
       });
+    }
+    if (v2) {
+      const dropped = e.type === "disconnected" || e.type === "left";
+      const otherGone = e.role === "doctor" ? gone.patient : e.role === "patient" ? gone.doctor : false;
+      if (dropped && otherGone && problems.length > before) problems[problems.length - 1].severity = "low";
+      if (e.type === "left") gone[e.role] = true;
+      else if (["joined", "rejoined", "reconnected"].includes(e.type)) gone[e.role] = false;
     }
   }
   const p = report.participants || {};
@@ -165,6 +200,10 @@ function buildParticipants(report) {
         disconnects: x.disconnects || 0,
         connectionState: x.connectionState || "unknown",
         maskedIp: x.maskedIp || "",
+        country: x.country || "",
+        network: x.network || "",
+        vpnHint: x.vpnHint || "",
+        vpnHintLabel: HINT_TEXT[x.vpnHint] || "",
         statsReceived: Boolean(stats),
         stats: stats,
         connectionType: stats ? connectionTypeLabel(stats.iceType) : "",
@@ -203,10 +242,11 @@ function buildCallReportView(report, { openSegmentSec = 0 } = {}) {
 
 // Compact row for the admin appointment list: is there a report, how long, did it
 // connect, was anything wrong.
-function buildCallSummary(report, openSegmentSec = 0) {
+function buildCallSummary(report, openSegmentSec = 0, options) {
   if (!report) return null;
   const durationSec = (report.durationSec || 0) + openSegmentSec;
-  const problems = buildProblems(report);
+  // Low-severity entries stay in the report but do not flag the call.
+  const problems = buildProblems(report, options).filter((p) => p.severity !== "low");
   return {
     durationSec,
     durationLabel: dur(durationSec),

@@ -378,6 +378,11 @@ export default function PhoneInputField({
   // typed local digits, same as picking a country from this widget's own
   // dropdown does. Omit this prop and nothing changes from today's behavior.
   forceCountryCode,
+  // Opt-in: replaces the built-in country lookup. Resolves to an ISO2 code or null; with
+  // null the country stays on `defaultCountry`.
+  detectCountry: lookupCountry,
+  // Opt-in: class for the country list, which is rendered outside the caller's own markup.
+  dropdownClassName,
 }) {
   const init = parseValue(value, defaultCountry);
   const [country, setCountry] = useState(init.country);
@@ -409,9 +414,10 @@ export default function PhoneInputField({
   );
 
   const applyCountry = useCallback(
-    (c, shouldEmit = true) => {
+    (c, shouldEmit = true, byUser = false) => {
       setCountry(c);
       onCountryChange?.({
+        byUser,
         code: c.code,
         name: c.name,
         dialCode: `+${c.dial}`,
@@ -437,7 +443,7 @@ export default function PhoneInputField({
 
   const handleSelect = (c) => {
     userSelectedRef.current = true;
-    applyCountry(c);
+    applyCountry(c, true, true);
     setOpen(false);
     setSearch("");
     setTimeout(() => inputRef.current?.focus(), 50);
@@ -487,11 +493,12 @@ export default function PhoneInputField({
   useEffect(() => {
     let cancelled = false;
 
-    if (defaultCountry !== "auto" || value) return;
+    if ((defaultCountry !== "auto" && !lookupCountry) || value) return;
 
     if (autoAppliedRef.current) return;
 
-    detectCountry().then((detected) => {
+    const lookup = lookupCountry ? lookupCountry().then(findCountry) : detectCountry();
+    lookup.then((detected) => {
       if (cancelled || !detected || userSelectedRef.current) return;
 
       autoAppliedRef.current = true;
@@ -746,6 +753,8 @@ export default function PhoneInputField({
           <div
             ref={dropRef}
             role="listbox"
+            className={dropdownClassName}
+            data-lenis-prevent={dropdownClassName ? true : undefined}
             style={{
               position: "absolute",
               top: dropPos.top,

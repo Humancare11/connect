@@ -8,6 +8,7 @@ import CertificateModal from "../../components/CertificateModal";
 import useModalA11y from "../../hooks/useModalA11y";
 import TranscriptViewer from "../../features/translation/TranscriptViewer";
 import { isTranscriptionBuildEnabled } from "../../features/translation/featureFlag";
+import { patientPlaceText } from "../../utils/whiteLabel/consultationType";
 
 // The saved call transcript is read with the doctor's own login. Shown only when the build has the live transcript feature switched on.
 const TRANSCRIPT_HTTP = { get: (url, options) => api.get(url, { ...options, authRole: "doctor" }) };
@@ -592,6 +593,21 @@ export default function DoctorAppointments() {
                                     {appt.patientId?.name || "—"}
                                   </span>
                                 </div>
+                                {appt.patientCountry && (
+                                  <div className="da-exp-item">
+                                    <span className="da-exp-label">Patient location</span>
+                                    <span className="da-exp-value">
+                                      {[appt.patientCity, appt.patientState, appt.patientCountry].filter(Boolean).join(", ")}
+                                      {appt.asap && <span className="adp-asap-badge" title="Asked for the earliest time">ASAP</span>}
+                                    </span>
+                                  </div>
+                                )}
+                                {appt.consultationType === "house-call" && (
+                                  <div className="da-exp-item">
+                                    <span className="da-exp-label">House call address</span>
+                                    <span className="da-exp-value">{patientPlaceText("house-call", appt.visit)}</span>
+                                  </div>
+                                )}
                                 {/*
                                 <div className="da-exp-item">
                                   <span className="da-exp-label">Email</span>

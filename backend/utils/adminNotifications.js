@@ -49,6 +49,15 @@ async function createAdminNotification(
 // patient identity or contact details, free-text concerns, reports or payment
 // references. /admin-dashboard/appointments/:id opens either record kind:
 // getAppointmentById falls back from Appointment to CategoryConsultation.
+// Where a booking notification opens. A white label booking (any visit type) is handled from its Partner Case, so the link
+// goes there; a booking whose case id is missing, and every other booking, opens the booking's own page.
+function bookingLink(appointment, id) {
+  if (appointment?.billing?.type === "partner" && appointment.billing.partnerCase) {
+    return `/admin-dashboard/partner-cases/${appointment.billing.partnerCase}`;
+  }
+  return `/admin-dashboard/appointments/${id}`;
+}
+
 const joinParts = (parts) => parts.map((p) => String(p ?? "").trim()).filter(Boolean).join(" · ");
 
 // Both wrappers never throw (the helper never does, and building is guarded),
@@ -69,7 +78,7 @@ async function notifyAdminAppointmentBooked({ appointment, doctor } = {}, option
         ]),
         refType: "appointment",
         refId: id,
-        link: `/admin-dashboard/appointments/${id}`,
+        link: bookingLink(appointment, id),
         dedupeKey: `appointment_created:${id}`,
       },
       options,
@@ -339,7 +348,7 @@ async function notifyAdminAppointmentDoctorAction({ appointment, isCategory, doc
         message: joinParts([doctorName ? `Dr. ${doctorName}` : "Doctor", ...details]),
         refType: "appointment",
         refId: id,
-        link: `/admin-dashboard/appointments/${id}`,
+        link: bookingLink(appointment, id),
         dedupeKey: `appointment_${completed ? "completed" : "confirmed"}_by_doctor:${id}:${Number(transitionFrom) || 0}`,
       },
       options,
@@ -555,6 +564,7 @@ async function notifyAdminCriticalSecurityEvent({ type, title, userId, userRole,
 }
 
 module.exports = {
+  bookingLink,
   notifyAdminRepeatedFailedLogins,
   notifyAdminCriticalSecurityEvent,
   notifyAdminPartnerCaseActivity,

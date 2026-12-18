@@ -55,6 +55,10 @@ function displayStatus(r) {
   return r.status; // sent | queued | sending | failed | uncertain | skipped
 }
 
+// Everything a person did, whatever their final status is (the report's Opened / Clicked / Replied chips use this,
+// so someone who clicked and then replied is listed under both). Same rules as the tiles.
+const didOf = (r) => ({ opened: (r.openCount || 0) > 0, clicked: (r.clickCount || 0) > 0, replied: Boolean(r.repliedAt) });
+
 const latest = (...dates) => {
   const times = dates.filter(Boolean).map((d) => new Date(d).getTime());
   return times.length ? new Date(Math.max(...times)) : null;
@@ -135,10 +139,11 @@ async function buildReport(campaign) {
       email: r.email || "",
       purged: Boolean(r.purgedAt),
       status: displayStatus(r),
+      did: didOf(r),
       errorCode: r.errorCode || "",
       when: latest(r.repliedAt, r.lastClickedAt, r.lastOpenedAt, r.unsubscribedAt, r.bouncedAt, r.complainedAt, r.deliveredAt, r.sentAt),
     })),
   };
 }
 
-module.exports = { countsFor, countsOrEmpty, progressOf, buildReport, linkReplies, displayStatus, idsIn };
+module.exports = { countsFor, countsOrEmpty, progressOf, buildReport, linkReplies, displayStatus, didOf, idsIn };

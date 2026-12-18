@@ -23,6 +23,10 @@ const { CANCEL_REASONS } = require("./bookingAdminFields");
 // Called through the module objects (not destructured) so tests can replace them.
 const notify = require("./bookingNotifications");
 const push = require("./pushNotifications");
+const Partner = require("../models/Partner");
+const ClinicListing = require("../models/ClinicListing");
+const { getConfig } = require("../services/whiteLabel/partnerConfig");
+const { syncBooking } = require("../services/whiteLabel/bookingSync");
 
 const ACTIVE_CATEGORY_STATUSES = ["Assigned", "Confirmed"];
 const SLOT_TAKEN = "The selected doctor is already booked for this slot.";
@@ -240,10 +244,75 @@ function afterDoctorChange(app, { kind, updated, target, previous }) {
   }));
 }
 
+// A partner-covered (white label) appointment has no specialty until the admin picks one when assigning. Returns the
+// fields to save ({} for every other booking), or throws 400 when the specialty is missing or not one the partner offers.
+async function coveredSpecialtyFields(loaded, specialty) {
+  const { kind, doc } = loaded;
+  if (kind !== "appointment" || doc.billing?.type !== "partner") return {};
+  const chosen = String(specialty || "").trim();
+  if (!chosen) {
+    if (doc.specialty) return {};
+    throw new LifecycleError(400, "Choose the specialty for this covered booking before assigning a doctor.", "specialty_required");
+  }
+  const partner = await Partner.findById(doc.billing.partner).lean();
+  const offered = partner ? getConfig(partner).specialties : [];
+  if (!offered.includes(chosen)) throw new LifecycleError(400, "That specialty is not offered for this partner.", "specialty_invalid");
+  return { specialty: chosen };
+}
+
+// A partner-covered clinic visit has no clinic until the admin picks one when assigning the doctor: a listed clinic
+// ({ clinicId }) or one typed by hand ({ clinicName, clinicAddress }). Returns the visit fields to save ({} for every
+// other booking, or when nothing was sent and the booking already has a clinic), or throws 400.
+const CLINIC_NAME_MAX = 150;
+const CLINIC_ADDRESS_MAX = 300;
+// The patient's own address and ZIP on a booking's `visit`, carried over whenever the clinic fields are written: the
+// clinic update replaces the whole `visit` object, so anything not carried here would be lost.
+const patientVisitFields = (doc) => ({
+  ...(doc.visit?.address ? { address: doc.visit.address } : {}),
+  ...(doc.visit?.patientAddress ? { patientAddress: doc.visit.patientAddress } : {}),
+  ...(doc.visit?.zip ? { zip: doc.visit.zip } : {}),
+});
+const oneLine = (v, max) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max + 1);
+async function coveredClinicFields(loaded, clinic, { required }) {
+  const { kind, doc } = loaded;
+  if (kind !== "appointment" || doc.billing?.type !== "partner" || doc.consultationType !== "in-clinic") return {};
+  const given = clinic && typeof clinic === "object" ? clinic : {};
+  const city = doc.visit?.city || doc.patientCity || "";
+  if (given.clinicId) {
+    if (!mongoose.isValidObjectId(String(given.clinicId))) throw new LifecycleError(400, "Choose a clinic from the list.", "clinic_invalid");
+    const listed = await ClinicListing.findOne({ _id: given.clinicId, status: { $ne: "closed" } }).select("clinicName city address").lean();
+    if (!listed) throw new LifecycleError(400, "That clinic is no longer listed. Choose another one.", "clinic_invalid");
+    return { visit: { ...patientVisitFields(doc), clinicId: listed._id, clinicName: listed.clinicName || "", clinicAddress: listed.address || "", city: listed.city || city } };
+  }
+  const name = oneLine(given.clinicName, CLINIC_NAME_MAX);
+  const address = oneLine(given.clinicAddress, CLINIC_ADDRESS_MAX);
+  if (!name && !address) {
+    if (!required || doc.visit?.clinicName) return {};
+    throw new LifecycleError(400, "Choose the clinic for this clinic visit before assigning a doctor.", "clinic_required");
+  }
+  if (!name || !address) throw new LifecycleError(400, "Enter both the clinic name and its address.", "clinic_invalid");
+  if (name.length > CLINIC_NAME_MAX) throw new LifecycleError(400, `Keep the clinic name to ${CLINIC_NAME_MAX} characters.`, "clinic_invalid");
+  if (address.length > CLINIC_ADDRESS_MAX) throw new LifecycleError(400, `Keep the clinic address to ${CLINIC_ADDRESS_MAX} characters.`, "clinic_invalid");
+  return { visit: { ...patientVisitFields(doc), clinicId: null, clinicName: name, clinicAddress: address, city } };
+}
+
+// The listed clinics an admin can pick for a covered clinic visit: the patient's city unless another is given.
+async function clinicsForBooking(id, city) {
+  const loaded = await loadBooking(id);
+  const { kind, doc } = loaded;
+  if (kind !== "appointment" || doc.billing?.type !== "partner" || doc.consultationType !== "in-clinic") {
+    throw new LifecycleError(400, "Only a covered clinic visit has a clinic.", "not_clinic_visit");
+  }
+  const where = String(city || "").trim() || doc.visit?.city || doc.patientCity || "";
+  // Loaded here, not at the top: the booking service is the white label module and this file is shared admin code.
+  const { clinicsIn } = require("../services/whiteLabel/bookingService");
+  return { city: where.slice(0, 100), items: await clinicsIn(where) };
+}
+
 // ── Actions ──────────────────────────────────────────────────────────────────
 
 // Doctor-less Upcoming (or Pending with no doctor) -> Assigned.
-async function assignDoctor(app, id, { doctorId, appointmentTime } = {}, actor) {
+async function assignDoctor(app, id, { doctorId, appointmentTime, specialty, clinic } = {}, actor) {
   const loaded = await loadBooking(id);
   const { kind, doc } = loaded;
 
@@ -256,6 +325,8 @@ async function assignDoctor(app, id, { doctorId, appointmentTime } = {}, actor) 
     throw new LifecycleError(409, `A ${statusOf(loaded)} booking can't be assigned a doctor.`);
   }
 
+  const covered = await coveredSpecialtyFields(loaded, specialty);
+  const clinicFields = await coveredClinicFields(loaded, clinic, { required: true });
   const target = await resolveDoctor(doctorId);
 
   // Next Available category bookings have no time until the admin gives one.
@@ -270,13 +341,16 @@ async function assignDoctor(app, id, { doctorId, appointmentTime } = {}, actor) 
     ...doctorChangeFields(loaded, target, actor),
     status: assignedStatus(kind),
     ...(needsTime ? { assignedSlot: time } : {}),
+    ...covered,
+    ...clinicFields,
   });
   afterDoctorChange(app, { kind, updated, target, previous: null });
+  if (kind === "appointment") void syncBooking(updated, "assigned", { ...actor, role: "admin" });
   return { kind, id: String(updated._id), paid: updated.paymentStatus === "paid" };
 }
 
 // Replace the doctor ("Alternate doctor") or restore the original ("Go back").
-async function swapDoctor(app, id, { doctorId, revert = false } = {}, actor) {
+async function swapDoctor(app, id, { doctorId, revert = false, clinic } = {}, actor) {
   const loaded = await loadBooking(id);
   const { kind, doc } = loaded;
   const current = currentDoctorKey(loaded);
@@ -311,6 +385,7 @@ async function swapDoctor(app, id, { doctorId, revert = false } = {}, actor) {
 
   const set = {
     ...doctorChangeFields(loaded, target, actor),
+    ...(revert ? {} : await coveredClinicFields(loaded, clinic, { required: false })),
     // However it stood (Pending, Assigned or Confirmed), the new doctor hasn't confirmed
     // yet: it ends in Assigned, and the doctor or an admin confirms from there.
     status: assignedStatus(kind),
@@ -326,10 +401,11 @@ async function swapDoctor(app, id, { doctorId, revert = false } = {}, actor) {
 
   const updated = await conditionalUpdate(loaded, set);
   afterDoctorChange(app, { kind, updated, target, previous });
+  if (kind === "appointment") void syncBooking(updated, "assigned", { ...actor, role: "admin" });
   return { kind, id: String(updated._id), paid: updated.paymentStatus === "paid" };
 }
 
-const alternateDoctor = (app, id, body, actor) => swapDoctor(app, id, { doctorId: body?.doctorId }, actor);
+const alternateDoctor = (app, id, body, actor) => swapDoctor(app, id, { doctorId: body?.doctorId, clinic: body?.clinic }, actor);
 const revertDoctor = (app, id, actor) => swapDoctor(app, id, { revert: true }, actor);
 
 // Complete -> Confirmed again (admins and super admins). Uses the shared reopen: it checks the doctor is free at that
@@ -369,6 +445,7 @@ async function cancelBooking(app, id, { reason } = {}, actor) {
   });
 
   emitBookingUpdate(app, updated, kind);
+  if (kind === "appointment") void syncBooking(updated, "cancelled", { ...actor, role: "admin" });
   const io = app.get("io");
   if (io && doctor?.userId) {
     io.to(`doctor_${doctor.userId}`).emit("appointment-updated", { appointmentId: updated._id, status: "cancelled" });
@@ -513,4 +590,5 @@ module.exports = {
   autoCompleteBooking,
   setTesting,
   bulkAction,
+  clinicsForBooking,
 };

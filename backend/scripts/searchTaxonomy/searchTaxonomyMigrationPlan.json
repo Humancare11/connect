@@ -11,8 +11,8 @@
     },
     "appRoutes": {
       "path": "frontend/src/App.jsx",
-      "sha256": "2ef113dadf3f8951e72e6a4eb6a714ccb36e3fdfc480687b7d6254f67c9f1bc8",
-      "staticRoutes": 385,
+      "sha256": "128703a4f944af53d4e6fc38048318c4fbf49e66423d4e941ad31937df9b55c5",
+      "staticRoutes": 397,
       "duplicateDeclarations": []
     },
     "decisions": {

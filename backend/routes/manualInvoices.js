@@ -3,6 +3,7 @@ const router = express.Router();
 const mongoose = require("mongoose");
 const ManualInvoice = require("../models/ManualInvoice");
 const Partner = require("../models/Partner");
+const { isWhiteLabelPartner } = require("../services/whiteLabel/partnerConfig");
 const { verifyAdminToken, manualInvoiceAccess } = require("../middleware/verifyToken");
 const { createManualInvoice, markManualInvoicePaid, resendManualInvoiceEmail } = require("../utils/manualInvoiceService");
 const { createS3PresignedGetUrl } = require("../utils/s3PresignedUrl");
@@ -225,7 +226,7 @@ router.get("/", verifyAdminToken, manualInvoiceAccess, async (req, res) => {
 router.get("/partners", verifyAdminToken, manualInvoiceAccess, async (req, res) => {
   try {
     const partners = await Partner.find({ status: "active" })
-      .select("companyName partnerCode contactPersonName contactEmail address country billingCurrency")
+      .select("companyName partnerCode contactPersonName contactEmail address country billingCurrency kind whiteLabel.enabled")
       .sort({ companyName: 1 })
       .lean();
     res.json({
@@ -238,6 +239,8 @@ router.get("/partners", verifyAdminToken, manualInvoiceAccess, async (req, res) 
         address: p.address || "",
         country: p.country || "",
         billingCurrency: (p.billingCurrency || "usd").toUpperCase(),
+        // White label companies stay in the picker, tagged so the form can say so.
+        whiteLabel: isWhiteLabelPartner(p),
       })),
     });
   } catch (err) {

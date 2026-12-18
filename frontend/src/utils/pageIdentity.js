@@ -87,6 +87,12 @@ export const HAND_PAGES = {
   "/chronic-care-management": { type: "service", name: "Chronic Care Management" },
   "/primary-care-provider": { type: "service", name: "Primary Care Provider" },
   "/doctors-note": { type: "condition", name: "Doctor's Note" },
+  // Google Ads landing pages (pages/googleads/*): non-public routes, so they are named here, with the same type as the
+  // matching SEO page and a "(Google Ads)" suffix so the admin can tell the bookings apart.
+  "/uti-treatment-online": { type: "condition", name: "Urinary Tract Infection (Google Ads)" },
+  "/cold-flu-treatment-online": { type: "condition", name: "Cold & Flu (Google Ads)" },
+  "/doctors-note-online": { type: "page", name: "Doctor's Note & Sick Notes (Google Ads)" },
+  "/prescription-refill-online": { type: "service", name: "Online Prescription Refills (Google Ads)" },
   // The booking pages themselves: the patient is already inside the flow, so there is no page to name.
   "/appointment-booking": { type: "unknown", name: "Book Appointment" },
   "/book-appointment": { type: "unknown", name: "Book Appointment" },

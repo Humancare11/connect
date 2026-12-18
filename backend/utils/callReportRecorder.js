@@ -24,6 +24,8 @@ const DENIED_EVENT_MIN_GAP_MS = 30_000;
 const CLIENT_EVENT_TYPES = ["manual_retry", "ice_restart", "pc_rebuild", "ice_failed", "precall_check"];
 const CLIENT_EVENT_MIN_GAP_MS = 5_000;
 const CLIENT_EVENT_MAX_PER_ROLE = 40;
+// Camera/mic health has its own cap, so it never uses up the recovery events'.
+const MEDIA_EVENT_MAX_PER_ROLE = 20;
 
 // Stats: samples closer together than this are used for the live view only;
 // aggregates fold roughly one sample per 30s however often a client sends.
@@ -34,6 +36,7 @@ const STATS_FLUSH_MS = 60_000;
 
 const { sanitizeStatsSample, createPendingStats } = require("./callStatsAggregator");
 const { sanitizePrecheck } = require("./precallChecks");
+const { sanitizeMediaHealth } = require("./mediaHealth");
 
 const ROLES = ["doctor", "patient"];
 const other = (role) => (role === "doctor" ? "patient" : "doctor");
@@ -219,6 +222,31 @@ function createCallReportRecorder({ CallReport, logger = console, now = () => Da
     return write(String(appointmentId), update);
   }
 
+  // Where a participant connected from (country + network name, never the address) and
+  // whether that looks like a VPN/proxy. Written once per join; the hint is also a timeline
+  // event, but only when it changes. Never creates a report.
+  function onNetwork({ appointmentId, role, country, network, hint }) {
+    const id = String(appointmentId || "");
+    const st = states.get(id);
+    if (!st || !ROLES.includes(role)) return undefined;
+    const t = now();
+    const update = newUpdate(t, st.kind);
+    const p = `participants.${role}`;
+    if (country) update.$set[`${p}.country`] = String(country).slice(0, 60);
+    if (network) update.$set[`${p}.network`] = String(network).slice(0, 80);
+    update.$set[`${p}.vpnHint`] = hint ? String(hint).slice(0, 30) : "";
+    const rr = st.roles[role];
+    if (hint && rr.hintedAs !== hint) {
+      rr.hintedAs = hint;
+      addEvent(update, t, "network_hint", role, {
+        hint: String(hint).slice(0, 30),
+        ...(country ? { country: String(country).slice(0, 60) } : {}),
+        ...(network ? { network: String(network).slice(0, 80) } : {}),
+      });
+    }
+    return write(id, update, { upsert: false });
+  }
+
   // The socket dropped (before the leave grace period decides anything).
   function onDrop({ appointmentId, role, reason }) {
     const id = String(appointmentId || "");
@@ -294,10 +322,29 @@ function createCallReportRecorder({ CallReport, logger = console, now = () => Da
   }
 
   // A recovery step reported by a participant's client (informational only).
-  function onClientEvent({ appointmentId, role, type, reason, checks }) {
+  // Spaced per kind of entry, so a stopped camera and its error both get in.
+  function onMediaHealth(id, st, role, media) {
+    const clean = sanitizeMediaHealth(media);
+    if (!clean) return undefined;
+    const rr = st.roles[role];
+    const t = now();
+    rr.mediaEvents = rr.mediaEvents || { count: 0, lastAt: {} };
+    const key = `${clean.event}:${clean.kind || ""}`;
+    if (rr.mediaEvents.count >= MEDIA_EVENT_MAX_PER_ROLE) return undefined;
+    if (t - (rr.mediaEvents.lastAt[key] || 0) < CLIENT_EVENT_MIN_GAP_MS) return undefined;
+    rr.mediaEvents.count += 1;
+    rr.mediaEvents.lastAt[key] = t;
+    const update = newUpdate(t, st.kind);
+    addEvent(update, t, "media_health", role, { media: clean });
+    return write(id, update, { upsert: false });
+  }
+
+  function onClientEvent({ appointmentId, role, type, reason, checks, media }) {
     const id = String(appointmentId || "");
     const st = states.get(id);
-    if (!st || !ROLES.includes(role) || !CLIENT_EVENT_TYPES.includes(type)) return undefined;
+    if (!st || !ROLES.includes(role)) return undefined;
+    if (type === "media_health") return onMediaHealth(id, st, role, media);
+    if (!CLIENT_EVENT_TYPES.includes(type)) return undefined;
     const precheck = type === "precall_check" ? sanitizePrecheck(checks) : null;
     if (type === "precall_check" && !precheck) return undefined;
     const rr = st.roles[role];
@@ -312,6 +359,18 @@ function createCallReportRecorder({ CallReport, logger = console, now = () => Da
     const detail = precheck ? { checks: precheck } : cleanReason ? { reason: cleanReason } : undefined;
     addEvent(update, t, type, role, detail);
     return write(id, update, { upsert: false });
+  }
+
+  // Gave up at the camera/mic gate, so possibly never joined: this may be the
+  // first thing known about the call. Callers check the person is a participant.
+  function onGateAbandoned({ appointmentId, kind, role, checks }) {
+    const id = String(appointmentId || "");
+    if (!id || !ROLES.includes(role)) return undefined;
+    const precheck = sanitizePrecheck(checks);
+    const t = now();
+    const update = newUpdate(t, kind);
+    addEvent(update, t, "gate_abandoned", role, precheck ? { checks: precheck } : undefined);
+    return write(id, update);
   }
 
   // The appointment was completed / cancelled by the system.
@@ -349,7 +408,7 @@ function createCallReportRecorder({ CallReport, logger = console, now = () => Da
     await Promise.allSettled(Array.from(chains.values()));
   }
 
-  return { onJoin, onDrop, onLeft, onConnected, onJoinDenied, onClientEvent, onCallEnded, onStats, flushStats, openSegmentSec, flush, _states: states };
+  return { onJoin, onNetwork, onDrop, onLeft, onConnected, onJoinDenied, onClientEvent, onGateAbandoned, onCallEnded, onStats, flushStats, openSegmentSec, flush, _states: states };
 }
 
 module.exports = { createCallReportRecorder, CLIENT_EVENT_TYPES, CLIENT_EVENT_MAX_PER_ROLE, EVENT_CAP, RETENTION_MS, INFERRED_CONNECTED_MIN_SEC, STATS_FOLD_MIN_GAP_MS, STATS_FLUSH_MS };

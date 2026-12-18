@@ -3,7 +3,7 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { defineConfig } from "@playwright/test";
+import { defineConfig, devices } from "@playwright/test";
 import {
   LOCAL_MONGO_URI,
   LOCAL_PORTS,
@@ -91,12 +91,41 @@ if (!staging && isMainProcess) {
       // /socket.io to http://localhost:5000 — the backend started above.
       // The tests read the app's "[RETRY-DEBUG]" console lines, which are off
       // unless this is set.
-      env: { VITE_RETRY_DEBUG: "true" },
+      env: { VITE_RETRY_DEBUG: "true", VITE_RTC_FAST_RECONNECT: process.env.VITE_RTC_FAST_RECONNECT ?? "1", VITE_RTC_PRECALL_BLOCK: process.env.VITE_RTC_PRECALL_BLOCK ?? "1" },
     },
   ];
 }
 
+// E2E_PROJECTS=chromium,firefox,webkit,android runs the same specs on those
+// browsers. Unset: the single Chromium setup below, as before.
+const PROJECTS = {
+  chromium: { use: { browserName: "chromium" } },
+  firefox: {
+    use: {
+      browserName: "firefox",
+      launchOptions: {
+        firefoxUserPrefs: {
+          "media.navigator.streams.fake": true,
+          "media.navigator.permission.disabled": true,
+          "media.peerconnection.ice.loopback": true,
+          "media.peerconnection.ice.obfuscate_host_addresses": false,
+          // No proxy to stop outside traffic here (as the Chromium flag below does):
+          // with one, Firefox cannot connect the two browsers' media at all.
+        },
+      },
+    },
+  },
+  webkit: { use: { ...devices["iPhone 13"], launchOptions: {} } },
+  android: { use: { ...devices["Pixel 7"] } },
+};
+const projects = String(process.env.E2E_PROJECTS || "")
+  .split(",")
+  .map((name) => name.trim())
+  .filter(Boolean)
+  .map((name) => ({ name, ...PROJECTS[name] }));
+
 export default defineConfig({
+  ...(projects.length ? { projects } : {}),
   testDir: "./tests",
   outputDir: "test-results/.pw",
   globalSetup: "./global-setup.js",
@@ -131,14 +160,12 @@ export default defineConfig({
         // Expose real host ICE candidates (no mDNS obfuscation) so two
         // browsers on one machine connect directly without needing TURN.
         "--disable-features=WebRtcHideLocalIpsWithMdns",
-        // No test traffic may reach analytics or visitor tracking: Google Tag
-        // Manager and the LiveChat widget (whose script also throws "License
-        // expired") cannot be resolved at all. Applies to every context, popup,
-        // tab and iframe this browser opens. Proven by tests/tracker-block.spec.js.
-        "--host-resolver-rules=" +
-          ["googletagmanager.com", "livechatinc.com"]
-            .flatMap((host) => [`MAP ${host} ~NOTFOUND`, `MAP *.${host} ~NOTFOUND`])
-            .join(", "),
+        // No test traffic may leave this machine: every host except localhost
+        // fails to resolve at once (fonts, Tag Manager, Clarity, Stripe, PayPal,
+        // the LiveChat CDN ...). Results then cannot depend on the real network or
+        // its DNS. Applies to every context, popup, tab and iframe this browser
+        // opens. Proven by tests/tracker-block.spec.js.
+        "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1, EXCLUDE [::1]",
       ],
     },
   },

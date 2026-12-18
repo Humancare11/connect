@@ -25,6 +25,7 @@ const jwt = require("jsonwebtoken");
 const { randomInt, randomUUID, randomBytes } = require("crypto");
 const User = require("./models/User");
 const Appointment = require("./models/Appointment");
+const CategoryConsultation = require("./models/CategoryConsultation");
 const Doctor = require("./models/Doctor");
 const Session = require("./models/Session");
 const RevokedToken = require("./models/RevokedToken");
@@ -35,7 +36,9 @@ const DirectRoomEvent = require("./models/DirectRoomEvent");
 const DirectCallAlert = require("./models/DirectCallAlert");
 const { createAlertEngine } = require("./utils/directCallAlerts");
 const { sendEmail } = require("./utils/sendEmail");
-const { resolveMaskedIp, getSocketClientIp } = require("./utils/maskIp");
+const { resolveMaskedIp, getSocketClientIp, ipLoggingEnabled } = require("./utils/maskIp");
+const { callReportV3Enabled, vpnHint } = require("./utils/callReportV3");
+const { lookupNetwork, countryIsoFromName } = require("./utils/ipNetwork");
 const { decryptPin, generatePin, encryptPin } = require("./utils/directPinCrypto");
 const { signSessionToken, verifySessionToken } = require("./utils/directSessionToken");
 const { isBlocked: isPinAttemptBlocked, recordWrongAttempt: recordWrongPinAttempt } = require("./utils/directPinAttemptLimiter");
@@ -43,6 +46,7 @@ const { describeCallClient } = require("./utils/callClientInfo");
 const { verifyToken, verifyAdminToken, adminOnly } = require("./middleware/verifyToken");
 const { recordActivity } = require("./utils/activityLogger");
 const { findUploadInS3, streamUploadFromS3, keyFromStoredValue } = require("./utils/uploadStorage");
+const { warnIfGoogleNotConfigured } = require("./utils/googleToken");
 const { ensureBucketCors } = require("./config/s3");
 const { encryptChatText, decryptChatText } = require("./utils/chatCrypto");
 const { recordSecurityEvent } = require("./utils/securityMonitor");
@@ -50,6 +54,7 @@ const { makeSocketLimiter } = require("./utils/socketRateLimit");
 const { normalizeDenyReason } = require("./utils/roomDenyReason");
 const { createGraceTimerRegistry } = require("./utils/graceTimers");
 const { createGracefulShutdown, registerShutdownSignals, isServerShutdownDisconnect } = require("./utils/gracefulShutdown");
+const { errorLogArgs } = require("./utils/errorLog");
 const { installSocketErrorGuard } = require("./utils/socketErrorGuard");
 const { installSocketInputGuard } = require("./utils/socketInputGuard");
 const { rejectOperatorInput } = require("./middleware/rejectOperatorInput");
@@ -62,6 +67,9 @@ const { sanitizeCapabilities } = require("./utils/clientCapabilities");
 const { sanitizeTurnHost } = require("./utils/turnHost");
 const { turnProviderWarning } = require("./utils/cloudflareTurn");
 const { sanitizePrecheck } = require("./utils/precallChecks");
+const { sanitizeMediaHealth } = require("./utils/mediaHealth");
+const { createGateWatch } = require("./utils/gateWatch");
+const { createPeerResumeTracker, firstJoinFixEnabled } = require("./utils/directPeerResume");
 const { resolveBindHost } = require("./utils/bindHost");
 const { RELAY_PROTOCOLS, ICE_TYPES } = require("./utils/callStatsAggregator");
 const { describeJoinClient, describeClientLabel, observeUserAgent } = require("./utils/clientDescriptor");
@@ -71,7 +79,9 @@ const { scheduleRetentionCleanup } = require("./jobs/retentionJobs");
 const { scheduleSearchAnalyticsRollup } = require("./jobs/searchAnalyticsJobs");
 const { scheduleInvoiceReconciliation } = require("./jobs/invoiceReconciliationJob");
 const { schedulePendingReports } = require("./jobs/pendingReportsJob");
+const { scheduleConsultationRecordingJob } = require("./jobs/consultationRecordingJob");
 const { scheduleEmailSync } = require("./jobs/emailSyncJob");
+const { scheduleWhiteLabelWebhooks } = require("./jobs/whiteLabelWebhookJob");
 const { startMarketingWorker } = require("./services/marketing/worker");
 const { backgroundJobsEnabled, disabledMessage } = require("./utils/backgroundJobs");
 const { mountLiveChat, seedLiveChatDefaults } = require("./services/liveChat");
@@ -183,7 +193,9 @@ const startServer = async () => {
     scheduleSearchAnalyticsRollup(); // no-op unless search analytics is enabled; never throws or blocks startup
     scheduleInvoiceReconciliation();
     schedulePendingReports();
+    scheduleConsultationRecordingJob();
     scheduleEmailSync();
+    scheduleWhiteLabelWebhooks();
     startMarketingWorker(); // no-op unless MARKETING_ENABLED=true
   } else {
     console.log(disabledMessage());
@@ -265,6 +277,17 @@ function validateRuntimeConfig() {
 
   // PHI encryption key: warns when it is missing (JWT fallback), refuses only when PHI_KEY_REQUIRED=true. See utils/phiKeyCheck.js.
   if (!require("./utils/phiKeyCheck").runPhiKeyCheck()) process.exit(1);
+
+  // Not fatal: everything except Google sign-in works without it.
+  warnIfGoogleNotConfigured();
+
+  // The white label company login signs with its own key. Production refuses to start without it.
+  try {
+    require("./services/whiteLabelCompany/config").assertCompanyLoginConfigured();
+  } catch (err) {
+    console.error(`[config] FATAL: ${err.message}. Generate one with: openssl rand -base64 64`);
+    process.exit(1);
+  }
 
   // TURN is required (not just STUN) because STUN alone cannot relay media
   // for peers behind symmetric/restrictive NAT — see backend/routes/rtc.js
@@ -375,7 +398,8 @@ const corsOptions = {
 
   credentials: true,
   methods: ["GET", "POST", "PUT", "DELETE", "PATCH"],
-  allowedHeaders: ["Content-Type", "Authorization", "X-Auth-Role", "X-Client"],
+  // X-Direct-Session: the PIN direct call's doctor seat token, sent with consultation recording uploads.
+  allowedHeaders: ["Content-Type", "Authorization", "X-Auth-Role", "X-Client", "X-Direct-Session"],
 };
 
 app.use(cors(corsOptions));
@@ -388,6 +412,8 @@ app.use(express.json());
 // Refuses MongoDB operator keys ("$ne", "$gt", ...) and object/array values in id fields before any route sees them (utils/inputGuards.js).
 app.use(rejectOperatorInput);
 app.use(require("cookie-parser")());
+// White label sessions may not reach the account and payment endpoints of the normal app (see the file for the list).
+app.use("/api", require("./middleware/blockWhiteLabelSessions").blockWhiteLabelSessions);
 
 // Every response carries an X-Request-Id so a user-reported error (or a
 // support ticket quoting the header) can be traced back to the matching
@@ -625,6 +651,9 @@ app.use("/api/admin", require("./routes/admin"));
 app.use("/api/superadmin", require("./routes/superadmin"));
 app.use("/api/employee-admin", require("./routes/employeeAdmin"));
 app.use("/api/partner", require("./routes/partner"));
+app.use("/api/white-label", require("./routes/whiteLabel"));
+app.use("/api/superadmin/white-label", require("./routes/superadminWhiteLabel"));
+app.use("/api/white-label-company", require("./routes/whiteLabelCompany"));
 app.use("/api/admin/bookings", require("./routes/adminBookings"));
 app.use("/api/admin/entries", require("./routes/adminEntries"));
 app.use("/api/admin/country-changes", require("./routes/adminCountryChanges"));
@@ -652,6 +681,7 @@ app.use("/api/admin/patient-transcripts", require("./routes/adminPatientTranscri
 app.use("/api/transcription/config", require("./routes/transcriptionConfig"));
 app.use("/api/appointments", require("./routes/appointments"));
 app.use("/api/call-reports", require("./routes/callReports"));
+app.use("/api/consultation-recordings", require("./routes/consultationRecordings"));
 app.use("/api/upload", require("./routes/upload"));
 app.use("/api/tickets", require("./routes/tickets"));
 app.use("/api/medical", require("./routes/medical"));
@@ -782,6 +812,8 @@ const langChangedLimiter = makeSocketLimiter({ windowMs: 5000, max: 8 });
 // tr-status: sent on changes AND as a heartbeat every ~3.5 s while a speaker's recognizer runs (the listener unmutes the real voice if
 // nothing arrives for ~6 s). About 2 per 5 s in normal use; 20 leaves room for bursts (a rejoin re-sends the status).
 const trStatusLimiter = makeSocketLimiter({ windowMs: 5000, max: 20 });
+// Appointment-call "media-state" (mic + camera, with why): same shape and room as camera-state.
+const mediaStateLimiter = makeSocketLimiter({ windowMs: 1000, max: 5 });
 const callConnectedLimiter = makeSocketLimiter({ windowMs: 5000, max: 3 });
 // call-stats: every 30s normally, every ~3s while an admin watches the report.
 const callStatsLimiter = makeSocketLimiter({ windowMs: 2000, max: 2 });
@@ -809,6 +841,7 @@ const directIceRestartLimiter = makeSocketLimiter({ windowMs: 5000, max: 3 });
 const directManualRetryLimiter = makeSocketLimiter({ windowMs: 5000, max: 3 });
 // Matches cameraStateLimiter above — same event shape, same room-scoped relay.
 const directMediaStateLimiter = makeSocketLimiter({ windowMs: 1000, max: 5 });
+const directMediaHealthLimiter = makeSocketLimiter({ windowMs: 10_000, max: 8 });
 // Fired at most once or twice per side per call (connect, maybe a
 // reconnect) — this cap only exists to stop a misbehaving/malicious client
 // from spamming it, not to bound expected traffic.
@@ -833,6 +866,7 @@ const transcriptionErrorLimiter = makeSocketLimiter({ windowMs: 1000, max: 3 });
 const TRANSCRIPTION_EVENTS = new Set(["caption", "lang-changed", "tr-status", "tr-consent"]);
 function rejectSignal(socket, event, code) {
   console.warn("[socket] signaling event rejected", { event, code, socketId: socket.id });
+  if (code === "not_in_room") alertNotInRoom(socket);
   const limiter = TRANSCRIPTION_EVENTS.has(event) ? transcriptionErrorLimiter : signalingErrorLimiter;
   if (!limiter.allow(socket.id)) return undefined;
   socket.emit("signaling-error", { event, code, msg: "That request was not accepted (" + code + ")." });
@@ -846,8 +880,12 @@ function logRoomMembership(event, socketId, detail = "") {
   console.log(`[room] ${event} socket=${socketId}${detail ? ` ${detail}` : ""}`);
 }
 
+const callGateLimiter = makeSocketLimiter({ windowMs: 10_000, max: 6 });
 const SOCKET_LIMITERS = [
+  callGateLimiter,
   callConnectedLimiter,
+  callStatsLimiter,
+  callWatchLimiter,
   signalingErrorLimiter,
   transcriptionErrorLimiter,
   chatMessageLimiter,
@@ -858,6 +896,7 @@ const SOCKET_LIMITERS = [
   captionLimiter,
   langChangedLimiter,
   trStatusLimiter,
+  mediaStateLimiter,
   peerRebuildRequestLimiter,
   telemetryLimiter,
   directChatLimiter,
@@ -867,6 +906,7 @@ const SOCKET_LIMITERS = [
   directManualRetryLimiter,
   callEventLimiter,
   directMediaStateLimiter,
+  directMediaHealthLimiter,
   directCallConnectedLimiter,
   directCallStatsLimiter,
   directPinVerifyLimiter,
@@ -896,29 +936,9 @@ app.get("/api/admin/active-users", verifyAdminToken, adminOnly, (req, res) => {
 // How long the "disconnect" handler waits before telling the peer someone
 // left (see that handler, below) — long enough to ride out a brief mobile
 // network blip without a false "left the call" notice, short enough that a
-// genuine departure is still reported promptly. Socket.IO's own
-// connectionStateRecovery window (below) is capped to this same value: a
-// recovery window longer than the grace period let a socket recover
-// invisibly at, say, 60s while the grace-period timer had already declared
-// it "left" at 10s — a real gap the peer would briefly (and wrongly) see as
-// "left the call" before self-healing. Capping the recovery window to the
-// grace period means a socket that recovers has always done so before that
-// verdict is reached, closing the gap; anything slower already falls
-// through to the (already-correct) normal-join re-eviction/re-negotiation
-// path handled in join-appointment-room.
-// 30000, not the previous 15000: aligned with DIRECT_ROOM_LEAVE_GRACE_MS
-// below, whose own comment already documents that a mobile network blip can
-// realistically take 20-50s to recover — the appointment flow (used by the
-// connect-mobile app) had never been widened to match that reasoning. Purely
-// a timing value: it only gates (a) how long the disconnect handler waits
-// before emitting participant-left, and (b) the connectionStateRecovery cap
-// just below, which is deliberately kept in sync with it (see that comment).
-// Neither Socket.IO's own room-membership tracking (io.sockets.adapter.rooms,
-// which governs the join-appointment-room seat-limit check) nor socketRooms/
-// onlineUsers bookkeeping depends on this value — a longer window only delays
-// the user-facing "participant left" notice for a genuine departure, and
-// widens the connectionStateRecovery fast-path window a reconnecting socket
-// can land in instead of falling through to the fresh-join path.
+// genuine departure is still reported promptly. 30000, aligned with
+// DIRECT_ROOM_LEAVE_GRACE_MS below: a mobile network blip can realistically take
+// 20-50s to recover. It only delays the "participant left" notice.
 const SOCKET_LEAVE_GRACE_MS = Number(process.env.SOCKET_LEAVE_GRACE_MS || 30000);
 
 // HTTP server
@@ -944,13 +964,10 @@ const io = new Server(server, {
   // false-disconnect slow mobile links (pongs are tiny).
   pingInterval: Number(process.env.SOCKET_PING_INTERVAL_MS || 10000),
   pingTimeout: Number(process.env.SOCKET_PING_TIMEOUT_MS || 15000),
-  connectionStateRecovery: {
-    maxDisconnectionDuration: Math.min(
-      Number(process.env.SOCKET_STATE_RECOVERY_MS || SOCKET_LEAVE_GRACE_MS),
-      SOCKET_LEAVE_GRACE_MS,
-    ),
-    skipMiddlewares: false,
-  },
+  // No connectionStateRecovery, on purpose: it gives a reconnect the previous
+  // socket id while the old half-open socket with that id may still be here, and
+  // the old one's ping timeout then removes the live participant (all our
+  // bookkeeping is keyed by socket id). Every client rejoins on "connect".
 });
 
 // Email module: tell open dashboards that mail changed (event carries only a mailbox id).
@@ -1234,6 +1251,7 @@ function evictAllFromAppointmentRoom(appointmentId, { reason } = {}) {
   setTimeout(() => terminatedAppointmentRooms.delete(idStr), 5 * 60 * 1000).unref();
 
   callReportRecorder.onCallEnded({ appointmentId: idStr, reason });
+  directCallAlertEngine.appointmentEnded(idStr);
 
   const room = appointmentRoomName(appointmentId);
   const socketIds = io.sockets.adapter.rooms.get(room);
@@ -1289,6 +1307,7 @@ const directRoomSockets = new Map(); // socketId -> { roomId, guestId, name }
 const directPresenceDown = createPresenceDownTracker();
 // Direct-room analogue of appointmentLeaveTimers, keyed (roomId, guestId).
 const directLeaveTimers = createGraceTimerRegistry();
+const directPeerResume = createPeerResumeTracker();
 const directLeaveKey = (roomId, guestId) => `${String(roomId)}:${String(guestId)}`;
 // roomId -> {
 //   initiatorGuestId,          // stable impolite-peer assignment (see below)
@@ -1433,13 +1452,13 @@ const callMonitorRoomName = (appointmentId) => `call_monitor_${appointmentId}`;
 const directCallAlertEngine = createAlertEngine({
   AlertModel: DirectCallAlert,
   sendEmailFn: sendEmail,
-  buildReportUrl: (roomId) => {
-    const configured = String(process.env.FRONTEND_URL || "").split(",")[0].trim();
-    const origin = configured || "";
-    return origin
-      ? `${origin.replace(/\/+$/, "")}/admin-dashboard/direct-video-consultation/calls/${roomId}`
-      : "";
+  buildListUrl: (kind) => {
+    const origin = String(process.env.FRONTEND_URL || "").split(",")[0].trim();
+    const page = kind === "appointment" ? "appointments" : "direct-video-consultation";
+    return origin ? `${origin.replace(/\/+$/, "")}/admin-dashboard/${page}` : "";
   },
+  appointmentExistsFn: async (id) =>
+    Boolean((await Appointment.exists({ _id: id })) || (await CategoryConsultation.exists({ _id: id }))),
   roomLookupFn: (roomId) => DirectVideoRoom.findOne({ roomId }).select("doctorName").lean(),
 });
 
@@ -1694,13 +1713,28 @@ function scheduleDirectRoomRolesCleanup(roomId) {
   }, delay);
 }
 
+// Off by default. See getDirectRoomRole.
+const DIRECT_STABLE_HANDSHAKE_ENABLED = /^(1|true|on|yes)$/i.test(String(process.env.DIRECT_STABLE_HANDSHAKE || "").trim());
+
 function getDirectRoomRole(roomId, guestId) {
   const entry = getDirectRoomEntry(roomId);
 
   const isReturningGuest = entry.participantGuestIds.has(guestId);
   entry.participantGuestIds.add(guestId);
 
-  if (!entry.initiatorGuestId) {
+  // DIRECT_STABLE_HANDSHAKE: the recorded initiator may be gone for good (its seat
+  // was taken over or expired, and it has no live socket). Left as it is, every
+  // newcomer is "not the initiator": both sides then wait to be called, or both
+  // answer each other's first offer, and the first connection fails. The first
+  // newcomer after that takes the role, so exactly one side makes the offer.
+  const initiatorGone =
+    DIRECT_STABLE_HANDSHAKE_ENABLED &&
+    entry.initiatorGuestId &&
+    entry.initiatorGuestId !== guestId &&
+    !entry.seats.has(entry.initiatorGuestId) &&
+    !connectedGuestIdsForRoom(roomId).has(entry.initiatorGuestId);
+
+  if (!entry.initiatorGuestId || initiatorGone) {
     // First guest ever seen in this room becomes (and remains) the
     // initiator/impolite peer, whether this is their first join or not.
     entry.initiatorGuestId = guestId;
@@ -1720,6 +1754,7 @@ function clearDirectRoomRoles(roomId) {
   // doesn't linger until that admin socket disconnects.
   directRoomWatchers.delete(roomId);
   directPinRoomSlots.delete(roomId);
+  directPeerResume.forget(roomId);
   for (const key of directLastLoggedQuality.keys()) {
     if (key.startsWith(`${roomId}:`)) directLastLoggedQuality.delete(key);
   }
@@ -1743,6 +1778,40 @@ function isSocketInDirectRoom(socket, roomId) {
   return !!meta && String(meta.roomId) === String(roomId) && socket.rooms.has(room);
 }
 
+// A join that was answered with a refusal instead of a confirmation. Without this
+// line a socket that was only ever refused never appears in the logs (the 4 Dec
+// incident). Console only, nothing is stored. Deliberately masked: room id first
+// 8 characters, a fixed reason code, role and socket id. Never a PIN, token,
+// guest id or full room/appointment id.
+function maskRoomId(id) {
+  return typeof id === "string" && /^[A-Za-z0-9_-]+$/.test(id) ? id.slice(0, 8) : "-";
+}
+// Counted only for a room that is live on this server, so a made-up id sent by a
+// stranger counts for nothing. socket.data.signalRoom: see onAny at connection.
+function alertNotInRoom(socket) {
+  const { kind, roomId } = socket.data.signalRoom || {};
+  if (!roomId) return;
+  const live = kind === "appointment" ? io.sockets.adapter.rooms.has(appointmentRoomName(roomId)) : directRoomRoles.has(roomId);
+  if (live) directCallAlertEngine.notInRoom({ kind, roomId });
+}
+
+// A join was accepted: stop the "cannot join" wait, and once two different
+// people are in the room start waiting for media.
+function alertAppointmentJoined(appointmentId, party) {
+  const id = String(appointmentId);
+  directCallAlertEngine.joinSucceeded({ kind: "appointment", roomId: id, party });
+  const members = io.sockets.adapter.rooms.get(appointmentRoomName(appointmentId)) || new Set();
+  const people = new Set([...members].map((sid) => String(socketUsers.get(sid)?.userId || io.sockets.sockets.get(sid)?.userId || sid)));
+  if (people.size >= 2) directCallAlertEngine.appointmentBothIn(id);
+}
+
+function logJoinRefused(kind, socket, roomId, reason, role, party = socket.id) {
+  directCallAlertEngine.joinRefused({ kind, roomId, party, reason });
+  console.log(
+    `[join-refused] kind=${kind} room=${maskRoomId(roomId)} role=${String(role || "-").replace(/[^A-Za-z0-9_]/g, "_").slice(0, 20)} socket=${socket.id} reason=${String(reason || "unknown").replace(/[^A-Za-z0-9_]/g, "_").slice(0, 40)}`
+  );
+}
+
 function roleDisplayName(role) {
   return role === "doctor" ? "Doctor" : "Patient";
 }
@@ -1752,15 +1821,28 @@ function roleDisplayName(role) {
 // replaced here by two fixed, named slots whose ownership is decided by a
 // signed session token, not join order. See utils/directSessionToken.js
 // and the doctorSession/patientSession fields on DirectVideoRoom.
+// A different guest id has taken over a PIN role (a new browser or device). The
+// guest that held it before is not who the other side is waiting for any more,
+// so its leave timer and its "socket down" state must not outlive it: left alone,
+// the timer tells the other side "participant left" 30 s later although the role
+// is held again. Only called once the new holder has really joined.
+function releaseReplacedRoleHolder(roomId, room, oldGuestId, newGuestId, socket) {
+  if (!oldGuestId || oldGuestId === newGuestId) return;
+  directLeaveTimers.cancel(directLeaveKey(roomId, oldGuestId));
+  if (directPresenceDown.clearDown(roomId, oldGuestId)) socket.to(room).emit("direct-peer-socket-up");
+}
+
 async function handlePinRoomJoin(socket, roomDoc, { roomId, guestId, sessionToken, tabId: rawTabId }) {
   const decoded = sessionToken ? verifySessionToken(sessionToken) : null;
   if (!decoded || String(decoded.roomId) !== String(roomId) || (decoded.role !== "doctor" && decoded.role !== "patient")) {
+    logJoinRefused("direct", socket, roomId, "pin_required", undefined);
     socket.emit("direct-room-error", { code: "pin_required", msg: "Please enter the PIN to join." });
     return;
   }
   const { role, sessionId } = decoded;
   const sessionField = role === "doctor" ? "doctorSession" : "patientSession";
   if (!roomDoc[sessionField]?.sessionId || roomDoc[sessionField].sessionId !== sessionId) {
+    logJoinRefused("direct", socket, roomId, "session_superseded", role);
     socket.emit("direct-session-superseded", { msg: "Your session has ended. Please enter the new PIN." });
     return;
   }
@@ -1777,6 +1859,7 @@ async function handlePinRoomJoin(socket, roomDoc, { roomId, guestId, sessionToke
   const tabId = typeof rawTabId === "string" && DIRECT_GUEST_ID_PATTERN.test(rawTabId) ? rawTabId : "";
   const duplicateNotice = { msg: "This meeting was opened in another tab or window." };
   if (tabId && slots.displacedTabs.has(tabId)) {
+    logJoinRefused("direct", socket, roomId, "duplicate_tab", role);
     socket.emit("direct-duplicate-session", duplicateNotice);
     return;
   }
@@ -1801,6 +1884,11 @@ async function handlePinRoomJoin(socket, roomDoc, { roomId, guestId, sessionToke
   // room call right after verify-direct-pin created it.
   const resumedCall = current?.sessionId === sessionId;
 
+  // Whoever held this role before (directly, or before a takeover that has just
+  // handed it to this guest) no longer does.
+  const previousGuestId = current?.guestId && current.guestId !== guestId ? current.guestId : current?.previousGuestId;
+  releaseReplacedRoleHolder(roomId, room, previousGuestId, guestId, socket);
+
   slots[role] = { guestId, socketId: socket.id, sessionId, tabId, lastTakeoverAt: current?.lastTakeoverAt || 0 };
   directRoomSockets.set(socket.id, { roomId, guestId, name: roleDisplayName(role), role });
   socket.join(room);
@@ -1823,6 +1911,7 @@ async function handlePinRoomJoin(socket, roomDoc, { roomId, guestId, sessionToke
     resumedCall,
     ...(maskedIp ? { maskedIp } : {}),
   });
+  void reportConnectionNetwork(socket, { kind: "direct", roomId, guestId, role });
 
   // isInitiator mirrors the legacy join flow's field so the existing
   // WebRTC-offerer logic in the frontend needs no PIN-specific branch —
@@ -1835,8 +1924,14 @@ async function handlePinRoomJoin(socket, roomDoc, { roomId, guestId, sessionToke
   if (otherSlot?.socketId) {
     const otherSocket = io.sockets.sockets.get(otherSlot.socketId);
     if (otherSocket) {
-      socket.emit("direct-peer-joined", { name: roleDisplayName(otherRole), resumedCall: true });
-      otherSocket.emit("direct-peer-joined", { name: roleDisplayName(role), resumedCall: true });
+      const peerResumed = directPeerResume.peerResumed({
+        roomId,
+        joinerResumed: resumedCall,
+        firstJoinedAt: roomDoc.firstJoinedAt,
+        enabled: firstJoinFixEnabled(process.env.RTC_FIRST_JOIN_FIX),
+      });
+      socket.emit("direct-peer-joined", { name: roleDisplayName(otherRole), resumedCall: peerResumed });
+      otherSocket.emit("direct-peer-joined", { name: roleDisplayName(role), resumedCall: peerResumed });
     }
   }
 }
@@ -1877,10 +1972,51 @@ function endDirectRoomSession(roomId, role, message) {
 function resolveDirectGuestRole(roomId, guestId, explicitRole) {
   if (explicitRole) return explicitRole;
   if (!roomId || !guestId) return "";
+  if (callReportV3Enabled()) {
+    // CALL_REPORT_V3: events a client triggers (auto_reconnect, precall_check, ...) name no
+    // role; a PIN room knows it from the seat, even after the socket has gone.
+    const slots = directPinRoomSlots.get(roomId);
+    if (slots?.doctor?.guestId === guestId) return "doctor";
+    if (slots?.patient?.guestId === guestId) return "patient";
+    for (const meta of directRoomSockets.values()) {
+      if (meta.guestId === guestId && String(meta.roomId) === String(roomId) && meta.role) return meta.role;
+    }
+  }
   const entry = directRoomRoles.get(roomId);
   if (entry?.initiatorGuestId === guestId) return "initiator";
   if (entry?.participantGuestIds.has(guestId)) return "guest";
   return "";
+}
+
+// CALL_REPORT_V3: where a participant connected from (country + network, from offline
+// databases; the address itself is never stored) and whether that looks like a VPN/proxy.
+// Fire-and-forget after a join: it can never delay or fail one. A hint is also sent to that
+// participant's own socket, once, so the page can show a non-blocking notice.
+async function reportConnectionNetwork(socket, { kind, roomId, appointmentId, guestId, role, userId }) {
+  try {
+    if (!callReportV3Enabled() || !ipLoggingEnabled()) return;
+    const info = await lookupNetwork(getSocketClientIp(socket));
+    if (!info) return;
+    let usualCountryIso = "";
+    if (role === "doctor" && userId) {
+      const user = await User.findById(userId).select("country").lean();
+      usualCountryIso = countryIsoFromName(user?.country);
+    }
+    const hint = vpnHint({ ipCountryIso: info.countryIso, usualCountryIso, network: info.network });
+    const detail = {
+      ...(info.country ? { country: info.country } : {}),
+      ...(info.network ? { network: info.network } : {}),
+      ...(hint ? { hint } : {}),
+    };
+    if (kind === "direct") {
+      logDirectRoom("network_info", { roomId, guestId, role, socketId: socket.id, ...detail });
+    } else {
+      callReportRecorder.onNetwork({ appointmentId: String(appointmentId), role, ...detail });
+    }
+    if (hint && socket.connected) socket.emit("vpn-hint", { hint });
+  } catch (err) {
+    console.warn("[call-report] network info not recorded:", err.message);
+  }
 }
 
 // Structured, one-line-per-event logging for the direct-room lifecycle —
@@ -1890,7 +2026,40 @@ function resolveDirectGuestRole(roomId, guestId, explicitRole) {
 // rejection was only ever socket.emit'd to the client, never logged here.
 // roomId/guestId are opaque, non-secret tokens (see DIRECT_ROOM_ID_PATTERN /
 // DIRECT_GUEST_ID_PATTERN) — safe to log in full, unlike an auth token.
+// People waiting at the pre-call camera/mic gate (see the "call-gate" handler).
+const gateWatch = createGateWatch({
+  onAbandon: ({ kind, roomId, guestId, appointmentId, appointmentKind, role, checks }) => {
+    if (kind === "direct") logDirectRoom("gate_abandoned", { roomId, guestId, role, checks });
+    else callReportRecorder.onGateAbandoned({ appointmentId, kind: appointmentKind, role, checks });
+  },
+});
+
+// Who is at the gate, if they may be in this call; otherwise null. No PIN or
+// token is kept or logged.
+async function gateEntry(socket, { appointmentId, userId, role, token, roomId, guestId, sessionToken, checks }) {
+  const clean = sanitizePrecheck(checks);
+  if (appointmentId) {
+    const access = await canSocketAccessAppointment(socket, appointmentId, { userId, role, token });
+    if (!access.allowed) return null;
+    return {
+      key: `appointment:${appointmentId}:${access.identity.userId}`,
+      info: { kind: "appointment", appointmentId: String(appointmentId), appointmentKind: access.kind, role: callReportRole(access.identity.role), checks: clean },
+    };
+  }
+  if (!DIRECT_ROOM_ID_PATTERN.test(String(roomId || "")) || !DIRECT_GUEST_ID_PATTERN.test(String(guestId || ""))) return null;
+  const roomDoc = await DirectVideoRoom.findOne({ roomId });
+  if (!roomDoc || roomDoc.status !== "active") return null;
+  let pinRole;
+  if (roomDoc.doctorPinEncrypted) {
+    const session = sessionToken ? verifySessionToken(sessionToken) : null;
+    if (!session || session.roomId !== roomId) return null;
+    pinRole = session.role;
+  }
+  return { key: `direct:${roomId}:${guestId}`, info: { kind: "direct", roomId, guestId, role: pinRole, checks: clean } };
+}
+
 function logDirectRoom(event, { roomId, guestId, role, socketId, ...extra } = {}) {
+  if (event === "joined") gateWatch.joined(`direct:${roomId}:${guestId}`);
   const resolvedRole = resolveDirectGuestRole(roomId, guestId, role);
   console.info(`[direct-room] ${event}`, { roomId, guestId, role: resolvedRole, socketId, ...extra });
 
@@ -2049,12 +2218,22 @@ app.set("directRoomSockets", directRoomSockets);
 app.set("clearStuckDirectSeats", clearStuckDirectSeats);
 app.set("forceEndDirectCall", forceEndDirectCall);
 app.set("logDirectRoom", logDirectRoom);
+app.set("resolveDirectGuestRole", resolveDirectGuestRole);
 app.set("endDirectRoomSession", endDirectRoomSession);
 app.set("recordExpectedDisconnectReason", (guestId, reason) => {
   directExpectedDisconnectReason.set(guestId, { reason, at: Date.now() });
 });
 
 io.on("connection", (socket) => {
+  // The room the event being handled names (runs just before its handler), for
+  // the not_in_room alert.
+  socket.onAny((_event, payload) => {
+    socket.data.signalRoom = payload?.appointmentId
+      ? { kind: "appointment", roomId: String(payload.appointmentId) }
+      : payload?.roomId
+        ? { kind: "direct", roomId: String(payload.roomId) }
+        : null;
+  });
   // Contain any handler error (null payload, DB failure, ...) to this socket.
   installSocketErrorGuard(socket);
   // Every event payload is checked before its handler runs: ids must be real id strings, chat fields strings of a sane size (utils/socketInputGuard.js).
@@ -2183,7 +2362,10 @@ io.on("connection", (socket) => {
     // (or that it will not be). Older clients send none.
     const answerJoin = (ok, reason) => {
       if (typeof ack === "function") ack(ok ? { ok: true } : { ok: false, reason });
-      if (!ok) logRoomMembership("join_denied", socket.id, `reason=${reason}`);
+      if (!ok) {
+        logRoomMembership("join_denied", socket.id, `reason=${reason}`);
+        logJoinRefused("appointment", socket, String(appointmentId || ""), reason, role, String(userId || socket.userId || socket.id));
+      }
     };
     logRoomMembership("join_requested", socket.id);
     if (!appointmentId) {
@@ -2200,10 +2382,16 @@ io.on("connection", (socket) => {
       socket.emit("room-access-denied", {
         msg: deniedMessage(access.reason, access.identity?.role),
         reason: normalizeDenyReason(access.reason),
+        // A participant who was offline when the call was completed or cancelled
+        // missed "appointment-updated": say which it was, so the client can show
+        // the same ending. Optional; older clients ignore it. Never sent to others.
+        ...(access.participant && access.reason === "appointment_ended"
+          ? { appointmentStatus: String(access.appointment.status).toLowerCase() }
+          : {}),
       });
       console.warn("[socket] appointment room access denied", {
         socketId: socket.id,
-        appointmentId,
+        appointment: maskRoomId(String(appointmentId)),
         reason: access.reason,
         userId: access.identity?.userId || socket.userId || null,
         role: access.identity?.role || socket.userRole || null,
@@ -2240,6 +2428,12 @@ io.on("connection", (socket) => {
           userId: access.identity.userId,
           client,
           maskedIp: resolveMaskedIp(socket),
+        });
+        void reportConnectionNetwork(socket, {
+          kind: "appointment",
+          appointmentId,
+          role: callReportRole(access.identity.role),
+          userId: access.identity.userId,
         });
       } catch (err) {
         console.warn("[call-report] join not recorded:", err.message);
@@ -2366,7 +2560,9 @@ io.on("connection", (socket) => {
     answerJoin(true);
     logRoomMembership("joined", socket.id, "how=new");
     appointmentLeaveTimers.cancel(appointmentLeaveKey(appointmentId, socketUserId));
+    gateWatch.joined(`appointment:${appointmentId}:${access.identity.userId}`);
     recordJoinForReport();
+    alertAppointmentJoined(appointmentId, String(userId || socket.userId || socket.id));
 
     if (appointmentPresenceDown.clearDown(appointmentId, socketUserId)) {
       socket.to(room).emit("peer-socket-up", withAppointmentId(appointmentId));
@@ -2423,6 +2619,32 @@ io.on("connection", (socket) => {
     }
   });
 
+  // Waiting at the pre-call camera/mic gate ("held"), or leaving it without
+  // joining ("left"). Chained so a "left" never overtakes its "held".
+  socket.on("call-gate", (payload = {}) => {
+    if (!callGateLimiter.allow(socket.id)) return;
+    const previous = socket.data.gate || Promise.resolve(null);
+    socket.data.gate = previous
+      .then(async (key) => {
+        if (payload?.state === "left") {
+          if (key) gateWatch.left(key);
+          return null;
+        }
+        if (payload?.state !== "held") return key;
+        const entry = await gateEntry(socket, payload);
+        if (!entry) return key;
+        gateWatch.held(entry.key, socket.id, entry.info);
+        return entry.key;
+      })
+      .catch((err) => {
+        console.warn("[call-gate] not recorded:", err.message);
+        return null;
+      });
+  });
+  socket.on("disconnect", () => {
+    socket.data.gate?.then(() => gateWatch.disconnected(socket.id));
+  });
+
   socket.on("leave-appointment-room", ({ appointmentId }) => {
     if (!appointmentId) return;
     if (!isSocketInAppointmentRoom(socket, appointmentId)) return;
@@ -2432,6 +2654,7 @@ io.on("connection", (socket) => {
       role: callReportRole(socketUsers.get(socket.id)?.role || socket.userRole),
       how: "explicit",
     });
+    directCallAlertEngine.appointmentWaitOver(String(appointmentId));
     leaveAppointmentRoom(socket, appointmentId, roomState);
     logRoomMembership("left", socket.id, "how=explicit");
   });
@@ -2589,6 +2812,7 @@ io.on("connection", (socket) => {
     if (!appointmentId) return rejectSignal(socket, "call-connected", "invalid_payload");
     if (!isSocketInAppointmentRoom(socket, appointmentId)) return rejectSignal(socket, "call-connected", "not_in_room");
     if (!callConnectedLimiter.allow(socket.id)) return undefined;
+    directCallAlertEngine.appointmentConnected(String(appointmentId));
     callReportRecorder.onConnected({
       appointmentId: String(appointmentId),
       role: callReportRole(socketUsers.get(socket.id)?.role || socket.userRole),
@@ -2615,7 +2839,7 @@ io.on("connection", (socket) => {
   });
 
   // A recovery step (retry tapped, ICE restart, rebuild, failure) for the report.
-  socket.on("call-event", ({ appointmentId, type, reason, checks } = {}) => {
+  socket.on("call-event", ({ appointmentId, type, reason, checks, media } = {}) => {
     if (!appointmentId) return rejectSignal(socket, "call-event", "invalid_payload");
     if (!isSocketInAppointmentRoom(socket, appointmentId)) return rejectSignal(socket, "call-event", "not_in_room");
     if (!callEventLimiter.allow(socket.id)) return undefined;
@@ -2625,6 +2849,7 @@ io.on("connection", (socket) => {
       type,
       reason,
       checks,
+      media,
     });
     return undefined;
   });
@@ -2666,14 +2891,34 @@ io.on("connection", (socket) => {
     for (const id of [...appointmentCallWatchers.keys()]) stopWatchingCall(id);
   });
 
-  socket.on("camera-state", ({ appointmentId, isCamOff }) => {
+  // "stopped" (camera health): off because it broke, not by choice.
+  socket.on("camera-state", ({ appointmentId, isCamOff, stopped, videoPaused }) => {
     if (!appointmentId) return rejectSignal(socket, "camera-state", "invalid_payload");
     if (!isSocketInAppointmentRoom(socket, appointmentId)) return rejectSignal(socket, "camera-state", "not_in_room");
     if (!cameraStateLimiter.allow(socket.id)) return rejectSignal(socket, "camera-state", "rate_limited");
 
-    socket
-      .to(appointmentRoomName(appointmentId))
-      .emit("camera-state", { appointmentId: String(appointmentId), isCamOff: Boolean(isCamOff) });
+    const room = socket.to(appointmentRoomName(appointmentId));
+    if (stopped || videoPaused) {
+      const why = { ...(stopped ? { stopped: true } : {}), ...(videoPaused ? { videoPaused: true } : {}) };
+      room.emit("camera-state", { appointmentId: String(appointmentId), isCamOff: true, ...why });
+    } else room.emit("camera-state", { appointmentId: String(appointmentId), isCamOff: Boolean(isCamOff) });
+  });
+
+  // Mic + camera state with the reason, for the in-call permission help
+  // (client flag VITE_RTC_INCALL_PERMISSION_HELP). "Off" is the person's own
+  // choice; "blocked" means there is no device access (permission, busy, missing).
+  // Additive: clients that never emit or listen for it are unaffected.
+  socket.on("media-state", ({ appointmentId, isMicOff, isCamOff, micBlocked, cameraBlocked } = {}) => {
+    if (!appointmentId) return rejectSignal(socket, "media-state", "invalid_payload");
+    if (!isSocketInAppointmentRoom(socket, appointmentId)) return rejectSignal(socket, "media-state", "not_in_room");
+    if (!mediaStateLimiter.allow(socket.id)) return rejectSignal(socket, "media-state", "rate_limited");
+    socket.to(appointmentRoomName(appointmentId)).emit("media-state", {
+      appointmentId: String(appointmentId),
+      isMicOff: Boolean(isMicOff || micBlocked),
+      isCamOff: Boolean(isCamOff || cameraBlocked),
+      ...(micBlocked ? { micBlocked: true } : {}),
+      ...(cameraBlocked ? { cameraBlocked: true } : {}),
+    });
   });
 
   // Live transcript: "which language I read" and live captions, relayed to the other person in the call room. Ignored unless
@@ -2712,6 +2957,7 @@ io.on("connection", (socket) => {
       const appointmentRoom = `appointment_${appointmentId}`;
       const reportRole = callReportRole(liveIdentity?.role || socket.userRole);
       callReportRecorder.onDrop({ appointmentId: String(appointmentId), role: reportRole, reason });
+      directCallAlertEngine.appointmentWaitOver(String(appointmentId));
 
       // Immediate, pre-grace-period signal: tell whoever's left in the room
       // that the OTHER side just dropped, so they can show "waiting for the
@@ -2744,6 +2990,9 @@ io.on("connection", (socket) => {
         if (!sameUserStillInRoom) {
           callReportRecorder.onLeft({ appointmentId: String(appointmentId), role: reportRole, how: "grace_expired" });
           io.to(appointmentRoom).emit("participant-left", withAppointmentId(appointmentId, { reason: LEFT_REASONS.GRACE_EXPIRED }));
+          if (io.sockets.adapter.rooms.has(appointmentRoom)) {
+            directCallAlertEngine.droppedOut({ kind: "appointment", roomId: String(appointmentId) });
+          }
           // Deliberately NOT clearing roomActivated here: this path also
           // fires when both participants drop at once (e.g. a shared
           // network outage) and later both reconnect — clearing it would
@@ -2974,7 +3223,11 @@ io.on("connection", (socket) => {
       socket.emit("direct-pin-error", { code: "server_error", msg: "Could not verify this meeting. Please try again." });
       return;
     }
-    slots[role] = { guestId, socketId: null, sessionId, lastTakeoverAt: Date.now() };
+    // The old holder's leave timer keeps running until the new device has really
+    // joined (if it never does, the other side must still hear that they left);
+    // the join then releases it (releaseReplacedRoleHolder).
+    const previousGuestId = current?.guestId && current.guestId !== guestId ? current.guestId : current?.previousGuestId;
+    slots[role] = { guestId, socketId: null, sessionId, lastTakeoverAt: Date.now(), ...(previousGuestId ? { previousGuestId } : {}) };
 
     logDirectRoom("session_taken_over", { roomId, guestId, socketId: socket.id, role });
     socket.emit("direct-pin-ok", { role, sessionToken: signSessionToken({ roomId, role, sessionId }) });
@@ -2982,10 +3235,12 @@ io.on("connection", (socket) => {
 
   socket.on("join-direct-room", async ({ roomId, guestId, name, sessionToken, tabId } = {}) => {
     if (!roomId || typeof roomId !== "string" || !DIRECT_ROOM_ID_PATTERN.test(roomId)) {
+      logJoinRefused("direct", socket, roomId, "invalid_room_id", undefined);
       socket.emit("direct-room-error", { code: "invalid", msg: "This meeting link is invalid." });
       return;
     }
     if (!guestId || typeof guestId !== "string" || !DIRECT_GUEST_ID_PATTERN.test(guestId)) {
+      logJoinRefused("direct", socket, roomId, "invalid_guest_id", undefined);
       socket.emit("direct-room-error", { code: "invalid", msg: "Could not join — please reload and try again." });
       return;
     }
@@ -2996,12 +3251,14 @@ io.on("connection", (socket) => {
     } catch (err) {
       console.error("[direct-room] lookup error:", err.message);
       logDirectRoom("rejected", { roomId, guestId, socketId: socket.id, reason: "server_error", disconnect_reason: "server_error" });
+      logJoinRefused("direct", socket, roomId, "server_error", undefined, guestId);
       socket.emit("direct-room-error", { code: "server_error", msg: "Could not verify this meeting. Please try again." });
       return;
     }
 
     if (!roomDoc) {
       logDirectRoom("rejected", { roomId, guestId, socketId: socket.id, reason: "not_found" });
+      logJoinRefused("direct", socket, roomId, "not_found", undefined);
       socket.emit("direct-room-error", { code: "not_found", msg: "This meeting link is invalid." });
       return;
     }
@@ -3028,6 +3285,7 @@ io.on("connection", (socket) => {
         reason: roomDoc.status,
         disconnect_reason: roomDoc.status === "expired" ? "link_expired" : undefined,
       });
+      logJoinRefused("direct", socket, roomId, roomDoc.status === "expired" ? "expired" : "closed", undefined);
       socket.emit("direct-room-error", {
         code: roomDoc.status === "expired" ? "expired" : "closed",
         msg: roomDoc.status === "expired"
@@ -3087,6 +3345,11 @@ io.on("connection", (socket) => {
           break;
         }
       }
+      // Every successful join is answered with "direct-room-joined": the web
+      // client holds all signaling until it arrives (utils/signalingGate.js),
+      // so a join answered with nothing would leave the call unable to start.
+      const { isInitiator: recoveredIsInitiator } = getDirectRoomRole(roomId, guestId);
+      socket.emit("direct-room-joined", { roomId, isInitiator: recoveredIsInitiator, resumedCall: true });
       if (recoveredPeerName) {
         socket.emit("direct-peer-joined", { name: recoveredPeerName, resumedCall: true });
       }
@@ -3165,6 +3428,7 @@ io.on("connection", (socket) => {
           reservedSeats: roomEntry.seats.size,
           maxParticipants,
         });
+        logJoinRefused("direct", socket, roomId, "full", undefined, guestId);
         socket.emit("direct-room-error", { code: "full", msg: "This meeting already has two participants." });
         return;
       }
@@ -3224,6 +3488,7 @@ io.on("connection", (socket) => {
         reservedSeats: roomEntry.seats.size,
         maxParticipants,
       });
+      logJoinRefused("direct", socket, roomId, "full_toctou", undefined, guestId);
       socket.emit("direct-room-error", { code: "full", msg: "This meeting already has two participants." });
       return;
     }
@@ -3244,6 +3509,8 @@ io.on("connection", (socket) => {
       resumedCall,
       ...(maskedIp ? { maskedIp } : {}),
     });
+    void reportConnectionNetwork(socket, { kind: "direct", roomId, guestId, role: isInitiator ? "initiator" : "guest" });
+    directCallAlertEngine.joinSucceeded({ kind: "direct", roomId, party: guestId });
     socket.emit("direct-room-joined", { roomId, isInitiator, resumedCall });
     if (existingPeerName) socket.emit("direct-peer-joined", { name: existingPeerName });
     socket.to(room).emit("direct-peer-joined", { name: guestName, resumedCall });
@@ -3364,7 +3631,7 @@ io.on("connection", (socket) => {
   // invisible to the peer (no badge shown, same as today); old clients that
   // don't listen for it ignore the relayed event by default (Socket.IO
   // doesn't error on an unhandled event) — safe in both directions.
-  socket.on("direct-media-state", ({ roomId, isMicOff, isCamOff } = {}) => {
+  socket.on("direct-media-state", ({ roomId, isMicOff, isCamOff, stopped, videoPaused, micBlocked, cameraBlocked } = {}) => {
     if (!roomId) return rejectSignal(socket, "direct-media-state", "invalid_payload");
     if (!isSocketInDirectRoom(socket, roomId)) return rejectSignal(socket, "direct-media-state", "not_in_room");
     if (!directMediaStateLimiter.allow(socket.id)) return rejectSignal(socket, "direct-media-state", "rate_limited");
@@ -3376,11 +3643,29 @@ io.on("connection", (socket) => {
       socketId: socket.id,
       isMicOff: Boolean(isMicOff),
       isCamOff: Boolean(isCamOff),
+      ...(stopped ? { cameraStopped: true } : {}),
+      ...(videoPaused ? { videoPaused: true } : {}),
     });
     socket.to(directRoomName(roomId)).emit("direct-media-state", {
       isMicOff: Boolean(isMicOff),
       isCamOff: Boolean(isCamOff),
+      ...(stopped ? { stopped: true } : {}),
+      ...(videoPaused ? { videoPaused: true } : {}),
+      ...(micBlocked ? { micBlocked: true } : {}),
+      ...(cameraBlocked ? { cameraBlocked: true } : {}),
     });
+  });
+
+  // Camera / microphone health, for the admin report: counts and error names only.
+  socket.on("direct-media-health", ({ roomId, media } = {}) => {
+    if (!roomId) return rejectSignal(socket, "direct-media-health", "invalid_payload");
+    if (!isSocketInDirectRoom(socket, roomId)) return rejectSignal(socket, "direct-media-health", "not_in_room");
+    if (!directMediaHealthLimiter.allow(socket.id)) return rejectSignal(socket, "direct-media-health", "rate_limited");
+    const clean = sanitizeMediaHealth(media);
+    if (!clean) return rejectSignal(socket, "direct-media-health", "invalid_payload");
+    const meta = directRoomSockets.get(socket.id);
+    logDirectRoom("media_health", { roomId, guestId: meta?.guestId, socketId: socket.id, media: clean });
+    return undefined;
   });
 
   // The guest's pre-call check, for the admin report: pass / fail only.
@@ -3563,6 +3848,16 @@ io.on("connection", (socket) => {
 
     directRoomSockets.delete(socket.id);
 
+    // This guest no longer holds its PIN role (another device or browser took it
+    // over): nobody is waiting for it, so no "socket down", no leave timer.
+    if (meta.role) {
+      const holder = directPinRoomSlots.get(roomId)?.[meta.role];
+      if (holder && holder.guestId !== guestId) {
+        logDirectRoom("disconnected", { roomId, guestId, socketId: socket.id, role: meta.role, disconnect_reason: "role_replaced", socketIoReason: reason });
+        return;
+      }
+    }
+
     // Immediate, pre-grace-period signal — see appointmentSocketDown's
     // "disconnect" handler above for the same idea applied to appointment
     // rooms. Resolved by direct-peer-socket-up on rejoin (handlePinRoomJoin
@@ -3631,10 +3926,18 @@ io.on("connection", (socket) => {
 
       directPresenceDown.clearDown(roomId, guestId);
 
-      if (!sameGuestStillInRoom) {
+      // A PIN role that a live socket of ANOTHER guest holds again is not empty:
+      // the other side is still talking to someone.
+      const pinHolder = meta.role ? directPinRoomSlots.get(roomId)?.[meta.role] : null;
+      const roleHeldElsewhere = Boolean(
+        pinHolder && pinHolder.guestId !== guestId && pinHolder.socketId && io.sockets.sockets.has(pinHolder.socketId),
+      );
+
+      if (!sameGuestStillInRoom && !roleHeldElsewhere) {
         io.to(room).emit("direct-participant-left", { reason: LEFT_REASONS.GRACE_EXPIRED });
         const remaining = io.sockets.adapter.rooms.get(room);
         if (!remaining || remaining.size === 0) scheduleDirectRoomRolesCleanup(roomId);
+        else directCallAlertEngine.droppedOut({ kind: "direct", roomId });
       }
     });
   });
@@ -3648,16 +3951,16 @@ mountLiveChat({ app, io, validateAccessToken: validateSocketAccessToken });
 // ── Global error handler ──────────────────────────────────────────────────
 // Catches uncaught errors from routes/middleware (Express 5 auto-forwards
 // async rejections here too) and body-parser errors (e.g. malformed JSON).
-// Always logs full detail server-side but never echoes internals (stack
-// trace, file paths) to the client.
+// Logs the stack server-side but never a request body (utils/errorLog.js),
+// and never echoes internals (stack trace, file paths) to the client.
 app.use((err, req, res, next) => {
   if (res.headersSent) return next(err);
-  console.error(`[error] ${req.method} ${req.originalUrl}:`, err);
   const status = Number.isInteger(err?.status)
     ? err.status
     : Number.isInteger(err?.statusCode)
       ? err.statusCode
       : 500;
+  console.error(...errorLogArgs(err, req, status));
   res.status(status).json({
     msg: status >= 400 && status < 500 ? "Invalid request." : "Something went wrong. Please try again.",
   });
@@ -3688,6 +3991,11 @@ startServer()
 const gracefulShutdown = createGracefulShutdown({
   io,
   server,
+  // RTC_RESTART_NOTICE, off unless set: call pages show "server restarting" and
+  // reconnect quickly. Clients that do not know the event ignore it.
+  announce: /^(1|true|on|yes)$/i.test(String(process.env.RTC_RESTART_NOTICE || "").trim())
+    ? () => io.emit("server-restarting")
+    : undefined,
   closeDatabase: async () => {
     // Pending call-quality aggregates would otherwise be lost on a redeploy.
     try {

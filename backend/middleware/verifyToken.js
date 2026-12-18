@@ -5,7 +5,9 @@ const User = require("../models/User");
 const Doctor = require("../models/Doctor");
 const Partner = require("../models/Partner");
 const { recordSecurityEvent } = require("../utils/securityMonitor");
+const { guardDoctorResponse } = require("../utils/doctorVisibleVisit");
 const { canViewEntries } = require("../utils/bookingEntry");
+const { isWhiteLabelPartner } = require("../services/whiteLabel/partnerConfig");
 
 // Test-only override so the e2e suite can exercise the refresh flow in
 // seconds instead of waiting out the real 15-minute window. Accepts a plain
@@ -66,9 +68,11 @@ function identityId(user) {
   return String(user._id || user.id);
 }
 
-function signAccessToken(user, sessionId) {
+// `extraClaims` (e.g. { wl: true } for a white label session, see middleware/blockWhiteLabelSessions.js) can add
+// claims but never override the core ones.
+function signAccessToken(user, sessionId, extraClaims = {}) {
   return jwt.sign(
-    { id: identityId(user), email: user.email, role: user.role, sid: String(sessionId) },
+    { ...extraClaims, id: identityId(user), email: user.email, role: user.role, sid: String(sessionId) },
     process.env.JWT_SECRET,
     { expiresIn: Math.floor(ACCESS_TOKEN_MS / 1000) }
   );
@@ -165,6 +169,7 @@ function makeVerify(cookieName) {
         if (expectedRole && decoded.role !== expectedRole) continue;
         if (!(await validateDecodedSession(decoded))) continue;
         req.user = decoded;
+        guardDoctorResponse(req, res);
         return next();
       } catch {
         // Try the next candidate.
@@ -182,9 +187,15 @@ function makeVerify(cookieName) {
 }
 
 const verifyToken = async (req, res, next) => {
+  // The role the page says it is acting as (X-Auth-Role): that role's own cookie is tried first, so a doctor working in
+  // a browser that also holds an admin session is identified as the doctor. It only changes the ORDER: the token
+  // still has to pass jwt.verify and the session check, and when the header is missing or unknown, or that role has
+  // no (valid) token, the order below applies exactly as before. The header never makes a token valid.
+  const askedCookie = ACCESS_COOKIE_BY_ROLE[String(req.headers?.["x-auth-role"] || "").toLowerCase()];
   // Try higher-privilege tokens first so an admin who also holds a userToken
   // cookie is correctly identified as admin, not as the user.
-  const candidates = [
+  const candidates = [...new Set([
+    askedCookie ? req.cookies?.[askedCookie] : undefined,
     req.cookies?.adminToken,
     req.cookies?.doctorToken,
     req.cookies?.userToken,
@@ -193,7 +204,7 @@ const verifyToken = async (req, res, next) => {
     // higher-privilege session held in the same browser.
     req.cookies?.partnerToken,
     extractBearerToken(req),
-  ].filter(Boolean);
+  ].filter(Boolean))];
 
   if (candidates.length === 0) {
     recordSecurityEvent(req, {
@@ -210,6 +221,7 @@ const verifyToken = async (req, res, next) => {
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
       if (!(await validateDecodedSession(decoded))) continue;
       req.user = decoded;
+      guardDoctorResponse(req, res);
       return next();
     } catch {
       // Try the next candidate.
@@ -363,7 +375,19 @@ const attachPartnerCompany = async (req, res, next) => {
     if (!account || account.accountDisabled || !account.partner) {
       return res.status(403).json({ msg: "Partner account is not linked to an active company." });
     }
-    const company = await Partner.findById(account.partner).select("status companyName").lean();
+    const company = await Partner.findById(account.partner).select("status companyName kind whiteLabel").lean();
+    // A white label company never uses the partner portal (it can submit, cancel and message): it has its own
+    // read-only login, routes/whiteLabelCompany.js. Checked on every request, so an old session stops at once.
+    if (company && isWhiteLabelPartner(company)) {
+      recordSecurityEvent(req, {
+        type: "unauthorized_access",
+        severity: "medium",
+        title: "White label company account reached the partner portal",
+        resource: req.originalUrl,
+        metadata: { partnerId: String(account.partner) },
+      });
+      return res.status(403).json({ msg: "This account must use the white label company login." });
+    }
     if (!company || company.status !== "active") {
       recordSecurityEvent(req, {
         type: "unauthorized_access",

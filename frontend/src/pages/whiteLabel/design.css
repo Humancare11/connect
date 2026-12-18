@@ -1,0 +1,81 @@
+/* Rules copied from docs/design/white-label-prototype.html (the phone screen), scoped under .wlx. */
+.wlx .ab {background:var(--b);color:#fff;display:flex;align-items:center;gap:10px;padding:8px 14px 14px;min-height:54px}
+.wlx .ab b {font-family:var(--display);font-size:18px;flex:1}
+.wlx .ab button {border:0;background:rgba(255,255,255,.18);color:#fff;width:40px;height:40px;border-radius:12px;font-size:18px;line-height:1}
+.wlx .wm {font-family:var(--display);font-weight:700;letter-spacing:.05em;font-size:20px;flex:1}
+.wlx .view {flex:1;overflow-y:auto;position:relative;min-height:0}
+.wlx .pad {padding:18px 18px 28px}
+.wlx h2 {font-size:22px;margin:0 0 6px}
+.wlx .sub {font-size:14px;color:#625b73;margin:0 0 16px}
+.wlx .pb {display:flex;gap:4px;margin:0 0 14px}
+.wlx .pb span {flex:1;height:4px;border-radius:4px;background:#e4e0ee}
+.wlx .pb span.on {background:var(--b)}
+.wlx .btn {width:100%;border:0;background:var(--b);color:#fff;font-weight:700;border-radius:14px;min-height:52px;font-size:16px;margin-top:14px}
+.wlx .btn:disabled {opacity:.4;cursor:not-allowed}
+.wlx .btn.ghost {background:var(--bs);color:var(--bd)}
+.wlx .btn.warn {background:#fff;color:#b3261e;border:1.5px solid #f0c9c5}
+.wlx .opt {display:flex;gap:12px;align-items:center;width:100%;text-align:left;border:1.5px solid #e4e0ee;background:#fff;border-radius:14px;padding:12px;margin-bottom:10px;min-height:58px}
+.wlx .opt[aria-pressed=true] {border-color:var(--b);background:var(--bs)}
+.wlx .opt small {display:block;color:#625b73;font-size:13px}
+.wlx .ic {width:40px;height:40px;border-radius:12px;background:var(--bs);color:var(--b);display:grid;place-items:center;flex:none}
+.wlx .ic svg {width:22px;height:22px}
+.wlx .grid2 {display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.wlx .tile {border:1.5px solid #e4e0ee;background:#fff;border-radius:16px;padding:12px;text-align:left;min-height:104px;display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:700;position:relative}
+.wlx .tile small {font-weight:500;color:#625b73;font-size:12px}
+.wlx .tile:hover {border-color:var(--b)}
+.wlx .tile .cost {margin-top:auto;font-size:12px;font-weight:700;color:var(--b)}
+.wlx .field {width:100%;border:1.5px solid #e4e0ee;border-radius:12px;padding:12px;font-size:16px;background:#fff;color:#171320}
+.wlx .chips {display:flex;flex-wrap:wrap;gap:8px}
+.wlx .chip {border:1.5px solid #e4e0ee;background:#fff;border-radius:20px;padding:8px 13px;font-size:14px;min-height:42px}
+.wlx .chip[aria-pressed=true] {border-color:var(--b);background:var(--bs);color:var(--bd);font-weight:700}
+.wlx .row {display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid #ece8f4;font-size:14px}
+.wlx .row span:first-child {color:#625b73}
+.wlx .row span:last-child {font-weight:700;text-align:right}
+.wlx .note {background:#f2faf6;border:1px solid #c9ebd9;border-radius:12px;padding:12px;font-size:13px;color:#14583d;margin-top:12px}
+.wlx .sos {background:#fff4f2;border:1px solid #f4cdc6;color:#8a2217;border-radius:12px;padding:10px 12px;font-size:13px;margin-bottom:12px}
+.wlx .verified {display:flex;gap:8px;align-items:center;background:#f2faf6;border:1px solid #c9ebd9;color:#14583d;border-radius:12px;padding:9px 12px;font-size:13px;margin-bottom:14px;font-weight:600}
+.wlx .idc {background:linear-gradient(135deg,var(--b),var(--bd));color:#fff;border-radius:18px;padding:16px;margin-bottom:14px}
+.wlx .idc small {opacity:.8;display:block;font-size:12px}
+.wlx .idc b {font-size:18px;font-family:var(--display)}
+.wlx .idr {display:flex;gap:24px;margin-top:12px;font-size:12px;opacity:.95}
+.wlx .idr b {font-size:13px;font-family:var(--body)}
+.wlx .hi {margin:0 0 12px;font-size:15px;color:#625b73}
+.wlx .sec {font-size:15px;margin:16px 0 10px}
+.wlx .hero {border:2px solid var(--b);background:var(--bs)}
+.wlx .newb {position:absolute;top:10px;right:10px;background:#16c79a;color:#04241b;font-size:11px;padding:2px 8px;border-radius:10px}
+.wlx .vc {display:flex;gap:12px;align-items:center;width:100%;text-align:left;border:1.5px solid var(--b);background:var(--bs);border-radius:14px;padding:12px;margin-bottom:6px;color:var(--bd)}
+.wlx .vc b {display:block;font-size:14px}
+.wlx .vc small {font-size:13px;color:#4a4458}
+.wlx .pulse {width:10px;height:10px;border-radius:50%;background:var(--b);flex:none;animation:pu 1.4s infinite}
+@keyframes pu {50%{box-shadow:0 0 0 7px var(--bpulse,rgba(18,70,122,.15))}}
+.wlx .tl {list-style:none;margin:0;padding:0}
+.wlx .tl li {display:flex;gap:12px;padding-bottom:18px;position:relative;font-size:14px}
+.wlx .tl li::before {content:"";position:absolute;left:11px;top:24px;bottom:0;width:2px;background:#e4e0ee}
+.wlx .tl li:last-child::before {display:none}
+.wlx .dot {width:24px;height:24px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:13px;background:#e4e0ee;color:#fff}
+.wlx .dot.done {background:#15935f}
+.wlx .dot.now {background:var(--b);animation:pu 1.4s infinite}
+.wlx .tl small {display:block;color:#625b73}
+.wlx .doc {display:flex;gap:12px;align-items:center;background:var(--bs);border-radius:14px;padding:12px;margin:2px 0 4px}
+.wlx .av {width:48px;height:48px;border-radius:50%;background:var(--b);color:#fff;display:grid;place-items:center;font-weight:700;flex:none}
+.wlx .boot {text-align:center;padding-top:56px}
+.wlx .spin {width:38px;height:38px;border:4px solid var(--bs);border-top-color:var(--b);border-radius:50%;animation:sp .8s linear infinite;margin:0 auto 16px}
+@keyframes sp {to{transform:rotate(1turn)}}
+.wlx .cl {list-style:none;padding:0;margin:22px auto 0;max-width:260px;text-align:left;font-size:14px}
+.wlx .cl li {display:flex;gap:10px;align-items:center;padding:7px 0;color:#9a94ab}
+.wlx .cl li span {width:20px;height:20px;border-radius:50%;border:2px solid #d9d4e6;flex:none;display:grid;place-items:center;font-size:12px;color:#fff}
+.wlx .cl li.run {color:#171320}
+.wlx .cl li.run span {border-color:var(--b);border-top-color:transparent;animation:sp .8s linear infinite}
+.wlx .cl li.ok {color:#171320}
+.wlx .cl li.ok span {background:#15935f;border-color:#15935f}
+.wlx .cl li.ok span::after {content:"✓"}
+.wlx .tabs {display:flex;border-top:1px solid #e4e0ee;background:#fff;padding:6px 6px 14px}
+.wlx .tabs button {flex:1;border:0;background:none;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;font-weight:600;color:#7a7390;min-height:48px}
+.wlx .tabs button[aria-current=page] {color:var(--b)}
+.wlx .tabs svg {width:22px;height:22px}
+.wlx .pw {font-size:11px;color:#6d6680;text-align:center;padding:12px 0 0}
+.wlx .push {pointer-events:auto;width:100%;text-align:left;border:0;background:rgba(255,255,255,.97);color:#171320;border-radius:18px;padding:12px 14px;box-shadow:0 14px 34px -10px rgba(0,0,0,.45);animation:drop .35s ease-out}
+.wlx .push b {font-size:13px}
+.wlx .push small {float:right;color:#7a7390}
+.wlx .push p {margin:2px 0 0;font-size:13px}
+@keyframes drop {from{transform:translateY(-120%);opacity:0}}

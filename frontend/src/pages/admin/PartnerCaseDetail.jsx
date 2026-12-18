@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { Link, useParams, useNavigate } from "react-router-dom";
+import { appointmentStatusLabel, assignAction, clinicOf, doctorOf, houseAddressOf, isWhiteLabel, specialtyOf, visitLabel } from "./partnerCaseRows";
+import { caseListOf } from "./caseListKinds";
+import { useNavActive } from "./adminNavActive";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import adminPartnerApi from "../../api/adminPartnerApi";
 import {
@@ -62,6 +65,10 @@ export default function AdminPartnerCaseDetail() {
   });
   const doctorsQ = useQuery({ queryKey: ["admin", "approved-doctors"], queryFn: adminPartnerApi.listDoctors });
  
+  // One detail page for both lists: Back and the lit menu entry follow the case's own list.
+  const list = caseListOf(caseQ.data);
+  useNavActive(caseQ.data ? list.path : "");
+
   const messageCount = chatMessages(caseQ.data?.messages).length;
   useEffect(() => {
     if (!chatOpen) return;
@@ -133,9 +140,9 @@ export default function AdminPartnerCaseDetail() {
           <button
             className="pt-btn pt-btn-ghost"
             style={{ marginBottom: 10 }}
-            onClick={() => navigate("/admin-dashboard/partner-cases")}
+            onClick={() => navigate(list.path)}
           >
-            ← Partners Cases
+            ← {list.name}
           </button>
           <h1 className="pt-page-title">
             {c.caseNumber}{" "}
@@ -145,7 +152,7 @@ export default function AdminPartnerCaseDetail() {
           </h1>
           <p className="pt-page-sub">
             {c.partner?.companyName} ({c.partner?.partnerCode}) ·{" "}
-            {SERVICE_META[c.serviceType]?.label || c.serviceType} ·{" "}
+            {visitLabel(c, SERVICE_META[c.serviceType]?.label)} ·{" "}
             <span style={{ color: URGENCY_META[c.urgency]?.color }}>
               {URGENCY_META[c.urgency]?.label || c.urgency}
             </span>
@@ -171,10 +178,24 @@ export default function AdminPartnerCaseDetail() {
             </div>
           </div>
  
+          {isWhiteLabel(c) && (
+            <div className="pt-card">
+              <p className="pt-card-title">Booking</p>
+              <Row label="Visit type" value={visitLabel(c)} />
+              <Row label="Specialty" value={specialtyOf(c) || "Not chosen yet"} />
+              <Row label="Booking status" value={appointmentStatusLabel(c) || "—"} />
+              <Row label="Doctor" value={doctorOf(c) || "Not assigned yet"} />
+              {c.serviceType === "in-clinic" && <Row label="Clinic" value={clinicOf(c) || "Not assigned yet"} />}
+              {c.serviceType === "house-call" && <Row label="Visit address" value={houseAddressOf(c) || "Not provided"} />}
+            </div>
+          )}
+
           <div className="pt-card">
             <p className="pt-card-title">Location</p>
             <Row label="Country" value={c.location?.country} />
-            <Row label="State" value={c.location?.state} />
+            <Row label="State / Region" value={c.location?.state} />
+            {c.location?.city && <Row label="City" value={c.location.city} />}
+            {c.asap && <Row label="Timing" value="ASAP (as soon as possible)" />}
             {c.location?.postalCode && <Row label="Pincode / ZIP" value={c.location.postalCode} />}
             {c.location?.pharmacyAddress && <Row label="Pharmacy" value={c.location.pharmacyAddress} />}
             {c.location?.clinicName && <Row label="Clinic" value={c.location.clinicName} />}
@@ -204,53 +225,75 @@ export default function AdminPartnerCaseDetail() {
           <div className="pt-card">
             <p className="pt-card-title">Manage</p>
  
-            <div className="pt-field">
-              <label>Advance status</label>
-              <div className="pt-manage-actions">
-                {transitions.length === 0 && <span className="pt-hint">No further transitions.</span>}
-                {transitions.map((s) => (
-                  <button
-                    key={s}
-                    className="pt-btn pt-btn-ghost"
-                    disabled={mStatus.isPending}
-                    onClick={() => mStatus.mutate(s)}
-                  >
-                    → {statusLabel(s)}
-                  </button>
-                ))}
-              </div>
-            </div>
- 
-            <div className="pt-field">
-              <label>Assign doctor</label>
-              <select value={doctorId} onChange={(e) => setDoctorId(e.target.value)}>
-                <option value="">Select a doctor…</option>
-                {(doctorsQ.data || [])
-                  .filter((e) => e.doctorId?._id)
-                  .map((e) => (
-                    <option key={e._id} value={e.doctorId._id}>
-                      {(e.firstName || e.doctorId?.name || "") + " " + (e.surname || "")} — {e.specialization || "General"}
-                    </option>
-                  ))}
-              </select>
-            </div>
-            {c.serviceType === "teleconsultation" && (
+            {c.source === "white-label" ? (
+              <>
+                {/* A white label booking follows its appointment (assign, doctor confirm, complete). */}
+                <p className="pt-hint">
+                  White label booking, covered by {c.partner?.companyName || "the partner"}. Pick the specialty
+                  {c.serviceType === "in-clinic" ? ", the clinic" : ""} and assign the doctor on the booking page; this case follows it.
+                </p>
+                {assignAction(c) && (
+                  <Link className="pt-btn" to={assignAction(c).href}>
+                    {assignAction(c).label === "Assign" ? "Assign doctor" : "Open the booking"}
+                  </Link>
+                )}
+                {c.assignedDoctor?.name && (
+                  <p className="pt-hint">
+                    Currently: <strong>{c.assignedDoctor.name}</strong>
+                  </p>
+                )}
+              </>
+            ) : (
+              <>
               <div className="pt-field">
-                <label>Video link (optional)</label>
-                <input value={videoLink} onChange={(e) => setVideoLink(e.target.value)} placeholder="https://…" />
+                <label>Advance status</label>
+                <div className="pt-manage-actions">
+                  {transitions.length === 0 && <span className="pt-hint">No further transitions.</span>}
+                  {transitions.map((s) => (
+                    <button
+                      key={s}
+                      className="pt-btn pt-btn-ghost"
+                      disabled={mStatus.isPending}
+                      onClick={() => mStatus.mutate(s)}
+                    >
+                      → {statusLabel(s)}
+                    </button>
+                  ))}
+                </div>
               </div>
-            )}
-            <button
-              className="pt-btn"
-              disabled={!doctorId || mAssign.isPending}
-              onClick={() => mAssign.mutate()}
-            >
-              {mAssign.isPending ? "Assigning…" : "Assign"}
-            </button>
-            {c.assignedDoctor?.name && (
-              <p className="pt-hint">
-                Currently: <strong>{c.assignedDoctor.name}</strong>
-              </p>
+ 
+              <div className="pt-field">
+                <label>Assign doctor</label>
+                <select value={doctorId} onChange={(e) => setDoctorId(e.target.value)}>
+                  <option value="">Select a doctor…</option>
+                  {(doctorsQ.data || [])
+                    .filter((e) => e.doctorId?._id)
+                    .map((e) => (
+                      <option key={e._id} value={e.doctorId._id}>
+                        {(e.firstName || e.doctorId?.name || "") + " " + (e.surname || "")} — {e.specialization || "General"}
+                      </option>
+                    ))}
+                </select>
+              </div>
+              {c.serviceType === "teleconsultation" && (
+                <div className="pt-field">
+                  <label>Video link (optional)</label>
+                  <input value={videoLink} onChange={(e) => setVideoLink(e.target.value)} placeholder="https://…" />
+                </div>
+              )}
+              <button
+                className="pt-btn"
+                disabled={!doctorId || mAssign.isPending}
+                onClick={() => mAssign.mutate()}
+              >
+                {mAssign.isPending ? "Assigning…" : "Assign"}
+              </button>
+              {c.assignedDoctor?.name && (
+                <p className="pt-hint">
+                  Currently: <strong>{c.assignedDoctor.name}</strong>
+                </p>
+              )}
+              </>
             )}
           </div>
  

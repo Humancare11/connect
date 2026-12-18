@@ -292,6 +292,23 @@ describe("support ticket conversations in a real browser", { skip: skipReason ||
     await ctx.close();
   });
 
+  test("too many new tickets: the page shows the server's message and keeps what was typed", async () => {
+    for (const who of ["patient", "doctor"]) {
+      let status = 201;
+      for (let i = 0; i < 6 && status === 201; i += 1) ({ status } = await raise(who, { title: "Again", description: "Again" }));
+      assert.equal(status, 429);
+      const { ctx, page } = await openPage(who);
+      await page.waitForSelector(".mst-new");
+      await page.getByLabel("Subject").fill("One more");
+      await page.getByLabel("Description").fill("Please look at this too.");
+      await page.getByRole("button", { name: "Submit ticket" }).click();
+      await page.getByText(/You have raised too many tickets\. Please wait \d+ minutes, or reply to an existing ticket\./).first().waitFor();
+      assert.equal(await page.getByLabel("Description").inputValue(), "Please look at this too.");
+      await ctx.close();
+    }
+    sent.length = 0;
+  });
+
   test("phone width: nothing overflows horizontally on any of the three pages", async () => {
     await raise("patient", { title: "A fairly long ticket title that has to wrap on a very small screen", description: "x".repeat(300), category: "technical", userTimezone: "America/New_York" });
     for (const view of ["patient", "doctor", "admin"]) {

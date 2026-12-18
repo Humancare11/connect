@@ -137,6 +137,9 @@ export default function CategoryConsultant({ onComplete }) {
   const { user } = useAuth();
 
   const [step, setStep] = useState(1);
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [step]);
   const [data, setData] = useState(INITIAL_DATA);
   const [openWindow, setOpenWindow] = useState(null);
   // The USD price the booking page carries as the selection's cost (null until known: there is no made-up fallback). A service

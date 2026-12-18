@@ -46,6 +46,9 @@ const locationOf = (d) => ({
   state: stateName(d.enrollment?.state, d.enrollment?.country),
 });
 
+// A cell starting with one of these could be run as a formula by a spreadsheet: quote it.
+const safeCell = (value) => (typeof value === "string" && /^[=+\-@\t\r]/.test(value) ? `'${value}` : value);
+
 // Only whitelisted columns exist here, so nothing else (password, tokens, payout, files...) can reach a sheet.
 const COLUMNS = {
   basic: [
@@ -75,6 +78,7 @@ const COLUMNS = {
     { header: "Consultation Fee", width: 12, get: (d) => d.enrollment?.consultantFees ?? "" },
     { header: "Fee Currency", width: 10, get: (d) => (d.enrollment?.consultantFees != null ? d.enrollment?.feeCurrency || "" : "") },
     { header: "Languages", width: 24, get: (d) => list(d.enrollment?.languagesKnown) },
+    { header: "NPI Number", width: 14, get: (d) => d.enrollment?.npiNumber || "" },
     { header: "Licensed States", width: 24, get: (d) => list(d.enrollment?.licensedStates) },
     { header: "International Licenses", width: 24, get: (d) => list(d.enrollment?.internationalLicenses) },
     { header: "Clinic Name", width: 24, get: (d) => d.enrollment?.clinicName || "" },
@@ -97,7 +101,7 @@ const DOCTOR_PROJECTION = { doctorId: 1, name: 1, email: 1, accountDisabled: 1, 
 const ENROLLMENT_FIELDS = [
   "firstName", "surname", "email", "countryCode", "phoneNumber", "gender", "dob", "country", "state", "city", "zip",
   "address", "qualification", "specialization", "subSpecialization", "experience", "consultantFees", "feeCurrency",
-  "languagesKnown", "licensedStates", "internationalLicenses", "clinicName", "clinicAddress", "medicalSchool",
+  "languagesKnown", "npiNumber", "licensedStates", "internationalLicenses", "clinicName", "clinicAddress", "medicalSchool",
   "medicalRegistrationNumber", "medicalCouncilName", "registrationYear", "timezone", "approvalStatus", "isOnline",
 ];
 
@@ -154,7 +158,7 @@ function createAdminDoctorExportRouter({ guard = [verifyAdminToken, superAdminOn
 
       const cursor = Doctor.aggregate(buildPipeline(type)).allowDiskUse(true).cursor({ batchSize: 500 });
       for await (const doc of cursor) {
-        sheet.addRow(columns.map((c) => c.get(doc))).commit();
+        sheet.addRow(columns.map((c) => safeCell(c.get(doc)))).commit();
         rows += 1;
       }
       sheet.commit();

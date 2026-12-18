@@ -28,6 +28,7 @@ const { timeToMinutes, buildUtcDateTime } = require("./bookingTime");
 // Called through the module objects (not destructured) so tests can replace them.
 const notify = require("./bookingNotifications");
 const push = require("./pushNotifications");
+const { syncBooking } = require("../services/whiteLabel/bookingSync");
 
 const REASONS = ["Patient not available", "Doctor not available", "Patient requested", "Technical issue", "Other"];
 const NOTE_MAX = 500;
@@ -357,6 +358,7 @@ async function rescheduleBooking(app, id, body, actor) {
   app.get("allowAppointmentRoomRejoin")?.(updated._id);
 
   emitRescheduled(app, kind, updated, doctor.userId);
+  if (kind === "appointment") void syncBooking(updated, "rescheduled", { ...actorFields, role: "admin" });
 
   if (sendMessages) {
     const newLabel = `${dateLabel(updated.date)}, ${timeLabel(newTime)}`;

@@ -78,6 +78,8 @@ const partnerCaseSchema = new mongoose.Schema(
     },
     preferredDate: { type: String, default: "" }, // "YYYY-MM-DD"
     preferredTime: { type: String, default: "" },
+    // White label: the patient asked for the earliest time (as soon as possible).
+    asap: { type: Boolean, default: false },
 
     patient: {
       name: { type: String, required: true, trim: true },
@@ -91,6 +93,7 @@ const partnerCaseSchema = new mongoose.Schema(
     location: {
       country: { type: String, default: "" },
       state: { type: String, default: "" },
+      city: { type: String, default: "" },
       postalCode: { type: String, default: "" },
       pharmacyAddress: { type: String, default: "" },
       clinicName: { type: String, default: "" },
@@ -115,6 +118,13 @@ const partnerCaseSchema = new mongoose.Schema(
 
     linkedAppointment: { type: mongoose.Schema.Types.ObjectId, ref: "Appointment", default: null },
 
+    // Where the case came from. Absent = the Partner Dashboard. "white-label" = a booking a partner's customer made on the
+    // white label pages; its status follows the linked appointment (services/whiteLabel/bookingSync.js), so admins
+    // assign and change it from Admin → Appointments, not here.
+    source: { type: String, enum: ["partner-portal", "white-label"], default: undefined },
+    externalId: { type: String, default: "" },
+    policyNumber: { type: String, default: "" },
+
     // ── Shared ──
     messages: { type: [messageSchema], default: [] },
     statusHistory: { type: [statusHistorySchema], default: [] },
@@ -125,6 +135,10 @@ const partnerCaseSchema = new mongoose.Schema(
 partnerCaseSchema.index({ partner: 1, createdAt: -1 });
 partnerCaseSchema.index({ status: 1, createdAt: -1 });
 partnerCaseSchema.index({ partner: 1, status: 1 });
+// White label company dashboard: list by company + source, filtered by status, newest first; and lookup by the partner's customer id.
+partnerCaseSchema.index({ partner: 1, source: 1, status: 1, createdAt: -1 });
+partnerCaseSchema.index({ partner: 1, externalId: 1 });
+partnerCaseSchema.index({ partner: 1, source: 1, createdAt: -1 });
 
 partnerCaseSchema.statics.CASE_STATUSES = CASE_STATUSES;
 

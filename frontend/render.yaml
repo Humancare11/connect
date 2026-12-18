@@ -117,6 +117,18 @@ routes:
   # There is deliberately NO catch-all /* rewrite. Keep this list in sync with NOINDEX_PREFIXES /
   # NOINDEX_EXACT in src/seo/routes.js (scripts/check-seo.mjs enforces it).
   - type: rewrite
+    source: /white-label
+    destination: /200.html
+  - type: rewrite
+    source: /white-label/*
+    destination: /200.html
+  - type: rewrite
+    source: /white-label-company
+    destination: /200.html
+  - type: rewrite
+    source: /white-label-company/*
+    destination: /200.html
+  - type: rewrite
     source: /user
     destination: /200.html
   - type: rewrite
@@ -230,6 +242,18 @@ routes:
   - type: rewrite
     source: /ask-a-question
     destination: /200.html
+  - type: rewrite
+    source: /uti-treatment-online
+    destination: /200.html
+  - type: rewrite
+    source: /cold-flu-treatment-online
+    destination: /200.html
+  - type: rewrite
+    source: /doctors-note-online
+    destination: /200.html
+  - type: rewrite
+    source: /prescription-refill-online
+    destination: /200.html
   # Doctor profiles: prerendered ones are real files; new ones render in the browser until the next build.
   - type: rewrite
     source: /doctors/*
@@ -253,7 +277,7 @@ headers:
     value: strict-origin-when-cross-origin
   - path: /*
     name: Permissions-Policy
-    value: "camera=(self), microphone=(self), geolocation=()"
+    value: "camera=(self), microphone=(self), geolocation=(self)"
   # Caching. Everything under /assets/ is content-hashed by Vite (a changed file gets a new name), so it
   # can be cached for a year. HTML pages, sitemap.xml and robots.txt must always revalidate; they carry
   # the links to the hashed files. (Pages get Render's default revalidating header: no long-cache rule

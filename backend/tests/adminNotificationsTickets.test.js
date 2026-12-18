@@ -135,12 +135,8 @@ describe("admin notifications for support tickets (real routes, in-memory MongoD
       assert.equal((await call("POST", "/api/tickets/user/create", { body })).status, 401);
       assert.equal((await call("POST", "/api/tickets/user/create", { token: tokens.doctor, body })).status, 401);
       assert.equal((await call("POST", "/api/tickets/user/create", { token: tokens.admin, body })).status, 401);
-      // A category outside the model's enum makes the write fail (existing behaviour: 500).
-      const warn = console.error;
-      console.error = () => {};
       const bad = await call("POST", "/api/tickets/user/create", { token: tokens.patient, body: { ...body, category: "bogus" } });
-      console.error = warn;
-      assert.equal(bad.status, 500);
+      assert.equal(bad.status, 400);
       await settle();
       assert.equal(await UserTicket.countDocuments({}), 0);
       assert.equal((await notifications()).length, 0);

@@ -6,6 +6,9 @@ const User = require("../models/User");
 const Doctor = require("../models/Doctor");
 const { buildIceResponse } = require("../utils/iceServers");
 const { describePrecheck } = require("../utils/precallChecks");
+const { describeMediaHealth } = require("../utils/mediaHealth");
+const { problemsV2Enabled, precheckProblem } = require("../utils/callReportProblems");
+const { callReportV3Enabled, readableDisconnect, HINT_TEXT } = require("../utils/callReportV3");
 const { encryptPin, decryptPin, generatePin } = require("../utils/directPinCrypto");
 
 const MIN_EXPIRY_HOURS = 1;
@@ -277,6 +280,24 @@ const regeneratePin = async (req, res) => {
 
 // GET /api/direct-video-room/:roomId/status — public, no login required.
 // Anyone with the link checks validity before attempting to join as a guest.
+const DIRECT_GUEST_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
+const LINK_OPEN_MIN_GAP_MS = 2 * 60 * 1000;
+const LINK_OPEN_MAX_PER_ROOM = 20;
+const linkOpens = new Map(); // roomId -> { count, seen: Map(visitor -> last logged at) }
+function shouldLogLinkOpen(roomId, visitor, now = Date.now()) {
+  let entry = linkOpens.get(roomId);
+  if (!entry) {
+    if (linkOpens.size > 5000) linkOpens.clear();
+    entry = { count: 0, seen: new Map() };
+    linkOpens.set(roomId, entry);
+  }
+  if (entry.count >= LINK_OPEN_MAX_PER_ROOM) return false;
+  if (now - (entry.seen.get(visitor) || 0) < LINK_OPEN_MIN_GAP_MS) return false;
+  entry.seen.set(visitor, now);
+  entry.count += 1;
+  return true;
+}
+
 const getDirectVideoRoomStatus = async (req, res) => {
   try {
     const room = await DirectVideoRoom.findOne({ roomId: req.params.roomId })
@@ -287,6 +308,23 @@ const getDirectVideoRoomStatus = async (req, res) => {
     const status = effectiveStatus(room);
     if (status !== "active") {
       return res.status(200).json({ valid: false, reason: status });
+    }
+
+    // CALL_REPORT_V3: somebody opened the link. This is the first thing the page asks for,
+    // before the camera/microphone check, so it is the earliest the report can know.
+    // At most one event per visitor (guest id, or the address) every 2 minutes and a cap per
+    // link, so reloading or hammering the endpoint cannot flood the timeline.
+    if (callReportV3Enabled()) {
+      const logDirectRoom = req.app.get("logDirectRoom");
+      const resolveRole = req.app.get("resolveDirectGuestRole");
+      const guestId = typeof req.query.guestId === "string" && DIRECT_GUEST_ID_RE.test(req.query.guestId) ? req.query.guestId : "";
+      if (logDirectRoom && shouldLogLinkOpen(req.params.roomId, guestId || req.ip || "")) {
+        logDirectRoom("link_opened", {
+          roomId: req.params.roomId,
+          guestId,
+          role: guestId && resolveRole ? resolveRole(req.params.roomId, guestId) : "",
+        });
+      }
     }
 
     // Best-effort occupancy hint so the pre-join screen can warn "this
@@ -514,7 +552,18 @@ function describeEvent(event) {
       return `${who}'s reserved seat expired (they didn't come back)`;
     case "disconnected": {
       const info = DISCONNECT_REASON_INFO[event.detail?.disconnect_reason];
-      return `${who} disconnected${fromSuffix} — ${info?.label || event.detail?.reason || "connection lost"}`;
+      // CALL_REPORT_V3: say what actually happened instead of "reason unknown".
+      const readable = callReportV3Enabled()
+        ? readableDisconnect({ disconnectReason: event.detail?.disconnect_reason, socketIoReason: event.detail?.socketIoReason })
+        : "";
+      return `${who} disconnected${fromSuffix} — ${readable || info?.label || event.detail?.reason || "connection lost"}`;
+    }
+    case "link_opened":
+      return `${who === "Someone" ? "Someone" : who} opened the call link (before the camera and microphone check)`;
+    case "network_info": {
+      const where = [event.detail?.country, event.detail?.network].filter(Boolean).join(", ");
+      const hint = HINT_TEXT[event.detail?.hint];
+      return `${who} connected from ${where || "an unknown network"}${hint ? ` - ${hint}` : ""}`;
     }
     case "rejected": {
       const info = DISCONNECT_REASON_INFO[event.detail?.disconnect_reason];
@@ -529,9 +578,13 @@ function describeEvent(event) {
     case "presence_ping_timed_out":
       return `${who}'s device/browser stopped responding to a check`;
     case "media_state_changed":
-      return `${who} turned the ${event.detail?.isMicOff ? "mic off" : "mic on"}, camera ${event.detail?.isCamOff ? "off" : "on"}`;
+      return `${who} turned the ${event.detail?.isMicOff ? "mic off" : "mic on"}, camera ${event.detail?.videoPaused ? "paused (weak network)" : event.detail?.cameraStopped ? "stopped" : event.detail?.isCamOff ? "off" : "on"}`;
     case "network_quality":
       return `${who}'s connection quality: ${event.detail?.quality || "unknown"}${describeRoute(event.detail)}`;
+    case "media_health":
+      return `${who}: ${describeMediaHealth(event.detail?.media)}`;
+    case "gate_abandoned":
+      return `${who} left at the camera/mic check without joining: ${describePrecheck(event.detail?.checks)}`;
     case "precall_check":
       return `${who}'s pre-call check: ${describePrecheck(event.detail?.checks)}`;
     case "manual_retry":
@@ -561,6 +614,44 @@ function describeEvent(event) {
 }
 
 // GET /api/direct-video-room/:roomId/events — admin call report (Phase 3.3).
+const PROBLEM_WHO = { doctor: "Doctor", patient: "Patient", initiator: "Host", guest: "Guest" };
+
+// "Problems" summary — only reasons that represent something going wrong (see
+// PROBLEM_DISCONNECT_REASONS); a deliberate leave or an intentional admin/PIN
+// action never shows up here, only in the plain timeline. v2 adds failed
+// pre-call checks and marks drops after the other person left as low severity.
+function buildDirectProblems(events, { v2 = problemsV2Enabled() } = {}) {
+  const problems = [];
+  const present = new Map(); // guestId -> still in the call (v2 only)
+  for (const event of events) {
+    const who = PROBLEM_WHO[event.role] || "Someone";
+    if (v2) {
+      const precheck = precheckProblem({ type: event.type, at: event.createdAt, who, checks: event.detail?.checks });
+      if (precheck) problems.push(precheck);
+      if (event.guestId && event.type === "joined") present.set(event.guestId, true);
+      if (event.guestId && (event.type === "seat_released" || event.type === "seat_reservation_expired")) {
+        present.set(event.guestId, false);
+      }
+    }
+    if (!PROBLEM_DISCONNECT_REASONS.has(event.detail?.disconnect_reason)) continue;
+    const info = DISCONNECT_REASON_INFO[event.detail.disconnect_reason];
+    const problem = {
+      at: event.createdAt,
+      who,
+      reason: event.detail.disconnect_reason,
+      label: info.label,
+      suggestion: info.suggestion,
+      detectable: info.detectable,
+    };
+    if (v2 && (event.type === "disconnected" || event.type === "seat_reservation_expired")) {
+      const others = [...present].filter(([guestId]) => guestId !== event.guestId);
+      if (others.length && others.every(([, here]) => !here)) problem.severity = "low";
+    }
+    problems.push(problem);
+  }
+  return problems;
+}
+
 const getDirectVideoRoomEvents = async (req, res) => {
   try {
     const room = await DirectVideoRoom.findOne({ roomId: req.params.roomId }).lean();
@@ -599,6 +690,12 @@ const getDirectVideoRoomEvents = async (req, res) => {
       if (event.role) existing.role = event.role;
       if (event.type === "joined" && !existing.joinedAt) existing.joinedAt = event.createdAt;
       if (event.type === "joined" && event.detail?.maskedIp) existing.maskedIp = event.detail.maskedIp;
+      if (event.type === "network_info") {
+        existing.country = event.detail?.country || existing.country || "";
+        existing.network = event.detail?.network || existing.network || "";
+        existing.vpnHint = event.detail?.hint || "";
+        existing.vpnHintLabel = HINT_TEXT[event.detail?.hint] || "";
+      }
       if (event.type === "media_state_changed") {
         if (typeof event.detail?.isMicOff === "boolean") existing.isMicOff = event.detail.isMicOff;
         if (typeof event.detail?.isCamOff === "boolean") existing.isCamOff = event.detail.isCamOff;
@@ -614,35 +711,21 @@ const getDirectVideoRoomEvents = async (req, res) => {
       byGuest.set(event.guestId, existing);
     }
 
-    // "Problems" summary — only reasons that represent something going
-    // wrong (see PROBLEM_DISCONNECT_REASONS); a deliberate leave or an
-    // intentional admin/PIN action never shows up here, only in the plain
-    // timeline below.
-    const problems = events
-      .filter((event) => PROBLEM_DISCONNECT_REASONS.has(event.detail?.disconnect_reason))
-      .map((event) => {
-        const info = DISCONNECT_REASON_INFO[event.detail.disconnect_reason];
-        const who =
-          event.role === "doctor" ? "Doctor"
-          : event.role === "patient" ? "Patient"
-          : event.role === "initiator" ? "Host"
-          : event.role === "guest" ? "Guest"
-          : "Someone";
-        return {
-          at: event.createdAt,
-          who,
-          reason: event.detail.disconnect_reason,
-          label: info.label,
-          suggestion: info.suggestion,
-          detectable: info.detectable,
-        };
-      });
+    // CALL_REPORT_V3: an event with no role (older entries, or one a client triggered) takes the
+    // role that person has in the rest of the report, so it reads "Doctor", not "Someone".
+    const named = callReportV3Enabled()
+      ? events.map((event) => {
+          const known = !event.role && event.guestId ? byGuest.get(event.guestId)?.role : "";
+          return known ? { ...event, role: known } : event;
+        })
+      : events;
+    const problems = buildDirectProblems(named);
 
     res.status(200).json({
       room: serializeRoom(req, room),
       participants: Array.from(byGuest.values()),
       problems,
-      timeline: events.map((event) => ({
+      timeline: named.map((event) => ({
         at: event.createdAt,
         type: event.type,
         role: event.role,
@@ -835,6 +918,7 @@ module.exports = {
   getDirectVideoRoomIceServers,
   getDirectVideoCalls,
   getDirectVideoRoomEvents,
+  buildDirectProblems,
   deleteDirectVideoRoomEvents,
   extendDirectVideoRoomLink,
   clearStuckSeats,

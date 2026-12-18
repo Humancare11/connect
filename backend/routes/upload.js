@@ -11,10 +11,13 @@ const { createS3PresignedPutUrl, DEFAULT_EXPIRY_SECONDS } = require("../utils/s3
 const User = require("../models/User");
 const Doctor = require("../models/Doctor");
 const Enrollment = require("../models/Enrollment");
+const Appointment = require("../models/Appointment");
 const { getS3ObjectUrl } = require("../config/s3");
 const { assertReportsBookable, BookingReportError } = require("../utils/bookingReports");
+const { uploadToken } = require("../utils/doctorDocuments");
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
+const EMPTY_FILE_MESSAGE = "The file is empty. Please choose another file.";
 const BLOCKED_EXTENSIONS = new Set([
   ".exe", ".dll", ".bat", ".cmd", ".com", ".scr", ".msi", ".ps1", ".sh", ".jar", ".js", ".vbs", ".php", ".py", ".rb",
   ".html", ".htm", ".svg", ".xml", ".ts", ".tsx", ".jsx",
@@ -39,6 +42,40 @@ const ALLOWED_TYPES = {
     "application/zip",
   ],
 };
+
+// Optional "purpose" of a doctor enrollment upload narrows the type and size.
+const PURPOSE_RULES = {
+  profilePhoto: { extensions: [".jpg", ".jpeg", ".png", ".webp"], maxSize: 5 * 1024 * 1024, message: "File not allowed: the photo must be a JPG, PNG or WebP image of 5 MB or smaller." },
+  idDocument: { extensions: [".pdf", ".jpg", ".jpeg", ".png"], maxSize: MAX_FILE_SIZE, message: "File not allowed: the ID must be a PDF, JPG or PNG file of 10 MB or smaller." },
+  document: { extensions: [".pdf"], maxSize: MAX_FILE_SIZE, message: "File not allowed: documents must be PDF files of 10 MB or smaller." },
+};
+
+function assertPurpose(purpose, originalName, size) {
+  const rule = Object.prototype.hasOwnProperty.call(PURPOSE_RULES, purpose) ? PURPOSE_RULES[purpose] : null;
+  if (!rule) return;
+  if (!rule.extensions.includes(path.extname(originalName || "").toLowerCase()) || Number(size) > rule.maxSize) {
+    throw new Error(rule.message);
+  }
+}
+
+// A white label session (signed `wl` claim) may upload only (a) a report for the booking it is about to send
+// (purpose "wl-booking-report"; the booking checks again that this patient uploaded it, utils/bookingReports.js), or
+// (b) a file for the call chat of its own confirmed appointment (appointmentId). Anything else is refused.
+const WL_BOOKING_PURPOSE = "wl-booking-report";
+class UploadScopeError extends Error {}
+async function assertWhiteLabelUploadScope(req) {
+  if (req.user?.wl !== true) return;
+  if (req.body?.purpose === WL_BOOKING_PURPOSE) return;
+  const appointmentId = String(req.body?.appointmentId || "");
+  const own = mongoose.isValidObjectId(appointmentId)
+    ? await Appointment.exists({ _id: appointmentId, patientId: req.user.id, status: "confirmed" })
+    : null;
+  if (!own) throw new UploadScopeError("Uploads here are only for your own booking or consultation.");
+}
+const scopeRefusal = (res, err) => res.status(403).json({ code: "upload_not_allowed", msg: err.message });
+
+// A doctor gets proof that this key was issued to them (see utils/doctorDocuments.js).
+const tokenFor = (req, key) => (req.user?.role === "doctor" ? { uploadToken: uploadToken(req.user.id, key) } : {});
 
 const storage = multer.memoryStorage();
 
@@ -156,6 +193,7 @@ function mimeAllowedForExtension(ext, detectedMime, declaredMime) {
 
 async function validateUploadedFile(file) {
   if (!file) throw new Error("No file uploaded.");
+  if (!file.size || !file.buffer?.length) throw new Error(EMPTY_FILE_MESSAGE);
 
   const ext = path.extname(file.originalname).toLowerCase();
   const allowed = ALLOWED_TYPES[ext];
@@ -191,7 +229,8 @@ function validateUploadMetadata({ originalName, contentType, size }) {
   if (!originalName || !allowed || BLOCKED_EXTENSIONS.has(ext)) {
     throw new Error("File type not allowed. Accepted: images, PDF, Word, Excel, TXT.");
   }
-  if (!Number.isFinite(fileSize) || fileSize <= 0 || fileSize > MAX_FILE_SIZE) {
+  if (fileSize === 0) throw new Error(EMPTY_FILE_MESSAGE);
+  if (!Number.isFinite(fileSize) || fileSize < 0 || fileSize > MAX_FILE_SIZE) {
     throw new Error("File is too large. Maximum allowed size is 10 MB.");
   }
   if (BLOCKED_MIME_PREFIXES.some((prefix) => String(contentType || "").startsWith(prefix))) {
@@ -210,6 +249,8 @@ router.post("/presign", verifyToken, presignLimiter, async (req, res) => {
     const size = Number(req.body.size);
 
     validateUploadMetadata({ originalName, contentType, size });
+    assertPurpose(req.body.purpose, originalName, size);
+    await assertWhiteLabelUploadScope(req);
 
     const filename = generateStoredFilename(originalName);
     const folderKey = await resolveUploadFolder(req);
@@ -226,6 +267,7 @@ router.post("/presign", verifyToken, presignLimiter, async (req, res) => {
       expiresIn: DEFAULT_EXPIRY_SECONDS,
       contentType,
       metadata,
+      contentLength: size,
     });
 
     return res.json({
@@ -241,11 +283,13 @@ router.post("/presign", verifyToken, presignLimiter, async (req, res) => {
         name: originalName,
         type: contentType,
         size,
+        ...tokenFor(req, key),
       },
     });
   } catch (err) {
+    if (err instanceof UploadScopeError) return scopeRefusal(res, err);
     console.error("upload presign error:", err);
-    const status = /not allowed|too large|Executable|content type/i.test(err.message) ? 400 : 500;
+    const status = /not allowed|too large|Executable|content type|empty/i.test(err.message) ? 400 : 500;
     return res.status(status).json({ msg: status === 400 ? err.message : "Could not prepare direct upload." });
   }
 });
@@ -273,6 +317,8 @@ router.post("/", verifyToken, uploadLimiter, upload.single("file"), async (req, 
   try {
     const verifiedMime = await validateUploadedFile(req.file);
     req.file.mimetype = verifiedMime;
+    assertPurpose(req.body.purpose, req.file.originalname, req.file.size);
+    await assertWhiteLabelUploadScope(req);
     req.file.filename = generateStoredFilename(req.file.originalname);
     const folderKey = await resolveUploadFolder(req);
     const uploaded = await storeUploadInS3(req.file, { userId: req.user.id, role: req.user.role, folderKey });
@@ -282,10 +328,12 @@ router.post("/", verifyToken, uploadLimiter, upload.single("file"), async (req, 
       name: req.file.originalname,
       type: req.file.mimetype,
       size: req.file.size,
+      ...tokenFor(req, uploaded.key),
     });
   } catch (err) {
+    if (err instanceof UploadScopeError) return scopeRefusal(res, err);
     console.error("upload validation/storage error:", err);
-    const status = /not allowed|Executable|does not match|plain text/i.test(err.message) ? 400 : 500;
+    const status = /not allowed|Executable|does not match|plain text|empty/i.test(err.message) ? 400 : 500;
     return res.status(status).json({ msg: status === 400 ? err.message : "File could not be stored for shared access." });
   }
 });

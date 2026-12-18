@@ -8,6 +8,7 @@ import {
   explainActionError, toTime12, toTime24,
 } from "./bookingFormat.js";
 import * as formatModule from "./bookingFormat.js";
+import { LIST_PAGES, PARTNER_FILTER_FIXED, partnerFromParam, partnerName } from "./bookingFormat.js";
 
 test("tabs are in the agreed order and every one has a label", () => {
   assert.deepEqual(TAB_ORDER, ["all", "upcoming", "assigned", "pending", "confirmed", "complete", "cancelled", "testing"]);
@@ -238,4 +239,25 @@ test("the refund reminder names the amount and currency of a EUR / GBP booking; 
   assert.equal(B.refundWarning({ paymentGateway: "razorpay", currency: "inr" }), "This booking was paid (INR). Refund it in Razorpay.");
   assert.equal(B.refundWarning({ paymentGateway: "stripe", currency: "usd", fee: 99 }), "This booking was paid. Refund it in Stripe.");
   assert.equal(B.refundWarning({ paymentGateway: "stripe", fee: 99 }), "This booking was paid. Refund it in Stripe.");
+});
+
+test("the Partner filter reads the URL safely: All, Direct or a partner id, nothing else", () => {
+  assert.deepEqual(PARTNER_FILTER_FIXED, [["all", "All"], ["direct", "Direct"]]);
+  assert.equal(partnerFromParam("direct"), "direct");
+  assert.equal(partnerFromParam("64b7f0c2a1b2c3d4e5f60718"), "64b7f0c2a1b2c3d4e5f60718");
+  for (const bad of [null, undefined, "", "all", "acko", "<script>", "64b7f0c2a1b2c3d4e5f6071"]) assert.equal(partnerFromParam(bad), "all", String(bad));
+});
+
+test("a row names its partner, or Direct", () => {
+  assert.equal(partnerName({ partner: { id: "1", name: "Acko" } }), "Acko");
+  assert.equal(partnerName({ partner: null }), "Direct");
+  assert.equal(partnerName({}), "Direct");
+});
+
+test("Appointments is the one list page: it asks for video bookings and keeps its tab", () => {
+  assert.equal(LIST_PAGES.video.defaultTab, DEFAULT_TAB);
+  assert.deepEqual(Object.keys(LIST_PAGES), ["video"], "the house call and clinic visit request pages are gone");
+  assert.equal(LIST_PAGES.video.visitType, "video");
+  assert.equal(tabFromParam("nope", "pending"), "pending");
+  assert.equal(tabFromParam("cancelled", "pending"), "cancelled");
 });
