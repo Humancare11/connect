@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useLocation } from "react-router-dom";
+import { PRIVATE_PATH_PREFIXES } from "../../privacy/privatePaths.js";
 
 // Live Chat visitor tracker (Phase 1: presence only, no chat UI yet).
 //
@@ -18,11 +19,9 @@ const ENABLED = import.meta.env.VITE_LIVECHAT_ENABLED === "true";
 const VISITOR_KEY = "hcLiveChatVisitorId";
 const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || (typeof window !== "undefined" ? window.location.origin : "");
 
-// Keep in sync with UNTRACKED_PREFIXES in backend/services/liveChat/visitorNamespace.js (the server enforces it too).
-const UNTRACKED_PREFIXES = [
-  "/admin", "/adminauth", "/superadmin", "/payment-admin", "/employee", "/partner", "/doctor-dashboard",
-  "/doctor-login", "/login", "/user", "/pay", "/payment", "/video-call", "/direct-video-call",
-];
+// The shared private pages (privacy/privatePaths.js) plus sign-in and payment pages. The server keeps its own list in
+// backend/services/liveChat/visitorNamespace.js and enforces it too.
+const UNTRACKED_PREFIXES = [...PRIVATE_PATH_PREFIXES, "/adminauth", "/doctor-login", "/login", "/pay", "/payment"];
 
 // Errors that mean "stop trying" rather than "retry later".
 const FATAL_ERRORS = ["Invalid namespace", "consent_required", "invalid_visitor", "blocked"];

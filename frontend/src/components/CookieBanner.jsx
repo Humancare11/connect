@@ -1,29 +1,14 @@
 import { useEffect, useState } from "react";
 import "./CookieBanner.css";
+import { loadTagManager } from "../privacy/trackers";
 
 export default function CookieBanner() {
   const [show, setShow] = useState(false);
 
+  // The same guard as the rest of the app (privacy/privatePaths.js): never on a private page.
   const loadGTM = () => {
-    if (window.__gtmLoaded) return;
-
-    window.__gtmLoaded = true;
-
-    window.dataLayer = window.dataLayer || [];
-    window.dataLayer.push({
-      "gtm.start": new Date().getTime(),
-      event: "gtm.js",
-    });
-
-    const script = document.createElement("script");
-    script.async = true;
-    script.src =
-      "https://www.googletagmanager.com/gtm.js?id=GTM-5DQTLVD4";
-
-    document.head.appendChild(script);
+    loadTagManager();
   };
-
-
 
   useEffect(() => {
     const consent = localStorage.getItem("cookieConsent");

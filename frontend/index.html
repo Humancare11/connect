@@ -17,8 +17,7 @@
   </title>
 
 
-  <!-- Performance -->
-  <link rel="dns-prefetch" href="https://www.googletagmanager.com" />
+  <!-- Google Tag Manager is not loaded here: the app loads it on public pages only (src/privacy/trackers.js). -->
 
   <!-- Fonts are self-hosted (src/fonts.css, font-display: swap). Preload the faces used above the fold. -->
   <link rel="preload" href="/src/assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin />
@@ -38,45 +37,9 @@
 
   <!-- Google Search Console -->
   <meta name="google-site-verification" content="20ipt0mJf1G1s8evv0ROH_QL3hPY2oPmq1fcwKxQOiQ" />
-
-  <!-- Google Tag Manager -->
-  <script>
-    // Not on the white label pages: their address carries the customer's sign-in token (after #) and the page shows
-    // health information, so no analytics tag may run there.
-    if (location.pathname.indexOf("/white-label") !== 0)
-    (function (w, d, s, l, i) {
-      w[l] = w[l] || [];
-      w[l].push({
-        "gtm.start": new Date().getTime(),
-        event: "gtm.js",
-      });
-
-      var f = d.getElementsByTagName(s)[0];
-      var j = d.createElement(s);
-      var dl = l != "dataLayer" ? "&l=" + l : "";
-
-      j.async = true;
-      j.src = "https://www.googletagmanager.com/gtm.js?id=" + i + dl;
-
-      f.parentNode.insertBefore(j, f);
-    })(
-      window,
-      document,
-      "script",
-      "dataLayer",
-      "GTM-5DQTLVD4"
-    );
-  </script>
-  <!-- End Google Tag Manager -->
 </head>
 
 <body>
-  <!-- Google Tag Manager (noscript) -->
-  <noscript>
-    <iframe src="https://www.googletagmanager.com/ns.html?id=GTM-5DQTLVD4" height="0" width="0"
-      style="display: none; visibility: hidden"></iframe>
-  </noscript>
-  <!-- End Google Tag Manager (noscript) -->
 
   <div id="root"></div>
 
