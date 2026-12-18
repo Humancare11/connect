@@ -16,12 +16,6 @@ export function caseIdOf(row, appointment) {
 // The existing case page (messages, notes, billing). It stays as it is and is also where bell notifications open.
 export const caseHrefOf = (row, appointment) => (caseIdOf(row, appointment) ? `/admin-dashboard/partner-cases/${caseIdOf(row, appointment)}` : "");
 
-// The existing patient page of Manage Users, or "" when the booking has no patient id.
-export function patientHrefOf(appointment) {
-  const id = idOf(appointment?.patientId);
-  return OBJECT_ID.test(id) ? `/admin-dashboard/manage-users/${id}` : "";
-}
-
 // "Assign doctor" while there is no doctor, "Alternate doctor" once there is one; null for a completed or cancelled booking
 // (or with no row). The same canAssign / canAlternate rules as the Appointments list. The link opens the assign page with
 // the list's own query (`from`), so saving goes back to White Label Cases as the admin left it.

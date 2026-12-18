@@ -267,14 +267,28 @@
 
 /* ------------------------------------------- White Label Cases list ----- */
 
-/* Nine columns need room: below ~1280px the panel scrolls sideways instead of squeezing them. */
-.pcs-panel--scroll {
-  overflow-x: auto;
+/* Nine columns on one screen, no sideways scroll: fixed layout at about 1080px, narrower cells share the rest. Long names and
+   doctors truncate (full text in the tooltip); below 1080px of content the rows become cards (see the end of this block). */
+.pcs-table--wl {
+  width: 100%;
+  table-layout: fixed;
 }
 
-.pcs-table--wl {
-  min-width: 1280px;
+.pcs-table--wl th,
+.pcs-table--wl td {
+  padding-left: 10px;
+  padding-right: 10px;
 }
+
+.pcs-table--wl th:nth-child(1) { width: 12%; }
+.pcs-table--wl th:nth-child(2) { width: 11%; }
+.pcs-table--wl th:nth-child(3) { width: 6%; }
+.pcs-table--wl th:nth-child(4) { width: 15%; }
+.pcs-table--wl th:nth-child(5) { width: 12.5%; }
+.pcs-table--wl th:nth-child(6) { width: 9%; }
+.pcs-table--wl th:nth-child(7) { width: 13.5%; }
+.pcs-table--wl th:nth-child(8) { width: 9%; }
+.pcs-table--wl th:nth-child(9) { width: 12%; }
 
 .pcs-table--wl td {
   vertical-align: middle;
@@ -302,15 +316,12 @@
 
 .pcs-when__time {
   display: block;
+  white-space: normal;
   margin-top: 2px;
   padding-left: 19px;
   font-size: 12px;
   color: var(--pcs-muted);
   font-variant-numeric: tabular-nums;
-}
-
-.pcs-td--patient {
-  max-width: 220px;
 }
 
 .pcs-table--wl .pcs-patient__name,
@@ -332,18 +343,26 @@
 }
 
 .pcs-visit {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+}
+
+.pcs-table--wl .pcs-td--service,
+.pcs-table--wl .pcs-td--where {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pcs-table--wl .pcs-td--service > .pcs-muted {
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .pcs-visit .pcs-ico {
   color: var(--pcs-blue);
-}
-
-.pcs-td--doctor {
-  max-width: 190px;
 }
 
 .pcs-doctor__name {
@@ -375,10 +394,11 @@
 /* One button, the same size on every row. */
 .pcs-btn--details {
   gap: 4px;
-  min-width: 124px;
+  min-width: 0;
+  max-width: 100%;
   min-height: 34px;
-  padding: 5px 10px 5px 14px;
-  font-size: 12.5px;
+  padding: 5px 6px 5px 10px;
+  font-size: 12px;
   color: var(--pcs-navy);
   background: #fff;
   border: 1.5px solid #cfd8e6;
@@ -546,52 +566,6 @@
     font-size: 14px !important;
   }
 
-  /* White Label Cases card: no Urgency or Amount; the booking time sits under the patient. */
-  .pcs-panel--scroll {
-    overflow: visible;
-  }
-
-  .pcs-table--wl {
-    min-width: 0;
-  }
-
-  .pcs-table--wl tbody tr.pcs-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas:
-      "num status"
-      "patient patient"
-      "when when"
-      "partner partner"
-      "service service"
-      "where where"
-      "doctor doctor"
-      "action action";
-  }
-
-  .pcs-td--when {
-    grid-area: when;
-    white-space: normal;
-  }
-
-  .pcs-when__time {
-    display: inline;
-    margin: 0 0 0 10px;
-    padding: 0;
-  }
-
-  .pcs-td--patient {
-    max-width: none;
-  }
-
-  .pcs-td--doctor {
-    max-width: none;
-  }
-
-  .pcs-table--wl .pcs-btn--details {
-    width: 100%;
-    min-height: 44px;
-  }
-
   /* Loading / empty / error rows are a single cell, not a card. */
   .pcs-table tbody tr.pcs-state-row {
     display: block;
@@ -615,6 +589,133 @@
   .pcs-pager__info {
     flex: none;
     text-align: center;
+  }
+}
+
+/* ------------------------- White Label Cases: cards below 1080px ------ */
+
+@container pcs (max-width: 1079px) {
+  .pcs-panel--wl {
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+  }
+
+  .pcs-panel--wl .pcs-table,
+  .pcs-panel--wl .pcs-table tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .pcs-panel--wl .pcs-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .pcs-panel--wl .pcs-table tbody tr.pcs-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "num status"
+      "patient patient"
+      "when when"
+      "partner partner"
+      "service service"
+      "where where"
+      "doctor doctor"
+      "action action";
+    column-gap: 12px;
+    row-gap: 4px;
+    margin-bottom: 12px;
+    padding: 14px;
+    background: #fff;
+    border: 1px solid var(--pcs-line);
+    border-radius: 14px;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  }
+
+  .pcs-panel--wl .pcs-table tbody tr.pcs-row:hover td {
+    background: transparent;
+  }
+
+  .pcs-panel--wl .pcs-table tbody tr.pcs-row td {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    font-size: 13px;
+    overflow: visible;
+    text-overflow: clip;
+  }
+
+  .pcs-panel--wl .pcs-td--num {
+    grid-area: num;
+    font-size: 15px;
+    align-self: center;
+  }
+
+  .pcs-panel--wl .pcs-td--status {
+    grid-area: status;
+    justify-self: end;
+  }
+
+  .pcs-panel--wl .pcs-td--patient {
+    grid-area: patient;
+    margin-top: 4px;
+    font-size: 15px;
+  }
+
+  .pcs-panel--wl .pcs-td--when {
+    grid-area: when;
+    white-space: normal;
+  }
+
+  .pcs-panel--wl .pcs-when__time {
+    display: inline;
+    margin: 0 0 0 10px;
+    padding: 0;
+  }
+
+  .pcs-panel--wl .pcs-td--partner {
+    grid-area: partner;
+  }
+
+  .pcs-panel--wl .pcs-td--service {
+    grid-area: service;
+  }
+
+  .pcs-panel--wl .pcs-td--where {
+    grid-area: where;
+  }
+
+  .pcs-panel--wl .pcs-td--doctor {
+    grid-area: doctor;
+  }
+
+  .pcs-panel--wl .pcs-td--action {
+    grid-area: action;
+    margin-top: 8px;
+    text-align: left;
+  }
+
+  .pcs-panel--wl .pcs-btn--details {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  .pcs-panel--wl .pcs-table tbody tr.pcs-state-row {
+    display: block;
+    background: #fff;
+    border: 1px solid var(--pcs-line);
+    border-radius: 14px;
+  }
+
+  .pcs-panel--wl .pcs-table tbody tr.pcs-state-row td {
+    display: block;
   }
 }
 

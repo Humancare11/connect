@@ -1,11 +1,10 @@
 // The white label additions of the admin appointment details page: buttons, doctor action, fee, panel and Back.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { caseHrefOf, caseIdOf, COVERED_FEE, doctorActionOf, originallyWith, patientHrefOf, whiteLabelPanelFields } from "./whiteLabelDetails.js";
+import { caseHrefOf, caseIdOf, COVERED_FEE, doctorActionOf, originallyWith, whiteLabelPanelFields } from "./whiteLabelDetails.js";
 import { listKindOf, listUrlFor, detailsUrl, safeListQuery } from "./appointments/assignPageLogic.js";
 
 const CASE = "a1b2c3d4e5f6a1b2c3d4e5f6";
-const USER = "0123456789abcdef01234567";
 const row = (over = {}, covered = {}) => ({ id: "b1", status: "pending", doctorName: null, originalDoctorName: "", covered: { partnerName: "Acko", partnerCaseId: CASE, caseNumber: "HC-2026-000007", consultationType: "house-call", visit: { address: "12 MG Road", zip: "560038", city: "Bengaluru" }, ...covered }, ...over });
 
 test("the case button opens the existing case page, from the row or from the appointment record", () => {
@@ -13,12 +12,6 @@ test("the case button opens the existing case page, from the row or from the app
   assert.equal(caseIdOf(null, { billing: { type: "partner", partnerCase: CASE } }), CASE);
   assert.equal(caseHrefOf(row({}, { partnerCaseId: "" }), { billing: {} }), "", "no case, no button");
   assert.equal(caseHrefOf(row({}, { partnerCaseId: "../x" }), null), "", "only a real id");
-});
-
-test("the patient button opens the Manage Users page of the booking's patient", () => {
-  assert.equal(patientHrefOf({ patientId: { _id: USER, name: "A" } }), `/admin-dashboard/manage-users/${USER}`);
-  assert.equal(patientHrefOf({ patientId: USER }), `/admin-dashboard/manage-users/${USER}`);
-  assert.equal(patientHrefOf({}), "");
 });
 
 test("Assign doctor while there is none, Alternate doctor once there is one, nothing when completed or cancelled", () => {

@@ -13,7 +13,7 @@ import * as bookingApi from "./appointments/bookingApi";
 import { listKindOf, listLabelOf, listPathOf, listUrlFor } from "./appointments/assignPageLogic";
 import { useNavActive } from "./adminNavActive";
 import { canReschedule } from "./appointments/bookingFormat";
-import { caseHrefOf, COVERED_FEE, doctorActionOf, originallyWith, patientHrefOf, whiteLabelPanelFields } from "./whiteLabelDetails";
+import { caseHrefOf, COVERED_FEE, doctorActionOf, originallyWith, whiteLabelPanelFields } from "./whiteLabelDetails";
 import "./AdminAppointments.css";
 import "./WhiteLabelDetails.css";
 
@@ -290,30 +290,18 @@ export default function AdminAppointmentDetails() {
   const closedStatus = ["complete", "completed"].includes(appointment.status) ? "complete" : appointment.status === "cancelled" ? "cancelled" : "";
   const doctorAction = whiteLabel ? doctorActionOf(row && closedStatus ? { ...row, status: closedStatus } : row, appointment._id, from) : null;
   const caseHref = whiteLabel ? caseHrefOf(row, appointment) : "";
-  const patientHref = whiteLabel ? patientHrefOf(appointment) : "";
   const originalDoctor = whiteLabel && !closedStatus ? originallyWith(row) : "";
 
   return (
     <div className="adp-page">
-      {whiteLabel && (caseHref || patientHref) && (
+      {whiteLabel && caseHref && (
         <div className="adp-wl-primary">
-          {caseHref && (
-            <Link className="adp-alt-btn adp-wl-primary__btn" to={caseHref}>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-              </svg>
-              Partner case &amp; messages
-            </Link>
-          )}
-          {patientHref && (
-            <Link className="adp-alt-btn adp-wl-primary__btn" to={patientHref}>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <circle cx="12" cy="8" r="4" />
-                <path d="M4 21a8 8 0 0 1 16 0" />
-              </svg>
-              Patient details
-            </Link>
-          )}
+          <Link className="adp-alt-btn adp-wl-primary__btn" to={caseHref}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+            </svg>
+            Partner case &amp; messages
+          </Link>
         </div>
       )}
       <div className="adp-detail-hero">

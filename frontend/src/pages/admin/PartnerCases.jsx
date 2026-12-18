@@ -105,7 +105,7 @@ export default function AdminPartnerCases({ source = "standard" }) {
           )}
         </div>
 
-        <div className={`pcs-panel${whiteLabel ? " pcs-panel--scroll" : ""}`}>
+        <div className={`pcs-panel${whiteLabel ? " pcs-panel--wl" : ""}`}>
           <table className={`pcs-table${whiteLabel ? " pcs-table--wl" : ""}`}>
             <thead>
               {whiteLabel ? (
