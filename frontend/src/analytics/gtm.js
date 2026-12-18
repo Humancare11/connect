@@ -18,11 +18,13 @@ export const GTM_EXCLUDED_PREFIXES = [
   "/admin", "/adminauth", "/superadmin", "/payment-admin", "/employee", "/partner", "/doctor-dashboard",
   "/doctor-login", "/login", "/user", "/pay", "/payment", "/video-call", "/direct-video-call",
 ];
-const EXTRA_EXCLUDED = ["/services-prices"]; // superadmin price tool
+// Also never on the white label pages (/white-label/..., /white-label-company/...): their address carries the
+// customer's sign-in token and the pages show health information. index.html on main skips GTM there for the same reason.
+const EXTRA_EXCLUDED = ["/services-prices", "/white-label"]; // superadmin price tool, white label apps
 
 export function isGtmAllowedPath(pathname) {
   const lower = String(pathname || "/").toLowerCase();
-  if (EXTRA_EXCLUDED.some((p) => lower === p || lower.startsWith(`${p}/`))) return false;
+  if (EXTRA_EXCLUDED.some((p) => lower === p || lower.startsWith(`${p}/`) || lower.startsWith(`${p}-`))) return false;
   return !GTM_EXCLUDED_PREFIXES.some((prefix) => lower === prefix || lower.startsWith(`${prefix}/`) || lower.startsWith(`${prefix}-`));
 }
 
