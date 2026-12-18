@@ -1,26 +1,29 @@
-import { useRef, useState } from "react";
-import { marketingApi } from "../../../api/emailMarketingApi";
-import { insertAtCursor, tabSwitchPlan, errorMessage, MY_SIGNATURE_PATH } from "./marketingUtils";
+import { lazy, Suspense, useCallback, useRef, useState } from "react";
+import { insertAtCursor, tabSwitchPlan, MY_SIGNATURE_PATH } from "./marketingUtils";
+
+// The editor (Tiptap) is only downloaded when the Content step is opened in "Write email".
+const RichEditor = lazy(() => import("./RichEditor"));
 
 const MAX_FILE_BYTES = 1_000_000;
 
-// Step 2: subject and the design (typed text, pasted HTML or an uploaded file), the signature, placeholders with fallbacks.
+// Step 2: subject and the design (the "Write email" editor, pasted HTML or an uploaded file), the signature, placeholders with fallbacks.
 export default function ContentStep({
-  subject, setSubject, html, setHtml, cmode, setCmode, htmlName, setHtmlName, sourceText, setSourceText,
+  subject, setSubject, html, setHtml, cmode, setCmode, htmlName, setHtmlName, sourceHtml, setSourceHtml, convertedFromText,
   signature, addSignature, setAddSignature,
   fallbackName, setFallbackName, fallbackCompany, setFallbackCompany, onFileError,
 }) {
   const taRef = useRef(null);
+  const editorRef = useRef(null);
+  const setEditor = useCallback((ed) => { editorRef.current = ed; }, []);
   // A tab change that would lose something waits here for the admin's choice: { to, kind: "replace" | "choose" }.
   const [pending, setPending] = useState(null);
-  const [converting, setConverting] = useState(false);
 
   const insert = (placeholder) => {
     if (cmode === "file") return setCmode("paste");
+    if (cmode === "rich") return void editorRef.current?.chain().focus().insertContent(placeholder).run();
     const ta = taRef.current;
-    const current = cmode === "text" ? sourceText : html;
-    const { value, cursor } = insertAtCursor(current, ta?.selectionStart, ta?.selectionEnd, placeholder);
-    (cmode === "text" ? setSourceText : setHtml)(value);
+    const { value, cursor } = insertAtCursor(html, ta?.selectionStart, ta?.selectionEnd, placeholder);
+    setHtml(value);
     requestAnimationFrame(() => {
       if (!taRef.current) return;
       taRef.current.focus();
@@ -29,31 +32,24 @@ export default function ContentStep({
   };
 
   const switchTo = (to) => {
-    const kind = tabSwitchPlan({ from: cmode, to, html, sourceText });
+    const kind = tabSwitchPlan({ from: cmode, to, html, sourceHtml });
     if (kind === "none") return setCmode(to);
     setPending({ to, kind });
   };
-  const finishSwitch = (to, { clearHtml = false } = {}) => {
+  const finishSwitch = (to, { clearHtml = false, clearEditor = false } = {}) => {
     if (clearHtml) setHtml("");
+    if (clearEditor) setSourceHtml("");
     setHtmlName("");
     setCmode(to);
     setPending(null);
   };
-  // Write text -> an HTML tab: turn the typed text into HTML (the same conversion the server uses) and carry on from there.
-  const convertThenSwitch = async (to) => {
-    setConverting(true);
-    try {
-      const r = await marketingApi.textToHtml(sourceText);
-      setHtml(r.html || "");
-      setHtmlName("");
-      setCmode(to);
-      setPending(null);
-    } catch (err) {
-      onFileError(errorMessage(err, "The text could not be converted."));
-      setPending(null);
-    } finally {
-      setConverting(false);
-    }
+  // Write email -> an HTML tab: carry what was written over as HTML (the server cleans it again, like any pasted HTML).
+  const carryOver = (to) => {
+    setHtml(sourceHtml);
+    setSourceHtml("");
+    setHtmlName("");
+    setCmode(to);
+    setPending(null);
   };
 
   const onFile = (e) => {
@@ -77,12 +73,12 @@ export default function ContentStep({
       </div>
 
       <div className="mk-field">
-        <span className="mk-flabel">Email design (HTML)</span>
+        <span className="mk-flabel">Email</span>
         <div className="mk-ph">
           <div className="mk-tabs">
+            <button type="button" className={cmode === "rich" ? "on" : ""} onClick={() => switchTo("rich")}>Write email</button>
             <button type="button" className={cmode === "paste" ? "on" : ""} onClick={() => switchTo("paste")}>Paste HTML</button>
             <button type="button" className={cmode === "file" ? "on" : ""} onClick={() => switchTo("file")}>Upload .html file</button>
-            <button type="button" className={cmode === "text" ? "on" : ""} onClick={() => switchTo("text")}>Write text</button>
           </div>
           <span className="mk-sp" />
           <button type="button" className="mk-btn mk-btn-g mk-btn-s" onClick={() => insert("{{name}}")}>+ Insert <span className="mk-phchip">{"{{name}}"}</span></button>
@@ -93,33 +89,36 @@ export default function ContentStep({
             <div>
               {pending.kind === "replace" ? (
                 <>
-                  <b>Your HTML will be replaced.</b> The email will be made from the text you type instead.
+                  <b>Your HTML will be replaced.</b> The email will be written in the editor instead.
                   <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
-                    <button type="button" className="mk-btn mk-btn-p mk-btn-s" onClick={() => finishSwitch(pending.to, { clearHtml: true })}>Replace and write text</button>
+                    <button type="button" className="mk-btn mk-btn-p mk-btn-s" onClick={() => finishSwitch(pending.to, { clearHtml: true })}>Replace and write in the editor</button>
                     <button type="button" className="mk-btn mk-btn-g mk-btn-s" onClick={() => setPending(null)}>Keep my HTML</button>
                   </div>
                 </>
               ) : (
                 <>
-                  <b>You have written text.</b> What should happen to it?
+                  <b>You have written an email.</b> What should happen to it?
                   <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
-                    <button type="button" className="mk-btn mk-btn-p mk-btn-s" disabled={converting} onClick={() => convertThenSwitch(pending.to)}>{converting ? "Converting…" : "Convert my text to HTML first"}</button>
-                    <button type="button" className="mk-btn mk-btn-g mk-btn-s" disabled={converting} onClick={() => finishSwitch(pending.to, { clearHtml: true })}>Start empty</button>
-                    <button type="button" className="mk-btn mk-btn-g mk-btn-s" disabled={converting} onClick={() => setPending(null)}>Cancel</button>
+                    <button type="button" className="mk-btn mk-btn-p mk-btn-s" onClick={() => carryOver(pending.to)}>Carry it over as HTML</button>
+                    <button type="button" className="mk-btn mk-btn-g mk-btn-s" onClick={() => finishSwitch(pending.to, { clearEditor: true })}>Start empty</button>
+                    <button type="button" className="mk-btn mk-btn-g mk-btn-s" onClick={() => setPending(null)}>Cancel</button>
                   </div>
                 </>
               )}
             </div>
           </div>
         )}
-        {cmode === "text" ? (
+        {cmode === "rich" ? (
           <>
-            <textarea
-              ref={taRef} className="mk-ta" spellCheck="true" aria-label="Email text" value={sourceText} maxLength={50000}
-              placeholder={"Hello {{name}},\n\nWrite your message here. A blank line starts a new paragraph.\n\nLinks such as https://humancareconnect.co become clickable."}
-              onChange={(e) => setSourceText(e.target.value)}
-            />
-            <small>We turn this into a clean, simple email layout for you. Nothing you type is treated as code.</small>
+            {convertedFromText && (
+              <div className="mk-callout info" role="status" style={{ marginBottom: 8 }}>
+                This draft was written in the old plain-text box. It now opens in the new editor; nothing is changed until you continue.
+              </div>
+            )}
+            <Suspense fallback={<div className="mk-rte"><div className="mk-rte-doc" aria-busy="true">Loading the editor…</div></div>}>
+              <RichEditor initialHtml={sourceHtml} onChange={setSourceHtml} onReady={setEditor} />
+            </Suspense>
+            <small>Use <span className="mk-phchip">{"{{name}}"}</span> and <span className="mk-phchip">{"{{company}}"}</span> in the text, the subject or a link address. Formatting is cleaned and made email-safe when you continue.</small>
           </>
         ) : cmode === "paste" ? (
           <textarea ref={taRef} className="mk-ta code" spellCheck="false" aria-label="Email design (HTML)" value={html} onChange={(e) => setHtml(e.target.value)} />
@@ -131,7 +130,7 @@ export default function ContentStep({
             <small>An HTML file exported from Mailchimp, Canva or any email editor.</small>
           </div>
         )}
-        <small>Scripts and anything else email apps do not run are removed automatically when you continue.</small>
+        {cmode !== "rich" && <small>Scripts and anything else email apps do not run are removed automatically when you continue.</small>}
       </div>
 
       <div className="mk-field">

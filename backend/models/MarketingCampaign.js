@@ -19,8 +19,11 @@ const campaignSchema = new mongoose.Schema(
       eventHandlers: { type: Number, default: 0 },
       otherUnsafe: { type: Number, default: 0 },
     },
-    // Which tab the design came from. "text": `html` is generated from `sourceText` (the typed text) on every save.
-    contentMode: { type: String, enum: ["paste", "file", "text"], default: "paste" },
+    // Which tab the design came from. "rich": `html` is generated from `sourceHtml` on every save. "text" (legacy, the old plain
+    // text tab): `html` is generated from `sourceText`.
+    contentMode: { type: String, enum: ["paste", "file", "text", "rich"], default: "paste" },
+    // "rich" ("Write email" editor): the editor's own HTML (already cleaned by services/marketing/richHtml.js); `html` is built from it.
+    sourceHtml: { type: String, default: "", maxlength: 200000 },
     sourceText: { type: String, default: "", maxlength: 50000 },
     // "Add my signature". null = never decided (the page then starts from the admin's own automatic setting).
     addSignature: { type: Boolean, default: null },

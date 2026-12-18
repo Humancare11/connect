@@ -45,6 +45,19 @@ Branch: `admin`. Demo of the approved UI: `docs/email-marketing-demo.html`.
   After `MARKETING_RETENTION_MONTHS` (12) the recipients' name, email and company are removed; counts and the suppression
   list stay.
 
+### Write email (the editor)
+
+The Content step opens in **Write email**, a rich-text editor: bold, italic, underline, links (http, https, mailto), bulleted and
+numbered lists, headings (H2, H3), left / center / right alignment, clear formatting, undo and redo. `{{name}}` and `{{company}}` work in
+the text, the subject and link addresses. **Paste HTML** and **Upload .html file** remain for designed newsletters.
+
+- Saved as `contentMode: "rich"`: the editor's HTML in `sourceHtml`, and `html` is built from it on the server on every save
+  (`services/marketing/richHtml.js`: allowlist, inline styles with explicit text and link colours, 600px left-aligned column).
+  Whatever HTML the browser sends in that mode is ignored. An editor with no text (`<p></p>`) is stored empty, so it cannot be sent.
+- The mail gets an Outlook-only 600px table (conditional comment) around everything, and a plain-text part with bullets and numbers.
+- Old drafts written in the plain-text box (`contentMode: "text"`) open in the editor, converted for display only. Nothing is written until the
+  admin continues; a sent campaign is never changed. The legacy `text` mode still renders for any campaign that already uses it.
+
 ## Environment variables (names; recommended values)
 
 | Name | Recommended on UAT | Notes |
