@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Helmet } from "react-helmet-async";
 import MigraineVsHeadacheImg from "../../assets/BlogImages/Migrane-Vs-Headache.webp";
 
 import "./telemedicine.css";
@@ -264,13 +263,8 @@ export default function MigraineVsHeadache() {
   return (
     <>
       <SEO
-        schemaData={SCHEMA_DATA}
+        schemaData={SCHEMA_DATA["@graph"]}
       />
-      <Helmet>
-        <script type="application/ld+json">
-          {JSON.stringify(SCHEMA_DATA)}
-        </script>
-      </Helmet>
 
       <div className="blog-page">
         {/* Reading progress */}

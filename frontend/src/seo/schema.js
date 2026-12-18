@@ -68,6 +68,9 @@ function webPage(type, ctx) {
     isPartOf: { "@id": SITE_ID },
     publisher: { "@id": ORG_ID },
     primaryImageOfPage: ctx.image ? { "@type": "ImageObject", url: ctx.image } : undefined,
+    // Optional medical review fields of the SEO map entry (src/seo/routes.js); left out while they are empty.
+    reviewedBy: ctx.review?.reviewedBy ? { "@type": "Person", name: ctx.review.reviewedBy } : undefined,
+    lastReviewed: ctx.review?.lastReviewed || undefined,
   };
 }
 

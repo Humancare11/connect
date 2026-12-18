@@ -52,7 +52,7 @@ import Breadcrumb from "../../../components/ui/Breadcrumb";
 // ─────────────────────────────────────────────────────────────────
 const pageData = {
   badge: "Skin & Hair Care",
-  heading: "Ringworm",
+  heading: "Rosacea",
   description: "Redness and facial skin irritation",
   trustItems: ["Same Day Visits", "No Insurance Required", "Virtual Care"],
   bgImage: ConditionBannerImage,
@@ -255,7 +255,7 @@ export default function Rosacea({ categoryId } = {}) {
                   className="condition-sbc-cta"
                   onClick={() =>
                     navigate(
-                      "/category-consultant?category=skin&condition=Ringworm",
+                      "/category-consultant?category=skin&condition=Rosacea",
                     )
                   }
                 >

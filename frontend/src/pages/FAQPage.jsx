@@ -1,6 +1,7 @@
 ﻿import { useState, useRef, useEffect } from "react";
 import "./FAQPage.css";
 import SEO from "../components/Seo";
+import { faqPageScript } from "../seo/faqSchema";
 
 /**
  * FAQPage — Nurecare Connect
@@ -532,6 +533,10 @@ function PulseDivider() {
   );
 }
 
+const FAQ_SCHEMA = faqPageScript(
+  CATEGORIES.flatMap((cat) => cat.items.map((item) => ({ question: item.q, answer: item.a }))),
+);
+
 function FAQContent() {
   const [activeCategory, setActiveCategory] = useState(CATEGORIES[0].id);
   const sectionRefs = useRef({});
@@ -595,6 +600,8 @@ function FAQContent() {
 
   return (
     <div className="faq-content">
+      {/* FAQPage structured data for every question rendered below. */}
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: FAQ_SCHEMA }} />
       <nav ref={navRef} className="quick-nav" aria-label="Jump to category">
         {CATEGORIES.map((cat) => (
           <button

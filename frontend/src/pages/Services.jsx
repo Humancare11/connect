@@ -6,6 +6,7 @@ import RetryButton from "../components/ui/RetryButton";
 import PriceText from "../components/PriceText";
 import { useSiteCurrency } from "../context/CurrencyContext";
 import { servicePriceInfo } from "../utils/currencyDisplay";
+import { usePrerendered } from "../seo/prerenderData";
 
 function ServiceIcon({ icon, name }) {
   const value = String(icon || "").trim();
@@ -22,8 +23,12 @@ function ServiceIcon({ icon, name }) {
 }
 
 export default function HealthcareAlternating() {
-  const [services, setServices] = useState([]);
-  const [loading, setLoading] = useState(true);
+  // The services list is fetched at build time and is already in the prerendered HTML (scripts/prerender.mjs);
+  // start from it, then refresh from the API as before.
+  const prerenderedServices = usePrerendered("services:list");
+  const hasPrerendered = Array.isArray(prerenderedServices) && prerenderedServices.length > 0;
+  const [services, setServices] = useState(hasPrerendered ? prerenderedServices : []);
+  const [loading, setLoading] = useState(!hasPrerendered);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   // The price of each service is shown in the visitor's currency (the server decides it), with a skeleton until it is known.
@@ -38,7 +43,8 @@ export default function HealthcareAlternating() {
         if (active) setServices(Array.isArray(res.data) ? res.data : []);
       })
       .catch(() => {
-        if (active) setError("Services are not available right now.");
+        // Keep the prerendered list on screen if the refresh fails.
+        if (active && !hasPrerendered) setError("Services are not available right now.");
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -47,7 +53,7 @@ export default function HealthcareAlternating() {
     return () => {
       active = false;
     };
-  }, [attempt]);
+  }, [attempt, hasPrerendered]);
 
   return (
     <>
