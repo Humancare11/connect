@@ -73,12 +73,7 @@ export const NAV_ITEMS = [
   },
   { key: "partner-cases", label: "Partner Cases", path: "/admin-dashboard/partner-cases", roles: ["admin", "superadmin"], icon: "partners" },
   // Bookings made through white label partners. Their companies are set up in the Super Admin portal, not here.
-  {
-    key: "white-label",
-    label: "White Label",
-    icon: "partners",
-    children: [{ path: WHITE_LABEL_CASES_PATH, label: WHITE_LABEL_CASES_NAME, roles: ["admin", "superadmin"], icon: "partners" }],
-  },
+  { key: "white-label-cases", label: WHITE_LABEL_CASES_NAME, path: WHITE_LABEL_CASES_PATH, roles: ["admin", "superadmin"], icon: "partners" },
   // Shared company mailboxes (support@, tech@). Same visibility rule as the
   // other admin pages: admin + superadmin, never the payment admin.
   { key: "email", label: "Email", path: "/admin-dashboard/email", roles: ["admin", "superadmin"], icon: "email" },
