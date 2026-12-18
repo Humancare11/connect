@@ -37,6 +37,7 @@ test("not allowed: payment links, patient area, login pages, staff dashboards, v
     "/employee-login", "/partner-login", "/payment-admin-login", "/admin-dashboard", "/superadmin-dashboard",
     "/doctor-dashboard/patients", "/employee-dashboard", "/partner-dashboard/cases", "/payment-admin",
     "/video-call/room1", "/direct-video-call/x", "/services-prices",
+    "/white-label", "/white-label/acme/home", "/White-Label/acme", "/white-label-company", "/white-label-company/cases/1",
   ]) assert.equal(isGtmAllowedPath(p), false, p);
 });
 
@@ -63,6 +64,7 @@ test("loadGtmIfAllowed needs both consent and an allowed page", () => {
   assert.equal(loadGtmIfAllowed("/", rejected), false);
   const accepted = fakeWindow("accepted");
   assert.equal(loadGtmIfAllowed("/pay/tok", accepted), false);
+  assert.equal(loadGtmIfAllowed("/white-label/acme/home", accepted), false);
   assert.equal(accepted.added.length, 0);
   assert.equal(loadGtmIfAllowed("/about-us", accepted), true);
   assert.equal(loadGtmIfAllowed("/faq", accepted), false); // already loaded
