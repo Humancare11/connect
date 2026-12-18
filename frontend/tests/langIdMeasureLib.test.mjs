@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { readWav16k, speechEndMs, wordErrorRate, languageOk, summarise } from "../tools/langid/lib.mjs";
+import { readWav16k, speechEndMs, wordErrorRate, languageOk, summarise, normalizeTerms, termsHeard, passMarks, PASS } from "../tools/langid/lib.mjs";
 
 function wav({ rate = 16000, channels = 1, samples }) {
   const data = Buffer.alloc(samples.length * 2);
@@ -72,4 +72,39 @@ test("the clip list is complete (unique ids, picked + expected language + text, 
   const printing = src.split("\n").filter((l) => /console\.(log|error)|stdout\.write/.test(l));
   assert.ok(printing.length > 0);
   for (const l of printing) assert.equal(/\bkey\b/.test(l.replace(/\.replace\(key,/g, "")) && !/replace\(key/.test(l), false, "the key is never printed: " + l.trim());
+});
+
+test("drug names and doses: number words, units and how often are normalised before an exact match (English, Hindi, Hinglish)", () => {
+  assert.deepEqual(normalizeTerms("Take one tablet of 250 milligrams three times a day for seven days."), ["take", "1", "tablet", "of", "250", "mg", "3xday", "for", "7", "day"]);
+  assert.equal(normalizeTerms("500mg twice a day").join(" "), "500 mg 2xday");
+  assert.equal(normalizeTerms("दिन में दो बार पाँच सौ मिलीग्राम").join(" "), "2xday 500 mg");
+  assert.equal(normalizeTerms("din mein 2 baar").join(" "), "2xday");
+  assert.equal(normalizeTerms("BP is 140/90").join(" "), "bp is 140 over 90");
+  assert.deepEqual(termsHeard(["500 mg", "twice a day|2xday"], "Take five hundred milligram twice a day."), { found: 2, total: 2, missed: [] });
+  assert.deepEqual(termsHeard(["metformin|मेटफॉर्मिन", "250 mg"], "I take met forming 25 mg"), { found: 0, total: 2, missed: ["metformin|मेटफॉर्मिन", "250 mg"] });
+  assert.deepEqual(termsHeard([], "anything"), { found: 0, total: 0, missed: [] });
+});
+
+test("pass marks per arm: clean word error on H/E/F/D only, terms on rows with terms, delays on the median", () => {
+  const row = (id, extra) => ({ id, source: "tts", mode: "pair", arm: "en-IN | phrases on", languageOk: true, wer: 0.1, termsFound: 0, termsTotal: 0, finalAfterSpeechMs: 1500, voiceStreamMs: 2000, ...extra });
+  const [m] = passMarks([row("H01"), row("E01"), row("M01", { wer: 0.9 }), row("N01", { termsFound: 2, termsTotal: 2 })]);
+  assert.equal(m.key, "tts | pair | en-IN | phrases on");
+  assert.equal(m.cleanWer, 0.1, "the Hinglish word error is not part of the clean mark");
+  assert.equal(m.termsPct, 100);
+  assert.deepEqual(m.pass, { cleanWer: true, language: true, terms: true, subtitle: true, voice: true });
+  const [slow] = passMarks([row("H01", { finalAfterSpeechMs: PASS.subtitleMs + 1, voiceStreamMs: null })]);
+  assert.equal(slow.pass.subtitle, false);
+  assert.equal(slow.pass.voice, null, "no voice measured is n/a, not a pass");
+  assert.equal(slow.pass.terms, null);
+});
+
+test("every clip's terms and the phrase list are well formed, and every term can be heard in its own sentence", () => {
+  const list = JSON.parse(fs.readFileSync(new URL("../tools/langid/clips.json", import.meta.url), "utf8")).clips;
+  for (const c of list.filter((x) => x.terms)) {
+    assert.ok(Array.isArray(c.terms) && c.terms.length > 0, c.id);
+    assert.deepEqual(termsHeard(c.terms, c.text).missed, [], c.id + ": a term the sentence itself does not contain can never be heard");
+  }
+  const phrases = JSON.parse(fs.readFileSync(new URL("../tools/langid/phrases.json", import.meta.url), "utf8")).phrases;
+  assert.ok(Array.isArray(phrases) && phrases.length > 0 && phrases.every((p) => typeof p === "string" && p.trim() === p && p.length > 0));
+  assert.equal(new Set(phrases).size, phrases.length, "no repeated phrases");
 });
