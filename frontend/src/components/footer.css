@@ -414,6 +414,7 @@ a.footer-contact-text:hover {
   .footer-contact-list {
     max-width: 100%;
   }
+
 }
 
 /* ── Small mobile — 400px ── */
@@ -519,3 +520,24 @@ a.footer-contact-text::after {
   object-fit: contain;
   vertical-align: top;
 }
+
+@media (max-width: 600px) {
+  .footer-logo-full {
+    width: 240px;
+  }
+
+  .legit-logo {
+    width: 100px;
+  }
+}
+
+@media (max-width: 400px) {
+  .footer-logo-full {
+    width: 220px;
+  }
+
+  .legit-logo {
+    width: 90px;
+  }
+}
+

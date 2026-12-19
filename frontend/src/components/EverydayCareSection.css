@@ -629,12 +629,15 @@
   }
 
   .ecs-card {
-    padding: 20px 16px 18px;
-    min-height: 20px;
+    flex: 0 0 188px;
+    height: 188px;
+    min-height: 188px;
+    padding: 16px 14px 14px;
   }
 
   .ecs-card-content {
     max-width: 90%;
+    gap: 10px;
   }
 
   .ecs-card-bg-img {
@@ -643,16 +646,22 @@
   }
 
   .ecs-card-title {
-    font-size: 19px;
+    font-size: 17px;
+    margin-bottom: 6px;
+  }
+
+  .ecs-card-badge {
+    margin-bottom: 8px;
+    padding: 3px 9px;
   }
 
   .ecs-card-desc {
-    font-size: 12px;
+    font-size: 11px;
     line-height: 1.45;
   }
 
   .ecs-card-cta {
-    font-size: 12px;
+    font-size: 11px;
   }
 }
 
@@ -671,14 +680,16 @@
   }
 
   .ecs-card {
-    padding: 16px 12px 14px;
-    min-height: 200px;
+    flex: 0 0 178px;
+    height: 178px;
+    min-height: 178px;
+    padding: 14px 12px 12px;
     border-radius: 18px;
   }
 
   .ecs-card-content {
     max-width: 100%;
-    gap: 12px;
+    gap: 8px;
   }
 
   .ecs-card-bg-img {
@@ -687,7 +698,7 @@
   }
 
   .ecs-card-title {
-    font-size: 17px;
+    font-size: 16px;
   }
 
   .ecs-card-desc {

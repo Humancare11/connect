@@ -79,23 +79,23 @@ export default function Footer() {
               </a>
             </div>
             <div>
-            <a
-  href="https://www.legitscript.com/websites/?checker_keywords=humancareconnect.co"
-  target="_blank"
-  rel="noopener noreferrer"
-  title="Verify LegitScript Approval for www.humancareconnect.co"
->
-  <img
-    src="https://static.legitscript.com/seals/51191758.png"
-    alt="Verify Approval for www.humancareconnect.co"
-    className="legit-logo"
-    width="73"
-    height="79"
-    loading="lazy"
-    decoding="async"
-  />
-</a>
-              </div>
+              <a
+                href="https://www.legitscript.com/websites/?checker_keywords=humancareconnect.co"
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Verify LegitScript Approval for www.humancareconnect.co"
+              >
+                <img
+                  src="https://static.legitscript.com/seals/51191758.png"
+                  alt="Verify Approval for www.humancareconnect.co"
+                  className="legit-logo"
+                  width="73"
+                  height="79"
+                  loading="lazy"
+                  decoding="async"
+                />
+              </a>
+            </div>
           </div>
         </div>
 
@@ -114,20 +114,20 @@ export default function Footer() {
         <div className="footer-col">
           <h5>Services </h5>
           <a href="/online-prescription-refills">Online Prescription Refill</a>
-          <Link
+          {/* <Link
             to="/appointment-booking"
             state={{ tab: "spec" }}
             data-source="footer"
           >
             Online Doctor Consultation
-          </Link>
-          <a href="/doctors-note">Sick Notes</a>
+          </Link> */}
+          <a href="/doctors-note-sick-notes">Doctor's Notes & Sick Notes</a>
           <a href="/lab-requisitions"> Lab Requisition </a>
           <a href="/fit-to-fly-certificate">Fit to Fly Certifications</a>
           <a href="/online-second-medical-opinion">
-            Online Second Medical Opinion
+            Online Second Medical Opinion{" "}
           </a>
-          {/* <a href="/weight-loss-programs">Weight Loss Programs</a> */}
+          <a href="/chronic-care-management">Chronic Care Management </a>
         </div>
 
         {/* Services Quick Links */}

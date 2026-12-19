@@ -74,6 +74,15 @@
   min-height: auto;
 }
 
+@media (max-width: 1024px) {
+  .hc-card.hc-card--flow {
+    width: min(460px, calc(100% - 32px));
+    max-width: 460px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+}
+
 /* ══════════════════════════════════════════════════════════
    TYPOGRAPHY
 ══════════════════════════════════════════════════════════ */
@@ -948,6 +957,7 @@
   justify-content: center;
   margin: 16px 0 6px;
   width: 100%;
+  min-width: 0;
 }
 
 .hc-otp-box {
@@ -1004,6 +1014,18 @@
 }
 .hc-otp-resend-btn:hover {
   color: #1d4ed8;
+}
+
+.hc-card--flow form > .hc-btn--primary {
+  display: flex;
+  max-width: 320px;
+  min-height: 50px;
+  height: auto;
+  margin-left: auto;
+  margin-right: auto;
+  padding: 12px 20px;
+  line-height: 1.25;
+  white-space: normal;
 }
 
 /* ══════════════════════════════════════════════════════════
@@ -1185,6 +1207,16 @@
     margin: 70px 12px;
   }
 
+  .hc-card.hc-card--flow {
+    width: calc(100% - 24px);
+    max-width: 460px;
+    margin: 70px auto;
+  }
+
+  .hc-flow-card {
+    padding: 36px 20px 28px;
+  }
+
   .hc-form-box,
   .hc-form-box--login,
   .hc-form-box--register {
@@ -1254,6 +1286,11 @@
     border-radius: 14px;
   }
 
+  .hc-card.hc-card--flow {
+    width: calc(100% - 16px);
+    margin: 60px auto;
+  }
+
   .hc-form {
     padding: 50px 16px 24px;
   }
@@ -1269,17 +1306,17 @@
   }
 
   .hc-otp-box {
-    width: 42px;
+    width: clamp(34px, 10.8vw, 42px);
     height: 50px;
     font-size: 18px;
   }
 
   .hc-otp-boxes {
-    gap: 7px;
+    gap: clamp(4px, 1.5vw, 7px);
   }
 
   .hc-flow-card {
-    padding: 32px 16px 24px;
+    padding: 32px 12px 24px;
   }
 }
 

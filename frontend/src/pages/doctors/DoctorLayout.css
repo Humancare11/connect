@@ -795,3 +795,39 @@
   .dl-topbar-status-text { display: none !important; }
   .dl-sidebar { width: min(260px, calc(100vw - 20px)); }
 }
+
+/* Shared action control sizing across Doctor Dashboard pages. */
+.dl-page button {
+  box-sizing: border-box !important;
+  min-height: 42px !important;
+  height: auto;
+  padding: 10px 14px !important;
+  border-radius: 10px !important;
+  font-family: var(--font-secondary) !important;
+  font-size: 14px !important;
+  font-weight: 600;
+  line-height: 1.2 !important;
+}
+
+.dl-page .dl-burger,
+.dl-page .dl-topbar-book {
+  width: 42px !important;
+  height: 42px !important;
+  min-height: 42px !important;
+  padding: 0 !important;
+  border-radius: 10px !important;
+}
+
+.dl-page :is(.dp-modal-close, .dp-slip-close-btn, .da-expand-btn) {
+  width: 42px !important;
+  min-width: 42px !important;
+  height: 42px !important;
+  min-height: 42px !important;
+  padding: 0 !important;
+  border-radius: 10px !important;
+}
+
+.dl-page :is(div, nav, footer)[class*="buttons"],
+.dl-page :is(div, nav, footer)[class*="actions"] {
+  align-items: stretch;
+}
