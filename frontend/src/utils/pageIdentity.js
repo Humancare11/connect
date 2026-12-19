@@ -98,14 +98,8 @@ export const HAND_PAGES = {
   "/book-appointment": { type: "unknown", name: "Book Appointment" },
 };
 
-// The 14 article pages (pages/Blogs/*); their names come from the SEO title.
-const BLOG_PATHS = new Set([
-  "/what-is-telemedicine", "/telemedicine-services", "/how-does-a-telemedicine-appointment-work", "/online-doctor-consultation",
-  "/conditions-treated-through-telemedicine", "/top-telemedicine-platforms-providers", "/is-telemedicine-safe",
-  "/telemedicine-vs-in-person-doctor-visits", "/telemedicine-cost-usa", "/are-online-doctors-real-doctors",
-  "/future-of-telemedicine", "/uti-symptoms-causes-treatment-&-when-to-see-a-doctor",
-  "/migraine-vs-headache-symptoms-causes-differences-and-treatment-options", "/telehealth-for-hypertension",
-]);
+// The hand-built article pages were removed; every blog is now a Super Admin post.
+const BLOG_PATHS = new Set([]);
 
 // ── Data lookups (src/data/searchIndex.js) ─────────────────────────────────────
 

@@ -15,50 +15,12 @@
  },
  {
   "type": "service",
-  "url": "/telemedicine-cost-usa",
-  "title": "Pricing",
-  "keywords": [
-   "price",
-   "prices",
-   "pricing",
-   "cost",
-   "how much",
-   "fee",
-   "fees",
-   "charge",
-   "flat price"
-  ]
- },
- {
-  "type": "service",
   "url": "/medical-services",
   "title": "All medical services",
   "keywords": [
    "services",
    "what do you treat",
    "what can you treat"
-  ]
- },
- {
-  "type": "service",
-  "url": "/online-doctor-consultation",
-  "title": "Online doctor consultation",
-  "keywords": [
-   "consultation",
-   "online doctor",
-   "talk to a doctor",
-   "video visit",
-   "telehealth"
-  ]
- },
- {
-  "type": "service",
-  "url": "/how-does-a-telemedicine-appointment-work",
-  "title": "How a telemedicine visit works",
-  "keywords": [
-   "how does it work",
-   "telemedicine",
-   "video call"
   ]
  },
  {

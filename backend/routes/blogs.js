@@ -80,7 +80,8 @@ router.get("/", blogPublicLimiter, async (req, res) => {
 
     const category = typeof req.query.category === "string" ? req.query.category.trim().slice(0, 80) : "";
 
-    const filter = { status: "published" };
+    // Legacy entries pointed at the hand-built article pages, which were removed.
+    const filter = { status: "published", isLegacy: { $ne: true } };
     if (category) filter.category = category;
     if (search) {
       const rx = new RegExp(escapeRegExp(search), "i");
@@ -111,7 +112,7 @@ router.get("/", blogPublicLimiter, async (req, res) => {
 router.get("/:slug", blogPublicLimiter, async (req, res) => {
   try {
     const slug = String(req.params.slug || "").toLowerCase();
-    const blog = await Blog.findOne({ slug, status: "published" }).lean();
+    const blog = await Blog.findOne({ slug, status: "published", isLegacy: { $ne: true } }).lean();
     if (!blog) return res.status(404).json({ msg: "Blog not found." });
     res.json({
       ...listItem(blog),

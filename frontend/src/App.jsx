@@ -77,39 +77,6 @@ import {
 // import AboutUs from "./pages/AboutPage";
 const AboutPage = lazy(() => import("./pages/AboutPage")); // about us page
 
-// iNDIVIDUAL bLOG PAGES
-const Telemedicine = lazy(() => import("./pages/Blogs/Telemedicine"));
-const TelemedicineServices = lazy(
-  () => import("./pages/Blogs/TelemedicineServices"),
-);
-const HowTelemedicineAppointmentWork = lazy(
-  () => import("./pages/Blogs/HowTelemedicineAppointmentWork"),
-);
-const OnlineDoctorConsultation = lazy(
-  () => import("./pages/Blogs/OnlineDoctorConsultation"),
-);
-const MedicalConditions = lazy(() => import("./pages/Blogs/MedicalConditions"));
-const TopTelemedicinePlatforms = lazy(
-  () => import("./pages/Blogs/TopTelemedicinePlatforms"),
-);
-const TelemedicineSafe = lazy(() => import("./pages/Blogs/TelemedicineSafe"));
-const TelemedicineInPerson = lazy(
-  () => import("./pages/Blogs/TelemedicineInPerson"),
-);
-const TelemedicineCost = lazy(() => import("./pages/Blogs/TelemedicineCost"));
-const OnlineDoctorRealDoctor = lazy(
-  () => import("./pages/Blogs/OnlineDoctorsRealDoctors"),
-);
-const FutureofTelemedicine = lazy(
-  () => import("./pages/Blogs/FutureofTelemedicine"),
-);
-const UTI = lazy(() => import("./pages/Blogs/UTI"));
-const MigraineVsHeadache = lazy(
-  () => import("./pages/Blogs/MigraineVsHeadache"),
-);
-const TelehealthforHypertension = lazy(
-  () => import("./pages/Blogs/TelehealthforHypertension"),
-);
 const PCP = lazy(() => import("./pages/PCP")); // PCP Page
 const DoctorCareers = lazy(() => import("./pages/DoctorCareers")); // Career Page for Doctors
 const FAQ = lazy(() => import("./pages/FAQPage")); // FAQ page
@@ -3457,65 +3424,6 @@ export function AppLayout() {
                 />
                 <Route path="/primary-care-provider" element={<PCP />} />{" "}
                 {/* PCP */}
-                {/* Blog individual Pages */}
-                <Route
-                  path="/what-is-telemedicine"
-                  element={<Telemedicine />}
-                />
-                <Route
-                  path="/telemedicine-services"
-                  element={<TelemedicineServices />}
-                />
-                <Route
-                  path="/how-does-a-telemedicine-appointment-work"
-                  element={<HowTelemedicineAppointmentWork />}
-                />
-                <Route
-                  path="/online-doctor-consultation"
-                  element={<OnlineDoctorConsultation />}
-                />
-                <Route
-                  path="/conditions-treated-through-telemedicine"
-                  element={<MedicalConditions />}
-                />
-                <Route
-                  path="/top-telemedicine-platforms-providers"
-                  element={<TopTelemedicinePlatforms />}
-                />
-                <Route
-                  path="/is-telemedicine-safe"
-                  element={<TelemedicineSafe />}
-                />
-                <Route
-                  path="/telemedicine-vs-in-person-doctor-visits"
-                  element={<TelemedicineInPerson />}
-                />
-                <Route
-                  path="/telemedicine-cost-usa"
-                  element={<TelemedicineCost />}
-                />
-                <Route
-                  path="/are-online-doctors-real-doctors"
-                  element={<OnlineDoctorRealDoctor />}
-                />
-                <Route
-                  path="/future-of-telemedicine"
-                  element={<FutureofTelemedicine />}
-                />
-                <Route
-                  path="/uti-symptoms-causes-treatment-&-when-to-see-a-doctor"
-                  element={<UTI />}
-                />
-                <Route
-                  path="/migraine-vs-headache-symptoms-causes-differences-and-treatment-options"
-                  element={<MigraineVsHeadache />}
-                />
-                <Route
-                  path="/telehealth-for-hypertension"
-                  element={<TelehealthforHypertension />}
-                />
-
-
                 <Route path="/uti-treatment-online" element={<UtiPage />} />
 <Route path="/cold-flu-treatment-online" element={<ColdFluPage />} />
 <Route path="/doctors-note-online" element={<DoctorsNotePage />} />

@@ -57,12 +57,12 @@ test("image proxy filename filter blocks traversal and non-images", () => {
   assert.ok(re.test("cover-1700000-ab12cd34.webp"));
 });
 
-test("search catalog reads only published blogs from the Blog model", async () => {
+test("search catalog reads only published, non-legacy blogs from the Blog model", async () => {
   const { buildSearchCatalog } = require("../services/search/searchCatalog");
   let seenFilter = null;
   const rows = [
     { _id: "b1", slug: "new-post", title: "New Post", excerpt: "About sleep", readTime: 3 },
-    { _id: "b2", slug: "what-is-telemedicine", title: "What Is Telemedicine?", excerpt: "Remote care", readTime: 5 },
+    { _id: "b2", slug: "sleep-guide", title: "Sleep Guide", excerpt: "Rest", readTime: 5 },
   ];
   const chain = (data) => ({ select: () => chain(data), sort: () => chain(data), lean: async () => data });
   const emptyModel = { find: () => chain([]), aggregate: async () => [], collection: { name: "x" } };
@@ -74,8 +74,8 @@ test("search catalog reads only published blogs from the Blog model", async () =
     Doctor: emptyModel,
     Blog: { find: (filter) => { seenFilter = filter; return chain(rows); } },
   });
-  assert.deepEqual(seenFilter, { status: "published" });
-  assert.deepEqual(catalog.blogs.map((b) => b.path), ["/new-post", "/what-is-telemedicine"]);
+  assert.deepEqual(seenFilter, { status: "published", isLegacy: { $ne: true } });
+  assert.deepEqual(catalog.blogs.map((b) => b.path), ["/new-post", "/sleep-guide"]);
   assert.equal(catalog.blogs[0].description, "About sleep");
 });
 

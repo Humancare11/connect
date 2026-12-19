@@ -32,7 +32,7 @@ describe("live chat: the AI's page list comes from the site's database (siteCata
     const pages = buildPages(rows(), fallback);
     const urls = pages.map((p) => p.url);
     assert.ok(urls.includes("/joint-pain") && urls.includes("/eye-ear-bone/orthopedics/heel-pain"));
-    assert.ok(urls.includes("/appointment-booking") && urls.includes("/telemedicine-cost-usa"), "service pages stay");
+    assert.ok(urls.includes("/appointment-booking") && urls.includes("/doctors-note"), "service pages stay");
     assert.equal(pages.some((p) => /Hidden|Switched|Bad Route/.test(p.title)), false);
     const dbOnly = pages.filter((p) => p.type === "condition" && ["Joint Pain", "Heel Pain"].includes(p.title));
     assert.equal(dbOnly.length, 2);
@@ -167,8 +167,8 @@ describe("live chat: the links of a reply (arrange)", () => {
   });
 
   test("invented urls are dropped; a service reply is one page", () => {
-    assert.deepEqual(urls(sp.arrange([{ url: "https://evil.example" }, { url: "/telemedicine-cost-usa" }, { url: "/made-up" }], { medical: false, hintText: "price?" })), ["/telemedicine-cost-usa"]);
-    // Pricing from the model without price words in the patient's message is not shown
+    assert.deepEqual(urls(sp.arrange([{ url: "https://evil.example" }, { url: "/telemedicine-cost-usa" }, { url: "/made-up" }], { medical: false, hintText: "price?" })), ["/appointment-booking"]);
+    // the removed Pricing blog is no longer a page the model can link
     assert.deepEqual(urls(sp.arrange([{ url: "/telemedicine-cost-usa" }], { medical: false, hintText: "thanks" })), []);
     assert.deepEqual(urls(sp.arrange([{ url: "/appointment-booking" }, { url: "/doctors-note" }], { medical: false })), ["/doctors-note"]);
   });
