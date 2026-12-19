@@ -717,16 +717,16 @@ const InternalMedicine = lazy(
   () => import("./pages/Specialty/General&EverydayCare/InternalMedicine"),
 );
 const MenopauseCare = lazy(
-  () => import("./pages/Specialty/Women'sHealth/MenopauseCare"),
+  () => import("./pages/Specialty/WomensHealth/MenopauseCare"),
 );
 const WomenMentalHealth = lazy(
-  () => import("./pages/Specialty/Women'sHealth/WomenMentalHealth"),
+  () => import("./pages/Specialty/WomensHealth/WomenMentalHealth"),
 );
 const LactationConsulting = lazy(
-  () => import("./pages/Specialty/Women'sHealth/LactationConsulting"),
+  () => import("./pages/Specialty/WomensHealth/LactationConsulting"),
 );
 const ObstetricsGynaecology = lazy(
-  () => import("./pages/Specialty/Women'sHealth/ObstetricsGynaecology"),
+  () => import("./pages/Specialty/WomensHealth/ObstetricsGynaecology"),
 );
 
 // -------------------------Services Pages-------------------------
@@ -940,7 +940,6 @@ const Specialties = lazy(() => import("./pages/Specialties"));
 const Symptoms = lazy(() => import("./pages/Symptoms"));
 const Categories = lazy(() => import("./pages/Categories"));
 
-// const AppointmentBooking = lazy(() => import("./pages/AppointmentBookingold"));
 const AppointmentBookingForm = lazy(
   () => import("./pages/AppointmentBookingForm"),
 );
