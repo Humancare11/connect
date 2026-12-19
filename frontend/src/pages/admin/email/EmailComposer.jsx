@@ -1,11 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import emailApi, { apiMessage } from "../../../api/emailApi";
 import { AttachmentList, Icon, SecureLinksToggle, SignatureStrip } from "./EmailParts";
-import { messageOf } from "./signatureUtils";
+import { isRichEmpty } from "../../../components/RichEditor/richEditorUtils";
 import { useSignatureChoice } from "./useSignatureChoice";
 import { ACCEPT_ATTR, EMAIL_RE, addFiles, internalCaveat, newRequestId } from "./emailUtils";
 import { useConfirm } from "../../../components/ui/ConfirmDialog";
+
+// The editor (Tiptap) is a big chunk: it loads when the compose window opens, not with the mail pages.
+const RichEditor = lazy(() => import("../../../components/RichEditor/RichEditor"));
 
 // Gmail-style compose window: docked bottom-right, with a full-view toggle.
 // Mounted by EmailLayout so a half-written mail survives moving between folders.
@@ -18,8 +21,9 @@ export default function EmailComposer({ mailboxes, tracking, defaultMailboxId, a
   const [to, setTo] = useState("");
   const [cc, setCc] = useState("");
   const [subject, setSubject] = useState("");
-  const [body, setBody] = useState("");
-  const bodyRef = useRef(null);
+  const [bodyHtml, setBodyHtml] = useState("");
+  const editorRef = useRef(null);
+  const setEditor = useCallback((ed) => { editorRef.current = ed; }, []);
   // My signature image is added by the server when the box under the message is ticked.
   const signature = useSignatureChoice();
   const [files, setFiles] = useState([]);
@@ -33,7 +37,7 @@ export default function EmailComposer({ mailboxes, tracking, defaultMailboxId, a
     toRef.current?.focus();
   }, []);
 
-  const dirty = Boolean(to || cc || subject || messageOf(body) || files.length);
+  const dirty = Boolean(to || cc || subject || !isRichEmpty(bodyHtml) || files.length);
 
   const askDiscard = () =>
     confirm({
@@ -68,7 +72,9 @@ export default function EmailComposer({ mailboxes, tracking, defaultMailboxId, a
       fd.append("to", to.trim());
       fd.append("cc", cc.trim());
       fd.append("subject", subject.trim());
-      fd.append("body", body.trim());
+      // The server cleans bodyHtml and builds the plain-text twin itself; "body" is only a fallback for an older server.
+      fd.append("bodyHtml", bodyHtml);
+      fd.append("body", (editorRef.current?.getText({ blockSeparator: "\n\n" }) || "").trim());
       // Only "add mine": the server finds my image from the session, never from the request.
       if (signature.use) fd.append("signature", "1");
       fd.append("clientRequestId", requestId.current);
@@ -88,7 +94,7 @@ export default function EmailComposer({ mailboxes, tracking, defaultMailboxId, a
     if (cc.trim() && !cc.split(/[,;]/).map((s) => s.trim()).filter(Boolean).every((r) => EMAIL_RE.test(r))) {
       return setError("One of the Cc addresses is not valid.");
     }
-    if (!subject.trim() || !messageOf(body)) return setError("Subject and message are both required.");
+    if (!subject.trim() || isRichEmpty(bodyHtml)) return setError("Subject and message are both required.");
     setError("");
     send.mutate();
   };
@@ -137,7 +143,9 @@ export default function EmailComposer({ mailboxes, tracking, defaultMailboxId, a
           <div className="em-c-row">
             <input type="text" placeholder="Subject" aria-label="Subject" value={subject} onChange={(e) => setSubject(e.target.value)} />
           </div>
-          <textarea ref={bodyRef} aria-label="Message" value={body} onChange={(e) => setBody(e.target.value)} />
+          <Suspense fallback={<div className="em-rte-loading" aria-busy="true">Loading editor…</div>}>
+            <RichEditor className="em-rte" label="Message" initialHtml={bodyHtml} onChange={setBodyHtml} onReady={setEditor} />
+          </Suspense>
           <SignatureStrip field={signature} />
           <div className="em-c-foot">
             <AttachmentList items={files} onRemove={(i) => setFiles(files.filter((_, idx) => idx !== i))} />

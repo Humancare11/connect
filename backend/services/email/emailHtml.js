@@ -1,4 +1,5 @@
 const { displaySize } = require("../../utils/signatureDisplay");
+const { trackRichLinks } = require("./richBody");
 // HTML twin of a plain-text mail. Built FROM the final plain text, so the two
 // parts of a tracked mail always say exactly the same thing. Text is escaped,
 // line breaks and runs of spaces are kept, bare http(s) and www. links become clickable
@@ -69,6 +70,24 @@ function buildHtml(text, { imageUrl = "", linkTracker = null } = {}) {
   );
 }
 
+// The rich-text message, already cleaned and styled (see richBody.js). Explicit text and link colours:
+// mail apps in dark mode must not turn dark text on a dark background.
+function richBlock(messageHtml, linkTracker = null) {
+  return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#1f1f1f">${trackRichLinks(messageHtml, linkTracker)}</div>`;
+}
+
+// HTML of a mail written in the rich-text box, without an image signature:
+// the message, then `after` (plain text: attachment lines / footer / notice), then the tracking image.
+function buildRichHtml({ messageHtml, after = "" }, { imageUrl = "", linkTracker = null } = {}) {
+  const img = imageUrl
+    ? `<img src="${escapeHtml(imageUrl)}" width="1" height="1" alt="" border="0" style="border:0;width:1px;height:1px">`
+    : "";
+  const tail = after
+    ? `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#1f1f1f;margin-top:12px">${textToHtml(after, { linkTracker })}</div>`
+    : "";
+  return `<!DOCTYPE html>\n<html><head><meta charset="utf-8"></head><body>${richBlock(messageHtml, linkTracker)}${tail}${img}</body></html>`;
+}
+
 // HTML twin of a mail that carries the sender's IMAGE signature:
 //
 //   message (+ attachment lines)
@@ -81,6 +100,9 @@ function buildHtml(text, { imageUrl = "", linkTracker = null } = {}) {
 function buildSignatureImageHtml(parts, { image, imageUrl = "", linkTracker = null } = {}) {
   const font = "font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#1f1f1f";
   const block = (text, top = 0) => (text ? `<div style="${font}${top ? `;margin-top:${top}px` : ""}">${textToHtml(text, { linkTracker })}</div>` : "");
+  // A message written in the rich-text box arrives as clean, styled HTML (parts.messageHtml); `parts.after`
+  // is plain text that follows it (the secure-link lines).
+  const message = parts.messageHtml ? richBlock(parts.messageHtml, linkTracker) + block(parts.after, 12) : block(parts.message);
 
   // Shown at most 420 px wide (the file is stored at 2x, so it stays sharp). width/height are
   // attributes too: Outlook desktop ignores the CSS size.
@@ -95,7 +117,7 @@ function buildSignatureImageHtml(parts, { image, imageUrl = "", linkTracker = nu
 
   return (
     `<!DOCTYPE html>\n<html><head><meta charset="utf-8"></head><body>` +
-    block(parts.message) +
+    message +
     `<div style="margin-top:6px">${picture}</div>` +
     block(parts.notice, 16) +
     `${pixel}</body></html>`
@@ -113,4 +135,4 @@ function countTrackableLinks(text) {
   return n;
 }
 
-module.exports = { buildHtml, buildSignatureImageHtml, textToHtml, escapeHtml, countTrackableLinks };
+module.exports = { buildRichHtml, buildHtml, buildSignatureImageHtml, textToHtml, escapeHtml, countTrackableLinks };

@@ -11,7 +11,7 @@ const {
   stripLineBreaks,
 } = require("../../utils/emailValidation");
 const { EMAIL_DOMAIN } = require("../../models/Mailbox");
-const { buildHtml, buildSignatureImageHtml } = require("../email/emailHtml");
+const { buildHtml, buildRichHtml, buildSignatureImageHtml } = require("../email/emailHtml");
 
 // Visible sender name. Clients only ever see the company, never the admin.
 const FROM_NAME = process.env.EMAIL_FROM_NAME || "Human Care Connect";
@@ -59,7 +59,7 @@ function composeText(body, signature, disclosure = "", attachmentBlock = "", { c
 // No read-receipt header (Disposition-Notification-To, Return-Receipt-To, ...) is ever added:
 // read receipts are not requested from anyone.
 // → { raw: Buffer, rfcMessageId, text }
-async function buildRawMessage({ mailbox, to, cc = [], subject, body, inReplyTo = "", references = [], attachments = [], tracking = null, secureLinks = null, disclosure = "", companyFooter = true, signatureImage = null }) {
+async function buildRawMessage({ mailbox, to, cc = [], subject, body, inReplyTo = "", references = [], attachments = [], tracking = null, secureLinks = null, disclosure = "", companyFooter = true, signatureImage = null, bodyHtml = "" }) {
   if (!to?.length) throw new EmailValidationError("At least one recipient is required.");
   assertRecipientCount(to, cc);
 
@@ -97,7 +97,23 @@ async function buildRawMessage({ mailbox, to, cc = [], subject, body, inReplyTo 
   // and it has no file name so mail apps are less likely to list it as an attachment.
   const cid = signatureImage ? `sig-${crypto.randomUUID()}@${EMAIL_DOMAIN}` : "";
   let html = "";
-  if (signatureImage) {
+  if (bodyHtml) {
+    // Written in the rich-text box: `body` is its plain-text twin and `bodyHtml` the clean styled HTML.
+    // Whatever the plain text adds after the message (attachment lines, footer, notice) follows it as text.
+    const plain = String(body).replace(/\r\n/g, "\n").trimEnd();
+    if (signatureImage) {
+      html = buildSignatureImageHtml({ messageHtml: bodyHtml, after: attachmentBlock.trim(), notice: String(notice || "").trim() }, {
+        image: { cid, alt: signatureImage.alt, width: signatureImage.width, height: signatureImage.height },
+        imageUrl: tracking?.imageUrl || "",
+        linkTracker: tracking?.linkTracker || null,
+      });
+    } else {
+      html = buildRichHtml({ messageHtml: bodyHtml, after: text.startsWith(plain) ? text.slice(plain.length).trim() : "" }, {
+        imageUrl: tracking?.imageUrl || "",
+        linkTracker: tracking?.linkTracker || null,
+      });
+    }
+  } else if (signatureImage) {
     const message = [String(body).replace(/\r\n/g, "\n").trimEnd(), attachmentBlock.trim()].filter(Boolean).join("\n\n");
     html = buildSignatureImageHtml({ message, notice: String(notice || "").trim() }, {
       image: { cid, alt: signatureImage.alt, width: signatureImage.width, height: signatureImage.height },
