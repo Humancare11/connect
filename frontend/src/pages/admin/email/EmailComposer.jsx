@@ -1,7 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import emailApi, { apiMessage } from "../../../api/emailApi";
-import { AttachmentList, Icon, SecureLinksToggle, SignatureStrip } from "./EmailParts";
+import { AttachmentList, Icon, SecureLinksToggle, SignatureBlock, SignatureMenu } from "./EmailParts";
 import { isRichEmpty } from "../../../components/RichEditor/richEditorUtils";
 import { useSignatureChoice } from "./useSignatureChoice";
 import { ACCEPT_ATTR, EMAIL_RE, addFiles, internalCaveat, newRequestId } from "./emailUtils";
@@ -144,9 +144,10 @@ export default function EmailComposer({ mailboxes, tracking, defaultMailboxId, a
             <input type="text" placeholder="Subject" aria-label="Subject" value={subject} onChange={(e) => setSubject(e.target.value)} />
           </div>
           <Suspense fallback={<div className="em-rte-loading" aria-busy="true">Loading editor…</div>}>
-            <RichEditor className="em-rte" label="Message" initialHtml={bodyHtml} onChange={setBodyHtml} onReady={setEditor} />
+            <RichEditor className="em-rte" label="Message" placeholder="Write your message…" initialHtml={bodyHtml} onChange={setBodyHtml} onReady={setEditor}>
+              <SignatureBlock field={signature} />
+            </RichEditor>
           </Suspense>
-          <SignatureStrip field={signature} />
           <div className="em-c-foot">
             <AttachmentList items={files} onRemove={(i) => setFiles(files.filter((_, idx) => idx !== i))} />
             <button type="submit" className="em-btn em-btn-primary" disabled={send.isPending || !mailboxes.length}>
@@ -156,9 +157,14 @@ export default function EmailComposer({ mailboxes, tracking, defaultMailboxId, a
               <input type="file" multiple accept={ACCEPT_ATTR} onChange={onFiles} aria-label="Attach files" />
               <Icon name="clip" />
             </label>
+            <SignatureMenu field={signature} />
             <span className="em-hint">
               Sent by <b>{adminName}</b>
             </span>
+            <span style={{ flex: 1 }} />
+            <button type="button" className="em-iconbtn" onClick={close} aria-label="Discard message" title="Discard message">
+              <Icon name="trash" size={20} />
+            </button>
             {tracking?.available && internalCaveat(`${to},${cc}`.split(/[,;\s]+/), tracking) ? (
               <small className="em-trkwarn">{internalCaveat(`${to},${cc}`.split(/[,;\s]+/), tracking)}</small>
             ) : null}

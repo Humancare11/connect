@@ -1,21 +1,28 @@
 .rte { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; background: #fff; }
-.rte-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px 10px; background: #f6f8fb; border-top: 1px solid #e3e8ef; border-bottom: 1px solid #e3e8ef; }
-.rte-btn { min-width: 30px; height: 30px; padding: 0 8px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: #1f1f1f; font-size: 13px; font-weight: 600; cursor: pointer; }
-.rte-btn:hover:not(:disabled) { background: #eaeff6; border-color: #d5dce8; }
+.rte-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 4px 10px; background: #f9fafb; border-bottom: 1px solid #eaecf0; }
+.rte-btn { display: inline-grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: #475467; cursor: pointer; }
+.rte-btn:hover:not(:disabled) { background: #eef2f7; }
 .rte-btn:focus-visible, .rte-act:focus-visible { outline: 2px solid var(--primary, #2563eb); outline-offset: 1px; }
-.rte-btn.on { background: #e3edff; border-color: #2563eb; color: #1d4ed8; }
+.rte-btn.on { background: #dbe6fe; color: #1a56db; }
 .rte-btn:disabled { opacity: 0.4; cursor: default; }
-.rte-sep { width: 1px; height: 18px; background: #d5dce8; margin: 0 3px; }
-.rte-link { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; background: #eef4ff; border-bottom: 1px solid #e3e8ef; }
-.rte-link label { display: flex; align-items: center; gap: 8px; flex: 1 1 260px; font-size: 12.5px; font-weight: 700; }
-.rte-link input { flex: 1; min-width: 0; border: 1px solid #cdd6e4; border-radius: 6px; padding: 6px 8px; background: #fff; }
-.rte-act { border: 1px solid #cdd6e4; border-radius: 6px; padding: 5px 10px; background: #fff; font-size: 12.5px; font-weight: 600; cursor: pointer; }
-.rte-act.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
-.rte-hint { padding: 6px 12px; font-size: 12.5px; color: #92400e; background: #fffbeb; border-bottom: 1px solid #e3e8ef; }
-.rte-surface { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; background: #fff; }
-.rte-surface > .rte-doc, .rte-surface .rte-doc { flex: 1 1 auto; }
-.rte-doc { min-height: 170px; max-height: 360px; overflow: auto; overscroll-behavior: contain; padding: 12px 14px; outline: none; font-family: Arial, Helvetica, sans-serif; font-size: 14px; line-height: 1.5; color: #1f1f1f; background: #fff; }
-.rte-doc:focus-visible { outline: 2px solid var(--primary, #2563eb); outline-offset: -2px; }
+.rte-ico { display: block; }
+.rte-sep { width: 1px; height: 20px; background: #e1e5ec; margin: 0 6px; }
+.rte-spacer { flex: 1; }
+.rte-link { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; background: #fff; border-bottom: 1px solid #eaecf0; }
+.rte-link label { font-size: 13px; font-weight: 600; color: #344054; }
+.rte-link input { flex: 1 1 220px; min-width: 0; border: 1px solid #d0d5dd; border-radius: 6px; padding: 7px 10px; background: #fff; font-size: 14px; }
+.rte-link input:focus-visible { outline: 2px solid #1a56db; outline-offset: -1px; border-color: #1a56db; }
+.rte-act { border: 1px solid #d0d5dd; border-radius: 6px; padding: 7px 14px; background: #fff; color: #344054; font-size: 13px; font-weight: 600; cursor: pointer; }
+.rte-act:hover { background: #f2f4f7; }
+.rte-act.primary { background: #1a56db; border-color: #1a56db; color: #fff; }
+.rte-act.primary:hover { background: #1648b8; }
+.rte-hint { flex: none; padding: 6px 14px; font-size: 12.5px; color: #92400e; background: #fffbeb; border-bottom: 1px solid #eaecf0; }
+/* The body and whatever follows it (the signature) are ONE scroll area, in normal flow. */
+.rte-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; background: #fff; }
+.rte-surface { position: relative; }
+.rte-doc { min-height: 150px; padding: 14px 16px 6px; outline: none; border: 0; box-shadow: none; font-family: Arial, Helvetica, sans-serif; font-size: 15px; line-height: 1.6; color: #1f1f1f; background: transparent; }
+.rte-doc:focus, .rte-doc:focus-visible { outline: none; }
+.rte-scroll.is-empty .rte-surface::before { content: attr(data-placeholder); position: absolute; left: 16px; top: 14px; color: #98a2b3; font-family: Arial, Helvetica, sans-serif; font-size: 15px; line-height: 1.6; pointer-events: none; }
 .rte-doc p { margin: 0 0 10px; }
 .rte-doc ul, .rte-doc ol { margin: 0 0 10px; padding-left: 24px; }
 .rte-doc li p { margin: 0 0 2px; }

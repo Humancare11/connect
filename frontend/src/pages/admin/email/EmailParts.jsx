@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { SignatureImage } from "./SignatureView";
 import { READ_STATUS_HELP, extClass, firstName, fmtFull, fmtSize, hashColor, initials, trackingInfo } from "./emailUtils";
 
@@ -18,6 +19,9 @@ const PATHS = {
   expand: (<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />),
   refresh: (<><path d="M21 12a9 9 0 1 1-3-6.7" /><path d="M21 4v5h-5" /></>),
   upload: (<><path d="M12 16V4M7 9l5-5 5 5" /><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" /></>),
+  pen: (<><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z" /><path d="m13.5 6.5 4 4" /></>),
+  trash: (<><path d="M4 7h16M10 11v6M14 11v6" /><path d="M6 7l1 12a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-12M9 7V4h6v3" /></>),
+  tick: (<path d="m5 12.5 4.5 4.5L19 7.5" />),
   lock: (<><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></>),
 };
 
@@ -112,33 +116,70 @@ export function TrackingBadge({ tracking }) {
   );
 }
 
-// The signature strip under the message box of the compose and reply forms: my image, an
-// "Add my signature" box and a link to change it. Nothing is written into the message.
-export function SignatureStrip({ field }) {
+const SIGNATURE_PAGE = "/admin-dashboard/email/settings/my-signature";
+
+// Gmail-style signature picker for the Send row of the compose and reply forms: a pen button that opens a
+// small menu above it ("No signature", my signature with a tick, "Manage signatures"). Nothing is written
+// into the message: the server adds the image when the mail is sent (see SignatureBlock for the preview).
+export function SignatureMenu({ field }) {
   const { signature, loading, use, setUse } = field;
+  const [open, setOpen] = useState(false);
+  const wrap = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const away = (e) => { if (!wrap.current?.contains(e.target)) setOpen(false); };
+    document.addEventListener("mousedown", away);
+    return () => document.removeEventListener("mousedown", away);
+  }, [open]);
   if (loading) return null;
-  const href = "/admin-dashboard/email/settings/my-signature";
-  if (!signature?.image) {
-    return (
-      <div className="em-sigstrip">
-        <span className="em-sub">No signature yet.</span>
-        <a className="em-sig-link" href={href} target="_blank" rel="noreferrer">
-          Upload one
-        </a>
-      </div>
-    );
-  }
+  const hasImage = Boolean(signature?.image);
+  const pick = (value) => { setUse(value); setOpen(false); };
+  const onKeyDown = (e) => {
+    if (e.key === "Escape" && open) { e.preventDefault(); e.stopPropagation(); setOpen(false); }
+  };
   return (
-    <div className={`em-sigstrip has-image${use ? "" : " off"}`}>
-      <div className="em-sigstrip-top">
-        <label className="em-trkopt">
-          <input type="checkbox" checked={use} onChange={(e) => setUse(e.target.checked)} />
-          Add my signature
-        </label>
-        <a className="em-sig-link" href={href} target="_blank" rel="noreferrer">
-          Change
-        </a>
-      </div>
+    <span className="em-sigmenu" ref={wrap} onKeyDown={onKeyDown}>
+      <button
+        type="button"
+        className={`em-iconbtn${use ? " on" : ""}`}
+        aria-label="Signature"
+        title="Signature"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <Icon name="pen" size={20} />
+      </button>
+      {open && (
+        <div className="em-sigmenu-pop" role="menu" aria-label="Signature">
+          <button type="button" role="menuitemradio" aria-checked={!use} className="em-sigmenu-item" onClick={() => pick(false)}>
+            <span className="em-sigmenu-tick">{!use && <Icon name="tick" size={16} />}</span>
+            No signature
+          </button>
+          {hasImage && (
+            <button type="button" role="menuitemradio" aria-checked={use} className="em-sigmenu-item" onClick={() => pick(true)}>
+              <span className="em-sigmenu-tick">{use && <Icon name="tick" size={16} />}</span>
+              My signature
+            </button>
+          )}
+          <div className="em-sigmenu-sep" role="separator" />
+          <a role="menuitem" className="em-sigmenu-item" href={SIGNATURE_PAGE} target="_blank" rel="noreferrer" onClick={() => setOpen(false)}>
+            <span className="em-sigmenu-tick" />
+            {hasImage ? "Manage signatures" : "Upload a signature"}
+          </a>
+        </div>
+      )}
+    </span>
+  );
+}
+
+// The chosen signature as it sits in the body area, after a "--" line (display only; the server adds the image).
+export function SignatureBlock({ field }) {
+  const { signature, loading, use } = field;
+  if (loading || !use || !signature?.image) return null;
+  return (
+    <div className="em-sigblock" aria-label="Signature">
+      <div className="em-sigblock-dash">--</div>
       <SignatureImage signature={signature} className="sg-img sg-thumb" maxWidth={420} />
     </div>
   );

@@ -9,7 +9,8 @@ import "./RichEditor.css";
 // and bullet / numbered lists. Fonts, colours, classes and everything else in pasted content are dropped by
 // the schema. The server cleans the HTML again on every send, so nothing here is trusted.
 //
-// Props: initialHtml (read once), onChange(html), onReady(editor | null), label (aria-label), className, autoFocus.
+// Props: initialHtml (read once), onChange(html), onReady(editor | null), label (aria-label), placeholder, className, autoFocus.
+// `children` render inside the scrolling body area, below the text (the compose boxes put the signature there).
 
 const EXTENSIONS = [
   StarterKit.configure({
@@ -29,6 +30,27 @@ const EXTENSIONS = [
   }),
 ];
 
+
+// 18px line icons (stroke currentColor).
+const ICONS = {
+  bold: <path d="M7 5h6a3.5 3.5 0 0 1 0 7H7zM7 12h7a3.5 3.5 0 0 1 0 7H7z" />,
+  italic: <path d="M10 5h8M6 19h8M14.5 5 9.5 19" />,
+  underline: <path d="M7 4v7a5 5 0 0 0 10 0V4M5 20h14" />,
+  link: <><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" /><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" /></>,
+  bullets: <><path d="M9 6h11M9 12h11M9 18h11" /><circle cx="4.5" cy="6" r="1" fill="currentColor" /><circle cx="4.5" cy="12" r="1" fill="currentColor" /><circle cx="4.5" cy="18" r="1" fill="currentColor" /></>,
+  numbers: <><path d="M10 6h10M10 12h10M10 18h10M4 5l1.5-1v4M3.5 14.5c.5-1 2.5-1 2.5.3 0 1-2.5 2-2.5 3.2H6" /></>,
+  clear: <><path d="M5 5h13M11.5 5 8 19M4 20l16-16" /></>,
+  undo: <path d="M9 14 4 9l5-5M4 9h9a6 6 0 0 1 0 12h-3" />,
+  redo: <path d="m15 14 5-5-5-5M20 9h-9a6 6 0 0 0 0 12h3" />,
+};
+function RteIcon({ name }) {
+  return (
+    <svg className="rte-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {ICONS[name]}
+    </svg>
+  );
+}
+
 function Btn({ label, active, disabled, onClick, children }) {
   return (
     <button
@@ -47,7 +69,7 @@ function Btn({ label, active, disabled, onClick, children }) {
   );
 }
 
-export default function RichEditor({ initialHtml = "", onChange, onReady, label = "Message", className = "", autoFocus = false }) {
+export default function RichEditor({ initialHtml = "", onChange, onReady, label = "Message", placeholder = "", className = "", autoFocus = false, children = null }) {
   const [linkBox, setLinkBox] = useState(null); // null | { url, hadLink }
   const [hint, setHint] = useState("");
   const urlRef = useRef(null);
@@ -97,43 +119,44 @@ export default function RichEditor({ initialHtml = "", onChange, onReady, label 
   return (
     <div className={`rte ${className}`}>
       <div className="rte-bar" role="toolbar" aria-label="Formatting">
-        <Btn label="Bold" active={editor.isActive("bold")} onClick={run((c) => c.toggleBold())}><b>B</b></Btn>
-        <Btn label="Italic" active={editor.isActive("italic")} onClick={run((c) => c.toggleItalic())}><i>I</i></Btn>
-        <Btn label="Underline" active={editor.isActive("underline")} onClick={run((c) => c.toggleUnderline())}><u>U</u></Btn>
+        <Btn label="Bold" active={editor.isActive("bold")} onClick={run((c) => c.toggleBold())}><RteIcon name="bold" /></Btn>
+        <Btn label="Italic" active={editor.isActive("italic")} onClick={run((c) => c.toggleItalic())}><RteIcon name="italic" /></Btn>
+        <Btn label="Underline" active={editor.isActive("underline")} onClick={run((c) => c.toggleUnderline())}><RteIcon name="underline" /></Btn>
         <span className="rte-sep" />
-        <Btn label="Add or edit link" active={editor.isActive("link")} onClick={openLink}>Link</Btn>
-        <Btn label="Remove link" disabled={!editor.isActive("link")} onClick={removeLink}>Unlink</Btn>
+        <Btn label="Link" active={editor.isActive("link") || Boolean(linkBox)} onClick={openLink}><RteIcon name="link" /></Btn>
         <span className="rte-sep" />
-        <Btn label="Bulleted list" active={editor.isActive("bulletList")} onClick={run((c) => c.toggleBulletList())}>• List</Btn>
-        <Btn label="Numbered list" active={editor.isActive("orderedList")} onClick={run((c) => c.toggleOrderedList())}>1. List</Btn>
+        <Btn label="Bulleted list" active={editor.isActive("bulletList")} onClick={run((c) => c.toggleBulletList())}><RteIcon name="bullets" /></Btn>
+        <Btn label="Numbered list" active={editor.isActive("orderedList")} onClick={run((c) => c.toggleOrderedList())}><RteIcon name="numbers" /></Btn>
         <span className="rte-sep" />
-        <Btn label="Clear formatting" onClick={clearFormatting}>Clear</Btn>
-        <Btn label="Undo" disabled={!editor.can().undo()} onClick={run((c) => c.undo())}>↶</Btn>
-        <Btn label="Redo" disabled={!editor.can().redo()} onClick={run((c) => c.redo())}>↷</Btn>
+        <Btn label="Clear formatting" onClick={clearFormatting}><RteIcon name="clear" /></Btn>
+        <span className="rte-spacer" />
+        <Btn label="Undo" disabled={!editor.can().undo()} onClick={run((c) => c.undo())}><RteIcon name="undo" /></Btn>
+        <Btn label="Redo" disabled={!editor.can().redo()} onClick={run((c) => c.redo())}><RteIcon name="redo" /></Btn>
       </div>
       {linkBox && (
         <div className="rte-link" role="group" aria-label="Link">
-          <label>
-            Link address
-            <input
-              ref={urlRef}
-              type="text"
-              value={linkBox.url}
-              placeholder="https://example.com or name@example.com"
-              onChange={(e) => setLinkBox({ ...linkBox, url: e.target.value })}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); applyLink(); }
-                else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setLinkBox(null); editor.commands.focus(); }
-              }}
-            />
-          </label>
-          <button type="button" className="rte-act primary" onClick={applyLink}>{linkBox.hadLink ? "Update" : "Add link"}</button>
-          {linkBox.hadLink && <button type="button" className="rte-act" onClick={removeLink}>Remove link</button>}
-          <button type="button" className="rte-act" onClick={() => { setLinkBox(null); setHint(""); editor.commands.focus(); }}>Cancel</button>
+          <label htmlFor="rte-link-url">Link</label>
+          <input
+            id="rte-link-url"
+            ref={urlRef}
+            type="text"
+            value={linkBox.url}
+            placeholder="https://example.com or name@example.com"
+            onChange={(e) => setLinkBox({ ...linkBox, url: e.target.value })}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); applyLink(); }
+              else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setLinkBox(null); setHint(""); editor.commands.focus(); }
+            }}
+          />
+          <button type="button" className="rte-act primary" onClick={applyLink}>Apply</button>
+          <button type="button" className="rte-act" onClick={removeLink}>Remove</button>
         </div>
       )}
       {hint && <div className="rte-hint" role="status">{hint}</div>}
-      <EditorContent editor={editor} className="rte-surface" />
+      <div className={`rte-scroll${editor.isEmpty ? " is-empty" : ""}`} data-lenis-prevent>
+        <EditorContent editor={editor} className="rte-surface" data-placeholder={placeholder} />
+        {children}
+      </div>
     </div>
   );
 }

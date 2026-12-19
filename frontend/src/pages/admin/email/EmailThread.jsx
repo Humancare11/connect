@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import emailApi, { apiMessage } from "../../../api/emailApi";
-import { AttachmentList, Avatar, GmailMark, Icon, MailboxChip, SecureLinksToggle, SignatureStrip, TrackingNote } from "./EmailParts";
+import { AttachmentList, Avatar, GmailMark, Icon, MailboxChip, SecureLinksToggle, SignatureBlock, SignatureMenu, TrackingNote } from "./EmailParts";
 import { isRichEmpty } from "../../../components/RichEditor/richEditorUtils";
 import { SentSignatureImage } from "./SignatureView";
 import { useSignatureChoice } from "./useSignatureChoice";
@@ -220,9 +220,10 @@ function ReplyBox({ message, reply, adminName, tracking, onSent, onCancel }) {
         </span>
       </div>
       <Suspense fallback={<div className="em-rte-loading" aria-busy="true">Loading editor…</div>}>
-        <RichEditor className="em-rte" label="Reply message" autoFocus initialHtml={bodyHtml} onChange={setBodyHtml} onReady={setEditor} />
+        <RichEditor className="em-rte" label="Reply message" placeholder="Write your reply…" autoFocus initialHtml={bodyHtml} onChange={setBodyHtml} onReady={setEditor}>
+          <SignatureBlock field={signature} />
+        </RichEditor>
       </Suspense>
-      <SignatureStrip field={signature} />
       {conflict && (
         <div className="em-banner warn" role="alert">
           <span>
@@ -248,14 +249,15 @@ function ReplyBox({ message, reply, adminName, tracking, onSent, onCancel }) {
           <input type="file" multiple accept={ACCEPT_ATTR} onChange={onFiles} aria-label="Attach files to reply" />
           <Icon name="clip" />
         </label>
+        <SignatureMenu field={signature} />
         {tracking?.available && internalCaveat([message.from?.address], tracking) ? (
           <small className="em-trkwarn">{internalCaveat([message.from?.address], tracking)}</small>
         ) : null}
         {tracking?.secureLinks && files.length > 0 && <SecureLinksToggle checked={secure} onChange={setSecure} days={tracking.secureLinkDays} />}
         {error && <span className="em-errtext" role="alert">{error}</span>}
         <span style={{ flex: 1 }} />
-        <button type="button" className="em-btn em-btn-ghost" onClick={onCancel}>
-          Discard
+        <button type="button" className="em-iconbtn" onClick={onCancel} aria-label="Discard reply" title="Discard reply">
+          <Icon name="trash" size={20} />
         </button>
       </div>
     </form>
