@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Country } from "country-state-city";
 import api from "../../api";
 import AdminAppointmentStatusActions from "../../components/AdminAppointmentStatusActions";
@@ -13,7 +13,9 @@ import * as bookingApi from "./appointments/bookingApi";
 import { listKindOf, listLabelOf, listPathOf, listUrlFor } from "./appointments/assignPageLogic";
 import { useNavActive } from "./adminNavActive";
 import { canReschedule } from "./appointments/bookingFormat";
+import { caseHrefOf, COVERED_FEE, doctorActionOf, originallyWith, whiteLabelPanelFields } from "./whiteLabelDetails";
 import "./AdminAppointments.css";
+import "./WhiteLabelDetails.css";
 import TranscriptViewer from "../../features/translation/TranscriptViewer";
 import { isTranscriptionBuildEnabled } from "../../features/translation/featureFlag";
 
@@ -157,7 +159,11 @@ export default function AdminAppointmentDetails() {
   const [tick, setTick] = useState(0);
   // A white label house call or clinic visit belongs to its own request list: that is where Back goes and which menu entry stays lit.
   const listBooking = row || appointment;
-  const backToList = listUrlFor("", listBooking);
+  // Back returns to the list as the admin left it: its status, page and search travel in ?from (assignPageLogic.js).
+  const [searchParams] = useSearchParams();
+  const from = searchParams.get("from") || "";
+  const backToList = listUrlFor(from, listBooking);
+  const whiteLabel = Boolean(row?.covered || appointment?.billing?.type === "partner");
   useNavActive(listBooking ? listPathOf(listKindOf(listBooking)) : "");
   const actions = useBookingActions({ reload: () => setTick((n) => n + 1) });
 
@@ -282,8 +288,24 @@ export default function AdminAppointmentDetails() {
     .filter(Boolean)
     .join(" ");
 
+  // White label bookings only: the case and patient buttons, the assign / alternate action and the case panel.
+  const closedStatus = ["complete", "completed"].includes(appointment.status) ? "complete" : appointment.status === "cancelled" ? "cancelled" : "";
+  const doctorAction = whiteLabel ? doctorActionOf(row && closedStatus ? { ...row, status: closedStatus } : row, appointment._id, from) : null;
+  const caseHref = whiteLabel ? caseHrefOf(row, appointment) : "";
+  const originalDoctor = whiteLabel && !closedStatus ? originallyWith(row) : "";
+
   return (
     <div className="adp-page">
+      {whiteLabel && caseHref && (
+        <div className="adp-wl-primary">
+          <Link className="adp-alt-btn adp-wl-primary__btn" to={caseHref}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+            </svg>
+            Partner case &amp; messages
+          </Link>
+        </div>
+      )}
       <div className="adp-detail-hero">
         {/* <div>
           <span className="adp-eyebrow">Appointment Details</span>
@@ -303,7 +325,12 @@ export default function AdminAppointmentDetails() {
           {isTranscriptionBuildEnabled() && (admin?.role === "admin" || admin?.role === "superadmin") && (
             <TranscriptViewer appointmentId={appointment._id} http={api} canDelete />
           )}
-          {/* Assigning or changing the doctor happens in the Appointments list. */}
+          {/* A normal booking is assigned from the Appointments list; a white label one also here, with the same rules. */}
+          {doctorAction && (
+            <Link className="adp-back-button" to={doctorAction.href}>
+              {doctorAction.label}
+            </Link>
+          )}
           {row && canReschedule(row) && (
             <button type="button" className="adp-alt-btn" onClick={() => actions.handlers.reschedule(row)}>
               Reschedule
@@ -338,7 +365,16 @@ export default function AdminAppointmentDetails() {
             <InfoTile label="Appointment ID" value={appointment._id} />
             <InfoTile
               label="Doctor Name"
-              value={appointment.doctorId?.name || "Unassigned"}
+              value={
+                originalDoctor ? (
+                  <>
+                    {appointment.doctorId?.name || "Unassigned"}
+                    <span className="adp-wl-sub">{originalDoctor}</span>
+                  </>
+                ) : (
+                  appointment.doctorId?.name || "Unassigned"
+                )
+              }
             />
             <InfoTile
               label="Doctor Specialty"
@@ -368,11 +404,15 @@ export default function AdminAppointmentDetails() {
             <InfoTile label="Status" value={statusLabel(appointment.status)} />
             <InfoTile
               label="Consultation Fee"
-              value={formatMoney(
-                appointment.consultationPrice ||
-                appointment.paymentAmount / 100,
-                appointment.paymentCurrency,
-              )}
+              value={
+                whiteLabel
+                  ? COVERED_FEE
+                  : formatMoney(
+                      appointment.consultationPrice ||
+                      appointment.paymentAmount / 100,
+                      appointment.paymentCurrency,
+                    )
+              }
             />
           </div>
           {/* <div className="adp-detail-note">
@@ -380,6 +420,16 @@ export default function AdminAppointmentDetails() {
             <p>Appointments are stored as a UTC timestamp and rendered in the patient, doctor, and admin timezones to avoid cross-country scheduling drift.</p>
           </div> */}
         </Section>
+
+        {whiteLabel && (
+          <Section title="White Label Case">
+            <div className="adp-info-grid">
+              {whiteLabelPanelFields(row, appointment).map((f) => (
+                <InfoTile key={f.label} label={f.label} value={f.value} />
+              ))}
+            </div>
+          </Section>
+        )}
 
         <Section title="User Details">
           <div className="adp-info-grid">

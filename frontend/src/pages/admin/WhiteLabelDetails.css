@@ -1,0 +1,33 @@
+/* White label additions of the admin appointment details page (see whiteLabelDetails.js). */
+
+.adp-wl-primary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+/* The two main ways on: the partner case (messages) and the patient. Filled, with an icon. */
+.adp-wl-primary__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 20px;
+  text-decoration: none;
+}
+
+.adp-wl-sub {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #64748b;
+}
+
+@media (max-width: 560px) {
+  .adp-wl-primary__btn {
+    flex: 1 1 100%;
+  }
+}

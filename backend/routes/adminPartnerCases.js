@@ -19,18 +19,30 @@ const actor = (req) => ({ id: req.user.id, name: req.user.name || req.user.email
 // copied: only the fields the admin pages need are selected. The list gets the ZIP and the clinic but NOT the patient's
 // address; the detail response (`full`) adds visit.address and visit.patientAddress. Admin routes only: the partner
 // serializers never go through this file.
-const APPOINTMENT_LIST_FIELDS = "specialty consultationType status date time doctorId visit.zip visit.clinicName visit.clinicAddress visit.city";
+// originalDoctorName: the doctor before an admin swapped it (the list's "Originally with" hint).
+const APPOINTMENT_LIST_FIELDS = "specialty consultationType status date time doctorId originalDoctorName visit.zip visit.clinicName visit.clinicAddress visit.city";
 const APPOINTMENT_DETAIL_FIELDS = `${APPOINTMENT_LIST_FIELDS} visit.address visit.patientAddress`;
 
-const populateCase = (query, full = false) =>
+// withEmail (the list only): also reads the patient's contact email from the user record. A white label patient's own
+// `email` is an internal login address that is never shown; `contactEmail` is the real one the partner sent. It comes back
+// as the case's `patientEmail`; the user record itself is never returned (see withPatientEmail).
+const populateCase = (query, full = false, withEmail = false) =>
   query
     .populate("partner", "companyName partnerCode status")
     .populate("assignedDoctor", "name email")
     .populate({
       path: "linkedAppointment",
-      select: full ? APPOINTMENT_DETAIL_FIELDS : APPOINTMENT_LIST_FIELDS,
-      populate: { path: "doctorId", select: "name" },
+      select: (full ? APPOINTMENT_DETAIL_FIELDS : APPOINTMENT_LIST_FIELDS) + (withEmail ? " patientId" : ""),
+      populate: [{ path: "doctorId", select: "name" }, ...(withEmail ? [{ path: "patientId", select: "contactEmail" }] : [])],
     });
+
+// Moves the populated patient's contact email onto the case and drops the user from the response.
+function withPatientEmail(item) {
+  const appointment = item.linkedAppointment;
+  if (!appointment || typeof appointment !== "object") return { ...item, patientEmail: "" };
+  const { patientId, ...rest } = appointment;
+  return { ...item, linkedAppointment: rest, patientEmail: (patientId && typeof patientId === "object" && patientId.contactEmail) || "" };
+}
 // Detail and every response after a change: the full visit.
 const populateDetail = (query) => populateCase(query, true);
 
@@ -61,7 +73,7 @@ router.get("/", async (req, res) => {
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 25));
 
     const [items, total] = await Promise.all([
-      populateCase(PartnerCase.find(filter))
+      populateCase(PartnerCase.find(filter), false, true)
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
         .limit(limit)
@@ -69,7 +81,7 @@ router.get("/", async (req, res) => {
       PartnerCase.countDocuments(filter),
     ]);
 
-    res.json({ items, total, page, limit, pages: Math.ceil(total / limit) });
+    res.json({ items: items.map(withPatientEmail), total, page, limit, pages: Math.ceil(total / limit) });
   } catch (err) {
     console.error("admin list partner cases error:", err);
     res.status(500).json({ msg: "Server error." });

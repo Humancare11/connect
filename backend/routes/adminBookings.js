@@ -7,6 +7,7 @@ const { ListQueryError, listAdminBookings, listBookingPartners, loadAdminBooking
 const actions = require("../utils/adminBookingActions");
 const { recordActivity } = require("../utils/activityLogger");
 const CategoryConsultation = require("../models/CategoryConsultation");
+const PartnerCase = require("../models/PartnerCase");
 const reschedule = require("../utils/appointmentReschedule");
 
 // The acting admin, for assignedBy and the audit log.
@@ -60,6 +61,11 @@ function create({ guard = [verifyAdminToken, adminOnly], superGuard = [verifyAdm
             .select("concern severity supportType urgency timeWindow slot assignedSlot appointmentType categoryName specialtyName conditionName serviceName assignedDoctorId")
             .lean()
         : null;
+      // A white label booking also names its partner case number (one extra read, this endpoint only).
+      if (booking.covered?.partnerCaseId) {
+        const partnerCase = await PartnerCase.findById(booking.covered.partnerCaseId).select("caseNumber").lean();
+        booking.covered.caseNumber = partnerCase?.caseNumber || "";
+      }
       res.status(200).json({ booking, ...(detail ? { detail } : {}) });
     } catch (error) {
       console.error("getAdminBooking error:", error);

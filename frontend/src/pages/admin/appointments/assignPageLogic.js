@@ -10,7 +10,9 @@ import { WHITE_LABEL_CASES_NAME, WHITE_LABEL_CASES_PATH } from "../caseListKinds
 // to the page the admin came from.
 // "cases" is the list kind in ?list=; only white label rows ever carry it.
 const LIST_PATHS = { cases: WHITE_LABEL_CASES_PATH };
-const LIST_KEYS = ["tab", "hideTesting", "page", "partner", "status", "urgency"];
+const LIST_KEYS = ["tab", "hideTesting", "page", "partner", "status", "urgency", "q"];
+// The case lists' search text: letters, digits, spaces and . @ _ ' - only, up to 80 characters.
+const SEARCH_TEXT = /^[\p{L}\p{N} .@_'-]{1,80}$/u;
 
 // The list's own URL query (tab, Hide testing, page; status and urgency for the case lists), copied to the assign page as ?from=..., so saving goes back to the
 // same tab and page. Only the listed keys are kept, whatever the address says.
@@ -19,7 +21,7 @@ export function safeListQuery(raw) {
   const kept = new URLSearchParams();
   for (const key of LIST_KEYS) {
     const value = incoming.get(key);
-    if (value && /^[a-z0-9-]{1,24}$/i.test(value)) kept.set(key, value);
+    if (value && (key === "q" ? SEARCH_TEXT.test(value) : /^[a-z0-9-]{1,24}$/i.test(value))) kept.set(key, value);
   }
   return kept.toString();
 }
@@ -66,6 +68,15 @@ export const assignUrl = (id, listSearch, list = "") => {
   if (listKind(list)) query.set("list", list);
   const from = query.toString();
   return `${LIST_PATH}/${id}/assign${from ? `?from=${encodeURIComponent(from)}` : ""}`;
+};
+
+// The link from a list row to the booking's details page (/admin-dashboard/appointments/:id). The list's own address query
+// travels as ?from=..., the same as for the assign page, so Back there restores the list's status, page and search.
+export const detailsUrl = (id, listSearch, list = "") => {
+  const query = new URLSearchParams(safeListQuery(listSearch));
+  if (listKind(list)) query.set("list", list);
+  const from = query.toString();
+  return `${LIST_PATH}/${id}${from ? `?from=${encodeURIComponent(from)}` : ""}`;
 };
 
 // ── The old page's ranking ───────────────────────────────────────────────────

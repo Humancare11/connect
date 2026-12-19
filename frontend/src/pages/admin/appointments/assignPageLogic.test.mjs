@@ -213,3 +213,17 @@ test("the assign page view carries the list kind", () => {
   const row = { kind: "appointment", status: "pending", doctorName: null, patient: { name: "A" }, covered: { consultationType: "in-clinic", specialties: [], visit: {}, location: {} } };
   assert.equal(buildView(row, { patientDetails: {} }, null).listKind, "cases");
 });
+
+import { detailsUrl as detailsUrlOf, safeListQuery as safeQueryOf } from "./assignPageLogic.js";
+
+test("the list's search text survives in ?from, and nothing unsafe does", () => {
+  assert.equal(safeQueryOf("?q=asha%20v&status=assigned"), "status=assigned&q=asha+v");
+  assert.equal(safeQueryOf("?q=%3Cscript%3E"), "");
+  assert.equal(safeQueryOf("?q=" + "a".repeat(81)), "");
+  assert.equal(safeQueryOf("?q=asha&evil=1"), "q=asha");
+});
+
+test("detailsUrl opens the booking details with the list's query in ?from", () => {
+  assert.equal(detailsUrlOf("b1", "?status=assigned&page=2", "cases"), "/admin-dashboard/appointments/b1?from=" + encodeURIComponent("page=2&status=assigned&list=cases"));
+  assert.equal(detailsUrlOf("b1", "", "cases"), "/admin-dashboard/appointments/b1?from=" + encodeURIComponent("list=cases"));
+});
