@@ -140,11 +140,57 @@ export function signatureStatus({ add, hasImage }) {
 
 // What changing the Content tab does to what the admin already has:
 //   "none"    nothing is lost
-//   "replace" typed HTML would be replaced by written text: ask first
-//   "choose"  written text would be left behind: convert it to HTML first, start empty, or cancel
-export function tabSwitchPlan({ from, to, html = "", sourceText = "" }) {
+//   "replace" typed HTML would be replaced by the editor / written text: ask first
+//   "choose"  the editor's / written text would be left behind: carry it over as HTML, start empty, or cancel
+// Tabs: "rich" (Write email, the editor), "paste", "file", and the legacy "text" (old drafts only).
+export function tabSwitchPlan({ from, to, html = "", sourceText = "", sourceHtml = "" }) {
   if (from === to) return "none";
-  if (to === "text") return String(html).trim() ? "replace" : "none";
+  if (to === "text" || to === "rich") return String(html).trim() && from !== "rich" ? "replace" : "none";
   if (from === "text" && String(sourceText).trim()) return "choose";
+  if (from === "rich" && !isRichEmpty(sourceHtml)) return "choose";
   return "none";
+}
+
+// True when the editor's HTML holds no text ("<p></p>", "<p><br></p>", only spaces). The server checks the same way.
+export function isRichEmpty(html) {
+  return !String(html ?? "")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&nbsp;|&#160;|&#xa0;|\u00a0/gi, " ")
+    .replace(/\s+/g, "").length;
+}
+
+const escapeText = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+
+// An old "Write text" draft -> what the editor shows: blank line = new paragraph, line break = <br>, web addresses become
+// links. Display only: nothing is saved until the admin moves on (and then it is saved as a "Write email" campaign).
+export function textToEditorHtml(source) {
+  const text = String(source ?? "").replace(/\r\n?/g, "\n").trim();
+  if (!text) return "";
+  return text
+    .split(/\n[ \t]*\n+/)
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map((p) => {
+      const lines = p.split("\n").map((l) =>
+        escapeText(l.trim()).replace(/https?:\/\/(?:(?!&quot;|&#39;|&lt;|&gt;)[^\s<>])+/gi, (match) => {
+          const trail = (match.match(/[.,;:!?)\]]+$/) || [""])[0];
+          const url = trail ? match.slice(0, match.length - trail.length) : match;
+          return /^https?:\/\/[^/?#\s]+/i.test(url) ? `<a href="${url}">${url}</a>${trail}` : match;
+        })
+      );
+      return `<p>${lines.join("<br>")}</p>`;
+    })
+    .join("");
+}
+
+// What the admin typed in the link box -> an address the editor may use: http(s) or mailto only, "" when it is not usable.
+// "example.com" gets https://, "me@example.com" gets mailto:. {{name}} / {{company}} are kept as typed.
+export function normalizeLinkUrl(input) {
+  const v = String(input ?? "").trim();
+  if (!v || /\s/.test(v)) return "";
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(v);
+  if (scheme) return /^(https?|mailto)$/i.test(scheme[1]) && v.length > scheme[0].length ? v : "";
+  if (v.startsWith("//")) return "";
+  if (/^[^@/?#]+@[^@/?#]+\.[a-z]{2,}$/i.test(v)) return `mailto:${v}`;
+  return /^[^/?#]*\.[a-z]{2,}([/?#]|$)/i.test(v) || /^localhost/i.test(v) ? `https://${v}` : "";
 }

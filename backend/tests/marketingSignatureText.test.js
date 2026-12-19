@@ -168,14 +168,6 @@ describe("Email Marketing: signature and Write text (real routers, in-memory Mon
       assert.equal((await call("PUT", `${API}/campaigns/${id}`, { user: users.a, body: { sourceText: 5 } })).status, 400);
     });
 
-    test("the convert endpoint returns the same HTML and saves nothing", async () => {
-      const r = await call("POST", `${API}/text-to-html`, { user: users.a, body: { text: "A\n\nB" } });
-      assert.equal(r.status, 200);
-      assert.equal(r.body.html, textToHtml("A\n\nB"));
-      assert.equal((await call("POST", `${API}/text-to-html`, { user: users.a, body: { text: 4 } })).status, 400);
-      assert.equal(await MarketingCampaign.countDocuments({}), 0);
-    });
-
     test("placeholders are filled, links on typed URLs are click tracked, and the plain-text part is the typed text", async () => {
       const id = await draft(users.a, { contentMode: "text", sourceText: "Hello {{name}} from {{company}},\n\nRead https://example.org/offer and https://humancareconnect.co/blog" , recipients: { mode: "lines", text: "Anil, Acme, anil@example.com" } });
       await call("POST", `${API}/campaigns/${id}/send`, { user: users.a, body: { confirm: true } });

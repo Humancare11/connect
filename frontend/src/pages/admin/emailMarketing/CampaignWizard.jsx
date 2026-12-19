@@ -6,7 +6,7 @@ import RecipientsStep from "./RecipientsStep";
 import ContentStep from "./ContentStep";
 import PreviewStep from "./PreviewStep";
 import SendStep from "./SendStep";
-import { MK_BASE, errorMessage, isEmail, signatureStatus } from "./marketingUtils";
+import { MK_BASE, errorMessage, isEmail, isRichEmpty, signatureStatus, textToEditorHtml } from "./marketingUtils";
 
 const STEPS = ["Recipients", "Content", "Preview & test", "Send"];
 
@@ -38,9 +38,12 @@ export default function CampaignWizard({ initial }) {
   // Step 2
   const [subject, setSubject] = useState(initial?.subject || "");
   const [html, setHtml] = useState(initial?.html || "");
-  // Which tab the draft was made in: paste | file | text ("Write text"), so it reopens where it was left.
-  const [cmode, setCmode] = useState(initial?.contentMode || "paste");
-  const [sourceText, setSourceText] = useState(initial?.sourceText || "");
+  // Which tab the draft was made in: rich ("Write email", the default) | paste | file, so it reopens where it was left.
+  // A draft from the old plain-text box ("text") opens in the editor, converted for display only: nothing is saved
+  // until the admin continues, so just opening a draft never changes it.
+  const convertedFromText = initial?.contentMode === "text";
+  const [cmode, setCmode] = useState(convertedFromText ? "rich" : initial?.contentMode || "rich");
+  const [sourceHtml, setSourceHtml] = useState(convertedFromText ? textToEditorHtml(initial.sourceText) : initial?.sourceHtml || "");
   // The sender's own signature (the server always uses the logged-in admin's). Until the admin ticks or unticks the box,
   // a saved draft keeps its choice and a new one starts from "Add to new mails automatically".
   const signatureQ = useQuery({ queryKey: ["marketing", "signature"], queryFn: marketingApi.signature });
@@ -91,7 +94,7 @@ export default function CampaignWizard({ initial }) {
 
   const canGo = (n) => {
     if (n >= 2 && !(shownParse?.willReceive > 0 && name.trim() && mailboxId)) return false;
-    if (n >= 3 && !(subject.trim() && (cmode === "text" ? sourceText.trim() : html.trim()))) return false;
+    if (n >= 3 && !(subject.trim() && (cmode === "rich" ? !isRichEmpty(sourceHtml) : html.trim()))) return false;
     return true;
   };
 
@@ -107,8 +110,8 @@ export default function CampaignWizard({ initial }) {
     }
     if (upTo >= 2) view = (await marketingApi.save(id, { name: name.trim(), mailboxId, recipients: { mode, text: raw[mode] } })).campaign;
     if (upTo >= 3) {
-      // In "Write text" the server builds the HTML from the text, so only the text is sent.
-      const design = cmode === "text" ? { contentMode: "text", sourceText } : { contentMode: cmode, html };
+      // In "Write email" the server builds the HTML from the editor's HTML, so only that is sent.
+      const design = cmode === "rich" ? { contentMode: "rich", sourceHtml } : { contentMode: cmode, html };
       view = (await marketingApi.save(id, { subject, ...design, fallbackName, fallbackCompany, addSignature })).campaign;
     }
     setSaved(view);
@@ -226,7 +229,7 @@ export default function CampaignWizard({ initial }) {
         {step === 2 && (
           <ContentStep
             subject={subject} setSubject={setSubject} html={html} setHtml={setHtml} cmode={cmode} setCmode={setCmode}
-            htmlName={htmlName} setHtmlName={setHtmlName} sourceText={sourceText} setSourceText={setSourceText}
+            htmlName={htmlName} setHtmlName={setHtmlName} sourceHtml={sourceHtml} setSourceHtml={setSourceHtml} convertedFromText={convertedFromText}
             signature={signatureQ.data} addSignature={addSignature} setAddSignature={setSigChoice}
             fallbackName={fallbackName} setFallbackName={setFallbackName}
             fallbackCompany={fallbackCompany} setFallbackCompany={setFallbackCompany} onFileError={setError}

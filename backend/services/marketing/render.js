@@ -52,9 +52,22 @@ function unknownPlaceholders(...texts) {
 const usesPlaceholder = (...texts) =>
   texts.some((t) => [...String(t ?? "").matchAll(PLACEHOLDER_RE)].some((m) => KNOWN_PLACEHOLDERS.includes(m[1].toLowerCase())));
 
-function htmlToText(html) {
+// Bullets and numbers for lists ("Write email" mails only: `lists: true`), so the plain-text part reads like the mail.
+function listsToText(html) {
+  return html
+    .replace(/<ol\b[^>]*>([\s\S]*?)<\/ol\s*>/gi, (_m, inner) => {
+      let n = 0;
+      return `\n${inner.replace(/<li\b[^>]*>/gi, () => `\n${++n}. `).replace(/<\/li\s*>/gi, "")}\n`;
+    })
+    .replace(/<li\b[^>]*>/gi, "\n\u2022 ")
+    .replace(/<\/li\s*>/gi, "")
+    .replace(/<\/(ul|ol)\s*>/gi, "\n\n")
+    .replace(/<\/(h[1-6])>/gi, "\n\n");
+}
+
+function htmlToText(html, { lists = false } = {}) {
   return unescapeHtml(
-    String(html ?? "")
+    (lists ? listsToText(String(html ?? "")) : String(html ?? ""))
       .replace(/<(head|style|script)\b[\s\S]*?<\/\1\s*>/gi, "")
       .replace(/<a\b[^>]*\shref="(https?:[^"]*)"[^>]*>([\s\S]*?)<\/a\s*>/gi, (_m, href, label) => {
         const text = label.replace(/<[^>]+>/g, "").trim();
@@ -82,6 +95,18 @@ function rewriteLinks(html, trackLink) {
     const tracked = trackLink(original);
     return tracked ? `<a${before} href="${escapeHtml(tracked)}"` : match;
   });
+}
+
+// Outlook for Windows ignores max-width: a 600px table (read only by Outlook, hidden from every other client by the
+// conditional comment) keeps the whole mail, footer included, in a 600px column. Added last, around everything.
+const MSO_OPEN = '<!--[if mso]><table role="presentation" width="600" align="left" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->';
+const MSO_CLOSE = "<!--[if mso]></td></tr></table><![endif]-->";
+function wrapForOutlook(html) {
+  const open = /<body\b[^>]*>/i.exec(html);
+  const end = html.toLowerCase().lastIndexOf("</body>");
+  if (!open || end === -1 || end < open.index) return html;
+  const at = open.index + open[0].length;
+  return html.slice(0, at) + MSO_OPEN + html.slice(at, end) + MSO_CLOSE + html.slice(end);
 }
 
 function appendBeforeBodyEnd(html, fragment) {
@@ -127,16 +152,19 @@ function signatureBlockHtml({ url, width, height }, { layout = "html" } = {}) {
 // → { subject, html, text, bytes }
 function renderMail({ campaign, recipient, footerAddress, unsubscribeUrl, trackLink = null, pixelUrl = "", signature = null }) {
   const values = valuesFor(recipient, campaign);
-  const textMode = campaign.contentMode === "text";
+  const richMode = campaign.contentMode === "rich";
+  // Both "Write email" and the legacy "Write text" mails use the left aligned 600px column.
+  const textMode = campaign.contentMode === "text" || richMode;
   const filled = fillHtml(campaign.html, values);
   // "Write text" designs: the plain-text part is what was typed (placeholders filled), not a re-reading of the HTML.
-  const body = textMode && campaign.sourceText ? fillText(campaign.sourceText, values).trim() : htmlToText(filled);
+  const body = campaign.contentMode === "text" && campaign.sourceText ? fillText(campaign.sourceText, values).trim() : htmlToText(filled, { lists: richMode });
   const text = body + footerText({ address: footerAddress, unsubscribeUrl });
 
   let html = rewriteLinks(filled, trackLink);
   if (signature) html = appendBeforeBodyEnd(html, signatureBlockHtml(signature, { layout: textMode ? "text" : "html" }));
   html = appendBeforeBodyEnd(html, footerHtml({ address: footerAddress, unsubscribeUrl, left: textMode }));
   if (pixelUrl) html = appendBeforeBodyEnd(html, pixelHtml(pixelUrl));
+  if (richMode) html = wrapForOutlook(html);
 
   return { subject: cleanSubject(campaign.subject, values), html, text, bytes: Buffer.byteLength(html, "utf8") };
 }
@@ -153,6 +181,7 @@ module.exports = {
   unknownPlaceholders,
   usesPlaceholder,
   htmlToText,
+  wrapForOutlook,
   rewriteLinks,
   appendBeforeBodyEnd,
   signatureBlockHtml,

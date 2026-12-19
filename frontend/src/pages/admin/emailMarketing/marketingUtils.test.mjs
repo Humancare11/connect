@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   rate, initials, avatarColor, statusLabel, filterCounts, reportFilters, filterPeople, campaignStatusLabel,
   holdText, estimateText, insertAtCursor, formatDateTime, formatWhen, errorMessage, isEmail, mailboxLabel,
-  signatureStatus, tabSwitchPlan, MY_SIGNATURE_PATH,
+  signatureStatus, tabSwitchPlan, MY_SIGNATURE_PATH, isRichEmpty, textToEditorHtml, normalizeLinkUrl,
 } from "./marketingUtils.js";
 
 test("rates and initials", () => {
@@ -107,4 +107,36 @@ test("switching content tabs: warns before replacing HTML with text, offers conv
   assert.equal(tabSwitchPlan({ from: "text", to: "paste", sourceText: " " }), "none");
   assert.equal(tabSwitchPlan({ from: "paste", to: "file", html: "<p>x</p>" }), "none");
   assert.equal(tabSwitchPlan({ from: "text", to: "text", sourceText: "x", html: "y" }), "none");
+});
+
+test("switching to or from the Write email editor", () => {
+  assert.equal(tabSwitchPlan({ from: "paste", to: "rich", html: "<p>x</p>" }), "replace");
+  assert.equal(tabSwitchPlan({ from: "file", to: "rich", html: "<p>x</p>" }), "replace");
+  assert.equal(tabSwitchPlan({ from: "paste", to: "rich", html: " " }), "none");
+  assert.equal(tabSwitchPlan({ from: "rich", to: "paste", sourceHtml: "<p>Hello</p>" }), "choose");
+  assert.equal(tabSwitchPlan({ from: "rich", to: "file", sourceHtml: "<p>Hello</p>" }), "choose");
+  assert.equal(tabSwitchPlan({ from: "rich", to: "paste", sourceHtml: "<p></p>" }), "none");
+  assert.equal(tabSwitchPlan({ from: "rich", to: "rich", sourceHtml: "<p>Hello</p>", html: "x" }), "none");
+  // html left over from an earlier tab does not warn when leaving the editor for a design tab
+  assert.equal(tabSwitchPlan({ from: "rich", to: "paste", sourceHtml: "", html: "<p>x</p>" }), "none");
+});
+
+test("an editor with no text counts as empty (same rule as the server)", () => {
+  for (const v of ["", "<p></p>", "<p><br></p>", "<p>&nbsp;</p>", " ", "<ul><li><p></p></li></ul>", null]) assert.equal(isRichEmpty(v), true, String(v));
+  for (const v of ["<p>a</p>", "x", "<h2>.</h2>"]) assert.equal(isRichEmpty(v), false, v);
+});
+
+test("an old plain-text draft opens in the editor: paragraphs, line breaks, links, nothing typed is treated as code", () => {
+  assert.equal(textToEditorHtml("Hello {{name}},\nline two\n\nSee https://example.com/a?b=1&c=2."), '<p>Hello {{name}},<br>line two</p><p>See <a href="https://example.com/a?b=1&amp;c=2">https://example.com/a?b=1&amp;c=2</a>.</p>');
+  assert.equal(textToEditorHtml("<script>alert(1)</script>"), "<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>");
+  assert.equal(textToEditorHtml("  \n "), "");
+});
+
+test("link box: https and mailto only, {{placeholders}} kept, anything else refused", () => {
+  assert.equal(normalizeLinkUrl("https://a.example/x?n={{name}}"), "https://a.example/x?n={{name}}");
+  assert.equal(normalizeLinkUrl("example.com/page"), "https://example.com/page");
+  assert.equal(normalizeLinkUrl("me@example.com"), "mailto:me@example.com");
+  assert.equal(normalizeLinkUrl("mailto:me@example.com"), "mailto:me@example.com");
+  assert.equal(normalizeLinkUrl("{{company}}.example.com"), "https://{{company}}.example.com");
+  for (const bad of ["", "  ", "javascript:alert(1)", "JaVaScRiPt:alert(1)", "data:text/html,x", "tel:123", "//evil.example", "two words", "https:", "nodots", "{{name}}"]) assert.equal(normalizeLinkUrl(bad), "", bad);
 });

@@ -85,14 +85,6 @@ function createAdminEmailMarketingRouter({
     res.json({ hasImage: Boolean(mine.image), autoAdd: mine.autoAdd, previewUrl, displayWidth: size?.width || 0, displayHeight: size?.height || 0 });
   }));
 
-  // "Write text" -> HTML, for "Convert my text to HTML first" when leaving that tab. Saves nothing.
-  router.post("/text-to-html", handle(async (req, res) => {
-    const text = req.body?.text;
-    if (typeof text !== "string") throw new svc.MarketingHttpError(400, "Send the text to convert.");
-    if (text.length > 50000) throw new svc.MarketingHttpError(413, "The text is too long.");
-    res.json({ html: require("../services/marketing/textToHtml").textToHtml(text) });
-  }));
-
   router.get("/mailboxes", handle(async (req, res) => {
     res.json({ mailboxes: await svc.listMailboxes(await actorOf(req)) });
   }));
