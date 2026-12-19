@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Helmet } from "react-helmet-async";
 import TelehealthforHypertensionImg from "../../assets/BlogImages/Telehealth-for-Hypertension.webp";
 
 import "./telemedicine.css";
@@ -252,13 +251,8 @@ export default function TelehealthforHypertension() {
   return (
     <>
       <SEO
-        schemaData={SCHEMA_DATA}
+        schemaData={SCHEMA_DATA["@graph"]}
       />
-      <Helmet>
-        <script type="application/ld+json">
-          {JSON.stringify(SCHEMA_DATA)}
-        </script>
-      </Helmet>
 
       <div className="blog-page">
         {/* Reading progress */}

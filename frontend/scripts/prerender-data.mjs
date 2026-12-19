@@ -145,6 +145,16 @@ export async function fetchUsdServices(env) {
   return out;
 }
 
+// The public services list (GET /api/services, the same request /medical-services makes in the browser), so that page's
+// prerendered HTML shows the services instead of "Loading services...". Prices on it stay a placeholder until the
+// visitor's currency is known, as on every page.
+export async function fetchServicesList(env) {
+  const base = apiBase(env);
+  if (!base) throw new Error("VITE_API_URL (or PRERENDER_API_URL) is not set, cannot fetch the services list");
+  const { data } = await getJson(base, "/api/services");
+  return Array.isArray(data) ? data : [];
+}
+
 export async function fetchUsdPricing(env) {
   const base = apiBase(env);
   if (!base) throw new Error("VITE_API_URL (or PRERENDER_API_URL) is not set, cannot fetch category prices");

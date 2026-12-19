@@ -93,7 +93,7 @@ export default function HairLossMensHealth({ categoryId } = {}) {
               </span>
 
               <h1 className="condition-h1 condition-hero-anim-h1">
-                Online {pageData.heading} Treatment
+                Online Male {pageData.heading} Treatment
               </h1>
 
               <p className="condition-desc-hero condition-hero-anim-desc">

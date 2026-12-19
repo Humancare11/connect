@@ -9,7 +9,10 @@ const PRODUCTION_ORIGIN = SITE_ORIGIN;
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const projectRoot = path.resolve(__dirname, "..");
-const outDir = path.join(projectRoot, "dist");
+// --out: the build folder that gets sitemap.xml and robots.txt (dist/ for .co, dist-in/ for .in). Their origin is
+// SITE_ORIGIN from src/seo/routes.js, i.e. the VITE_SITE_ORIGIN of this build.
+const outArg = process.argv.find((arg) => arg.startsWith("--out="));
+const outDir = path.resolve(projectRoot, outArg ? outArg.slice("--out=".length) : "dist");
 
 // The sitemap is an allow-list: only routes declared in src/seo/routes.js that are indexable
 // (not noindex, not under a non-public prefix) are listed. New routes never leak in by accident.

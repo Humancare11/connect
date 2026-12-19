@@ -30,11 +30,11 @@ const pageData = {
 // ─────────────────────────────────────────────────────────────────
 // ROOT EXPORT — everything inlined into one component, no sub-components
 //
-// NOTE: The SEO block, "About" copy, and the sticky-booking condition
-// query param below all reference "Asthma" rather than "Allergic
-// Rhinitis". This mismatch already existed in the pre-migration file
-// (content was evidently copy-pasted from the Asthma page and never
-// updated) and has been carried over unchanged — see migration report.
+// NOTE: The "About" copy below still references "Asthma" rather than
+// "Allergic Rhinitis". This mismatch already existed in the pre-migration
+// file (content was evidently copy-pasted from the Asthma page and never
+// updated) and needs a medical copy rewrite. The sticky-booking condition
+// query param now passes "Allergic Rhinitis".
 // ─────────────────────────────────────────────────────────────────
 export default function AllergicRhinitis({ categoryId } = {}) {
   const navigate = useNavigate();
@@ -226,7 +226,7 @@ export default function AllergicRhinitis({ categoryId } = {}) {
                   className="condition-sbc-cta"
                   onClick={() =>
                     navigate(
-                      "/category-consultant?category=general&condition=Asthma",
+                      "/category-consultant?category=general&condition=Allergic%20Rhinitis",
                     )
                   }
                 >
