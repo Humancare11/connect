@@ -22,7 +22,7 @@ import Breadcrumb from "../../components/ui/Breadcrumb";
 const pageData = {
   badge: "Respiratory Health",
   heading: "Asthma",
-  description: "Sneezing, congestion, and nasal irritation",
+  description: "Breathing problems and chest tightness",
   trustItems: ["Same Day Visits", "No Insurance Required", "Virtual Care"],
   bgImage: ConditionBannerImage,
 };
@@ -128,41 +128,39 @@ export default function Asthma({ categoryId } = {}) {
                   {/* RIGHT */}
                   <div className="condition-about-right">
                     <div>
-                      <h3 className="condition-block-title">
-                        What is Allergic Rhinitis?
-                      </h3>
+                      <h3 className="condition-block-title">What is Asthma?</h3>
                       <p className="condition-block-body">
-                        Allergic rhinitis can cause sneezing, runny nose,
-                        congestion, itchy eyes, sinus pressure, and nasal
-                        irritation triggered by pollen, dust, pet dander, mold,
-                        and other allergens.
+                        Asthma can cause wheezing, shortness of breath, chest
+                        tightness, coughing, and breathing difficulties
+                        triggered by allergies, exercise, infections, smoke, or
+                        environmental irritants.
                       </p>
                     </div>
 
                     <div>
                       <h3 className="condition-block-title">How?</h3>
                       <p className="condition-block-body">
-                        Get relief from allergic rhinitis symptoms with
-                        Humancare Connect. Our telemedicine services make it
-                        easy to schedule an online doctor appointment and
-                        connect with a licensed provider from home. Through our
-                        secure telemedicine platform, you can receive symptom
-                        evaluation, allergy treatment guidance, and
-                        prescriptions when appropriate without the need for an
-                        in-person clinic visit.
+                        Manage asthma symptoms more easily with Humancare
+                        Connect. Our telemedicine services make it simple to
+                        schedule an online doctor appointment and connect with a
+                        licensed provider from home. Through our secure
+                        telemedicine platform, you can receive symptom
+                        evaluation, breathing care guidance, treatment
+                        recommendations, and prescriptions when appropriate
+                        without the need for an in-person visit.
                       </p>
                     </div>
 
                     <div>
                       <h3 className="condition-block-title">
-                        Breathe easier in 4 simple steps.
+                        Get asthma care in 4 simple steps.
                       </h3>
                       <div className="condition-benefits-grid">
                         {[
-                          "Choose Allergic Rhinitis care",
-                          "Share your symptoms and allergy concerns",
+                          "Choose Asthma care",
+                          "Share your symptoms and breathing concerns",
                           "Connect with an online provider",
-                          "Receive treatment guidance and allergy care recommendations",
+                          "Receive treatment guidance and personalized care recommendations",
                         ].map((b) => (
                           <div key={b} className="condition-benefit-item">
                             <CheckCircle
