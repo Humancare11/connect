@@ -5,6 +5,8 @@ import { fetchBlog, blogImageSrc } from "../../api/blogApi";
 import BlogArticle from "./BlogArticle";
 import { usableFaqs, faqAnswerText } from "../../utils/blogContent";
 import { usePrerendered } from "../../seo/prerenderData";
+import { articleLinks } from "../../seo/relatedLinks";
+import { RelatedLinksBlock } from "../../components/RelatedLinks/RelatedLinks";
 import { setPageHints } from "../../utils/bookingSource";
 import { DEFAULT_OG_IMAGE } from "../../seo/routes";
 
@@ -149,6 +151,8 @@ export default function BlogPost() {
           faqs: blog.faqs,
         }}
       />
+      {/* Related reading: other articles and the condition pages named in the title (src/seo/relatedLinks.js). */}
+      <RelatedLinksBlock block={articleLinks(`/${blog.slug}`, blog.title)} />
     </>
   );
 }
