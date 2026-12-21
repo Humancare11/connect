@@ -262,6 +262,14 @@ export function createRecognizerController({
       resetIdle();
     },
 
+    // The watchdog: the session runs but has produced nothing while the person speaks. Ended and rebuilt like a dropped connection
+    // (same settings, the gap is recorded). Returns false when there is no running session to restart.
+    restartNow() {
+      if (stopped || !session || status !== "running") return false;
+      handleFailure(session);
+      return true;
+    },
+
     updateToken(token) {
       try { if (session) session.rec.authorizationToken = token; } catch { /* the next session picks it up */ }
     },

@@ -49,6 +49,8 @@ export const HEALTH_FIELDS = {
   rejRoom: int, rejRate: int, rejBad: int, rejRole: int, rejOther: int,
   // recognizer: status, sessions started / ended, cancellations (total and by Azure error code), last code, last result
   rec: oneOf("idle", "starting", "running", "reconnecting", "stopped", "unavailable", "none"), recStart: int, recEnd: int, recCan: int,
+  // watchdog: my recognizer restarted (silent while I speak), resync asked (the other person speaks, no captions)
+  wdRestart: int, wdResync: int,
   canAuth: int, canConn: int, canTimeout: int, canTooMany: int, canForbidden: int, canBad: int, canSvc: int, canOther: int,
   recLastCan: oneOf(...CANCEL_NAMES), recResAgo: int,
   // Azure connections (recognizer / voice): opened, closed, token age when the last one opened
@@ -73,7 +75,7 @@ export function createHealthMonitor({ now = () => Date.now() } = {}) {
     tokApR: 0, tokApS: 0, sockDisc: 0, sockWhy: "none", sockRe: 0, rejoinMs: -1,
     rej: { rejRoom: 0, rejRate: 0, rejBad: 0, rejRole: 0, rejOther: 0 },
     recStart: 0, recEnd: 0, recCan: 0, can: { canAuth: 0, canConn: 0, canTimeout: 0, canTooMany: 0, canForbidden: 0, canBad: 0, canSvc: 0, canOther: 0 },
-    capDup: 0, capBack: 0,
+    capDup: 0, capBack: 0, wdRestart: 0, wdResync: 0,
     recLastCan: "none", az: { azROpen: 0, azRClose: 0, azRTokAge: -1, azSOpen: 0, azSClose: 0, azSTokAge: -1 }, vSlow: 0,
   };
   let room = "unknown"; // joined | waiting (the socket dropped, the re-join is not confirmed yet) | unknown (not seen yet)
@@ -141,6 +143,7 @@ export function createHealthMonitor({ now = () => Date.now() } = {}) {
     },
     voiceSlow() { c.vSlow += 1; },
     duplicateDropped() { c.capDup += 1; },
+    watchdog(kind) { if (kind === "restart") c.wdRestart += 1; else if (kind === "resync") c.wdResync += 1; },
     backfilled(n) { c.capBack += Math.max(0, Math.round(Number(n) || 0)); },
     roomState: () => room,
 
@@ -172,7 +175,7 @@ export function createHealthMonitor({ now = () => Date.now() } = {}) {
         sockDisc: c.sockDisc, sockWhy: c.sockWhy, sockRe: c.sockRe, rejoinMs: c.rejoinMs, room,
         ...c.rej,
         rec: pick(parts.recStatus, ["idle", "starting", "running", "reconnecting", "stopped", "unavailable"], "none"),
-        recStart: c.recStart, recEnd: c.recEnd, recCan: c.recCan, ...c.can, recLastCan: c.recLastCan, recResAgo: clampInt(parts.resultAgoMs ?? -1),
+        recStart: c.recStart, recEnd: c.recEnd, recCan: c.recCan, wdRestart: c.wdRestart, wdResync: c.wdResync, ...c.can, recLastCan: c.recLastCan, recResAgo: clampInt(parts.resultAgoMs ?? -1),
         ...c.az,
         micAgo: clampInt(parts.micLoudAgoMs ?? -1), micStall: parts.micStall ? pick(parts.micStall, ["mic_stalled", "backgrounded", "interrupted", "muted"]) : "none",
         peerAgo: clampInt(parts.peerAgoMs ?? -1), peerSt: pick(parts.peerStatus, ["ok", "no_match", "stalled", "backgrounded", "interrupted", "down"]),

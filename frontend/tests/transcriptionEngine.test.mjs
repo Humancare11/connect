@@ -89,7 +89,7 @@ function build(over = {}) {
     role: over.role || "patient", appointmentId: APPT, config: { mode: "notice", noticeVersion: "v1", thresholds: { unclearBelow: 0.4, lowBelow: 0.7 }, ...(over.config || {}) }, ...(over.log ? { log: over.log } : {}),
     http, socket, loadSdk: over.loadSdk || (async () => sdk), createAudioContext: () => audio, getLocalStream: () => stream, getRemoteElements: () => elements,
     browserLanguages: over.browserLanguages || ["en-IN", "hi"], profileCountry: over.profileCountry ?? "IN",
-    now: clock.now, nowPerf: clock.perf, setTimer: clock.setTimer, clearTimer: clock.clearTimer, random: () => 0.5, doc: over.doc ?? null, nav: over.nav ?? null,
+    now: clock.now, nowPerf: clock.perf, setTimer: clock.setTimer, clearTimer: clock.clearTimer, random: () => 0.5, doc: over.doc ?? null, nav: over.nav ?? null, ...(over.getPeerLevel ? { getPeerLevel: over.getPeerLevel } : {}),
   });
   const rec = () => sdk.log.recognizers.at(-1);
   return { engine, clock, sdk, socket, audio, elements, calls, rec, sent: (e) => socket.emitted.filter(([n]) => n === e).map(([, p]) => p) };
@@ -1352,5 +1352,57 @@ test("W5 switches off: no wake lock and no pause message (the old behaviour)", a
   doc.go("hidden");
   assert.equal(nav.requests, 0);
   assert.equal(t.engine.getState().translationPaused, null);
+  await t.engine.stop();
+});
+
+// ------------------------------------------------------------------------------------------------------------------ watchdog
+test("watchdog: my recognizer says nothing for 30 s while I keep speaking: it is restarted (once a minute at most)", async () => {
+  const lines = [];
+  const t = await running({ config: { features: { watchdog: true } }, log: (what, data) => lines.push([what, data]) });
+  const first = t.rec();
+  for (let i = 0; i < 70; i++) { feedAudio(t.audio, 2); await t.clock.advance(500); } // 35 s of speech, the recognizer silent
+  const restarts = diagOf(lines, "watchdog: recognizer silent while I speak, restarted");
+  assert.equal(restarts.length, 1);
+  assert.ok(restarts[0].silentMs >= 30000);
+  await t.clock.advance(5000);
+  assert.notEqual(t.rec(), first, "a new recognizer session");
+  assert.equal(t.engine.getState().recognizerStatus, "running");
+  await t.engine.stop();
+});
+
+test("watchdog: a recognizer that keeps producing results is never restarted; nothing happens while I am quiet", async () => {
+  const lines = [];
+  const t = await running({ config: { features: { watchdog: true } }, log: (what, data) => lines.push([what, data]) });
+  for (let i = 0; i < 80; i++) {
+    feedAudio(t.audio, 2);
+    if (i % 10 === 0) t.rec().say("speaking", {}, { lang: "en-IN" });
+    await t.clock.advance(500);
+  }
+  await t.clock.advance(60000); // quiet
+  assert.equal(diagOf(lines, "watchdog: recognizer silent while I speak, restarted").length, 0);
+  await t.engine.stop();
+});
+
+test("watchdog: the other person is speaking with status ok but no caption comes for 30 s: logged and resynced", async () => {
+  const lines = [];
+  let level = 0;
+  const t = await running({ config: { features: { watchdog: true } }, log: (what, data) => lines.push([what, data]), getPeerLevel: () => level });
+  t.engine.setReadLanguage("en");
+  t.engine.setCallConnected(true);
+  t.socket.receive("tr-status", { appointmentId: APPT, status: "ok", from: "doctor" });
+  const asked = () => t.sent("lang-request").length;
+  const before = asked();
+  level = 0.2;
+  for (let i = 0; i < 64; i++) { t.socket.receive("tr-status", { appointmentId: APPT, status: "ok", from: "doctor" }); await t.clock.advance(500); }
+  assert.equal(diagOf(lines, "watchdog: the other person speaks but no caption arrives, resync").length, 1);
+  assert.equal(asked(), before + 1, "their language is asked for again");
+  await t.engine.stop();
+});
+
+test("watchdog off (the old behaviour): no restart", async () => {
+  const lines = [];
+  const t = await running({ log: (what, data) => lines.push([what, data]) });
+  for (let i = 0; i < 70; i++) { feedAudio(t.audio, 2); await t.clock.advance(500); }
+  assert.equal(diagOf(lines, "watchdog: recognizer silent while I speak, restarted").length, 0);
   await t.engine.stop();
 });

@@ -72,6 +72,10 @@ const VOICE_ITEM_TIMEOUT_MS = 10 * 1000; // TRANSCRIPT_VOICE_TIMEOUT: a sentence
 const VOICE_STREAM_ALLOW_MS = 30 * 1000; // ...once a streamed sentence sounds, it may run this long (its length is not known yet)
 const AUDIO_RESUME_WAIT_MS = 1500; // a resume() of the audio output that does not answer is not waited for longer
 const AUDIO_RESUME_EVERY_MS = 5000; // a suspended audio output (visible page) is asked to resume at most this often
+// TRANSCRIPT_WATCHDOG
+const WATCHDOG_WINDOW_MS = 30 * 1000; // recognizer silent this long while I speak -> restart; the other person speaks this long with no caption -> resync
+const WATCHDOG_MIN_LOUD_MS = 10 * 1000; // ...and someone was really speaking for at least this much of that window
+const WATCHDOG_EVERY_MS = 60 * 1000; // each watchdog acts at most once a minute
 const BACKFILL_LOOKBACK_MS = 30 * 1000; // missed lines are fetched from 30 s before the socket dropped (device clocks differ; duplicates are dropped by id)
 const BACKFILL_AGAIN_MS = 10 * 1000; // ...and once more a little later, for lines the other side had not saved yet // a voice sentence still going after this long is logged at once
 // The build (short commit) this page came from, set by vite.config.js; "unknown" in tests.
@@ -117,6 +121,12 @@ export function createTranscriptionEngine({
   let healthStartedAt = null;
   let healthSentAt = -Infinity;
   let voiceSlowLogged = false;
+  const myLoudTicks = []; // perf times of guard ticks where MY microphone was loud (watchdog)
+  const peerLoudTicks = []; // times of guard ticks where the OTHER person's audio was loud (watchdog)
+  let lastRecWatchdogAt = -Infinity;
+  let lastRecognizerEventPerf = -Infinity;
+  let recognizerRunningSince = -Infinity; // the watchdog counts silence from the later of this and the last recognizer event // the recognizer itself said something (partial, final or its own no-match); never the silence rule
+  let lastPeerWatchdogAt = -Infinity;
   // How old a caption was when it arrived, by the server's clock against this device's. A device clock that is clearly off (a negative age,
   // or over a minute) gives nothing: null, and the line says clockOff instead of a number nobody can use.
   const relayAge = (at) => { if (typeof at !== "number") return null; const age = now() - at; return age < 0 || age > 60000 ? null : age; };
@@ -352,6 +362,7 @@ export function createTranscriptionEngine({
 
   // Speech that Azure could not turn into words. Only counted when this person is clearly speaking (the microphone is loud).
   function onNoMatch(r) {
+    if (!(r && r.silent)) lastRecognizerEventPerf = nowPerf();
     if (state.muted || !pipeline || pipeline.recentPeak(2000) < MIC_SPEECH_PEAK) return;
     const t = nowPerf();
     if (!noMatchStretch) noMatchStretch = { start: t - (r && r.durationMs ? r.durationMs : 0), last: t };
@@ -449,6 +460,7 @@ export function createTranscriptionEngine({
     } catch { /* never into the call */ }
     checkSlowVoice();
     keepAudioRunning();
+    runWatchdog();
     refreshMyStatus();
     refreshGuard();
     guardTimer = setTimer(guardTick, TICK_MS);
@@ -709,6 +721,41 @@ export function createTranscriptionEngine({
     return synth;
   }
 
+  // ---- watchdog (TRANSCRIPT_WATCHDOG) -----------------------------------------------------------------------------------------
+  // 1. My recognizer has produced nothing for 30 s while my microphone had speech for at least 10 s of it: restart it (once a minute).
+  // 2. The other person's audio had speech for at least 10 of the last 30 s, their status says ok, I want translation, and no caption came
+  //    for 30 s: log it and resync (my language again, and ask for theirs) once a minute.
+  function runWatchdog() {
+    if (features.watchdog !== true || stopped) return;
+    try {
+      const p = nowPerf();
+      const t = now();
+      const keep = (list, at) => { while (list.length && at - list[0] > WATCHDOG_WINDOW_MS) list.shift(); };
+      if (pipeline && !state.muted && pipeline.recentPeak(TICK_MS) >= MIC_SPEECH_PEAK) myLoudTicks.push(p);
+      keep(myLoudTicks, p);
+      if (lastLevelAvailable && readPeerLevel() > SPEECH_LEVEL) peerLoudTicks.push(t);
+      keep(peerLoudTicks, t);
+      const loudMs = (list) => list.length * TICK_MS;
+      if (recognizer && recognizer.status() === "running" && !state.muted && p - Math.max(lastRecognizerEventPerf, recognizerRunningSince) >= WATCHDOG_WINDOW_MS && loudMs(myLoudTicks) >= WATCHDOG_MIN_LOUD_MS && p - lastRecWatchdogAt >= WATCHDOG_EVERY_MS) {
+        lastRecWatchdogAt = p;
+        if (recognizer.restartNow()) {
+          health.watchdog("restart");
+          diag("watchdog: recognizer silent while I speak, restarted", { silentMs: Math.round(p - Math.max(lastRecognizerEventPerf, recognizerRunningSince)), loudMs: loudMs(myLoudTicks) });
+          myLoudTicks.length = 0;
+        }
+      }
+      const lastCaption = Number.isFinite(lastCaptionAt) ? lastCaptionAt : (silenceBase ?? t);
+      if (callConnected && state.readLang !== NONE && peerStatus === "ok" && t - lastCaption >= WATCHDOG_WINDOW_MS && loudMs(peerLoudTicks) >= WATCHDOG_MIN_LOUD_MS && t - lastPeerWatchdogAt >= WATCHDOG_EVERY_MS) {
+        lastPeerWatchdogAt = t;
+        health.watchdog("resync");
+        diag("watchdog: the other person speaks but no caption arrives, resync", { noCaptionMs: Math.round(t - lastCaption), loudMs: loudMs(peerLoudTicks) });
+        announcer.resend();
+        if (gateOpen()) socket.emit("lang-request", { appointmentId });
+        peerLoudTicks.length = 0;
+      }
+    } catch { /* never into the call */ }
+  }
+
   // "Translation paused": shown to this person, the real voice stays on (realVoiceGuard), it ends by itself.
   function setPaused(paused, why) {
     if (state.translationPaused === paused) return;
@@ -942,6 +989,7 @@ export function createTranscriptionEngine({
   // ---- what my own recognizer produces ----------------------------------------------------------------------------------
   function onPartial(p) {
     lastResultPerf = nowPerf();
+    lastRecognizerEventPerf = lastResultPerf;
     if (sentenceFirstPartialPerf === null) sentenceFirstPartialPerf = lastResultPerf;
     if (state.muted) return;
     if (echo.check({ text: p.text, confidence: null, durationMs: 0 }).echo) return; // our own voice, not a caption
@@ -958,6 +1006,7 @@ export function createTranscriptionEngine({
   };
   function onFinal(f) {
     lastResultPerf = nowPerf();
+    lastRecognizerEventPerf = lastResultPerf;
     const firstPartialAgo = sentenceFirstPartialPerf === null ? null : Math.round(lastResultPerf - sentenceFirstPartialPerf);
     sentenceFirstPartialPerf = null;
     const tier = confidenceTier(f.confidence, thresholds);
@@ -1188,7 +1237,7 @@ export function createTranscriptionEngine({
             } catch { /* diagnostics only */ }
           }, // what a session produced before it ended: partials / finals / no-match counts, how long it lived, why it ended
           onSessionConfig: (c) => { const en = englishChoice({ browserLanguages, profileCountry, timeZone }); diag("recognizer listening", { mode: c.mode, locale: c.locale, candidates: c.candidates, targets: c.targets, english: en.locale, englishWhy: en.why, profileCountry: profileCountryCode(profileCountry) }); },
-          onStatus: (status) => { set({ recognizerStatus: status, reconnecting: status === "reconnecting" }); refreshMyStatus(); },
+          onStatus: (status) => { if (status === "running") recognizerRunningSince = nowPerf(); set({ recognizerStatus: status, reconnecting: status === "reconnecting" }); refreshMyStatus(); },
           onGap: addGap,
           nowPerf, setTimer, clearTimer, random,
           isUnavailable: () => tokens.isPermanentlyFailed(),

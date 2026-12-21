@@ -30,6 +30,7 @@ const HEALTH_FIELDS = {
   sockRe: int, rejoinMs: int, room: oneOf("joined", "waiting", "unknown"),
   rejRoom: int, rejRate: int, rejBad: int, rejRole: int, rejOther: int,
   rec: oneOf("idle", "starting", "running", "reconnecting", "stopped", "unavailable", "none"), recStart: int, recEnd: int, recCan: int,
+  wdRestart: int, wdResync: int,
   canAuth: int, canConn: int, canTimeout: int, canTooMany: int, canForbidden: int, canBad: int, canSvc: int, canOther: int,
   recLastCan: oneOf(...CANCEL_NAMES), recResAgo: int,
   azROpen: int, azRClose: int, azRTokAge: int, azSOpen: int, azSClose: int, azSTokAge: int,
