@@ -56,6 +56,7 @@ const safeUser = (user) => ({
   patientId:       user.patientId,
   name:            user.name,
   email:           user.email,
+  alternateEmail:  user.alternateEmail || "",
   role:            user.role,
   mobile:          user.mobile,
   dob:             user.dob,
@@ -604,25 +605,36 @@ const savePatientDetails = async (req, res) => {
 
 const updateProfile = async (req, res) => {
   try {
-    const { name, email, mobile, dob, gender } = req.body;
+    const { name, alternateEmail, mobile, dob, gender } = req.body;
     const userId = req.user.id;
 
-    if (!name || !email || typeof name !== "string" || typeof email !== "string")
-      return res.status(400).json({ msg: "Name and email are required." });
+    if (!name || typeof name !== "string" || !name.trim())
+      return res.status(400).json({ msg: "Name is required." });
 
-    const current = await User.findById(userId).select("mobile dob gender country state city").lean();
+    const current = await User.findById(userId).select("email alternateEmail mobile dob gender country state city").lean();
     if (!current)
       return res.status(404).json({ msg: "User not found." });
 
-    const cleanEmail = email.toLowerCase().trim();
-
-    const existing = await User.findOne({ email: cleanEmail, _id: { $ne: userId } });
-    if (existing)
-      return res.status(400).json({ msg: "Email is already in use by another account." });
-
     // Only fields present in the request are written, so a partial update
     // can never blank data (including the IP-detected location).
-    const set = { name, email: cleanEmail };
+    // Registered `email` is intentionally never overwritten here.
+    const set = { name: name.trim() };
+
+    if (alternateEmail !== undefined) {
+      if (alternateEmail !== null && typeof alternateEmail !== "string") {
+        return res.status(400).json({ msg: "Alternate email must be a valid email address." });
+      }
+      const cleanAlt = String(alternateEmail ?? "").trim().toLowerCase();
+      if (cleanAlt) {
+        if (cleanAlt.length > 254 || !/^[^\s@<>(),;:"[\]\\]+@[^\s@<>(),;:"[\]\\]+\.[^\s@<>(),;:"[\]\\]+$/.test(cleanAlt)) {
+          return res.status(400).json({ msg: "Please enter a valid alternate email address." });
+        }
+        if (cleanAlt === cleanStr(current.email).toLowerCase()) {
+          return res.status(400).json({ msg: "Alternate email must be different from your registered email." });
+        }
+      }
+      set.alternateEmail = cleanAlt;
+    }
 
     // Date of birth is optional: blank clears it, a value must be valid.
     if (dob !== undefined) {

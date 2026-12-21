@@ -30,3 +30,18 @@ export const WEB_CLIENT_CONFIG = { headers: { "X-Client": "web" } };
 
 // True for the server's "start of payment" refusal, so the page can show the details step instead of a payment error.
 export const isProfileIncompleteError = (err) => err?.response?.status === 422 && err?.response?.data?.code === "PROFILE_INCOMPLETE";
+
+const EMAIL_RE = /^[^\s@<>(),;:"[\]\\]+@[^\s@<>(),;:"[\]\\]+\.[^\s@<>(),;:"[\]\\]+$/;
+
+// Optional alternate email validation: empty is allowed (clears the field); non-empty must be valid and distinct from registered email.
+export function alternateEmailError(value, registeredEmail = "") {
+  const clean = String(value ?? "").trim().toLowerCase();
+  if (!clean) return "";
+  if (clean.length > 254 || !EMAIL_RE.test(clean)) {
+    return "Please enter a valid alternate email address.";
+  }
+  if (registeredEmail && clean === String(registeredEmail).trim().toLowerCase()) {
+    return "Alternate email must be different from your registered email.";
+  }
+  return "";
+}
