@@ -17,7 +17,8 @@ const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const METHODS = new Set(["email", "google"]);
-const STEPS = new Set(["typing", "otp", "profile", "completed"]);
+const INCOMPLETE_STEPS = ["typing", "otp", "profile"];
+const STEPS = new Set(INCOMPLETE_STEPS);
 const SORTS = {
   newest: { createdAt: -1, _id: -1 },
   oldest: { createdAt: 1, _id: 1 },
@@ -35,9 +36,10 @@ function parseDate(value) {
 
 // The Mongo filter for the list query. Unknown filter values are ignored, not errors.
 function buildFilter(query = {}) {
-  const filter = {};
+  const filter = {
+    pendingStep: STEPS.has(query.step) ? query.step : { $in: INCOMPLETE_STEPS },
+  };
   if (METHODS.has(query.method)) filter.signupMethod = query.method;
-  if (STEPS.has(query.step)) filter.pendingStep = query.step;
 
   const from = parseDate(query.from);
   const to = parseDate(query.to);
@@ -59,13 +61,6 @@ function buildFilter(query = {}) {
   return filter;
 }
 
-// Emails among `emails` that already have an account.
-async function registeredEmails(emails) {
-  if (!emails.length) return new Set();
-  const users = await User.find({ email: { $in: emails } }).select("email").lean();
-  return new Set(users.map((u) => u.email));
-}
-
 // GET /api/admin/incomplete-profiles?page&limit&q&method&step&from&to&sort
 const listIncompleteProfiles = async (req, res) => {
   try {
@@ -75,21 +70,34 @@ const listIncompleteProfiles = async (req, res) => {
     const sort = SORTS[query.sort] || SORTS.newest;
     const filter = buildFilter(query);
 
-    // This list is polled every few seconds by the admin page, so it stays at most three
-    // indexed queries: the page (sorted on an indexed field), the count (read from the
-    // collection's metadata when nothing is filtered), and the account check for the page's
-    // rows that are not completed (skipped when there are none).
-    const unfiltered = Object.keys(filter).length === 0;
-    const [docs, total] = await Promise.all([
-      PendingRegistration.find(filter).sort(sort).skip((page - 1) * limit).limit(limit).lean(),
-      unfiltered ? PendingRegistration.estimatedDocumentCount() : PendingRegistration.countDocuments(filter),
+    // Exclude completed signups and any stale pending records whose email already has a
+    // User account in a single aggregation query (no N+1 queries) with accurate paging totals.
+    const [agg] = await PendingRegistration.aggregate([
+      { $match: filter },
+      { $sort: sort },
+      {
+        $lookup: {
+          from: User.collection.name,
+          localField: "email",
+          foreignField: "email",
+          pipeline: [{ $project: { _id: 1 } }, { $limit: 1 }],
+          as: "_user",
+        },
+      },
+      { $match: { "_user.0": { $exists: false } } },
+      {
+        $facet: {
+          rows: [{ $skip: (page - 1) * limit }, { $limit: limit }, { $project: { _user: 0 } }],
+          meta: [{ $count: "total" }],
+        },
+      },
     ]);
-    const registered = await registeredEmails(
-      docs.filter((d) => d.pendingStep !== "completed").map((d) => d.email)
-    );
+
+    const docs = agg?.rows || [];
+    const total = agg?.meta?.[0]?.total || 0;
 
     return res.status(200).json({
-      rows: docs.map((d) => toAdminRow(d, registered.has(d.email))),
+      rows: docs.map((d) => toAdminRow(d, false)),
       total,
       page,
       limit,
@@ -106,8 +114,9 @@ const getIncompleteProfile = async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ msg: "Record not found." });
     const doc = await PendingRegistration.findById(req.params.id).lean();
-    if (!doc) return res.status(404).json({ msg: "Record not found." });
-    const registered = await registeredEmails([doc.email]);
+    if (!doc || !STEPS.has(doc.pendingStep) || (await User.exists({ email: doc.email }))) {
+      return res.status(404).json({ msg: "Record not found." });
+    }
 
     await recordActivity(req, {
       action: "ADMIN_VIEW_PENDING_REGISTRATION",
@@ -116,7 +125,7 @@ const getIncompleteProfile = async (req, res) => {
       details: { email: doc.email, signupMethod: doc.signupMethod, pendingStep: doc.pendingStep },
     });
 
-    return res.status(200).json(toAdminRow(doc, registered.has(doc.email)));
+    return res.status(200).json(toAdminRow(doc, false));
   } catch (error) {
     console.error("getIncompleteProfile error:", error);
     return res.status(500).json({ msg: "Failed to fetch the record." });

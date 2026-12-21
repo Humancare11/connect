@@ -15,12 +15,11 @@ const PAGE_SIZE = 20;
 const SEARCH_DELAY_MS = 300;
 
 const METHOD_LABELS = { email: "Email", google: "Google" };
-const STEP_LABELS = { typing: "Typing", otp: "OTP", profile: "Profile", completed: "Completed" };
+const STEP_LABELS = { typing: "Typing", otp: "OTP", profile: "Profile" };
 const STEP_DETAILS = {
   typing: "Filling in the register form (not sent yet)",
   otp: "Email OTP not verified",
   profile: "Profile not completed",
-  completed: "Account created",
 };
 const STEP_VALUES = Object.keys(STEP_LABELS);
 
@@ -317,9 +316,9 @@ export default function IncompleteProfiles() {
         <span className="adp-eyebrow">Admin Panel</span>
         <h1 className="adp-title">Incomplete Profiles</h1>
         <p className="adp-sub">
-          Every patient signup: register forms still being typed, email signups waiting for the OTP, Google
-          sign-ins that have not completed their profile, and signups whose account was created (Completed).
-          Email signups are unverified until completed: anyone can type any address.
+          Incomplete patient signups: register forms still being typed, email signups waiting for the OTP,
+          and Google sign-ins that have not completed their profile. Email signups are unverified until
+          completed: anyone can type any address.
         </p>
       </div>
 
@@ -361,7 +360,6 @@ export default function IncompleteProfiles() {
             <option value="typing">Typing</option>
             <option value="otp">OTP pending</option>
             <option value="profile">Profile pending</option>
-            <option value="completed">Completed</option>
           </select>
           <label className="adp-filter-range">
             <span className="ip-filter-label">From</span>
@@ -471,16 +469,10 @@ export default function IncompleteProfiles() {
                         <div className="ip-name">{row.name || "—"}</div>
                         <div className="ip-email">
                           {row.email}
-                          {row.pendingStep === "completed" ? (
-                            <span className="ip-tag ip-tag--completed" title="The account was created">
-                              Completed
+                          {row.signupMethod === "email" && (
+                            <span className="ip-tag ip-tag--unverified" title="This email address has not been verified">
+                              Unverified
                             </span>
-                          ) : (
-                            row.signupMethod === "email" && (
-                              <span className="ip-tag ip-tag--unverified" title="This email address has not been verified">
-                                Unverified
-                              </span>
-                            )
                           )}
                           {row.alreadyRegistered && (
                             <span className="ip-tag ip-tag--registered" title="An account with this email now exists">
@@ -494,9 +486,6 @@ export default function IncompleteProfiles() {
                     <td data-label="Method">{METHOD_LABELS[row.signupMethod] || "—"}</td>
                     <td data-label="Step">
                       <span className={`ip-tag ip-tag--step-${row.pendingStep}`}>{STEP_LABELS[row.pendingStep] || "—"}</span>
-                      {row.pendingStep === "completed" && row.completedAt && (
-                        <div className="ip-completed-at">{formatDate(row.completedAt)}</div>
-                      )}
                     </td>
                     <td data-label="Location">{locationText(row) || "—"}</td>
                     <td data-label="Attempts" className="ip-num">{row.attemptCount || 0}</td>
@@ -586,11 +575,10 @@ export default function IncompleteProfiles() {
             {viewing.error && <p className="ip-detail-error">{viewing.error}</p>}
             {[
               ["Name", viewRow.name],
-              ["Email", `${viewRow.email}${viewRow.signupMethod === "email" && !viewRow.completed ? " (unverified)" : ""}`],
+              ["Email", `${viewRow.email}${viewRow.signupMethod === "email" ? " (unverified)" : ""}`],
               ["Mobile", viewRow.mobile],
               ["Signup method", METHOD_LABELS[viewRow.signupMethod]],
               ["Step", STEP_DETAILS[viewRow.pendingStep]],
-              ["Completed", viewRow.completedAt ? formatDate(viewRow.completedAt) : ""],
               ["Country", viewRow.country],
               ["State / Province", viewRow.state],
               ["City", viewRow.city],
@@ -601,11 +589,9 @@ export default function IncompleteProfiles() {
               ["IP address", viewRow.registrationIp],
               [
                 "Account",
-                viewRow.completed
-                  ? "Created through this signup"
-                  : viewRow.alreadyRegistered
-                    ? "An account with this email now exists"
-                    : "No account yet",
+                viewRow.alreadyRegistered
+                  ? "An account with this email now exists"
+                  : "No account yet",
               ],
             ].map(([label, value]) => (
               <div className="adp-detail-row" key={label}>
