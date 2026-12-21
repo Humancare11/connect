@@ -376,7 +376,13 @@ export function createTranscriptionEngine({
     // Locked on a language but nothing is understood: the lock is probably wrong, so go back to detection at once.
     if (recognizer && state.lockedLang) {
       badRun += 1;
-      if (r && r.silent) unlockLanguage("the microphone was loud but the locked language gave no result");
+      if (r && r.silent) {
+        // TRANSCRIPT_STICKY_LANGUAGE: one silent stretch is not strong evidence: two within a minute are
+        const t = nowPerf();
+        silentUnlockTimes.push(t);
+        while (silentUnlockTimes.length && t - silentUnlockTimes[0] > 60000) silentUnlockTimes.shift();
+        if (features.stickyLanguage !== true || silentUnlockTimes.length >= 2) unlockLanguage("the microphone was loud but the locked language gave no result");
+      }
       else if (badRun >= UNLOCK_BAD_RUN) unlockLanguage("2 results in a row not understood");
     }
     if (recognizer && noMatchTimes.length >= NO_MATCH_TRIGGER) {
@@ -662,6 +668,7 @@ export function createTranscriptionEngine({
   const lockHistory = []; // the first 3 sentences while detecting: { lang, conf }
   const lockMisses = []; // while locked: was each of my last 3 sentences low or unclear?
   let badRun = 0; // while locked: no-match / unclear / empty results in a row
+  const silentUnlockTimes = []; // while locked (sticky): loud microphone with no result at all
   function maybeLockLanguage(f) {
     if (state.lockedLang || (state.speakLang !== NONE && !state.fellBackToDetection) || typeof f.confidence !== "number" || !f.srcLang) return false;
     if (!isTranscribableLocale(f.srcLang)) return false;
@@ -669,7 +676,8 @@ export function createTranscriptionEngine({
     const w = lockWeight(f.text, f.durationMs);
     if (!w.qualifies) return false;
     let why = null;
-    if (f.confidence >= LOCK_SINGLE_CONF && w.long) why = "one confident long sentence";
+    // TRANSCRIPT_STICKY_LANGUAGE: only 2 confident sentences lock (one sentence, however long, is not enough evidence)
+    if (features.stickyLanguage !== true && f.confidence >= LOCK_SINGLE_CONF && w.long) why = "one confident long sentence";
     else if (lockHistory.length < 3) {
       lockHistory.push({ lang: f.srcLang, conf: f.confidence });
       if (lockHistory.filter((h) => h.lang === f.srcLang && h.conf >= thresholds.lowBelow).length >= 2) why = "2 of the first 3 sentences";
@@ -679,7 +687,7 @@ export function createTranscriptionEngine({
     return true;
   }
   function lockLanguage(locale, why) {
-    lockHistory.length = 0; lockMisses.length = 0; recentSuspect.length = 0; noMatchTimes.length = 0; badRun = 0;
+    lockHistory.length = 0; lockMisses.length = 0; recentSuspect.length = 0; noMatchTimes.length = 0; badRun = 0; silentUnlockTimes.length = 0;
     set({ lockedLang: locale });
     diag("language locked", { locale, why });
     if (recognizer) recognizer.requestRestart(recognitionConfig());
@@ -687,7 +695,7 @@ export function createTranscriptionEngine({
   function unlockLanguage(why) {
     if (!state.lockedLang) return;
     const was = state.lockedLang;
-    lockHistory.length = 0; lockMisses.length = 0; noMatchTimes.length = 0; badRun = 0;
+    lockHistory.length = 0; lockMisses.length = 0; noMatchTimes.length = 0; badRun = 0; silentUnlockTimes.length = 0;
     set({ lockedLang: "" });
     diag("language unlocked", { was, why });
     if (recognizer) recognizer.requestRestart(recognitionConfig());
@@ -1055,7 +1063,15 @@ export function createTranscriptionEngine({
 
     // The wrong-language safety net (only when a language was picked): nonsense with low confidence means the pick does not match
     // what is spoken, so listen with detection instead, at the next pause.
-    if (state.lockedLang) {
+    if (state.lockedLang && features.stickyLanguage === true) {
+      // TRANSCRIPT_STICKY_LANGUAGE: short sentences (fewer than 4 words: "haan", "ok", "theek hai") keep the locked language and never count;
+      // only 2 qualifying sentences IN A ROW that are low, unclear or empty unlock it (strong evidence, not 2 of 3).
+      if (lockWeight(f.text, f.durationMs).qualifies) {
+        const bad = !String(f.text || "").trim() || tier === "unclear" || (typeof f.confidence === "number" && f.confidence < thresholds.lowBelow);
+        badRun = bad ? badRun + 1 : 0;
+        if (badRun >= UNLOCK_BAD_RUN) unlockLanguage("2 sentences in a row low, unclear or empty");
+      }
+    } else if (state.lockedLang) {
       // Locked: unlock when 2 of my last 3 sentences are low or unclear.
       lockMisses.push(typeof f.confidence === "number" && f.confidence < thresholds.lowBelow);
       while (lockMisses.length > 3) lockMisses.shift();

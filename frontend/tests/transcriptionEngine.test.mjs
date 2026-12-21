@@ -1406,3 +1406,36 @@ test("watchdog off (the old behaviour): no restart", async () => {
   assert.equal(diagOf(lines, "watchdog: recognizer silent while I speak, restarted").length, 0);
   await t.engine.stop();
 });
+
+// ------------------------------------------------------------------------------------------------------------------ D: sticky language
+const STICKY = { features: { stickyLanguage: true } };
+test("sticky language: one long confident sentence no longer locks alone; two confident sentences do", async () => {
+  const t = await running({ config: STICKY });
+  say(t, "Mujhe kal raat se bahut tez bukhar aur sar dard ho raha hai", { en: "x" }, { lang: "hi-IN", conf: 0.95, durationMs: 4000 });
+  await settle();
+  assert.equal(t.engine.getState().lockedLang, "", "one sentence is not enough evidence");
+  say(t, "Aur khansi bhi bahut zyada hai doctor sahab", { en: "x" }, { lang: "hi-IN", conf: 0.9, durationMs: 3000 });
+  await settle();
+  assert.equal(t.engine.getState().lockedLang, "hi-IN");
+  await t.engine.stop();
+});
+
+test("sticky language: while locked, short sentences (fewer than 4 words) never count; only 2 qualifying low sentences in a row unlock", async () => {
+  const t = await running({ config: STICKY });
+  say(t, "Mujhe kal raat se bukhar hai", { en: "x" }, { lang: "hi-IN", conf: 0.9, durationMs: 2500 });
+  say(t, "Aur khansi bhi bahut hai", { en: "x" }, { lang: "hi-IN", conf: 0.9, durationMs: 2500 });
+  await settle();
+  assert.equal(t.engine.getState().lockedLang, "hi-IN");
+  for (let i = 0; i < 4; i++) say(t, "haan ji", { en: "yes" }, { lang: "hi-IN", conf: 0.3, durationMs: 600 });
+  await settle();
+  assert.equal(t.engine.getState().lockedLang, "hi-IN", "short low answers keep the language");
+  say(t, "this one is a longer sentence spoken badly", { en: "x" }, { lang: "hi-IN", conf: 0.4, durationMs: 3000 });
+  say(t, "the medicine I take is not working at all", { en: "x" }, { lang: "hi-IN", conf: 0.9, durationMs: 3000 });
+  say(t, "this one is a longer sentence spoken badly again", { en: "x" }, { lang: "hi-IN", conf: 0.4, durationMs: 3000 });
+  await settle();
+  assert.equal(t.engine.getState().lockedLang, "hi-IN", "2 of 3 is not enough: they must be in a row");
+  say(t, "and another long sentence that was not understood", { en: "x" }, { lang: "hi-IN", conf: 0.3, durationMs: 3000 });
+  await settle();
+  assert.equal(t.engine.getState().lockedLang, "", "2 in a row unlock");
+  await t.engine.stop();
+});
