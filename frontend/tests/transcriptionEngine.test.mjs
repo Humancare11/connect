@@ -1450,3 +1450,38 @@ test("phrase list: with TRANSCRIPT_PHRASE_LIST the recognizer gets the medical w
   assert.equal(off.rec().phrases, undefined);
   await off.engine.stop();
 });
+
+// ------------------------------------------------------------------------------------------------------------------ D: drug / dose safety
+const DOSE = { features: { doseSafety: true } };
+test("dose safety: my sentence with a dose whose translation changed the number is sent marked chk and saved with flags.doseCheck; a correct one is not", async () => {
+  const t = await running({ config: DOSE });
+  say(t, "Main paracetamol 500 mg din mein do baar leta hoon", { en: "I take paracetamol 50 mg twice a day" }, { lang: "hi-IN", conf: 0.92 });
+  say(t, "Main paracetamol 500 mg din mein do baar leta hoon", { en: "I take paracetamol 500 mg twice a day" }, { lang: "hi-IN", conf: 0.92 });
+  await settle();
+  const finals = t.sent("caption").filter((c) => c.final);
+  assert.equal(finals[0].chk, true);
+  assert.equal(finals[1].chk, undefined);
+  await flushUploads(t);
+  const rows = t.calls.items.filter((r) => r.type === "line");
+  assert.equal(rows[0].flags.doseCheck, true);
+  assert.equal(rows[1].flags.doseCheck, undefined);
+  assert.equal(t.engine.getState().transcript.filter((e) => e.who === "me")[0].check, true);
+  await t.engine.stop();
+});
+
+test("dose safety: a doubtful caption from the other person is shown with check and NOT spoken; without the flag it is spoken as before", async () => {
+  const t = await running({ config: DOSE });
+  t.engine.setReadLanguage("hi");
+  t.socket.receive("caption", { appointmentId: APPT, from: "doctor", id: "d9-0", final: true, text: "Take metformin 500 mg twice a day", srcLang: "en-IN", conf: 0.93, tr: { hi: "मेटफॉर्मिन 50 mg दिन में दो बार लें" }, at: 1 });
+  await settle(); await settle();
+  assert.equal(t.engine.getState().subtitle.check, true);
+  assert.equal(t.sdk.log.synths.flatMap((s) => s.requests).length, 0, "not spoken");
+  assert.equal(t.engine.getState().transcript.filter((e) => e.who === "peer")[0].check, true);
+  await t.engine.stop();
+  const off = await running();
+  off.engine.setReadLanguage("hi");
+  off.socket.receive("caption", { appointmentId: APPT, from: "doctor", id: "d9-0", final: true, text: "Take metformin 500 mg twice a day", srcLang: "en-IN", conf: 0.93, tr: { hi: "मेटफॉर्मिन 50 mg दिन में दो बार लें" }, at: 1 });
+  await settle(); await settle();
+  assert.equal(off.sdk.log.synths.flatMap((s) => s.requests).length, 1, "flag off: old behaviour");
+  await off.engine.stop();
+});

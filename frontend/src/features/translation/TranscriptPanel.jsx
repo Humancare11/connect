@@ -2,7 +2,7 @@
 // This is the call's live view. The saved transcript (the record) is shown in the doctor's and the admin's dashboards.
 import { useEffect, useRef } from "react";
 import { FiX } from "react-icons/fi";
-import { MACHINE_TRANSLATED, formatClock, speakerLabel, translationFor, visibleTranscript } from "./uiModel.js";
+import { DOSE_CHECK_HELP, DOSE_CHECK_LABEL, MACHINE_TRANSLATED, formatClock, speakerLabel, translationFor, visibleTranscript } from "./uiModel.js";
 import "./translation.css";
 
 export default function TranscriptPanel({ open, onClose, state }) {
@@ -44,7 +44,7 @@ export default function TranscriptPanel({ open, onClose, state }) {
                     <span className={`hc-tr__line-who ${e.who === "me" ? "hc-tr__line-who--me" : ""}`}>{speakerLabel(e)}</span>
                     <time>{formatClock(e.at)}</time>
                   </div>
-                  <p className="hc-tr__line-text" dir="auto">{e.text}</p>
+                  <p className="hc-tr__line-text" dir="auto">{e.check && <strong className="hc-tr__check" title={DOSE_CHECK_HELP}>{DOSE_CHECK_LABEL} </strong>}{e.text}</p>
                   {translation && <p className="hc-tr__line-translation" dir="auto">{translation}</p>}
                 </li>
               );

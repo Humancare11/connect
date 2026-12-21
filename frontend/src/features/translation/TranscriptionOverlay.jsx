@@ -8,7 +8,7 @@ import { useMemo, useState } from "react";
 import { FiVolume2, FiX } from "react-icons/fi";
 import { LANGUAGE_LIST, languageName } from "./languages.js";
 import { SPEAKING_TEXT, TRANSLATING_TEXT, TRANSLATION_UNAVAILABLE } from "./realVoiceGuard.js";
-import { pausedText, DIDNT_CATCH_TEXT, MACHINE_TRANSLATED, CONSENT_DETAIL, CONSENT_OFF, CONSENT_QUESTION, CONSENT_SAVING, CONSENT_WAITING, NOTICE_LINE_1, NOTICE_LINE_2, NOTICE_LINE_3, NOT_UNDERSTOOD_TEXT, HEADPHONES_HINT, RECONNECTING_TEXT, WRONG_LANGUAGE_HINT, peerUnsupportedNote } from "./uiModel.js";
+import { pausedText, DOSE_CHECK_LABEL, DOSE_CHECK_HELP, DIDNT_CATCH_TEXT, MACHINE_TRANSLATED, CONSENT_DETAIL, CONSENT_OFF, CONSENT_QUESTION, CONSENT_SAVING, CONSENT_WAITING, NOTICE_LINE_1, NOTICE_LINE_2, NOTICE_LINE_3, NOT_UNDERSTOOD_TEXT, HEADPHONES_HINT, RECONNECTING_TEXT, WRONG_LANGUAGE_HINT, peerUnsupportedNote } from "./uiModel.js";
 import "./translation.css";
 
 const SHOWN_PHASES = new Set(["running", "unavailable"]);
@@ -22,6 +22,7 @@ export function Subtitles({ subtitle }) {
     <div className="hc-tr__subtitles" role="status" aria-live="polite">
       {showOriginal && <p className="hc-tr__subtitle-original" dir="auto">{subtitle.original}</p>}
       <p className={`hc-tr__subtitle ${subtitle.lighter ? "hc-tr__subtitle--lighter" : ""} ${subtitle.final ? "" : "hc-tr__subtitle--partial"}`} dir="auto">
+        {subtitle.check && <strong className="hc-tr__check" title={DOSE_CHECK_HELP}>{DOSE_CHECK_LABEL} </strong>}
         {subtitle.unclear && <em className="hc-tr__unclear">(unclear) </em>}{subtitle.text}
       </p>
       {subtitle.translated && <span className="hc-tr__machine">{MACHINE_TRANSLATED}</span>}

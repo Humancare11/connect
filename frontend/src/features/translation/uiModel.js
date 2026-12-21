@@ -14,6 +14,9 @@ export const CONSENT_WAITING = "Waiting for the other person to agree…";
 export const CONSENT_SAVING = "Saving your answer…";
 export const CONSENT_OFF = "Translation and transcript are off.";
 export const RECONNECTING_TEXT = "Subtitles unavailable, reconnecting…";
+// TRANSCRIPT_DOSE_SAFETY: a sentence about medicine whose translation may be wrong is shown with this mark and never spoken.
+export const DOSE_CHECK_LABEL = "⚠ check";
+export const DOSE_CHECK_HELP = "Drug name, dose or how often may be wrong in this translation. Please confirm it with the other person.";
 // Translation paused (Phase B): the real voice is heard meanwhile, and it comes back by itself.
 export const PAUSED_RETRYING_TEXT = "Translation paused, retrying…";
 export const PAUSED_BACKGROUND_TEXT = "Translation paused (app in background)";

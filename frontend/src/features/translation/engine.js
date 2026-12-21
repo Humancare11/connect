@@ -27,6 +27,7 @@ import { createVoiceQueue } from "./voiceQueue.js";
 import { createHealthMonitor } from "./healthStats.js";
 import { createCaptionOutbox, createSeenIds } from "./captionOutbox.js";
 import { medicalPhraseList } from "./medicalPhrases.js";
+import { checkDoseTranslation } from "./medicalTerms.js";
 
 const MAX_TRANSCRIPT_ROWS = 500;
 const SUBTITLE_HOLD_MS = 6000;
@@ -281,6 +282,13 @@ export function createTranscriptionEngine({
     isVoiceOn: () => state.voiceEnabled && !state.voiceBreakerTripped,
     now,
     onTranscript: (e) => addTranscript({ who: "peer", ...e }),
+    // TRANSCRIPT_DOSE_SAFETY: my own check of the sentence I would hear (the speaker's side checks too and marks it chk)
+    checkLine: (entry, textForMe) => {
+      if (features.doseSafety !== true) return false;
+      const r = checkDoseTranslation({ source: entry.text, translation: textForMe && textForMe !== entry.text ? textForMe : null, confidence: entry.conf });
+      if (r.relevant && !r.ok) diag("dose check: shown with check, not spoken", { side: "listener", reasons: r.reasons });
+      return r.relevant && !r.ok;
+    },
     onTrace: (t) => {
       // Logged: every finished sentence, and the first partial of each sentence. The subtitle outcome says why one did or did not appear.
       if (!t.final && seenPartial.has(t.id)) return;
@@ -574,13 +582,13 @@ export function createTranscriptionEngine({
   let subtitleBase = null; // { from, text, original, translated, at }: the last finished caption shown
   function joinWithLast(s) {
     const b = subtitleBase;
-    if (!b || s.unclear || !s.from || b.from !== s.from || now() - b.at > SUBTITLE_JOIN_MS) return s;
+    if (!b || s.unclear || s.check || !s.from || b.from !== s.from || now() - b.at > SUBTITLE_JOIN_MS) return s;
     return { ...s, text: `${b.text} ${s.text}`, original: s.original && b.original ? `${b.original} ${s.original}` : s.original, translated: Boolean(s.translated || b.translated) };
   }
   function showSubtitle(raw) {
     if (!state.subtitlesEnabled) { diag("subtitle not shown", { id: raw.id, why: "subtitles_switched_off" }); return; } // the person switched subtitles off (the transcript panel is unaffected)
     const s = joinWithLast(raw);
-    subtitleBase = raw.final && !raw.unclear && raw.from ? { from: raw.from, text: s.text, original: s.original, translated: s.translated, at: now() } : (raw.final ? null : subtitleBase);
+    subtitleBase = raw.final && !raw.unclear && !raw.check && raw.from ? { from: raw.from, text: s.text, original: s.original, translated: s.translated, at: now() } : (raw.final ? null : subtitleBase);
     clearTimer(subtitleTimer);
     set({ subtitle: s });
     // A finished sentence stays on screen while its translated voice is still being spoken or is waiting its turn (up to 20 s more).
@@ -1034,6 +1042,16 @@ export function createTranscriptionEngine({
     const picked = state.speakLang !== NONE && canTranscribeLanguage(state.speakLang) && !state.fellBackToDetection;
     const languageSource = picked && !(pairInUse && languageBase(f.srcLang) !== languageBase(speakLocale(state.speakLang))) ? "declared" : "auto";
 
+    // TRANSCRIPT_DOSE_SAFETY: a sentence about medicine whose translation may be wrong (low confidence, a drug, number, unit or frequency
+    // that differs) is marked: the other side shows it with "check" and never speaks it, and the saved line carries the flag.
+    let doseCheck = false;
+    if (features.doseSafety === true) {
+      const reasons = new Set();
+      const others = Object.entries(f.tr || {}).filter(([lang, v]) => languageBase(lang) !== languageBase(f.srcLang) && typeof v === "string" && v.trim());
+      const results = others.length ? others.map(([, v]) => checkDoseTranslation({ source: f.text, translation: v, confidence: f.confidence })) : [checkDoseTranslation({ source: f.text, confidence: f.confidence })];
+      for (const r of results) if (r.relevant && !r.ok) { doseCheck = true; r.reasons.forEach((x) => reasons.add(x)); }
+      if (doseCheck) diag("dose check: marked, not spoken on the other side", { side: "speaker", reasons: [...reasons] });
+    }
     // Always saved, flags and all (the transcript is our proof). Echo and unclear lines are saved but never shown live or sent on.
     uploader.addLine({
       // reliable mode: the saved line carries the caption's id, so the other side can tell a backfilled line it already has
@@ -1043,15 +1061,15 @@ export function createTranscriptionEngine({
       sourceLang: f.srcLang,
       languageSource,
       confidence: f.confidence,
-      flags: { suspectedEcho: verdict.echo, languageNotInList: unsupported },
+      flags: { suspectedEcho: verdict.echo, languageNotInList: unsupported, ...(doseCheck ? { doseCheck: true } : {}) },
       durationMs: f.durationMs,
     });
-    addTranscript({ who: "me", from: role === "doctor" ? "doctor" : "patient", id: `me-${nowPerf()}`, final: true, text: f.text, tr: f.tr, srcLang: f.srcLang, conf: f.confidence, tier, at: now(), flags: { echo: verdict.echo } });
+    addTranscript({ who: "me", from: role === "doctor" ? "doctor" : "patient", id: `me-${nowPerf()}`, final: true, text: f.text, tr: f.tr, srcLang: f.srcLang, conf: f.confidence, tier, at: now(), flags: { echo: verdict.echo }, check: doseCheck });
 
     if (verdict.echo) { breaker.record(); noteEchoLine(verdict); return; }
     // Always sent (echo excepted). An unclear sentence is not shown or spoken on the other side, but its arrival tells that device that a
     // sentence was not translated, so the real voice is not left muted.
-    captionSender.final({ text: f.text, tr: f.tr, srcLang: f.srcLang, confidence: f.confidence });
+    captionSender.final({ text: f.text, tr: f.tr, srcLang: f.srcLang, confidence: f.confidence, chk: doseCheck });
     // the other device speaks my translations (never the entry in the language I spoke: that is just my own words)
     if (f.tr && typeof f.tr === "object") for (const [lang, v] of Object.entries(f.tr)) if (languageBase(lang) !== languageBase(f.srcLang)) echo.noteReference(v);
     diag("timing: my sentence", {

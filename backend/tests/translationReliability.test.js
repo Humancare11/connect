@@ -153,3 +153,20 @@ test("speech-token route: an hourly-budget refusal is logged with its count and 
     assert.deepEqual(counted, ["hourly_budget"]);
   } finally { await new Promise((r) => server.close(r)); }
 });
+
+// ---------------------------------------------------------------------------------------------------------------- D: drug / dose safety
+test("dose safety: the relay keeps chk only when it is exactly true; a saved line keeps flags.doseCheck and the viewer gets it back", () => {
+  const { parseCaption } = require("../utils/speech/captionRelay");
+  const { prepareOne, serializeSegment } = require("../utils/speech/transcriptSegments");
+  const APPT_ID = "64b7f0c2a1b2c3d4e5f60718";
+  const base = { appointmentId: APPT_ID, id: "pabcdefgh-1", final: true, text: "Take 500 mg", srcLang: "en-IN", conf: 0.9, tr: { hi: "50 mg लें" } };
+  assert.equal(parseCaption({ ...base, chk: true }).caption.chk, true);
+  assert.equal("chk" in parseCaption(base).caption, false);
+  assert.equal("chk" in parseCaption({ ...base, chk: "yes" }).caption, false);
+  const row = prepareOne({ type: "line", clientId: "cap-pabcdefgh-1", ageMs: 0, sourceLang: "en-IN", original: "Take 500 mg", translations: { hi: "50 mg लें" }, confidence: 0.9, flags: { doseCheck: true } }, { receivedAt: new Date(), thresholds: { unclearBelow: 0.4, lowBelow: 0.7 } });
+  assert.equal(row.reason, undefined, JSON.stringify(row));
+  const doc = row.doc || row.segment || row;
+  assert.equal(doc.flags.doseCheck, true);
+  const noFlag = prepareOne({ type: "line", clientId: "cap-pabcdefgh-2", ageMs: 0, sourceLang: "en-IN", original: "Hello", translations: {}, confidence: 0.9 }, { receivedAt: new Date(), thresholds: { unclearBelow: 0.4, lowBelow: 0.7 } });
+  assert.equal((noFlag.doc || noFlag.segment || noFlag).flags.doseCheck, false);
+});

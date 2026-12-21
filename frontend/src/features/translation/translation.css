@@ -559,3 +559,9 @@
   font-size: 12px;
   font-weight: 600;
 }
+
+/* TRANSCRIPT_DOSE_SAFETY: a sentence about medicine whose translation may be wrong (shown, never spoken) */
+.hc-tr__check {
+  color: #b45309;
+  font-weight: 700;
+}

@@ -115,7 +115,7 @@ function prepareOne(item, { receivedAt, thresholds }) {
       confidence,
       spokenMs,
       confidenceTier: confidenceTier(confidence, thresholds),
-      flags: { suspectedEcho: flags.suspectedEcho === true, languageNotInList: flags.languageNotInList === true },
+      flags: { suspectedEcho: flags.suspectedEcho === true, languageNotInList: flags.languageNotInList === true, doseCheck: flags.doseCheck === true },
       machineTranslated,
       enc: encryptPHI({ original: original.value, translations }),
     },
@@ -157,7 +157,7 @@ function serializeSegment(row) {
   } catch {
     words = null; // wrong key or damaged data: say so, never throw and never log what it was
   }
-  const flags = { suspectedEcho: Boolean(row.flags && row.flags.suspectedEcho), languageNotInList: Boolean(row.flags && row.flags.languageNotInList) };
+  const flags = { suspectedEcho: Boolean(row.flags && row.flags.suspectedEcho), languageNotInList: Boolean(row.flags && row.flags.languageNotInList), doseCheck: Boolean(row.flags && row.flags.doseCheck) };
   return {
     ...base,
     sourceLang: row.sourceLang,

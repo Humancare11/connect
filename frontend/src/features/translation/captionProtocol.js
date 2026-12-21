@@ -47,7 +47,7 @@ export function createCaptionSender({ send, nowPerf = () => (typeof performance 
       clearTimer(timer); timer = null; pending = null;
       if (!f || !f.text) return null;
       const id = idFor();
-      send({ id, final: true, text: f.text, srcLang: f.srcLang || "", conf: typeof f.confidence === "number" ? f.confidence : null, tr: f.tr || {} });
+      send({ id, final: true, text: f.text, srcLang: f.srcLang || "", conf: typeof f.confidence === "number" ? f.confidence : null, tr: f.tr || {}, ...(f.chk === true ? { chk: true } : {}) });
       seq += 1;
       lastPartialKey = "";
       lastPartialAt = -Infinity;
@@ -108,6 +108,9 @@ export function createCaptionReceiver({
   onHint = () => {},
   onUnspoken = () => {}, // a finished sentence of the other person that will NOT be spoken here (unclear, or no translation for me)
   onTrace = () => {}, // diagnostics only, never any text: ({ id, final, from, srcLang, tier, myLang, targets, outcome })
+  // TRANSCRIPT_DOSE_SAFETY: (entry, textForMe, myLang) => true when this finished sentence about medicine is doubtful here. A doubtful
+  // sentence (or one the speaker's side already marked chk) is shown with "check" and never spoken.
+  checkLine = () => false,
   now = () => Date.now(),
 } = {}) {
   const hintShownAt = new Map(); // language base -> time
@@ -116,7 +119,12 @@ export function createCaptionReceiver({
     handle(caption) {
       if (!caption || typeof caption.text !== "string") return;
       const tier = confidenceTier(typeof caption.conf === "number" ? caption.conf : null, getThresholds());
-      const entry = { id: caption.id, from: caption.from, final: Boolean(caption.final), text: caption.text, tr: caption.tr || {}, srcLang: caption.srcLang || "", conf: typeof caption.conf === "number" ? caption.conf : null, tier, at: caption.at };
+      const myLangNow = getMyLang();
+      const sameLangNow = Boolean(caption.srcLang) && Boolean(myLangNow) && myLangNow !== "none" && languageBase(caption.srcLang) === languageBase(myLangNow);
+      const textForMe = !myLangNow || myLangNow === "none" ? "" : translationFor(caption.tr, myLangNow) || (sameLangNow ? caption.text : "");
+      let check = caption.chk === true;
+      if (!check && caption.final) { try { check = Boolean(checkLine({ text: caption.text, conf: typeof caption.conf === "number" ? caption.conf : null, srcLang: caption.srcLang || "" }, textForMe, myLangNow)); } catch { check = true; } }
+      const entry = { id: caption.id, from: caption.from, final: Boolean(caption.final), text: caption.text, tr: caption.tr || {}, srcLang: caption.srcLang || "", conf: typeof caption.conf === "number" ? caption.conf : null, tier, check, at: caption.at };
       onTranscript(entry);
 
       const myLang = getMyLang();
@@ -143,6 +151,12 @@ export function createCaptionReceiver({
         const shown = text || entry.text;
         if (entry.final && !showLive(tier) && shown) onSubtitle({ id: entry.id, text: shown, original: entry.text, translated: Boolean(text) && !sameLanguage, final: true, lighter: true, unclear: true, from: entry.from });
         trace(!text ? "no_translation_for_my_language" : "unclear_shown_marked_not_spoken");
+        return;
+      }
+      if (check && entry.final) { // a doubtful sentence about medicine: shown with "check", never spoken
+        onUnspoken(entry);
+        onSubtitle({ id: entry.id, text, original: entry.text, translated: !sameLanguage, final: true, lighter: false, check: true, from: entry.from });
+        trace("check_shown_not_spoken");
         return;
       }
       trace(sameLanguage ? "subtitle_same_language" : "subtitle");
