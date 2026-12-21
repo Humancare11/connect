@@ -5,7 +5,7 @@ const { speechTokenLimiter } = require("../middleware/rateLimiters");
 const { decideAppointmentAccess } = require("../utils/appointmentRoomAccess");
 const { resolveParticipantAccess, hintFrom } = require("../utils/participantIdentity");
 const { recordSecurityEvent } = require("../utils/securityMonitor");
-const { isTranscriptionEnabled, getMaxTokensPerAppointment, getTranscriptMode } = require("../utils/speech/config");
+const { isTranscriptionEnabled, getMaxTokensPerAppointment, getTranscriptMode, getTokenBudgetPerHour } = require("../utils/speech/config");
 const { consentAllowsTranscription } = require("../utils/speech/transcriptNotice");
 const { createSpeechTokenService, SpeechTokenError } = require("../utils/speech/speechTokenService");
 const { callReport } = require("../utils/speech/callReport");
@@ -33,6 +33,7 @@ function createSpeechTokenRouter({
   decideAccess = decideAppointmentAccess,
   isEnabled = isTranscriptionEnabled,
   maxPerAppointment = getMaxTokensPerAppointment,
+  budgetPerHour = getTokenBudgetPerHour,
   mode = getTranscriptMode,
   consentAllows = consentAllowsTranscription,
   report = callReport,
@@ -96,7 +97,18 @@ function createSpeechTokenRouter({
       if (!agreed) return res.status(403).json({ msg: "Both people must agree to the live translation first.", code: "consent_required" });
     }
 
-    if (!service.allowForAppointment(appointmentId, userId, maxPerAppointment())) {
+    // SPEECH_TOKEN_BUDGET_PER_HOUR (default 60): a rolling hourly budget, refused with Retry-After so the browser pauses and tries again.
+    const perHour = budgetPerHour();
+    if (perHour > 0 && typeof service.allowInBudget === "function") {
+      const b = service.allowInBudget(appointmentId, userId, perHour);
+      if (!b.ok) {
+        res.locals.speechToken429Logged = true;
+        warn(`[speech-token] 429 code=hourly_budget appt=${appointmentId} role=${roleOf(resolved.identity.role)} count=${b.count} budget=${perHour}/h retryAfterSec=${b.retryAfterSec}`);
+        try { report.tokenRefused(appointmentId, resolved.identity.role, "hourly_budget"); } catch { /* logging only */ }
+        res.set("Retry-After", String(b.retryAfterSec));
+        return res.status(429).json({ msg: "Live translation is paused for a moment. It will try again by itself.", code: "hourly_budget", retryAfterSeconds: b.retryAfterSec });
+      }
+    } else if (!service.allowForAppointment(appointmentId, userId, maxPerAppointment())) {
       res.locals.speechToken429Logged = true;
       const count = typeof service.countFor === "function" ? service.countFor(appointmentId, userId) : -1;
       warn(`[speech-token] 429 code=appointment_cap appt=${appointmentId} role=${roleOf(resolved.identity.role)} count=${count} cap=${maxPerAppointment()}`);

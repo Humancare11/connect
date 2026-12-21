@@ -86,13 +86,31 @@ function createSpeechTokenService({
     return true;
   }
 
+  // SPEECH_TOKEN_BUDGET_PER_HOUR: at most `perHour` tokens for this person on this appointment in any rolling hour (instead of one cap for
+  // the whole call, which stopped a long call on shaky 4G for good). -> { ok, count, retryAfterSec } (retryAfterSec when refused).
+  const budgets = new Map(); // "appointmentId:userId" -> [times]
+  function allowInBudget(appointmentId, userId, perHour) {
+    const t = now();
+    const hour = 60 * 60 * 1000;
+    for (const [k, times] of budgets) if (!times.length || t - times[times.length - 1] > hour) budgets.delete(k);
+    const key = `${appointmentId}:${userId}`;
+    const times = (budgets.get(key) || []).filter((x) => t - x < hour);
+    if (times.length >= perHour) {
+      budgets.set(key, times);
+      return { ok: false, count: times.length, retryAfterSec: Math.max(1, Math.ceil((times[0] + hour - t) / 1000)) };
+    }
+    times.push(t);
+    budgets.set(key, times);
+    return { ok: true, count: times.length, retryAfterSec: 0 };
+  }
+
   // How many tokens this person has fetched for this appointment (read only, for the 429 log line).
   function countFor(appointmentId, userId) {
     const entry = counters.get(`${appointmentId}:${userId}`);
     return entry ? entry.count : 0;
   }
 
-  return { getToken, allowForAppointment, countFor, _reset() { cached = null; inflight = null; counters.clear(); } };
+  return { getToken, allowForAppointment, allowInBudget, countFor, _reset() { cached = null; inflight = null; counters.clear(); budgets.clear(); } };
 }
 
 module.exports = { createSpeechTokenService, SpeechTokenError, TOKEN_LIFETIME_MS, CACHE_MS };

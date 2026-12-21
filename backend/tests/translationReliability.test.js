@@ -117,3 +117,39 @@ test("backfill refused: switch or live feature off (404), no login (401), not a 
   const noAudit = await start({ auditFails: true });
   try { const r = await noAudit.get(0); assert.equal(r.status, 503); assert.equal(r.body.lines, undefined); } finally { await noAudit.close(); }
 });
+
+// ------------------------------------------------------------------------------------------------------------------ hourly token budget (W3)
+test("hourly budget: at most N tokens per person per appointment in any rolling hour; the refusal says when to try again", () => {
+  const { createSpeechTokenService } = require("../utils/speech/speechTokenService");
+  let t = 0;
+  const s = createSpeechTokenService({ now: () => t, getConfig: () => ({ ok: true, key: "k", region: "eastus" }) });
+  for (let i = 0; i < 3; i++) { assert.equal(s.allowInBudget("a", "u", 3).ok, true); t += 10 * 60 * 1000; }
+  const refused = s.allowInBudget("a", "u", 3);
+  assert.deepEqual(refused, { ok: false, count: 3, retryAfterSec: 30 * 60 }, "the first of the three leaves the window 30 minutes from now");
+  assert.equal(s.allowInBudget("a", "other-user", 3).ok, true, "per person");
+  t += 30 * 60 * 1000;
+  assert.equal(s.allowInBudget("a", "u", 3).ok, true, "an hour after the first one, there is room again");
+});
+
+test("speech-token route: an hourly-budget refusal is logged with its count and the budget, and counted for the call report", async () => {
+  const warned = [];
+  const counted = [];
+  const fakeAuth = (req, res, next) => { req.user = JSON.parse(req.get("x-test-user")); next(); };
+  const { createSpeechTokenRouter } = require("../routes/speechToken");
+  const service = { allowInBudget: () => ({ ok: false, count: 60, retryAfterSec: 120 }), allowForAppointment: () => true, getToken: async () => ({ token: "SECRET", region: "eastus", expiresInSeconds: 600 }) };
+  const app = express();
+  app.use("/api/speech-token", createSpeechTokenRouter({
+    auth: fakeAuth, limiter: (q, s, n) => n(), service, isEnabled: () => true, budgetPerHour: () => 60, mode: () => "terms",
+    decideAccess: async () => ({ allowed: true, kind: "appointment" }), report: { tokenRefused: (a, r, c) => counted.push(c), tokenIssued: () => {} }, warn: (l) => warned.push(l),
+  }));
+  const server = await new Promise((resolve) => { const s = http.createServer(app).listen(0, "127.0.0.1", () => resolve(s)); });
+  try {
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/api/speech-token?appointmentId=${APPT}`, { headers: { "x-test-user": JSON.stringify({ id: String(new mongoose.Types.ObjectId()), role: "doctor" }) } });
+    assert.equal(res.status, 429);
+    assert.equal(res.headers.get("retry-after"), "120");
+    assert.equal((await res.json()).code, "hourly_budget");
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(warned, [`[speech-token] 429 code=hourly_budget appt=${APPT} role=doctor count=60 budget=60/h retryAfterSec=120`]);
+    assert.deepEqual(counted, ["hourly_budget"]);
+  } finally { await new Promise((r) => server.close(r)); }
+});

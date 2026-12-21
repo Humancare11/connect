@@ -150,6 +150,7 @@ export function createTranscriptionEngine({
     fallbackReason: null,
     listenNote: null, // "didnt_catch": a sentence of the other person was too unclear to translate
     speakNote: null, // "not_understood": my own speech was not understood
+    translationPaused: null, // "retrying" (no token for now, trying again) | "background" (this app is in the background) | null
   };
 
   const emit = () => { for (const fn of [...listeners]) { try { fn(state); } catch { /* a bad subscriber must not break the call */ } } };
@@ -293,6 +294,7 @@ export function createTranscriptionEngine({
       readLang: state.readLang, voiceEnabled: state.voiceEnabled, breakerTripped: state.voiceBreakerTripped,
       phase: state.phase, recognizerStatus: state.recognizerStatus, reconnecting: state.reconnecting,
       tokenFailed: Boolean(tokens && tokens.isPermanentlyFailed()),
+      paused: state.translationPaused,
       audioState: ctx ? ctx.state : "none",
       peerStatus, peerSilent, voiceFailed: now() < voiceFailedUntil,
     };
@@ -323,8 +325,9 @@ export function createTranscriptionEngine({
   function refreshMyStatus() {
     if (!statusReady || stopped) return;
     let status = "ok";
-    if (myStall) status = myStall === "mic_stalled" ? "stalled" : myStall;
-    else if (state.phase === "unavailable" || state.reconnecting || state.recognizerStatus === "unavailable") status = "down";
+    if (state.translationPaused === "background") status = "backgrounded";
+    else if (myStall) status = myStall === "mic_stalled" ? "stalled" : myStall;
+    else if (state.translationPaused === "retrying" || state.phase === "unavailable" || state.reconnecting || state.recognizerStatus === "unavailable") status = "down";
     else if (now() < noMatchStatusUntil) status = "no_match";
     statusAnnouncer.set(status);
   }
@@ -692,6 +695,14 @@ export function createTranscriptionEngine({
     }
     synth.authorizationToken = token;
     return synth;
+  }
+
+  // "Translation paused": shown to this person, the real voice stays on (realVoiceGuard), it ends by itself.
+  function setPaused(paused, why) {
+    if (state.translationPaused === paused) return;
+    diag(paused ? "translation paused" : "translation resumed", { why, paused: paused || state.translationPaused });
+    set({ translationPaused: paused });
+    refreshMyStatus();
   }
 
   function dropSynth(why) {
@@ -1063,6 +1074,7 @@ export function createTranscriptionEngine({
         tokens = createTokenManager({
           fetchToken: async () => (await http.get("/api/speech-token", { params: { appointmentId } })).data,
           onToken: ({ token }) => {
+            if (state.translationPaused === "retrying") setPaused(null, "a token came");
             if (recognizer) recognizer.updateToken(token);
             if (synth) synth.authorizationToken = token;
             try {
@@ -1070,7 +1082,12 @@ export function createTranscriptionEngine({
               diag("token applied", { recognizer: Boolean(recognizer), synth: Boolean(synth), expiresInMs: tokens ? tokens.stats().expiresInMs : -1 });
             } catch { /* diagnostics only */ }
           },
-          onRefreshError: ({ status, code }) => { if (status === 403 || status === 429) diag("speech token refused", { status, code: code || "none" }); },
+          onRefreshError: ({ status, code }) => {
+            if (status === 403 || status === 429) diag("speech token refused", { status, code: code || "none" });
+            // TRANSCRIPT_TOKEN_RETRY: no usable token and the server said "not now": say so, keep the real voice, try again by itself
+            if (features.tokenRetry === true && (status === 429 || status >= 500 || status === 0) && tokens && !tokens.hasUsableToken()) setPaused("retrying", `token ${status || "offline"}`);
+          },
+          retryRefusals: features.tokenRetry === true,
           ...(features.tokenEarlyRefresh === true ? { refreshBeforeMs: 2 * 60 * 1000 } : {}),
           now, setTimer, clearTimer, random,
         });

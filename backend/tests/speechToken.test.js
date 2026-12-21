@@ -226,11 +226,11 @@ describe("GET /api/speech-token", () => {
   };
   const passLimiter = (req, res, next) => next();
 
-  async function start({ enabled = true, fetchFn = fakeFetch(), getConfig = goodConfig, max = () => 40, limiter = passLimiter } = {}) {
+  async function start({ enabled = true, fetchFn = fakeFetch(), getConfig = goodConfig, max = () => 40, budget = () => 0, limiter = passLimiter } = {}) {
     const service = createSpeechTokenService({ fetchFn, getConfig });
     const app = express();
     app.use(cookieParser());
-    app.use("/api/speech-token", createSpeechTokenRouter({ mode: () => "notice", auth: fakeAuth, limiter, service, isEnabled: () => enabled, maxPerAppointment: max }));
+    app.use("/api/speech-token", createSpeechTokenRouter({ mode: () => "notice", auth: fakeAuth, limiter, service, isEnabled: () => enabled, maxPerAppointment: max, budgetPerHour: budget }));
     const server = await new Promise((resolve) => { const s = http.createServer(app).listen(0, "127.0.0.1", () => resolve(s)); });
     servers.push(server);
     const base = `http://127.0.0.1:${server.address().port}`;
@@ -305,7 +305,19 @@ describe("GET /api/speech-token", () => {
     assert.equal(unknown.status, 404);
   });
 
-  test("the per-appointment cap stops a call that keeps asking, per person", async () => {
+  test("SPEECH_TOKEN_BUDGET_PER_HOUR (the default): over the hourly budget is a 429 hourly_budget with Retry-After, never the permanent cap; per person", async () => {
+    const b = await make("appointment", "confirmed");
+    const { get } = await start({ budget: () => 2, max: () => 1 });
+    assert.equal((await get(`?appointmentId=${b._id}`, patient())).status, 200, "the old cap of 1 is not used with a budget");
+    assert.equal((await get(`?appointmentId=${b._id}`, patient())).status, 200);
+    const third = await get(`?appointmentId=${b._id}`, patient());
+    assert.equal(third.status, 429);
+    assert.equal(third.body.code, "hourly_budget");
+    assert.ok(Number(third.headers.get("retry-after")) > 0);
+    assert.equal((await get(`?appointmentId=${b._id}`, doctor())).status, 200, "the doctor still has their own budget");
+  });
+
+  test("SPEECH_TOKEN_BUDGET_PER_HOUR=0 (the old setting): the per-appointment cap stops a call that keeps asking, per person", async () => {
     const b = await make("appointment", "confirmed");
     const { get } = await start({ max: () => 2 });
     assert.equal((await get(`?appointmentId=${b._id}`, patient())).status, 200);

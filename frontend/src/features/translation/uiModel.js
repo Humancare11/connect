@@ -14,6 +14,14 @@ export const CONSENT_WAITING = "Waiting for the other person to agree…";
 export const CONSENT_SAVING = "Saving your answer…";
 export const CONSENT_OFF = "Translation and transcript are off.";
 export const RECONNECTING_TEXT = "Subtitles unavailable, reconnecting…";
+// Translation paused (Phase B): the real voice is heard meanwhile, and it comes back by itself.
+export const PAUSED_RETRYING_TEXT = "Translation paused, retrying…";
+export const PAUSED_BACKGROUND_TEXT = "Translation paused (app in background)";
+export function pausedText(paused) {
+  if (paused === "retrying") return PAUSED_RETRYING_TEXT;
+  if (paused === "background") return PAUSED_BACKGROUND_TEXT;
+  return "";
+}
 export const LANGUAGE_HELP = "Choose the language you want to HEAR. If you also choose the language you speak, recognition is more accurate.";
 // terms mode: what you speak is detected, and what you choose here is not shown to the other person
 export const LANGUAGE_HELP_TERMS = "Choose the language you want to HEAR. The language you speak is detected automatically, and the other person does not see what you choose.";

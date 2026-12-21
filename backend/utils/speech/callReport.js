@@ -58,7 +58,7 @@ function createCallReport({
     joined(appointmentId, role) { bump(appointmentId, role, "joins"); },
     left(appointmentId, role) { bump(appointmentId, role, "leaves"); },
     tokenIssued(appointmentId, role) { bump(appointmentId, role, "tokens"); },
-    tokenRefused(appointmentId, role, code) { bump(appointmentId, role, code === "appointment_cap" ? "tok429cap" : "tok429rate"); },
+    tokenRefused(appointmentId, role, code) { bump(appointmentId, role, code === "appointment_cap" ? "tok429cap" : code === "hourly_budget" ? "tok429budget" : "tok429rate"); },
     // The appointment room is empty: one final line, then this call's counts are dropped.
     roomEmpty(appointmentId) {
       const id = String(appointmentId || "");

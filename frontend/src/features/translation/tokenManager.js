@@ -10,6 +10,7 @@ import { backoffDelay, statusOf, retryAfterMs } from "./backoff.js";
 export const REFRESH_BEFORE_MS = 60 * 1000;
 const MIN_REFRESH_DELAY_MS = 5000;
 const USABLE_MARGIN_MS = 5000; // a token with less than this left is treated as expired
+export const RETRY_MAX_MS = 2 * 60 * 1000; // with retryRefusals: the longest wait between two tries (unless the server says Retry-After)
 
 const PERMANENT = new Set([400, 403, 404]);
 // The server itself keeps failing (e.g. 502 = Azure refuses the key). Every request counts against the per-appointment cap,
@@ -22,6 +23,9 @@ export function createTokenManager({
   onPermanentFailure = () => {},
   onRefreshError = () => {}, // ({ status, code }) every failed fetch, for the diagnostics only (codes, never the token)
   refreshBeforeMs = REFRESH_BEFORE_MS, // how long before the end a token is refreshed (TRANSCRIPT_TOKEN_EARLY_REFRESH: 2 minutes)
+  // TRANSCRIPT_TOKEN_RETRY: a 429 (any code) or a run of server errors is never a permanent stop: tried again after Retry-After or with
+  // backoff (up to RETRY_MAX_MS). Only 400 / 403 / 404 (not a participant, feature off, consent, ended) stop for good.
+  retryRefusals = false,
   now = () => Date.now(),
   setTimer = (fn, ms) => setTimeout(fn, ms),
   clearTimer = (id) => clearTimeout(id),
@@ -66,7 +70,11 @@ export function createTokenManager({
         const code = error && error.response && error.response.data && typeof error.response.data.code === "string" ? error.response.data.code : "";
         counts.failures += 1; counts.lastStatus = Number.isInteger(status) ? status : 0; counts.lastCode = code;
         try { onRefreshError({ status: counts.lastStatus, code }); } catch { /* diagnostics only */ }
-        if (PERMANENT.has(status) || (status === 429 && error.response && error.response.data && error.response.data.code === "appointment_cap")) {
+        if (retryRefusals && !PERMANENT.has(status)) {
+          const wait = retryAfterMs(error) ?? backoffDelay(attempts, { random, maxMs: RETRY_MAX_MS });
+          attempts += 1;
+          schedule(wait, { floor: 0 });
+        } else if (PERMANENT.has(status) || (status === 429 && error.response && error.response.data && error.response.data.code === "appointment_cap")) {
           permanentlyFailed = true;
           counts.permanentReason = code || `status_${status}`;
           onPermanentFailure({ status });
@@ -99,6 +107,8 @@ export function createTokenManager({
     refresh,
     peek: () => (current ? { token: current.token, region: current.region, expiresAt: current.expiresAt } : null),
     isPermanentlyFailed: () => permanentlyFailed,
+    // A token that is still good for a few seconds is in hand (nothing has to wait for the next fetch).
+    hasUsableToken: () => Boolean(current && current.expiresAt - now() > USABLE_MARGIN_MS),
     // Numbers and codes only (never the token): how old the current token is, how long it has left, how many refreshes and failures.
     stats() {
       const t = now();

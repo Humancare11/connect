@@ -33,7 +33,8 @@ export const SPEAKING_TEXT = "Speaking the translation";
 // moment that is over.
 //
 // peerStatus: what the other person's recognizer reported (ok | stalled | backgrounded | interrupted | down).
-// i: { readLang, voiceEnabled, breakerTripped, phase, recognizerStatus, reconnecting, tokenFailed, audioState, voiceFailed, peerStatus, peerSilent }
+// i: { readLang, voiceEnabled, breakerTripped, phase, recognizerStatus, reconnecting, tokenFailed, paused, audioState, voiceFailed, peerStatus, peerSilent }
+//   paused: "retrying" (no token for now, trying again) | "background" (this app is in the background) | null
 //   peerSilent  the call is connected but nothing at all (no heartbeat, no caption, no status) came from the other person for PEER_SILENCE_MS
 // -> { expected, mute, reason, showMessage }
 //   expected   translation is supposed to be doing the talking (the listener picked a language, and keeps the translated voice on)
@@ -51,6 +52,7 @@ export function evaluateGuard(i) {
   if (i.breakerTripped) return fail("echo_breaker");
   if (!voiceForLanguage(mine)) return fail("no_voice_for_my_language");
   if (i.phase !== "running") return fail("engine_unavailable");
+  if (i.paused) return fail("paused_" + i.paused); // said first: it is the reason the recognizer is reconnecting, and the message shown
   if (i.reconnecting || i.recognizerStatus === "unavailable" || i.recognizerStatus === "reconnecting") return fail("reconnecting");
   if (i.tokenFailed) return fail("token_failed");
   if (i.audioState !== "running") return fail("audio_blocked");

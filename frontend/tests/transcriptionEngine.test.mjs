@@ -1235,3 +1235,26 @@ test("W2: the voice service refuses the token (401): the next sentence gets a ne
   assert.notEqual(t.sdk.log.synths.at(-1), first, "a new one for the next sentence");
   await t.engine.stop();
 });
+
+test("W3: no token for now (429): 'Translation paused, retrying…', the real voice stays on, my status says down; it comes back by itself", async () => {
+  const lines = [];
+  let refuse = true;
+  const t = await running({
+    config: { features: { tokenRetry: true } }, log: (what, data) => lines.push([what, data]),
+    httpGet: async (url) => { if (url === "/api/speech-token" && refuse) throw httpError(429, { code: "hourly_budget" }, { "retry-after": "20" }); return undefined; },
+  });
+  t.engine.setReadLanguage("en");
+  t.engine.setCallConnected(true);
+  await t.clock.advance(1000);
+  const s = t.engine.getState();
+  assert.equal(s.translationPaused, "retrying");
+  assert.equal(s.realVoiceMuted, false, "the other person's real voice is heard meanwhile");
+  assert.equal(s.fallbackReason, "paused_retrying");
+  assert.equal(t.engine.getState().phase, "running", "not a permanent stop");
+  assert.ok(t.sent("tr-status").some((m) => m.status === "down"), "the other side is told: it gives the real voice back");
+  refuse = false;
+  await t.clock.advance(25000);
+  assert.equal(t.engine.getState().translationPaused, null, "resumed when a token came");
+  assert.ok(diagOf(lines, "translation resumed").length >= 1);
+  await t.engine.stop();
+});
