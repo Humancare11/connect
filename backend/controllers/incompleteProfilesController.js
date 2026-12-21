@@ -114,7 +114,7 @@ const getIncompleteProfile = async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ msg: "Record not found." });
     const doc = await PendingRegistration.findById(req.params.id).lean();
-    if (!doc || !STEPS.has(doc.pendingStep) || (await User.exists({ email: doc.email }))) {
+    if (!doc || !STEPS.has(doc.pendingStep) || (doc.email && (await User.exists({ email: doc.email })))) {
       return res.status(404).json({ msg: "Record not found." });
     }
 

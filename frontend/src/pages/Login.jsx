@@ -90,7 +90,7 @@ import { Country, State } from "country-state-city";
 import PhoneInputField, { COUNTRIES as PHONE_COUNTRIES } from "../components/PhoneInputField";
 import { getMobileError } from "../utils/phone";
 import LocationSelects from "../components/LocationSelects";
-import { clearDraftId, createRegisterDraftAutosave, getDraftId } from "../utils/registerDraft";
+import { clearDraftId, clearLocalDraft, createRegisterDraftAutosave, getDraftId, loadLocalDraft, saveLocalDraft } from "../utils/registerDraft";
 import {
   FALLBACK_COUNTRY,
   applyDetectedCountry,
@@ -308,8 +308,9 @@ export default function AuthPage() {
   const [view, setView] = useState("auth");
   const [isRegister, setIsRegister] = useState(false);
 
+  const [restoredDraft] = useState(() => loadLocalDraft());
   const [loginForm, setLoginForm] = useState({ email: "", password: "" });
-  const [registerForm, setRegisterForm] = useState({
+  const [registerForm, setRegisterForm] = useState(() => ({
     name: "",
     email: "",
     mobile: "",
@@ -320,7 +321,8 @@ export default function AuthPage() {
     terms: false,
     privacyConsent: false,
     hipaaConsent: false,
-  });
+    ...(restoredDraft || {}),
+  }));
 
   const [googlePending, setGooglePending] = useState(null);
   const [googleProfile, setGoogleProfile] = useState({
@@ -338,7 +340,11 @@ export default function AuthPage() {
      the visitor's IP is in; an answer within 2 s that is in both the Country dropdown and the phone-code
      list switches each form the user has not touched (country, state, city, phone code, mobile) to it.
      Otherwise United States stays. See utils/visitorCountry.js. */
-  const [registerCountryGuard] = useState(createCountryDefaultGuard);
+  const [registerCountryGuard] = useState(() => {
+    const guard = createCountryDefaultGuard();
+    if (restoredDraft?.country) guard.markTouched();
+    return guard;
+  });
   const [googleCountryGuard] = useState(createCountryDefaultGuard);
   useEffect(() => {
     let active = true;
@@ -376,20 +382,24 @@ export default function AuthPage() {
   const draftActive = view === "auth" && isRegister && !googlePending;
   const [draftAutosave] = useState(() => createRegisterDraftAutosave({ delayMs: DRAFT_DEBOUNCE_MS }));
 
-  // Every change while the register form is open restarts the 1.5 s wait.
+  // Every change while the register form is open restarts the 1.5 s wait and saves locally (non-sensitive fields only).
   useEffect(() => {
-    if (draftActive) draftAutosave.update(registerForm);
+    if (!draftActive) return;
+    saveLocalDraft(registerForm);
+    draftAutosave.update(registerForm);
   }, [draftActive, registerForm, draftAutosave]);
 
-  // While the form is open: pagehide sends what is pending as a beacon. When it closes (the user
-  // switches to Sign in, Google, or another page in the app): the pending change is sent now,
-  // never dropped.
+  // While the form is open: pagehide sends what is pending as a beacon, and online retries failed saves.
+  // When it closes (switching to Sign in, Google, or another page): the pending change is sent now.
   useEffect(() => {
     if (!draftActive || typeof window === "undefined") return undefined;
     const onPageHide = () => draftAutosave.flush({ beacon: true });
+    const onOnline = () => draftAutosave.retry();
     window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("online", onOnline);
     return () => {
       window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("online", onOnline);
       draftAutosave.flush();
     };
   }, [draftActive, draftAutosave]);
@@ -397,6 +407,7 @@ export default function AuthPage() {
   // The account exists: the next signup in this browser starts a new draft.
   const finishDraft = () => {
     draftAutosave.reset();
+    clearLocalDraft();
     clearDraftId();
   };
 

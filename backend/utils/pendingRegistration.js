@@ -140,30 +140,106 @@ async function saveRegistrationDraft(req, fields = {}) {
   try {
     const draftId = fields.draftId;
     const email = cleanEmail(fields.email);
-    if (!isDraftId(draftId) || !isDraftEmail(email)) return "skipped";
+    const name = text(fields.name);
+    const mobile = text(fields.mobile, 32);
+    const country = text(fields.country);
+    const state = text(fields.state);
+    const city = text(fields.city);
 
-    if (await hasAccount(email)) {
+    if (!isDraftId(draftId)) return "skipped";
+    if (email && !isDraftEmail(email)) return "skipped";
+    if (!email && !name && !mobile) return "skipped";
+
+    // Name/mobile-only draft (before email is entered): keyed by (draftId, pendingStep: "typing", email: "").
+    if (!email) {
+      let saved = true;
+      try {
+        await PendingRegistration.updateOne(
+          { draftId, pendingStep: "typing", email: "" },
+          {
+            $set: {
+              signupMethod: "email",
+              pendingStep: "typing",
+              draftId,
+              email: "",
+              name,
+              mobile,
+              country,
+              state,
+              city,
+              googleId: "",
+              ...NOT_COMPLETED,
+              ...clientFields(req),
+            },
+          },
+          { upsert: true }
+        );
+      } catch (err) {
+        if (err?.code !== 11000) throw err;
+        saved = false;
+      }
+      return saved ? "saved" : "skipped";
+    }
+
+    const [accountExists, existing] = await Promise.all([
+      hasAccount(email),
+      PendingRegistration.findOne({ email }).select("pendingStep").lean(),
+    ]);
+    if (accountExists) {
       await removeOtherDrafts(draftId, null);
       return "skipped";
     }
 
-    let saved = true;
-    try {
-      // The step condition is part of the filter, so the check and the write are one atomic
-      // operation. If a record exists in a protected step, the filter misses, the upsert tries
-      // to insert, and the unique email index refuses it (E11000): nothing is changed.
-      await PendingRegistration.updateOne(
-        { email, pendingStep: { $in: DRAFT_WRITABLE_STEPS } },
+    // If this browser started a name-only draft (email: "") and no record exists for `email` yet,
+    // upgrade that same record in-place so no duplicate is created and the _id/draftId stays intact.
+    if (!existing) {
+      const upgraded = await PendingRegistration.updateOne(
+        { draftId, pendingStep: "typing", email: "" },
         {
           $set: {
             signupMethod: "email",
             pendingStep: "typing",
             draftId,
-            name: text(fields.name),
-            mobile: text(fields.mobile, 32),
-            country: text(fields.country),
-            state: text(fields.state),
-            city: text(fields.city),
+            email,
+            name,
+            mobile,
+            country,
+            state,
+            city,
+            googleId: "",
+            ...NOT_COMPLETED,
+            ...clientFields(req),
+          },
+        }
+      );
+      if (upgraded?.matchedCount > 0) {
+        await removeOtherDrafts(draftId, email);
+        return "saved";
+      }
+    }
+
+    // Only allow overwriting a "completed" record if it was already "completed" with no User
+    // account (e.g. admin deleted the account). Otherwise restrict to "typing" so a late
+    // draft request can never revert a just-completed registration.
+    const writableSteps = existing?.pendingStep === "completed" ? DRAFT_WRITABLE_STEPS : ["typing"];
+
+    let saved = true;
+    try {
+      // The step condition is part of the filter, so the check and the write are one atomic
+      // operation. If a record exists in a protected step (otp/profile/newly-completed), the
+      // filter misses, the upsert tries to insert, and the unique email index refuses it (E11000).
+      await PendingRegistration.updateOne(
+        { email, pendingStep: { $in: writableSteps } },
+        {
+          $set: {
+            signupMethod: "email",
+            pendingStep: "typing",
+            draftId,
+            name,
+            mobile,
+            country,
+            state,
+            city,
             googleId: "",
             ...NOT_COMPLETED,
             ...clientFields(req),
@@ -209,7 +285,7 @@ function toAdminRow(doc, alreadyRegistered = false) {
   return {
     _id: String(doc._id),
     name: doc.name || "",
-    email: doc.email,
+    email: doc.email || "",
     mobile: doc.mobile || "",
     signupMethod: doc.signupMethod,
     pendingStep: doc.pendingStep,

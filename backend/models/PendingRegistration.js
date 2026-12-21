@@ -15,7 +15,7 @@ const PENDING_STEPS = ["typing", "otp", "profile", "completed"];
 
 const pendingRegistrationSchema = new mongoose.Schema(
   {
-    email: { type: String, required: true, lowercase: true, trim: true },
+    email: { type: String, default: "", lowercase: true, trim: true },
 
     signupMethod: { type: String, enum: ["email", "google"], required: true },
     pendingStep: { type: String, enum: PENDING_STEPS, required: true },
@@ -49,7 +49,10 @@ const pendingRegistrationSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-pendingRegistrationSchema.index({ email: 1 }, { unique: true });
+pendingRegistrationSchema.index(
+  { email: 1 },
+  { unique: true, partialFilterExpression: { email: { $type: "string", $gt: "" } } }
+);
 // The admin list is polled every few seconds, so every sort it offers must come straight from an
 // index (no in-memory sort). Each sort ends with _id as a tie-breaker, so the indexes do too.
 pendingRegistrationSchema.index({ createdAt: -1, _id: -1 });

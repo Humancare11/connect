@@ -239,9 +239,10 @@ export default function IncompleteProfiles() {
   const toggleAllOnPage = () => setSelected(allOnPageSelected ? new Set() : new Set(rowIds));
 
   const handleDelete = async (row) => {
+    const label = row.email || row.name || "this visitor";
     const ok = await askConfirm({
       title: "Delete pending signup",
-      message: `Delete the pending signup for "${row.email}"? This cannot be undone.`,
+      message: `Delete the pending signup for "${label}"? This cannot be undone.`,
       confirmText: "Delete",
       tone: "danger",
     });
@@ -459,7 +460,7 @@ export default function IncompleteProfiles() {
                     <td className="ip-col-check">
                       <input
                         type="checkbox"
-                        aria-label={`Select ${row.email}`}
+                        aria-label={`Select ${row.email || row.name || "pending signup"}`}
                         checked={selected.has(row._id)}
                         onChange={() => toggleRow(row._id)}
                       />
@@ -468,8 +469,8 @@ export default function IncompleteProfiles() {
                       <div className="ip-who">
                         <div className="ip-name">{row.name || "—"}</div>
                         <div className="ip-email">
-                          {row.email}
-                          {row.signupMethod === "email" && (
+                          {row.email || "—"}
+                          {row.signupMethod === "email" && row.email && (
                             <span className="ip-tag ip-tag--unverified" title="This email address has not been verified">
                               Unverified
                             </span>
