@@ -38,10 +38,10 @@ import LiveChatTracker from "./features/livechat/LiveChatTracker";
 import LiveChatWidgetLoader from "./features/livechat/LiveChatWidgetLoader";
 import { isTrackablePath as isPublicPagePath } from "./features/livechat/useVisitorTracker";
 
-import UtiPage from "./pages/googleads/UtiPage";
-import ColdFluPage from "./pages/googleads/ColdFluPage";
-import DoctorsNotePage from "./pages/googleads/DoctorsNotePage";
-import RxRefillPage from "./pages/googleads/RxRefillPage";
+const UtiPage = lazy(() => import("./pages/googleads/UtiPage"));
+const ColdFluPage = lazy(() => import("./pages/googleads/ColdFluPage"));
+const DoctorsNotePage = lazy(() => import("./pages/googleads/DoctorsNotePage"));
+const RxRefillPage = lazy(() => import("./pages/googleads/RxRefillPage"));
 
 
 const CookieBanner = lazy(() => import("./components/CookieBanner"));
