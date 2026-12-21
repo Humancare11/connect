@@ -28,6 +28,7 @@ import { createHealthMonitor } from "./healthStats.js";
 import { createCaptionOutbox, createSeenIds } from "./captionOutbox.js";
 import { medicalPhraseList } from "./medicalPhrases.js";
 import { checkDoseTranslation } from "./medicalTerms.js";
+import { hinglishScore } from "./hinglish.js";
 
 const MAX_TRANSCRIPT_ROWS = 500;
 const SUBTITLE_HOLD_MS = 6000;
@@ -55,6 +56,9 @@ function lockWeight(text, durationMs) {
   const ms = typeof durationMs === "number" ? durationMs : 0;
   return { qualifies: count >= LOCK_MIN_WORDS || ms >= LOCK_MIN_MS, long: count >= LOCK_LONG_WORDS || ms >= LOCK_LONG_MS };
 }
+const HINGLISH_LOCALE = "hi-IN"; // TRANSCRIPT_HINGLISH: Hindi heard as English (Latin letters) counts as Hindi
+const HINGLISH_RELOCK = 2; // while locked on English: this many Hinglish sentences in a row (4+ words) relock to Hindi
+const HINGLISH_CHECK_MIN_WORDS = 3; // a Hinglish sentence of at least this many words heard as English is shown with "check", not spoken
 const SUSPECT_TRIGGER = 2; // this many of my last 3 sentences heard as the LISTENER's language with low confidence: ask again without that language
 const GARBAGE_TRIGGER = 2; // ...and give that language back after this many unclear sentences in a row of the second opinion
 const NO_MATCH_STRETCH_END_MS = 5000; // a run of no-match results ends after this much without another
@@ -677,6 +681,7 @@ export function createTranscriptionEngine({
   const lockHistory = []; // the first 3 sentences while detecting: { lang, conf }
   const lockMisses = []; // while locked: was each of my last 3 sentences low or unclear?
   let badRun = 0; // while locked: no-match / unclear / empty results in a row
+  let hinglishRun = 0; // TRANSCRIPT_HINGLISH: while locked on English, Hinglish sentences in a row
   const silentUnlockTimes = []; // while locked (sticky): loud microphone with no result at all
   function maybeLockLanguage(f) {
     if (state.lockedLang || (state.speakLang !== NONE && !state.fellBackToDetection) || typeof f.confidence !== "number" || !f.srcLang) return false;
@@ -696,7 +701,7 @@ export function createTranscriptionEngine({
     return true;
   }
   function lockLanguage(locale, why) {
-    lockHistory.length = 0; lockMisses.length = 0; recentSuspect.length = 0; noMatchTimes.length = 0; badRun = 0; silentUnlockTimes.length = 0;
+    lockHistory.length = 0; lockMisses.length = 0; recentSuspect.length = 0; noMatchTimes.length = 0; badRun = 0; hinglishRun = 0; silentUnlockTimes.length = 0;
     set({ lockedLang: locale });
     diag("language locked", { locale, why });
     if (recognizer) recognizer.requestRestart(recognitionConfig());
@@ -1045,6 +1050,12 @@ export function createTranscriptionEngine({
     // TRANSCRIPT_DOSE_SAFETY: a sentence about medicine whose translation may be wrong (low confidence, a drug, number, unit or frequency
     // that differs) is marked: the other side shows it with "check" and never speaks it, and the saved line carries the flag.
     let doseCheck = false;
+    // TRANSCRIPT_HINGLISH: Hindi in Latin letters (or mixed) heard by the English model is not English: its translation is unreliable, so
+    // it is shown with "check" (never spoken), saved with flags.hinglish, and it counts as Hindi for the language lock.
+    const hinglish = features.hinglish === true && languageBase(f.srcLang) === "en" && isTranscribableLocale(HINGLISH_LOCALE) ? hinglishScore(f.text) : null;
+    const hinglishLine = Boolean(hinglish && hinglish.hinglish);
+    const hinglishCheck = hinglishLine && hinglish.words >= HINGLISH_CHECK_MIN_WORDS;
+    if (hinglishLine) diag("hinglish: Hindi heard as English", { words: hinglish.words, markers: hinglish.markers, shownWithCheck: hinglishCheck });
     if (features.doseSafety === true) {
       const reasons = new Set();
       const others = Object.entries(f.tr || {}).filter(([lang, v]) => languageBase(lang) !== languageBase(f.srcLang) && typeof v === "string" && v.trim());
@@ -1061,15 +1072,15 @@ export function createTranscriptionEngine({
       sourceLang: f.srcLang,
       languageSource,
       confidence: f.confidence,
-      flags: { suspectedEcho: verdict.echo, languageNotInList: unsupported, ...(doseCheck ? { doseCheck: true } : {}) },
+      flags: { suspectedEcho: verdict.echo, languageNotInList: unsupported, ...(doseCheck ? { doseCheck: true } : {}), ...(hinglishCheck ? { hinglish: true } : {}) },
       durationMs: f.durationMs,
     });
-    addTranscript({ who: "me", from: role === "doctor" ? "doctor" : "patient", id: `me-${nowPerf()}`, final: true, text: f.text, tr: f.tr, srcLang: f.srcLang, conf: f.confidence, tier, at: now(), flags: { echo: verdict.echo }, check: doseCheck });
+    addTranscript({ who: "me", from: role === "doctor" ? "doctor" : "patient", id: `me-${nowPerf()}`, final: true, text: f.text, tr: f.tr, srcLang: f.srcLang, conf: f.confidence, tier, at: now(), flags: { echo: verdict.echo }, check: doseCheck || hinglishCheck });
 
     if (verdict.echo) { breaker.record(); noteEchoLine(verdict); return; }
     // Always sent (echo excepted). An unclear sentence is not shown or spoken on the other side, but its arrival tells that device that a
     // sentence was not translated, so the real voice is not left muted.
-    captionSender.final({ text: f.text, tr: f.tr, srcLang: f.srcLang, confidence: f.confidence, chk: doseCheck });
+    captionSender.final({ text: f.text, tr: f.tr, srcLang: f.srcLang, confidence: f.confidence, chk: doseCheck || hinglishCheck });
     // the other device speaks my translations (never the entry in the language I spoke: that is just my own words)
     if (f.tr && typeof f.tr === "object") for (const [lang, v] of Object.entries(f.tr)) if (languageBase(lang) !== languageBase(f.srcLang)) echo.noteReference(v);
     diag("timing: my sentence", {
@@ -1082,7 +1093,15 @@ export function createTranscriptionEngine({
 
     // The wrong-language safety net (only when a language was picked): nonsense with low confidence means the pick does not match
     // what is spoken, so listen with detection instead, at the next pause.
-    if (state.lockedLang && features.stickyLanguage === true) {
+    let relocked = false;
+    if (features.hinglish === true && state.lockedLang && languageBase(state.lockedLang) === "en" && lockWeight(f.text, f.durationMs).qualifies) {
+      // TRANSCRIPT_HINGLISH: locked on English but the person speaks Hindi: 2 Hinglish sentences in a row relock to Hindi
+      hinglishRun = hinglishLine ? hinglishRun + 1 : 0;
+      if (hinglishRun >= HINGLISH_RELOCK) { hinglishRun = 0; lockLanguage(HINGLISH_LOCALE, "2 Hinglish sentences heard as English"); relocked = true; }
+    }
+    if (relocked) {
+      // locked on Hindi now: nothing else to check
+    } else if (state.lockedLang && features.stickyLanguage === true) {
       // TRANSCRIPT_STICKY_LANGUAGE: short sentences (fewer than 4 words: "haan", "ok", "theek hai") keep the locked language and never count;
       // only 2 qualifying sentences IN A ROW that are low, unclear or empty unlock it (strong evidence, not 2 of 3).
       if (lockWeight(f.text, f.durationMs).qualifies) {
@@ -1102,7 +1121,7 @@ export function createTranscriptionEngine({
       // one fixed language, or the picked language + English: two low-confidence sentences in the last three = neither fits: detect (and say so)
       recentConfidences.push(f.confidence);
       if (safetyNetTriggered(recentConfidences)) fallBackToDetection();
-    } else if (maybeLockLanguage(f)) {
+    } else if (maybeLockLanguage(hinglishLine ? { ...f, srcLang: HINGLISH_LOCALE } : f)) {
       // locked on a language: nothing else to check
     } else if (typeof f.confidence === "number") {
       // Detection: a low-confidence sentence "heard" as the listener's own language (or mine) is probably another language forced into it.

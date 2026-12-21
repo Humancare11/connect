@@ -241,7 +241,7 @@ function createAppointmentTranscriptRouter({
       for (const row of rows) {
         const s = serializeSegment(row);
         if (s.kind !== "line" || s.hidden || s.unreadable || typeof s.original !== "string") continue;
-        lines.push({ clientId: String(row.clientId || ""), spokeAt: s.spokeAt, sourceLang: s.sourceLang, original: s.original, translations: s.translations, confidenceTier: s.confidenceTier, check: Boolean(s.flags && s.flags.doseCheck) });
+        lines.push({ clientId: String(row.clientId || ""), spokeAt: s.spokeAt, sourceLang: s.sourceLang, original: s.original, translations: s.translations, confidenceTier: s.confidenceTier, check: Boolean(s.flags && (s.flags.doseCheck || s.flags.hinglish)) });
       }
       try {
         await writeAudit({ appointmentId, userId: String(resolved.identity.userId), role: resolved.identity.role, action: "backfill", count: lines.length, ip: getClientIp(req), userAgent: String(req.get("user-agent") || "").slice(0, 300), at: now() });

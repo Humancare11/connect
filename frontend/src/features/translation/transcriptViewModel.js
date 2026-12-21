@@ -29,6 +29,7 @@ export function lineMarks(seg) {
   else if (seg.confidenceTier === "low") marks.push({ key: "low", label: "Low confidence", tone: "info" });
   if (seg.flags && seg.flags.suspectedEcho) marks.push({ key: "echo", label: "Possible echo of the other voice", tone: "warn" });
   if (seg.flags && seg.flags.languageNotInList) marks.push({ key: "language", label: "Language not supported for transcription", tone: "warn" });
+  if (seg.flags && seg.flags.hinglish) marks.push({ key: "hinglish", label: "⚠ check: Hindi in English letters, the translation may be wrong (not spoken in the call)", tone: "warn" });
   if (seg.flags && seg.flags.doseCheck) marks.push({ key: "check", label: "⚠ check: drug, dose or how often may be wrong in the translation (not spoken in the call)", tone: "warn" });
   if (seg.noticePending) marks.push({ key: "noticePending", label: "Recorded before the notice was confirmed", tone: "warn" });
   if (seg.lateUpload) marks.push({ key: "lateUpload", label: "Uploaded late", tone: "info" });
@@ -67,7 +68,7 @@ export function otherTranslations(seg) {
 // mark that must stay visible on its own (possible echo, written before the notice, language not supported), when the language differs,
 // or when the row has no duration (saved before it was recorded: nothing is guessed).
 export const MERGE_GAP_MS = 1500;
-const joinable = (seg) => seg.kind === "line" && typeof seg.spokenMs === "number" && !seg.unreadable && !(seg.flags && (seg.flags.suspectedEcho || seg.flags.languageNotInList || seg.flags.doseCheck)) && !seg.noticePending;
+const joinable = (seg) => seg.kind === "line" && typeof seg.spokenMs === "number" && !seg.unreadable && !(seg.flags && (seg.flags.suspectedEcho || seg.flags.languageNotInList || seg.flags.doseCheck || seg.flags.hinglish)) && !seg.noticePending;
 export function mergeLinesForDisplay(segments) {
   const out = []; // each: { parts: [seg, ...] }
   for (const seg of segments) {

@@ -109,9 +109,9 @@ describe("one transcript line", () => {
     assert.equal(one(line({ languageSource: "auto" })).doc.languageSource, "auto");
     assert.equal(one(line({ languageSource: "declared" })).doc.languageSource, "declared");
     assert.equal(one(line({ languageSource: "guess" })).doc.languageSource, "");
-    assert.deepEqual(one(line({ flags: { suspectedEcho: true, languageNotInList: true, evil: true } })).doc.flags, { suspectedEcho: true, languageNotInList: true, doseCheck: false });
-    assert.deepEqual(one(line({ flags: { suspectedEcho: "true", languageNotInList: 1, doseCheck: "true" } })).doc.flags, { suspectedEcho: false, languageNotInList: false, doseCheck: false });
-    assert.deepEqual(one(line({ flags: "echo" })).doc.flags, { suspectedEcho: false, languageNotInList: false, doseCheck: false });
+    assert.deepEqual(one(line({ flags: { suspectedEcho: true, languageNotInList: true, evil: true } })).doc.flags, { suspectedEcho: true, languageNotInList: true, doseCheck: false, hinglish: false });
+    assert.deepEqual(one(line({ flags: { suspectedEcho: "true", languageNotInList: 1, doseCheck: "true" } })).doc.flags, { suspectedEcho: false, languageNotInList: false, doseCheck: false, hinglish: false });
+    assert.deepEqual(one(line({ flags: "echo" })).doc.flags, { suspectedEcho: false, languageNotInList: false, doseCheck: false, hinglish: false });
   });
 
   test("translations: up to 3, valid language codes, lower-cased keys, empty ones dropped", () => {

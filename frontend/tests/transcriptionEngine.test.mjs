@@ -1485,3 +1485,52 @@ test("dose safety: a doubtful caption from the other person is shown with check 
   assert.equal(off.sdk.log.synths.flatMap((s) => s.requests).length, 1, "flag off: old behaviour");
   await off.engine.stop();
 });
+
+// ------------------------------------------------------------------------------------------------------------------ D: Hinglish
+const HINGLISH = { features: { hinglish: true, stickyLanguage: true } };
+test("Hinglish: Hindi heard as English is shown with check (not spoken) and saved with flags.hinglish; without the flag nothing changes", async () => {
+  const t = await running({ config: HINGLISH });
+  say(t, "mujhe kal raat se bukhar hai", { en: "mujhe kal raat se bukhar hai", hi: "मुझे कल रात से बुखार" }, { lang: "en-IN", conf: 0.8 });
+  say(t, "I have a fever since last night", { hi: "x" }, { lang: "en-IN", conf: 0.9 });
+  await settle();
+  const finals = t.sent("caption").filter((c) => c.final);
+  assert.equal(finals[0].chk, true);
+  assert.equal(finals[1].chk, undefined);
+  await flushUploads(t);
+  const rows = t.calls.items.filter((r) => r.type === "line");
+  assert.equal(rows[0].flags.hinglish, true);
+  assert.equal(rows[1].flags.hinglish, undefined);
+  await t.engine.stop();
+  const off = await running();
+  say(off, "mujhe kal raat se bukhar hai", { hi: "x" }, { lang: "en-IN", conf: 0.8 });
+  await settle();
+  assert.equal(off.sent("caption").filter((c) => c.final)[0].chk, undefined);
+  await off.engine.stop();
+});
+
+test("Hinglish: two Hinglish sentences heard as English lock the speaker on Hindi (not English)", async () => {
+  const t = await running({ config: HINGLISH });
+  say(t, "mujhe kal raat se bahut bukhar hai", { hi: "x" }, { lang: "en-IN", conf: 0.85, durationMs: 2500 });
+  say(t, "aur khansi bhi bahut zyada hai", { hi: "x" }, { lang: "en-IN", conf: 0.85, durationMs: 2500 });
+  await settle();
+  assert.equal(t.engine.getState().lockedLang, "hi-IN");
+  await t.engine.stop();
+});
+
+test("Hinglish: while locked on English, 2 Hinglish sentences in a row relock to Hindi; short ones and English in between do not", async () => {
+  const t = await running({ config: HINGLISH });
+  say(t, "I have had a fever since last night", { hi: "x" }, { lang: "en-IN", conf: 0.9, durationMs: 2500 });
+  say(t, "and a bad cough for two days now", { hi: "x" }, { lang: "en-IN", conf: 0.9, durationMs: 2500 });
+  await settle();
+  assert.equal(t.engine.getState().lockedLang, "en-IN");
+  say(t, "mujhe bukhar hai doctor sahab", { hi: "x" }, { lang: "en-IN", conf: 0.85, durationMs: 2000 });
+  say(t, "the pain is still there in the evening", { hi: "x" }, { lang: "en-IN", conf: 0.9, durationMs: 2500 });
+  say(t, "haan ji", { hi: "x" }, { lang: "en-IN", conf: 0.9, durationMs: 500 });
+  await settle();
+  assert.equal(t.engine.getState().lockedLang, "en-IN", "not in a row");
+  say(t, "mujhe bukhar hai doctor sahab", { hi: "x" }, { lang: "en-IN", conf: 0.85, durationMs: 2000 });
+  say(t, "aur sar mein bhi dard ho raha hai", { hi: "x" }, { lang: "en-IN", conf: 0.85, durationMs: 2500 });
+  await settle();
+  assert.equal(t.engine.getState().lockedLang, "hi-IN");
+  await t.engine.stop();
+});

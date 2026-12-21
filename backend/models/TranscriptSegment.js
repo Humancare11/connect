@@ -61,6 +61,8 @@ const transcriptSegmentSchema = new mongoose.Schema(
       languageNotInList: { type: Boolean, default: false },
       // TRANSCRIPT_DOSE_SAFETY: a sentence about medicine whose translation may be wrong (not spoken in the call; the viewer shows "check")
       doseCheck: { type: Boolean, default: false },
+      // TRANSCRIPT_HINGLISH: Hindi in Latin letters heard by the English model (translation unreliable; not spoken in the call)
+      hinglish: { type: Boolean, default: false },
     },
     // True when a translation into another language is stored with the line ("Machine-translated, may contain errors").
     machineTranslated: { type: Boolean, default: false },
