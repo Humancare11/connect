@@ -23,6 +23,7 @@ import { iceRecoveryBudgetRefilled } from "../utils/iceRecoveryBudget";
 import { createRestartRequestBackoff } from "../utils/retryBackoff";
 import { createRecoveryCap, reconnectCapEnabled, PEER_PRESENT_PROBE_MS, PEER_ABSENT_MEDIA_WAIT_MS } from "../utils/recoveryCap";
 import { createOfferLedger, skipOrphanRebuild, staleSignalGuardEnabled } from "../utils/staleSignal";
+import { STUN_ONLY_CONFIG } from "../utils/rtcIceConfig";
 import { flagEnabled } from "../utils/featureFlags";
 import { createRetryRejoin, retryRejoinEnabled } from "../utils/retryRejoin";
 import { mediaHealthEnabled, cameraNotice, watchMediaRequest } from "../utils/mediaHealth";
@@ -517,15 +518,9 @@ const describeIceCandidate = (candidate = "") => {
 
 // STUN-only config used when /api/rtc/ice-servers is unreachable or unusable:
 // a call that may fail on strict NATs beats a dead "not configured" screen.
-const FALLBACK_ICE_CONFIG = {
-  iceServers: [
-    { urls: "stun:stun.l.google.com:19302" },
-    { urls: "stun:stun1.l.google.com:19302" },
-  ],
-  iceCandidatePoolSize: 10,
-  bundlePolicy: "max-bundle",
-  rtcpMuxPolicy: "require",
-};
+// Same list as the direct call (utils/rtcIceConfig.js): VITE_RTC_STUN_URLS,
+// or Google's two STUN servers when it is empty.
+const FALLBACK_ICE_CONFIG = STUN_ONLY_CONFIG;
 
 const MEDIA_CONSTRAINTS = {
   audio: {
