@@ -100,6 +100,8 @@ import { useConsultationRecording, useRecordingNotice } from "../features/consul
 import RecordingNotice from "../features/consultationRecording/RecordingNotice";
 import { peerAwayText, peerLeftStatesEnabled, mayAutoEnd } from "../utils/peerLeftState";
 import { useAloneTimer } from "../utils/useAloneTimer";
+import { wakeLockEnabled } from "../utils/screenWakeLock";
+import { useScreenWakeLock } from "../utils/useScreenWakeLock";
 import { AlonePrompt, ConsultationEndedScreen } from "../components/ConsultationEnded";
 import {
   FiAlertTriangle,
@@ -672,6 +674,8 @@ const INCALL_PERMISSION_HELP_ENABLED = permissionHelpEnabled(import.meta.env.VIT
 // Meet-style "left / waiting to rejoin" and a final "Consultation ended" for the
 // patient (utils/peerLeftState.js). OFF unless VITE_RTC_PEER_LEFT_STATES=1.
 const PEER_LEFT_STATES_ENABLED = peerLeftStatesEnabled(import.meta.env.VITE_RTC_PEER_LEFT_STATES);
+// Keep the screen on during the call (Screen Wake Lock). OFF unless VITE_RTC_WAKE_LOCK=1.
+const WAKE_LOCK_ENABLED = wakeLockEnabled(import.meta.env.VITE_RTC_WAKE_LOCK);
 // No inbound audio packets for this long = their microphone is off or blocked.
 const PEER_AUDIO_SILENT_MS = 4500;
 // Doctor-side downgrade for a peer that lacks peerRebuild (an older mobile
@@ -1466,6 +1470,10 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
   const { timer: aloneTimer, secondsLeft: aloneSecondsLeft } = useAloneTimer({
     enabled: PEER_LEFT_STATES_ENABLED,
     onEnd: () => endAloneHandler(),
+  });
+  useScreenWakeLock(inCall && !sessionEnded && !aloneEnded, {
+    enabled: WAKE_LOCK_ENABLED,
+    log: (event, details) => console.info(`[call] ${event}`, details || ""),
   });
   const [apptClosedByOther, setApptClosedByOther] = useState("");
   const [endCallConfirm, setEndCallConfirm] = useState(false);
