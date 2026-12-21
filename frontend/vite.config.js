@@ -3,6 +3,20 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { fileURLToPath } from 'url'
 import path from 'node:path'
+import { execSync } from 'node:child_process'
+
+// The short commit this build was made from, for the live translation health line ("which build did this log come from").
+// VITE_BUILD_SHA wins when set (a build without git); "unknown" when neither is there. Never fails the build.
+function buildSha(env) {
+  const given = String(env.VITE_BUILD_SHA || '').trim().toLowerCase()
+  if (/^[0-9a-f]{4,40}$/.test(given)) return given.slice(0, 8)
+  try {
+    const sha = execSync('git rev-parse --short=8 HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim().toLowerCase()
+    return /^[0-9a-f]{4,40}$/.test(sha) ? sha : 'unknown'
+  } catch {
+    return 'unknown'
+  }
+}
 
 // Prerender support (SSR build only): records which lazy-loaded modules a page rendered, so scripts/prerender.mjs
 // can add their CSS and modulepreload links to that page's HTML (otherwise the server markup is unstyled until
@@ -43,7 +57,8 @@ export default ({ mode, isSsrBuild }) => {
       },
     },
     define: {
-      __API_URL__: JSON.stringify(apiUrl)
+      __API_URL__: JSON.stringify(apiUrl),
+      __TR_BUILD__: JSON.stringify(buildSha(env)),
     },
     build: {
       outDir: 'dist',

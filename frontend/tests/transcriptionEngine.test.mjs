@@ -1016,3 +1016,101 @@ test("streamed voice: stopping the voice (or the call) in the middle cuts the so
   await settle();
   assert.equal(t.audio.bufferSources.length, n, "nothing is scheduled after stop");
 });
+
+// ------------------------------------------------------------------------------------------------------------------ health line
+const healthLogs = (lines) => lines.filter(([what]) => what === "[tr-diag] health").map(([, data]) => data);
+const diagOf = (lines, what) => lines.filter(([w]) => w === `[tr-diag] ${what}`).map(([, data]) => data);
+
+test("health line: logged every 60 s with numbers and codes only; nothing is posted while the server has TRANSCRIPT_HEALTH_LOG off", async () => {
+  const lines = [];
+  const t = await running({ log: (what, data) => lines.push([what, data]) });
+  say(t, "I have had chest pain since yesterday", { en: "I have had chest pain since yesterday" }, { lang: "en-IN", conf: 0.9 });
+  await settle();
+  await t.clock.advance(60000);
+  const [h] = healthLogs(lines);
+  assert.ok(h, "one health line after a minute");
+  assert.equal(h.why, "tick"); assert.equal(h.role, "patient"); assert.equal(h.callSec, 60); assert.equal(h.build, "unknown");
+  assert.equal(h.capSF, 1, "the sentence was sent as a caption");
+  assert.equal(h.rec, "running");
+  assert.equal(h.tokRef, 1); assert.equal(h.tokSt, 200);
+  assert.ok(!JSON.stringify(lines).includes("chest"), "no words in any diagnostics line");
+  assert.equal(t.calls.posts.filter((p) => p.url.endsWith("/translation-health")).length, 0);
+  await t.clock.advance(60000);
+  assert.equal(healthLogs(lines).length, 2);
+  await t.engine.stop();
+  assert.equal(healthLogs(lines).at(-1).why, "stop");
+  const n = healthLogs(lines).length;
+  await t.clock.advance(180000);
+  assert.equal(healthLogs(lines).length, n, "nothing after the end of the call");
+});
+
+test("health line with TRANSCRIPT_HEALTH_LOG on: posted once a minute (never within 20 s of the last), and on leaving through the page-closing request", async () => {
+  const lines = [];
+  const t = await running({ config: { healthLog: true }, log: (what, data) => lines.push([what, data]) });
+  await t.clock.advance(60000);
+  const posts = () => t.calls.posts.filter((p) => p.url === `/api/appointments/${APPT}/translation-health`);
+  assert.equal(posts().length, 1);
+  assert.equal(posts()[0].body.why, "tick");
+  assert.deepEqual(posts()[0].body, healthLogs(lines)[0], "the post is the logged line, nothing more");
+  await t.clock.advance(5000);
+  t.engine.flushOnLeave(); // the phone goes to the background 5 s later: logged, but not posted again so soon
+  await settle();
+  assert.equal(healthLogs(lines).at(-1).why, "leave");
+  assert.equal(t.calls.closePosts.filter((p) => p.url.endsWith("/translation-health")).length, 0);
+  await t.clock.advance(20000);
+  t.engine.flushOnLeave();
+  await settle();
+  const close = t.calls.closePosts.filter((p) => p.url.endsWith("/translation-health"));
+  assert.equal(close.length, 1, "after 20 s the leaving line goes out with the request that survives the page");
+  assert.equal(close[0].body.why, "leave");
+  await t.engine.stop();
+});
+
+test("health: socket drop, reconnect and room re-join are logged with their timing; captions sent in between are counted apart; refused caption events by code", async () => {
+  const lines = [];
+  const t = await running({ log: (what, data) => lines.push([what, data]) });
+  t.socket.connected = true;
+  t.socket.receive("connect");
+  t.socket.connected = false;
+  t.socket.receive("disconnect", "transport close");
+  say(t, "Mujhe bukhar hai", { en: "I have a fever" }, { lang: "hi-IN", conf: 0.9 });
+  await settle();
+  await t.clock.advance(3000);
+  t.socket.connected = true;
+  t.socket.receive("connect");
+  say(t, "aur khansi bhi", { en: "and a cough too" }, { lang: "hi-IN", conf: 0.9 });
+  await settle();
+  t.socket.receive("signaling-error", { event: "caption", code: "not_in_room", msg: "That request was not accepted (not_in_room)." });
+  t.socket.receive("signaling-error", { event: "video-offer", code: "not_in_room" });
+  await t.clock.advance(800);
+  t.engine.onRoomJoined();
+  assert.deepEqual(diagOf(lines, "socket disconnected"), [{ reason: "transport_close" }]);
+  assert.deepEqual(diagOf(lines, "socket reconnected"), [{ offlineMs: 3000 }]);
+  assert.deepEqual(diagOf(lines, "socket: room re-join confirmed"), [{ rejoinMs: 800 }]);
+  assert.deepEqual(diagOf(lines, "translation event refused by the server"), [{ event: "caption", code: "not_in_room", room: "waiting" }]);
+  await t.clock.advance(60000);
+  const h = healthLogs(lines).at(-1);
+  assert.deepEqual([h.capSF, h.capOff, h.capPreJoin, h.sockDisc, h.sockRe, h.rejoinMs, h.room, h.rejRoom, h.sock], [2, 1, 1, 1, 1, 800, "joined", 1, true]);
+  assert.ok(!JSON.stringify(lines).includes("bukhar") && !JSON.stringify(lines).includes("fever"));
+  await t.engine.stop();
+});
+
+test("health: a refused speech token (429 appointment_cap) is logged at once and the health line shows the permanent stop and its reason", async () => {
+  const lines = [];
+  const t = await running({ log: (what, data) => lines.push([what, data]), tokenError: httpError(429, { code: "appointment_cap" }) });
+  assert.deepEqual(diagOf(lines, "speech token refused")[0], { status: 429, code: "appointment_cap" });
+  await t.clock.advance(60000);
+  const h = healthLogs(lines).at(-1);
+  assert.deepEqual([h.tokPerm, h.tokWhy, h.tokSt, h.tokCode, h.tokFail], [true, "appointment_cap", 429, "appointment_cap", 1]);
+  await t.engine.stop();
+});
+
+test("health: every token handed over is logged, with the recognizer marked (the refresh 60 s before the end included)", async () => {
+  const lines = [];
+  const t = await running({ log: (what, data) => lines.push([what, data]) });
+  await t.clock.advance(541000); // the token is refreshed 60 s before it runs out
+  const applied = diagOf(lines, "token applied");
+  assert.ok(applied.length >= 2, "first token and the refresh");
+  assert.equal(applied.at(-1).recognizer, true);
+  await t.engine.stop();
+});

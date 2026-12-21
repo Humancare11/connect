@@ -20,6 +20,7 @@ export function createTokenManager({
   fetchToken, // async () => { token, region, expiresInSeconds }   (throws an axios-style error on failure)
   onToken = () => {},
   onPermanentFailure = () => {},
+  onRefreshError = () => {}, // ({ status, code }) every failed fetch, for the diagnostics only (codes, never the token)
   now = () => Date.now(),
   setTimer = (fn, ms) => setTimeout(fn, ms),
   clearTimer = (id) => clearTimeout(id),
@@ -32,6 +33,8 @@ export function createTokenManager({
   let stopped = false;
   let permanentlyFailed = false;
   let serverFailures = 0; // consecutive 5xx answers
+  // Read-only numbers for the health line (stats()). Nothing below reads them back: they never change what this manager does.
+  const counts = { refreshes: 0, failures: 0, lastStatus: 0, lastCode: "", permanentReason: "", issuedAt: null };
 
   // `floor` keeps a normal refresh from being scheduled absurdly soon; a RETRY after a failure follows the backoff exactly.
   function schedule(delayMs, { floor = MIN_REFRESH_DELAY_MS } = {}) {
@@ -51,6 +54,7 @@ export function createTokenManager({
         const seconds = Number(res && res.expiresInSeconds);
         if (!token || !Number.isFinite(seconds) || seconds <= 0) throw Object.assign(new Error("bad token answer"), { response: { status: 502 } });
         current = { token, region: String(res.region || ""), expiresAt: now() + seconds * 1000 };
+        counts.refreshes += 1; counts.lastStatus = 200; counts.lastCode = ""; counts.issuedAt = now();
         attempts = 0;
         serverFailures = 0;
         schedule(seconds * 1000 - REFRESH_BEFORE_MS);
@@ -58,11 +62,16 @@ export function createTokenManager({
         return current;
       } catch (error) {
         const status = statusOf(error);
+        const code = error && error.response && error.response.data && typeof error.response.data.code === "string" ? error.response.data.code : "";
+        counts.failures += 1; counts.lastStatus = Number.isInteger(status) ? status : 0; counts.lastCode = code;
+        try { onRefreshError({ status: counts.lastStatus, code }); } catch { /* diagnostics only */ }
         if (PERMANENT.has(status) || (status === 429 && error.response && error.response.data && error.response.data.code === "appointment_cap")) {
           permanentlyFailed = true;
+          counts.permanentReason = code || `status_${status}`;
           onPermanentFailure({ status });
         } else if (status >= 500 && (serverFailures += 1) >= MAX_SERVER_FAILURES) {
           permanentlyFailed = true;
+          counts.permanentReason = "server_errors";
           onPermanentFailure({ status, reason: "server_errors" });
         } else {
           const wait = retryAfterMs(error) ?? backoffDelay(attempts, { random });
@@ -89,6 +98,20 @@ export function createTokenManager({
     refresh,
     peek: () => (current ? { token: current.token, region: current.region, expiresAt: current.expiresAt } : null),
     isPermanentlyFailed: () => permanentlyFailed,
+    // Numbers and codes only (never the token): how old the current token is, how long it has left, how many refreshes and failures.
+    stats() {
+      const t = now();
+      return {
+        ageMs: counts.issuedAt === null ? -1 : Math.max(0, t - counts.issuedAt),
+        expiresInMs: current ? current.expiresAt - t : -1,
+        refreshes: counts.refreshes,
+        failures: counts.failures,
+        lastStatus: counts.lastStatus,
+        lastCode: counts.lastCode,
+        permanentlyFailed,
+        permanentReason: permanentlyFailed ? counts.permanentReason : "",
+      };
+    },
     // The person asked again (picked a language): allow a new try after the "server keeps failing" stop. Real refusals stay.
     resetServerFailures() {
       if (!permanentlyFailed || stopped || serverFailures < MAX_SERVER_FAILURES) return false;

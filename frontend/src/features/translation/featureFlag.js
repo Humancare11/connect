@@ -25,6 +25,7 @@ export const INACTIVE = Object.freeze({
   segmentationSilenceMs: null,
   languages: null, // null = every language in the table
   voiceStream: false, // true = the translated voice starts from the first audio chunk (TRANSCRIPT_VOICE_STREAM on the server)
+  healthLog: false, // true = the health line is also posted to the server (TRANSCRIPT_HEALTH_LOG on the server)
   languageId: "off", // "pair" = a picked language is heard together with English (TRANSCRIPT_LANGUAGE_ID on the server)
 });
 
@@ -56,6 +57,7 @@ export function normalizeServerConfig(data) {
     segmentationSilenceMs: Number.isInteger(silence) && silence >= 200 && silence <= 3000 ? silence : null,
     languageId: data.languageId === "pair" ? "pair" : "off",
     voiceStream: data.voiceStream === true,
+    healthLog: data.healthLog === true, // TRANSCRIPT_HEALTH_LOG on the server: also post the health line (numbers and codes only)
     // the language codes switched on (TRANSCRIPT_LANGUAGES); anything else = null (leave all on)
     languages: Array.isArray(data.languages)
       ? data.languages.filter((c) => typeof c === "string" && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$/.test(c)).slice(0, 60)

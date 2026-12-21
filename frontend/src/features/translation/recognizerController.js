@@ -30,6 +30,7 @@ export function createRecognizerController({
   onSessionConfig = () => {}, // ({ mode, locale, candidates, targets }) every time a session starts listening: first start, a change, a reconnect
   onCanceled = () => {}, // ({ reason, errorCode, errorName, errorDetails }) Azure ended a session: why (a short technical detail, never any words)
   onSessionEnd = () => {}, // ({ mode, locale, candidates, partials, finals, noMatches, lifeMs, why }) a session ended: what it produced (counts only)
+  onConnection = () => {}, // ("open" | "close") the session's connection to Azure opened or closed: diagnostics only, it changes nothing
   nowPerf = () => (typeof performance !== "undefined" ? performance.now() : Date.now()),
   setTimer = (fn, ms) => setTimeout(fn, ms),
   clearTimer = (id) => clearTimeout(id),
@@ -91,6 +92,14 @@ export function createRecognizerController({
       rec = new sdk.TranslationRecognizer(sc, audio);
     }
     const mine = { rec, push, cfg, closed: false, reported: false, stats: { partials: 0, finals: 0, noMatches: 0, startedPerf: nowPerf() } };
+    // Only watches the connection (the SDK opens it itself, and again with the newest token after a drop): when it opens, and when it closes.
+    try {
+      const conn = sdk.Connection && typeof sdk.Connection.fromRecognizer === "function" ? sdk.Connection.fromRecognizer(rec) : null;
+      if (conn) {
+        conn.connected = () => { try { onConnection("open"); } catch { /* diagnostics only */ } };
+        conn.disconnected = () => { try { onConnection("close"); } catch { /* diagnostics only */ } };
+      }
+    } catch { /* no connection events in this SDK: nothing to watch */ }
     rec.recognizing = (s, e) => {
       if (session !== mine && !(building && building.target === mine)) return;
       const r = extract(e.result, cfg);

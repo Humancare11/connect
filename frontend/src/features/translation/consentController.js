@@ -251,6 +251,7 @@ export function createConsentController({
     dismissHint() { if (inner) inner.dismissHint(); },
     onPeerJoined() { announce(); if (inner) inner.onPeerJoined(); },
     onSocketReconnected() { if (inner) inner.onSocketReconnected(); },
+    onRoomJoined() { if (inner && inner.onRoomJoined) inner.onRoomJoined(); },
   };
   return api;
 }

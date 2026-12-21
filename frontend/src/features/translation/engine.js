@@ -24,6 +24,7 @@ import { HEARTBEAT_MS, PEER_SILENCE_MS, QUIET_GAP_MS, SPEECH_LEVEL, STALL_MS, TI
 import { createTokenManager } from "./tokenManager.js";
 import { createTranscriptUploader } from "./transcriptUploader.js";
 import { createVoiceQueue } from "./voiceQueue.js";
+import { createHealthMonitor } from "./healthStats.js";
 
 const MAX_TRANSCRIPT_ROWS = 500;
 const SUBTITLE_HOLD_MS = 6000;
@@ -62,6 +63,13 @@ const ECHO_HINT_AFTER = 3;
 const STREAM_LEAD_MS = 120; // the streamed voice starts when about this much sound is ready
 const WARM_VOICE_EVERY_MS = 4000; // the connection to the voice service is touched at most this often (while the other person speaks)
 const MAX_TIMING_IDS = 50;
+// The health line (healthStats.js): logged every minute, on leaving and at the end; posted to the server only with TRANSCRIPT_HEALTH_LOG on.
+const HEALTH_EVERY_MS = 60 * 1000;
+const HEALTH_SEND_GAP_MS = 20 * 1000; // at most one post per 20 s (the server allows 3 a minute)
+const VOICE_SLOW_MS = 10 * 1000; // a voice sentence still going after this long is logged at once
+// The build (short commit) this page came from, set by vite.config.js; "unknown" in tests.
+/* global __TR_BUILD__ */
+const BUILD = typeof __TR_BUILD__ === "string" ? __TR_BUILD__ : "unknown";
 const LANG_SYNC_MIN_MS = 400; // two "peer-joined" in a row (the engine's own and the call page's) are one sync: the server allows few language messages
 
 export function createTranscriptionEngine({
@@ -92,6 +100,12 @@ export function createTranscriptionEngine({
   // a speaking language, and the call screen shows only a small "Transcribing" badge.
   const terms = config.mode === "terms";
   const diag = (what, data) => { try { log(`[tr-diag] ${what}`, data); } catch { /* never into the call */ } };
+  // Counts for the health line. It only counts and logs: nothing in the call reads it.
+  const health = createHealthMonitor({ now });
+  let healthTimer = null;
+  let healthStartedAt = null;
+  let healthSentAt = -Infinity;
+  let voiceSlowLogged = false;
   // How old a caption was when it arrived, by the server's clock against this device's. A device clock that is clearly off (a negative age,
   // or over a minute) gives nothing: null, and the line says clockOff instead of a number nobody can use.
   const relayAge = (at) => { if (typeof at !== "number") return null; const age = now() - at; return age < 0 || age > 60000 ? null : age; };
@@ -205,14 +219,15 @@ export function createTranscriptionEngine({
 
   const statusAnnouncer = createStatusAnnouncer({ send: (m) => socket.emit("tr-status", { appointmentId, status: m.status }) });
   const announcer = createLangAnnouncer({ send: (m) => socket.emit("lang-changed", { appointmentId, lang: m.lang }) });
-  const captionSender = createCaptionSender({ send: (m) => socket.emit("caption", { appointmentId, ...m }), nowPerf, setTimer, clearTimer, prefix: `${role === "doctor" ? "d" : "p"}${Math.floor(random() * 1e6).toString(36)}` });
+  const captionSender = createCaptionSender({ send: (m) => { try { health.captionSent({ final: m.final === true, connected: socket.connected }); } catch { /* counting only */ } socket.emit("caption", { appointmentId, ...m }); }, nowPerf, setTimer, clearTimer, prefix: `${role === "doctor" ? "d" : "p"}${Math.floor(random() * 1e6).toString(36)}` });
 
   const voiceQueue = createVoiceQueue({
     speak: (item) => playVoice(item),
     stop: () => { try { if (currentSource) currentSource.stop(); } catch { /* already stopped */ } },
-    onStart: () => { waitingUntil = 0; refreshGuard(); },
+    onStart: () => { voiceSlowLogged = false; waitingUntil = 0; refreshGuard(); },
     onEnd: () => { ducker.restore(); refreshGuard(); },
     onError: () => { ducker.restore(); voiceFailedUntil = now() + VOICE_FAIL_HOLD_MS; refreshGuard(); }, // the real voice comes back
+    now,
   });
 
   const receiver = createCaptionReceiver({
@@ -398,9 +413,75 @@ export function createTranscriptionEngine({
         if (silent !== peerSilent) { peerSilent = silent; diag(silent ? "no sign of life from the other side" : "the other side is heard again", { silentForMs: silent ? now() - Math.max(lastPeerSignalAt, silenceBase) : 0 }); }
       }
     } catch { /* never into the call */ }
+    checkSlowVoice();
     refreshMyStatus();
     refreshGuard();
     guardTimer = setTimer(guardTick, TICK_MS);
+  }
+
+  // ---- the health line (counts and codes only, never any words) -----------------------------------------------------------
+  function checkSlowVoice() {
+    try {
+      const v = voiceQueue.stats();
+      if (voiceSlowLogged || v.currentMs < VOICE_SLOW_MS) return;
+      voiceSlowLogged = true;
+      health.voiceSlow();
+      diag("voice item slow", { ageMs: v.currentMs, waiting: v.waiting, audio: ctx ? ctx.state : "none", visibility: doc ? doc.visibilityState : "unknown" });
+    } catch { /* never into the call */ }
+  }
+  function watchAzureConnection(kind, getConnection) {
+    try {
+      const conn = getConnection();
+      if (!conn) return;
+      const report = (open) => {
+        try {
+          const t = tokens ? tokens.stats() : null;
+          health.azureConnection(kind, open, t ? t.ageMs : -1);
+          diag(`azure connection ${open ? "opened" : "closed"}`, { kind, tokenAgeMs: t ? t.ageMs : -1, tokenLeftMs: t ? t.expiresInMs : -1, tokenRefreshes: t ? t.refreshes : 0 });
+        } catch { /* diagnostics only */ }
+      };
+      conn.connected = () => report(true);
+      conn.disconnected = () => report(false);
+    } catch { /* no connection events in this SDK */ }
+  }
+  function healthSnapshot(why) {
+    const finite = (x) => Number.isFinite(x);
+    let transport = "none";
+    try { transport = socket.io && socket.io.engine && socket.io.engine.transport ? socket.io.engine.transport.name : "none"; } catch { /* unknown */ }
+    return health.snapshot({
+      build: BUILD, role, why,
+      callSec: healthStartedAt === null ? 0 : (now() - healthStartedAt) / 1000,
+      vis: doc ? doc.visibilityState : "unknown",
+      audio: ctx ? ctx.state : "none",
+      token: tokens ? tokens.stats() : null,
+      voice: voiceQueue.stats(),
+      uploader: uploader.stats(),
+      socketConnected: socket.connected === true, transport,
+      recStatus: recognizer ? recognizer.status() : state.recognizerStatus,
+      resultAgoMs: finite(lastResultPerf) ? nowPerf() - lastResultPerf : -1,
+      micLoudAgoMs: finite(lastMicLoudPerf) ? nowPerf() - lastMicLoudPerf : -1,
+      micStall: state.muted ? "muted" : myStall,
+      peerAgoMs: finite(lastPeerSignalAt) ? now() - lastPeerSignalAt : -1,
+      peerStatus, peerSilent,
+    });
+  }
+  // Logged here; posted to the server too when it asked for it (TRANSCRIPT_HEALTH_LOG). Never retried, never in the way of the call.
+  function emitHealth(why) {
+    try {
+      const snap = healthSnapshot(why);
+      diag("health", snap);
+      if (config.healthLog !== true || now() - healthSentAt < HEALTH_SEND_GAP_MS) return;
+      healthSentAt = now();
+      const url = `/api/appointments/${appointmentId}/translation-health`;
+      const sent = why === "leave" && typeof http.postOnClose === "function" ? http.postOnClose(url, snap) : http.post(url, snap);
+      Promise.resolve(sent).catch(() => {});
+    } catch { /* never into the call */ }
+  }
+  function healthTick() {
+    healthTimer = null;
+    if (stopped) return;
+    emitHealth("tick");
+    healthTimer = setTimer(healthTick, HEALTH_EVERY_MS);
   }
 
   // ---- helpers ----------------------------------------------------------------------------------------------------------
@@ -554,6 +635,7 @@ export function createTranscriptionEngine({
       const sc = sdk.SpeechConfig.fromAuthorizationToken(token, region);
       sc.speechSynthesisOutputFormat = sdk.SpeechSynthesisOutputFormat.Riff24Khz16BitMonoPcm;
       synth = new sdk.SpeechSynthesizer(sc, null); // audio is returned to us and played through OUR unlocked audio context
+      watchAzureConnection("synth", () => (sdk.Connection && typeof sdk.Connection.fromSynthesizer === "function" ? sdk.Connection.fromSynthesizer(synth) : null));
       // Measurement only (nothing is played from it): when did the FIRST chunk of the sentence's audio arrive, against the whole of it?
       // The difference is what streaming the voice would save. Requests run one after another, so a chunk belongs to the oldest unfinished one.
       synth.synthesizing = (_s, e) => {
@@ -840,6 +922,7 @@ export function createTranscriptionEngine({
   }
   function handleIncomingCaption(msg) {
     if (!mine(msg) || stopped) return;
+    try { health.captionReceived({ final: msg.final === true }); } catch { /* counting only */ }
     lastCaptionAt = now();
     lastPeerSignalAt = lastCaptionAt;
     // Per sentence: what language did they just speak? Same as mine = real voice, different = muted and translated (see realVoiceGuard).
@@ -866,6 +949,8 @@ export function createTranscriptionEngine({
     async start() {
       if (started || stopped) return;
       started = true;
+      healthStartedAt = now();
+      healthTimer = setTimer(healthTick, HEALTH_EVERY_MS);
       try {
         noticeSender.start();
         set({ phase: "running", notice: "sending" });
@@ -873,6 +958,14 @@ export function createTranscriptionEngine({
         listen("caption", handleIncomingCaption);
         listen("tr-status", handleIncomingStatus);
         listen("peer-joined", () => syncLanguages("peer joined"));
+        // Watched for the health line only (counts and codes): the socket dropping and coming back, and this feature's refused events.
+        listen("connect", () => { const r = health.socketConnected(); if (r) diag("socket reconnected", { offlineMs: r.offlineMs }); });
+        listen("disconnect", (reason) => { diag("socket disconnected", { reason: health.socketDisconnected(reason) }); });
+        listen("signaling-error", (info) => {
+          const event = info && typeof info.event === "string" ? info.event : "";
+          const code = info && typeof info.code === "string" && /^[a-z_]{1,40}$/.test(info.code) ? info.code : "other";
+          if (health.rejected(event, code)) diag("translation event refused by the server", { event, code, room: health.roomState() });
+        });
         listen("lang-request", (msg) => { if (mine(msg) && !stopped) { announcer.resend(); diag("language asked for: sent again", { iHear: state.readLang }); } });
         // NOT on "connect" / the socket's "reconnect": the server refuses these until the room is joined again (not_in_room).
         // The server answers a confirmed join with "peer-joined" whenever the other person is there, and that resends them.
@@ -901,7 +994,15 @@ export function createTranscriptionEngine({
 
         tokens = createTokenManager({
           fetchToken: async () => (await http.get("/api/speech-token", { params: { appointmentId } })).data,
-          onToken: ({ token }) => { if (recognizer) recognizer.updateToken(token); if (synth) synth.authorizationToken = token; },
+          onToken: ({ token }) => {
+            if (recognizer) recognizer.updateToken(token);
+            if (synth) synth.authorizationToken = token;
+            try {
+              health.tokenApplied({ recognizer: Boolean(recognizer), synth: Boolean(synth) });
+              diag("token applied", { recognizer: Boolean(recognizer), synth: Boolean(synth), expiresInMs: tokens ? tokens.stats().expiresInMs : -1 });
+            } catch { /* diagnostics only */ }
+          },
+          onRefreshError: ({ status, code }) => { if (status === 403 || status === 429) diag("speech token refused", { status, code: code || "none" }); },
           now, setTimer, clearTimer, random,
         });
 
@@ -911,8 +1012,16 @@ export function createTranscriptionEngine({
           getToken: async (force) => { if (force) await tokens.refresh().catch(() => {}); return tokens.getToken(); },
           attachSink: (fn) => { sinkFn = fn; },
           onPartial, onFinal, onNoMatch,
-          onCanceled: (c) => diag("recognizer cancelled", c), // why Azure ended a session (reason, error code, a short technical detail: no words)
-          onSessionEnd: (e) => diag("recognizer session ended", e), // what a session produced before it ended: partials / finals / no-match counts, how long it lived, why it ended
+          onCanceled: (c) => { diag("recognizer cancelled", c); try { health.recognizerCanceled(c); } catch { /* counting only */ } }, // why Azure ended a session (reason, error code, a short technical detail: no words)
+          onSessionEnd: (e) => { diag("recognizer session ended", e); try { health.recognizerEnded(); } catch { /* counting only */ } },
+          onSessionStarted: () => { try { health.recognizerStarted(); } catch { /* counting only */ } },
+          onConnection: (what) => {
+            try {
+              const t = tokens ? tokens.stats() : null;
+              health.azureConnection("recognizer", what === "open", t ? t.ageMs : -1);
+              diag(`azure connection ${what === "open" ? "opened" : "closed"}`, { kind: "recognizer", tokenAgeMs: t ? t.ageMs : -1, tokenLeftMs: t ? t.expiresInMs : -1, tokenRefreshes: t ? t.refreshes : 0 });
+            } catch { /* diagnostics only */ }
+          }, // what a session produced before it ended: partials / finals / no-match counts, how long it lived, why it ended
           onSessionConfig: (c) => { const en = englishChoice({ browserLanguages, profileCountry, timeZone }); diag("recognizer listening", { mode: c.mode, locale: c.locale, candidates: c.candidates, targets: c.targets, english: en.locale, englishWhy: en.why, profileCountry: profileCountryCode(profileCountry) }); },
           onStatus: (status) => { set({ recognizerStatus: status, reconnecting: status === "reconnecting" }); refreshMyStatus(); },
           onGap: addGap,
@@ -995,6 +1104,8 @@ export function createTranscriptionEngine({
     dismissHint() { set({ hint: null }); },
     onPeerJoined() { syncLanguages("peer joined (call page)"); },
     onSocketReconnected() { /* nothing to send yet: the room join is not confirmed; the "peer-joined" that follows it resends */ },
+    // The call page's room join was confirmed by the server: logged with how long it took after the socket came back (health line only).
+    onRoomJoined() { try { const r = health.roomJoined(); if (r) diag("socket: room re-join confirmed", { rejoinMs: r.rejoinMs }); } catch { /* diagnostics only */ } },
     handleIncomingCaption,
     handleIncomingLang,
 
@@ -1005,11 +1116,14 @@ export function createTranscriptionEngine({
     // The engine keeps running (the page may come back from the back/forward cache).
     flushOnLeave() {
       if (!started || stopped) return Promise.resolve(null);
+      emitHealth("leave"); // one last health line from a phone that is going to the background
       return uploader.flush({ leaving: true }).catch(() => null);
     },
 
     async stop() {
       if (!started || stopped) return; // never started (React's development double-mount): nothing to stop, and it can still be started
+      emitHealth("stop");
+      clearTimer(healthTimer); healthTimer = null;
       stopped = true;
       clearTimer(subtitleTimer);
       clearTimer(guardTimer); guardTimer = null;

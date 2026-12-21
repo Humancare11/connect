@@ -40,7 +40,7 @@ export const OFF_STATE = Object.freeze({
 const noop = () => {};
 export const OFF_ACTIONS = Object.freeze({
   start: noop, stop: noop, setConsent: noop, unlockAudio: noop, setReadLanguage: noop, setSpeakLanguage: noop, setMyLanguage: noop, setSubtitlesEnabled: noop, setVoiceEnabled: noop, setMuted: noop,
-  swapMicStream: noop, setCallConnected: noop, dismissHint: noop, onPeerJoined: noop, onSocketReconnected: noop,
+  swapMicStream: noop, setCallConnected: noop, dismissHint: noop, onPeerJoined: noop, onSocketReconnected: noop, onRoomJoined: noop,
 });
 
 const offSubscribe = () => noop;
@@ -127,6 +127,7 @@ export function useTranscriptionEngine(params) {
           dismissHint: () => engine.dismissHint(),
           onPeerJoined: () => engine.onPeerJoined(),
           onSocketReconnected: () => engine.onSocketReconnected(),
+          onRoomJoined: () => { if (engine.onRoomJoined) engine.onRoomJoined(); },
         }
       : OFF_ACTIONS),
     [engine],

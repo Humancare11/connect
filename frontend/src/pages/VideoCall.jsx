@@ -1518,7 +1518,11 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
     const epoch = signalGate.epochNow();
     const requestJoin = () =>
       socket.emit("join-appointment-room", joinPayload, (result) => {
-        if (result?.ok) confirmJoin(socketId, epoch);
+        if (result?.ok) {
+          confirmJoin(socketId, epoch);
+          // Live translation health line only (logs how long the re-join took after a reconnect); never throws into the call.
+          try { trActionsRef.current.onRoomJoined(); } catch { /* diagnostics only */ }
+        }
       });
     requestJoin();
     clearTimeout(joinConfirmTimerRef.current);
