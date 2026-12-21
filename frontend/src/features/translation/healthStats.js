@@ -22,7 +22,7 @@ const CANCEL_KEYS = { AuthenticationFailure: "canAuth", ConnectionFailure: "canC
   Forbidden: "canForbidden", BadRequestParameters: "canBad", ServiceError: "canSvc" };
 const REJECT_KEYS = { not_in_room: "rejRoom", rate_limited: "rejRate", invalid_payload: "rejBad", not_allowed: "rejRole" };
 // The socket events of this feature: a refusal of any other event belongs to the call itself, not to the translation.
-export const TRANSLATION_EVENTS = new Set(["caption", "tr-status", "lang-changed", "lang-request", "tr-consent"]);
+export const TRANSLATION_EVENTS = new Set(["caption", "tr-status", "lang-changed", "lang-request", "tr-consent", "caption-ack"]);
 const SOCKET_REASONS = { "io server disconnect": "server_disconnect", "io client disconnect": "client_disconnect", "ping timeout": "ping_timeout",
   "transport close": "transport_close", "transport error": "transport_error", "parse error": "parse_error" };
 
@@ -32,6 +32,8 @@ export const HEALTH_FIELDS = {
   vis: oneOf("visible", "hidden", "prerender", "unknown"),
   // captions: finals / partials sent and received, sent while the socket was down or before the room re-join was confirmed, ages
   capSF: int, capSP: int, capRF: int, capRP: int, capOff: int, capPreJoin: int, capSAgo: int, capRAgo: int,
+  // reliable captions: re-sent, acknowledged, given up, duplicates dropped here, missed lines backfilled here
+  capResent: int, capAcked: int, capGaveUp: int, capDup: int, capBack: int,
   // saved transcript lines (HTTP): accepted, failed attempts, waiting, dropped (refused or overflow)
   upOk: int, upFail: int, upWait: int, upDrop: int,
   // translated voice: queued, finished, failed, dropped, waiting now, age of the oldest waiting and of the current item, items over 10 s
@@ -71,6 +73,7 @@ export function createHealthMonitor({ now = () => Date.now() } = {}) {
     tokApR: 0, tokApS: 0, sockDisc: 0, sockWhy: "none", sockRe: 0, rejoinMs: -1,
     rej: { rejRoom: 0, rejRate: 0, rejBad: 0, rejRole: 0, rejOther: 0 },
     recStart: 0, recEnd: 0, recCan: 0, can: { canAuth: 0, canConn: 0, canTimeout: 0, canTooMany: 0, canForbidden: 0, canBad: 0, canSvc: 0, canOther: 0 },
+    capDup: 0, capBack: 0,
     recLastCan: "none", az: { azROpen: 0, azRClose: 0, azRTokAge: -1, azSOpen: 0, azSClose: 0, azSTokAge: -1 }, vSlow: 0,
   };
   let room = "unknown"; // joined | waiting (the socket dropped, the re-join is not confirmed yet) | unknown (not seen yet)
@@ -137,6 +140,8 @@ export function createHealthMonitor({ now = () => Date.now() } = {}) {
       if (open) { c.az[`${p}Open`] += 1; c.az[`${p}TokAge`] = clampInt(tokenAgeMs); } else c.az[`${p}Close`] += 1;
     },
     voiceSlow() { c.vSlow += 1; },
+    duplicateDropped() { c.capDup += 1; },
+    backfilled(n) { c.capBack += Math.max(0, Math.round(Number(n) || 0)); },
     roomState: () => room,
 
     // One flat object, every field from HEALTH_FIELDS. `parts` holds the other parts' stats and the call's state at this moment.
@@ -151,6 +156,8 @@ export function createHealthMonitor({ now = () => Date.now() } = {}) {
         callSec: clampInt(parts.callSec), vis: pick(parts.vis, ["visible", "hidden", "prerender"], "unknown"),
         capSF: c.capSF, capSP: c.capSP, capRF: c.capRF, capRP: c.capRP, capOff: c.capOff, capPreJoin: c.capPreJoin,
         capSAgo: ago(c.lastSentAt, t), capRAgo: ago(c.lastRecvAt, t),
+        capResent: clampInt((parts.outbox || {}).resent ?? 0), capAcked: clampInt((parts.outbox || {}).acked ?? 0), capGaveUp: clampInt((parts.outbox || {}).gaveUp ?? 0),
+        capDup: c.capDup, capBack: c.capBack,
         upOk: clampInt(up.accepted ?? 0), upFail: clampInt(up.failedAttempts ?? 0), upWait: clampInt(up.queued ?? 0),
         upDrop: clampInt((up.rejected ?? 0) + (up.overflowDropped ?? 0)),
         vQ: clampInt(v.queued ?? 0), vDone: clampInt(v.played ?? 0), vFail: clampInt(v.failed ?? 0), vDrop: clampInt(v.dropped ?? 0),

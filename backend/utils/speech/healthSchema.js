@@ -19,6 +19,7 @@ const HEALTH_FIELDS = {
   v: int, build: { type: "build" }, role: oneOf("doctor", "patient"), why: oneOf("tick", "leave", "stop"), callSec: int,
   vis: oneOf("visible", "hidden", "prerender", "unknown"),
   capSF: int, capSP: int, capRF: int, capRP: int, capOff: int, capPreJoin: int, capSAgo: int, capRAgo: int,
+  capResent: int, capAcked: int, capGaveUp: int, capDup: int, capBack: int,
   upOk: int, upFail: int, upWait: int, upDrop: int,
   vQ: int, vDone: int, vFail: int, vDrop: int, vWait: int, vOldMs: int, vCurMs: int, vSlow: int,
   audio: oneOf("running", "suspended", "closed", "interrupted", "none"),

@@ -357,6 +357,16 @@ const translationHealthLimiter = buildUserLimiter({
   message:  "Too many requests. Please wait {min} minutes and try again.",
 });
 
+// Live transcript backfill: GET /api/appointments/:id/transcript/missed. Asked twice after each reconnect, so 12 a minute per person is far
+// above real use. Its own store. Per user.
+const transcriptBackfillStore = new Map();
+const transcriptBackfillLimiter = buildUserLimiter({
+  store:    transcriptBackfillStore,
+  windowMs: 60 * 1000,
+  max:      12,
+  message:  "Too many requests. Please wait {min} minutes and try again.",
+});
+
 // Live transcript: POST /api/appointments/:id/transcript-notice. A person posts it once when the notice is shown, again only after a
 // reload or reconnect, so 30 per 10 minutes per signed-in person is far above real use. Per user.
 const transcriptNoticeStore = new Map();
@@ -603,6 +613,7 @@ module.exports = {
   mailboxCheckLimiter,
   speechTokenLimiter,
   translationHealthLimiter,
+  transcriptBackfillLimiter,
   transcriptNoticeLimiter,
   transcriptWriteLimiter,
   transcriptReadLimiter,

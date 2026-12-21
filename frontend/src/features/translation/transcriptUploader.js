@@ -134,8 +134,9 @@ export function createTranscriptUploader({
   }
 
   return {
-    addLine({ original, translations, sourceLang, languageSource, confidence, flags, durationMs }) {
-      return enqueue({ clientId: makeId(), kind: "line", createdPerf: nowPerf(), fields: { original, translations, sourceLang, languageSource, confidence, flags, durationMs } });
+    // clientId: optional, the caption's id (reliable captions) so the other side can match a backfilled line; else a new one.
+    addLine({ original, translations, sourceLang, languageSource, confidence, flags, durationMs, clientId }) {
+      return enqueue({ clientId: typeof clientId === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(clientId) ? clientId : makeId(), kind: "line", createdPerf: nowPerf(), fields: { original, translations, sourceLang, languageSource, confidence, flags, durationMs } });
     },
     // startedPerf: the stopwatch reading when the gap began.
     addGap({ reason, startedPerf, durationMs }) {

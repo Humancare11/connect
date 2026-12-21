@@ -25,7 +25,7 @@ const GROUPS = [
     cwd: "frontend",
     files: [
       ...names("src/utils", ["adaptiveVideo", "callRoute", "callStatsSample", "directPinRunner", "doctorIceRestart", "iceRecoveryBudget", "keepLiveCall", "localMediaRecovery", "negotiationRules", "precallCheck", "remoteVideoWatch", "retryBackoff", "roomDenyRetry", "rtcIceConfig", "signalingGate", "slowConnectNotice", "socketLiveness"], ".test.mjs"),
-      ...names("tests", ["langIdMeasureLib", "pcmStream", "transcriptionAudio", "transcriptionCallScreenWiring", "transcriptionCloseTransport", "transcriptionConsent", "transcriptionEngine", "transcriptionFlag", "transcriptionHealth", "transcriptionLanguages", "transcriptionLaunchLanguages", "transcriptionListenerOnly", "transcriptionOneVoice", "transcriptionRecognizer", "transcriptionRetry", "transcriptionSafetyNet", "transcriptionStickyLanguage", "transcriptionTerms", "transcriptionTermsLanguage", "transcriptionTermsCall", "transcriptionSavedLines", "transcriptionSubtitlesListenerOnly", "transcriptionUi", "transcriptionViewer", "transcriptionWorklet", "trackerGuard"], ".test.mjs"),
+      ...names("tests", ["langIdMeasureLib", "pcmStream", "transcriptionAudio", "transcriptionCallScreenWiring", "transcriptionCloseTransport", "transcriptionConsent", "transcriptionEngine", "transcriptionFlag", "transcriptionHealth", "transcriptionReliable", "transcriptionLanguages", "transcriptionLaunchLanguages", "transcriptionListenerOnly", "transcriptionOneVoice", "transcriptionRecognizer", "transcriptionRetry", "transcriptionSafetyNet", "transcriptionStickyLanguage", "transcriptionTerms", "transcriptionTermsLanguage", "transcriptionTermsCall", "transcriptionSavedLines", "transcriptionSubtitlesListenerOnly", "transcriptionUi", "transcriptionViewer", "transcriptionWorklet", "trackerGuard"], ".test.mjs"),
       "src/features/call/core/callClock.test.mjs",
     ],
     command: (files) => node(...files),
@@ -33,7 +33,7 @@ const GROUPS = [
   {
     name: "backend call unit tests",
     cwd: "backend",
-    files: names("tests", ["appointmentRoomAccess", "appointmentRoomState", "callReportRecorder", "callRouteReport", "callStats", "captionRelay", "directCallAlerts", "directPinAttemptLimiter", "directPinCrypto", "directSessionToken", "inputGuards", "precallChecks", "presenceDown", "roomDenyReason", "socketErrorGuard", "socketInputValidation", "transcriptionConfig", "transcriptionLanguages", "transcriptConsent", "transcriptConsentRelay", "adminPatientTranscripts", "backgroundJobs", "transcriptNotice", "transcriptRoutes", "speechToken", "translationHealth"], ".test.js"),
+    files: names("tests", ["appointmentRoomAccess", "appointmentRoomState", "callReportRecorder", "callRouteReport", "callStats", "captionRelay", "directCallAlerts", "directPinAttemptLimiter", "directPinCrypto", "directSessionToken", "inputGuards", "precallChecks", "presenceDown", "roomDenyReason", "socketErrorGuard", "socketInputValidation", "transcriptionConfig", "transcriptionLanguages", "transcriptConsent", "transcriptConsentRelay", "adminPatientTranscripts", "backgroundJobs", "transcriptNotice", "transcriptRoutes", "speechToken", "translationHealth", "translationReliability"], ".test.js"),
     command: (files) => node("--test-concurrency=3", "--test-timeout=600000", ...files),
   },
   {

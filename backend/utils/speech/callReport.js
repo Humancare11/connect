@@ -7,7 +7,7 @@
 //   tokens / tok429cap / tok429rate                speech tokens issued, refused by the per-appointment cap or by the rate limiter
 // Counts and fixed codes only: never a caption, a name, a token or a socket id. Nothing is stored; the counts of a call are dropped with
 // its final line. Off (counts nothing, logs nothing) unless the switch is on.
-const RELAYED = { caption: "captions", "tr-status": "status", "lang-changed": "lang", "lang-request": "langReq", "tr-consent": "consent" };
+const RELAYED = { caption: "captions", "tr-status": "status", "lang-changed": "lang", "lang-request": "langReq", "tr-consent": "consent", "caption-ack": "acks" };
 const CODE = /^[a-z_-]{1,40}$/;
 const APPT = /^[0-9a-f]{24}$/i;
 const INTERVAL_MS = 5 * 60 * 1000;

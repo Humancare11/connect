@@ -53,6 +53,8 @@ export function createCaptionSender({ send, nowPerf = () => (typeof performance 
       lastPartialAt = -Infinity;
       return id;
     },
+    // The id the NEXT final will carry (the saved line uses it too, so the other side can match a backfilled line).
+    nextId: () => idFor(),
     // A new sentence started without a final (the recognizer was restarted): move on to a fresh id.
     abandon() { clearTimer(timer); timer = null; pending = null; seq += 1; lastPartialKey = ""; },
     stop() { clearTimer(timer); timer = null; pending = null; },

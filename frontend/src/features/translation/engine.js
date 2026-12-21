@@ -25,6 +25,7 @@ import { createTokenManager } from "./tokenManager.js";
 import { createTranscriptUploader } from "./transcriptUploader.js";
 import { createVoiceQueue } from "./voiceQueue.js";
 import { createHealthMonitor } from "./healthStats.js";
+import { createCaptionOutbox, createSeenIds } from "./captionOutbox.js";
 
 const MAX_TRANSCRIPT_ROWS = 500;
 const SUBTITLE_HOLD_MS = 6000;
@@ -66,7 +67,9 @@ const MAX_TIMING_IDS = 50;
 // The health line (healthStats.js): logged every minute, on leaving and at the end; posted to the server only with TRANSCRIPT_HEALTH_LOG on.
 const HEALTH_EVERY_MS = 60 * 1000;
 const HEALTH_SEND_GAP_MS = 20 * 1000; // at most one post per 20 s (the server allows 3 a minute)
-const VOICE_SLOW_MS = 10 * 1000; // a voice sentence still going after this long is logged at once
+const VOICE_SLOW_MS = 10 * 1000;
+const BACKFILL_LOOKBACK_MS = 30 * 1000; // missed lines are fetched from 30 s before the socket dropped (device clocks differ; duplicates are dropped by id)
+const BACKFILL_AGAIN_MS = 10 * 1000; // ...and once more a little later, for lines the other side had not saved yet // a voice sentence still going after this long is logged at once
 // The build (short commit) this page came from, set by vite.config.js; "unknown" in tests.
 /* global __TR_BUILD__ */
 const BUILD = typeof __TR_BUILD__ === "string" ? __TR_BUILD__ : "unknown";
@@ -99,6 +102,9 @@ export function createTranscriptionEngine({
   // TRANSCRIPT_MODE=terms: consent is in the Terms & Agreement, outside the app. The transcript is always on, nothing is asked, nobody picks
   // a speaking language, and the call screen shows only a small "Transcribing" badge.
   const terms = config.mode === "terms";
+  // Phase B / D switches from the server (each can be turned off there); missing = off, the old behaviour.
+  const features = config.features && typeof config.features === "object" ? config.features : {};
+  const reliable = features.reliableCaptions === true;
   const diag = (what, data) => { try { log(`[tr-diag] ${what}`, data); } catch { /* never into the call */ } };
   // Counts for the health line. It only counts and logs: nothing in the call reads it.
   const health = createHealthMonitor({ now });
@@ -217,9 +223,23 @@ export function createTranscriptionEngine({
     nowPerf, setTimer, clearTimer, random,
   });
 
-  const statusAnnouncer = createStatusAnnouncer({ send: (m) => socket.emit("tr-status", { appointmentId, status: m.status }) });
-  const announcer = createLangAnnouncer({ send: (m) => socket.emit("lang-changed", { appointmentId, lang: m.lang }) });
-  const captionSender = createCaptionSender({ send: (m) => { try { health.captionSent({ final: m.final === true, connected: socket.connected }); } catch { /* counting only */ } socket.emit("caption", { appointmentId, ...m }); }, nowPerf, setTimer, clearTimer, prefix: `${role === "doctor" ? "d" : "p"}${Math.floor(random() * 1e6).toString(36)}` });
+  // Reliable captions: finals wait for the other browser's ack (re-sent if none), and nothing is sent between a socket drop and the
+  // confirmed room re-join (the server would refuse it); the latest status and language go out again right after the re-join.
+  const outbox = createCaptionOutbox({ emit: (m) => socket.emit("caption", m), isConnected: () => socket.connected, now, setTimer, clearTimer });
+  const seenFinals = createSeenIds();
+  const gateOpen = () => !reliable || outbox.canSend();
+  let lastDownAt = null;
+  const statusAnnouncer = createStatusAnnouncer({ send: (m) => { if (gateOpen()) socket.emit("tr-status", { appointmentId, status: m.status }); } });
+  const announcer = createLangAnnouncer({ send: (m) => { if (gateOpen()) socket.emit("lang-changed", { appointmentId, lang: m.lang }); } });
+  const sendCaption = (m) => {
+    try { health.captionSent({ final: m.final === true, connected: socket.connected }); } catch { /* counting only */ }
+    if (!reliable) { socket.emit("caption", { appointmentId, ...m }); return; }
+    if (m.final) outbox.send({ appointmentId, ...m });
+    else if (outbox.canSend()) socket.emit("caption", { appointmentId, ...m }); // a partial is never held: the next one replaces it
+  };
+  // reliable mode: a longer random part, because the caption id is also the saved line's id (the receiver matches backfilled lines by it)
+  const captionPrefix = `${role === "doctor" ? "d" : "p"}${reliable ? Math.floor(random() * 36 ** 8).toString(36).padStart(8, "0") : Math.floor(random() * 1e6).toString(36)}`;
+  const captionSender = createCaptionSender({ send: sendCaption, nowPerf, setTimer, clearTimer, prefix: captionPrefix });
 
   const voiceQueue = createVoiceQueue({
     speak: (item) => playVoice(item),
@@ -419,6 +439,27 @@ export function createTranscriptionEngine({
     guardTimer = setTimer(guardTick, TICK_MS);
   }
 
+  // ---- backfill: the other person's lines I missed while my socket was down (text only, never spoken) ------------------------
+  async function backfill(since, why) {
+    try {
+      const res = await http.get(`/api/appointments/${appointmentId}/transcript/missed`, { params: { since: Math.max(0, Math.round(since)) } });
+      const lines = res && res.data && Array.isArray(res.data.lines) ? res.data.lines : [];
+      let added = 0;
+      for (const l of lines) {
+        if (!l || typeof l.clientId !== "string" || typeof l.original !== "string") continue;
+        const id = l.clientId.startsWith("cap-") ? l.clientId.slice(4) : l.clientId;
+        if (seenFinals.has(id)) continue;
+        seenFinals.add(id);
+        added += 1;
+        addTranscript({ who: "peer", from: role === "doctor" ? "patient" : "doctor", id, final: true, text: l.original, tr: l.translations || {}, srcLang: l.sourceLang || "", conf: null, tier: l.confidenceTier || "unknown", at: Date.parse(l.spokeAt) || now(), backfilled: true, check: l.check === true });
+      }
+      if (added) health.backfilled(added);
+      diag("backfill", { why, fetched: lines.length, added });
+    } catch (error) {
+      diag("backfill failed", { why, status: error && error.response ? error.response.status : 0 });
+    }
+  }
+
   // ---- the health line (counts and codes only, never any words) -----------------------------------------------------------
   function checkSlowVoice() {
     try {
@@ -456,6 +497,7 @@ export function createTranscriptionEngine({
       token: tokens ? tokens.stats() : null,
       voice: voiceQueue.stats(),
       uploader: uploader.stats(),
+      outbox: outbox.stats(),
       socketConnected: socket.connected === true, transport,
       recStatus: recognizer ? recognizer.status() : state.recognizerStatus,
       resultAgoMs: finite(lastResultPerf) ? nowPerf() - lastResultPerf : -1,
@@ -488,6 +530,7 @@ export function createTranscriptionEngine({
   function addTranscript(entry) {
     if (!entry.final) return; // the transcript panel lists finished sentences; partials live in the subtitle
     const next = [...state.transcript, entry];
+    if (entry.backfilled) next.sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0)); // a missed line goes where it was said
     set({ transcript: next.length > MAX_TRANSCRIPT_ROWS ? next.slice(next.length - MAX_TRANSCRIPT_ROWS) : next });
   }
 
@@ -839,6 +882,8 @@ export function createTranscriptionEngine({
 
     // Always saved, flags and all (the transcript is our proof). Echo and unclear lines are saved but never shown live or sent on.
     uploader.addLine({
+      // reliable mode: the saved line carries the caption's id, so the other side can tell a backfilled line it already has
+      ...(reliable && !verdict.echo ? { clientId: `cap-${captionSender.nextId()}` } : {}),
       original: f.text,
       translations: f.tr,
       sourceLang: f.srcLang,
@@ -922,6 +967,13 @@ export function createTranscriptionEngine({
   }
   function handleIncomingCaption(msg) {
     if (!mine(msg) || stopped) return;
+    if (reliable && typeof msg.id === "string") {
+      if (msg.final === true) {
+        try { socket.emit("caption-ack", { appointmentId, ids: [msg.id] }); } catch { /* the sender will send it again */ }
+        if (seenFinals.has(msg.id)) { health.duplicateDropped(); return; } // a resend of a sentence already shown and spoken
+        seenFinals.add(msg.id);
+      } else if (seenFinals.has(msg.id)) return; // a late partial of a sentence that is already finished
+    }
     try { health.captionReceived({ final: msg.final === true }); } catch { /* counting only */ }
     lastCaptionAt = now();
     lastPeerSignalAt = lastCaptionAt;
@@ -960,7 +1012,12 @@ export function createTranscriptionEngine({
         listen("peer-joined", () => syncLanguages("peer joined"));
         // Watched for the health line only (counts and codes): the socket dropping and coming back, and this feature's refused events.
         listen("connect", () => { const r = health.socketConnected(); if (r) diag("socket reconnected", { offlineMs: r.offlineMs }); });
-        listen("disconnect", (reason) => { diag("socket disconnected", { reason: health.socketDisconnected(reason) }); });
+        listen("disconnect", (reason) => {
+          diag("socket disconnected", { reason: health.socketDisconnected(reason) });
+          lastDownAt = now();
+          if (reliable) outbox.pause();
+        });
+        if (reliable) listen("caption-ack", (msg) => { if (mine(msg) && Array.isArray(msg.ids)) outbox.ack(msg.ids); });
         listen("signaling-error", (info) => {
           const event = info && typeof info.event === "string" ? info.event : "";
           const code = info && typeof info.code === "string" && /^[a-z_]{1,40}$/.test(info.code) ? info.code : "other";
@@ -1105,7 +1162,19 @@ export function createTranscriptionEngine({
     onPeerJoined() { syncLanguages("peer joined (call page)"); },
     onSocketReconnected() { /* nothing to send yet: the room join is not confirmed; the "peer-joined" that follows it resends */ },
     // The call page's room join was confirmed by the server: logged with how long it took after the socket came back (health line only).
-    onRoomJoined() { try { const r = health.roomJoined(); if (r) diag("socket: room re-join confirmed", { rejoinMs: r.rejoinMs }); } catch { /* diagnostics only */ } },
+    onRoomJoined() {
+      let rejoined = null;
+      try { rejoined = health.roomJoined(); if (rejoined) diag("socket: room re-join confirmed", { rejoinMs: rejoined.rejoinMs }); } catch { /* diagnostics only */ }
+      if (!reliable || stopped) return;
+      const held = outbox.stats().pending;
+      outbox.resume(); // the captions that waited go out now, in order
+      if (rejoined || held) { announcer.resend(); if (statusReady) statusAnnouncer.heartbeat(); }
+      if (rejoined && lastDownAt !== null && features.backfill === true) {
+        const since = lastDownAt - BACKFILL_LOOKBACK_MS;
+        backfill(since, "after re-join");
+        setTimer(() => { if (!stopped) backfill(since, "after re-join, second look"); }, BACKFILL_AGAIN_MS);
+      }
+    },
     handleIncomingCaption,
     handleIncomingLang,
 
@@ -1129,6 +1198,7 @@ export function createTranscriptionEngine({
       clearTimer(guardTimer); guardTimer = null;
       closeNoMatchStretch();
       captionSender.stop();
+      outbox.stop();
       voiceQueue.clear();
       ducker.restore();
       if (pipeline) pipeline.stop(); // reports an open mute / stall gap

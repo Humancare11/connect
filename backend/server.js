@@ -809,6 +809,8 @@ const cameraStateLimiter = makeSocketLimiter({ windowMs: 1000, max: 5 });
 // 12 a second is well above real use; "which language I read" changes rarely (and is re-sent when the other person joins or reconnects).
 const captionLimiter = makeSocketLimiter({ windowMs: 1000, max: 12 });
 const langChangedLimiter = makeSocketLimiter({ windowMs: 5000, max: 8 });
+// caption-ack (reliable captions): one per finished caption received, plus a few repeats for resent ones.
+const captionAckLimiter = makeSocketLimiter({ windowMs: 1000, max: 20 });
 // tr-status: sent on changes AND as a heartbeat every ~3.5 s while a speaker's recognizer runs (the listener unmutes the real voice if
 // nothing arrives for ~6 s). About 2 per 5 s in normal use; 20 leaves room for bursts (a rejoin re-sends the status).
 const trStatusLimiter = makeSocketLimiter({ windowMs: 5000, max: 20 });
@@ -863,7 +865,7 @@ const signalingErrorLimiter = makeSocketLimiter({ windowMs: 1000, max: 3 });
 // Live transcription refusals have their own limit, so a burst of refused
 // captions can never use up the replies that explain a wedged call.
 const transcriptionErrorLimiter = makeSocketLimiter({ windowMs: 1000, max: 3 });
-const TRANSCRIPTION_EVENTS = new Set(["caption", "lang-changed", "tr-status", "tr-consent"]);
+const TRANSCRIPTION_EVENTS = new Set(["caption", "lang-changed", "tr-status", "tr-consent", "caption-ack"]);
 function rejectSignal(socket, event, code) {
   console.warn("[socket] signaling event rejected", { event, code, socketId: socket.id });
   if (code === "not_in_room") alertNotInRoom(socket);
@@ -894,6 +896,7 @@ const SOCKET_LIMITERS = [
   iceRestartLimiter,
   cameraStateLimiter,
   captionLimiter,
+  captionAckLimiter,
   langChangedLimiter,
   trStatusLimiter,
   mediaStateLimiter,
@@ -927,6 +930,7 @@ const captionHandlers = createCaptionHandlers({
   getSenderRole: (socket) => socketUsers.get(socket.id)?.role || socket.userRole,
   allowLang: (socketId) => langChangedLimiter.allow(socketId),
   allowCaption: (socketId) => captionLimiter.allow(socketId),
+  allowAck: (socketId) => captionAckLimiter.allow(socketId),
   allowStatus: (socketId) => trStatusLimiter.allow(socketId),
   relay: (socket, appointmentId, event, payload) => {
     try { trCallReport.relayed(appointmentId, trRoleOf(socket), event); } catch { /* counting only */ }
@@ -2947,6 +2951,7 @@ io.on("connection", (socket) => {
   socket.on("lang-changed", (payload) => captionHandlers.onLangChanged(socket, payload));
   socket.on("lang-request", (payload) => captionHandlers.onLangRequest(socket, payload));
   socket.on("caption", (payload) => captionHandlers.onCaption(socket, payload));
+  socket.on("caption-ack", (payload) => captionHandlers.onCaptionAck(socket, payload));
   socket.on("tr-status", (payload) => captionHandlers.onStatus(socket, payload));
   socket.on("tr-consent", (payload) => captionHandlers.onConsent(socket, payload));
 

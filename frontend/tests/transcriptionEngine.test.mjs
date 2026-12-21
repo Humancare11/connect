@@ -80,6 +80,7 @@ function build(over = {}) {
     },
     async get(url, options) {
       calls.gets.push({ url, options });
+      if (over.httpGet) { const r = await over.httpGet(url, options); if (r !== undefined) return r; }
       if (over.tokenError) throw over.tokenError;
       return { data: { token: "tok-" + calls.gets.length, region: "eastus", expiresInSeconds: 600 } };
     },
@@ -1112,5 +1113,104 @@ test("health: every token handed over is logged, with the recognizer marked (the
   const applied = diagOf(lines, "token applied");
   assert.ok(applied.length >= 2, "first token and the refresh");
   assert.equal(applied.at(-1).recognizer, true);
+  await t.engine.stop();
+});
+
+// ------------------------------------------------------------------------------------------------------------------ reliable captions (Phase B W1)
+const RELIABLE = { features: { reliableCaptions: true, backfill: true } };
+
+test("reliable captions: a final waits for the other browser's ack and is sent again without one; the saved line carries the caption id", async () => {
+  const t = await running({ config: RELIABLE });
+  t.socket.connected = true;
+  say(t, "Mujhe bukhar hai", { en: "I have a fever" }, { lang: "hi-IN", conf: 0.9 });
+  await settle();
+  const finals = () => t.sent("caption").filter((c) => c.final);
+  assert.equal(finals().length, 1);
+  const id = finals()[0].id;
+  assert.match(id, /^p[0-9a-z]{8}-\d+$/, "a longer random part in reliable mode");
+  await t.clock.advance(2100);
+  assert.equal(finals().length, 2, "no ack within 2 s: sent again");
+  t.socket.receive("caption-ack", { appointmentId: APPT, ids: [id], from: "doctor" });
+  await t.clock.advance(20000);
+  assert.equal(finals().length, 2, "acknowledged: not sent again");
+  const rows = t.calls.posts.filter((p) => /transcript$/.test(p.url)).flatMap((p) => p.body.items).filter((r) => r.type === "line");
+  assert.equal(rows[0].clientId, `cap-${id}`);
+  await t.engine.stop();
+});
+
+test("reliable captions: the receiver acknowledges every final and shows / speaks a resent one only once", async () => {
+  const t = await running({ config: RELIABLE });
+  t.socket.connected = true;
+  t.engine.setReadLanguage("en");
+  await settle();
+  const cap = { appointmentId: APPT, from: "doctor", id: "dabcdefgh-0", final: true, text: "Take one tablet", srcLang: "en-IN", conf: 0.93, tr: { en: "Take one tablet" }, at: 1 };
+  t.socket.receive("caption", cap);
+  t.socket.receive("caption", cap); // the ack was lost on the way: the sender sends it again
+  t.socket.receive("caption", { ...cap, final: false }); // a late partial of the same sentence
+  assert.deepEqual(t.sent("caption-ack"), [{ appointmentId: APPT, ids: ["dabcdefgh-0"] }, { appointmentId: APPT, ids: ["dabcdefgh-0"] }]);
+  assert.equal(t.engine.getState().transcript.filter((e) => e.who === "peer").length, 1, "one row in the transcript panel");
+  await t.engine.stop();
+});
+
+test("reliable captions: after a socket drop, captions, status and language wait for the confirmed room re-join, then go out in order; the missed lines are backfilled as text", async () => {
+  const backfillAsks = [];
+  const t = await running({
+    config: RELIABLE,
+    httpGet: async (url, options) => {
+      if (!url.endsWith("/transcript/missed")) return undefined;
+      backfillAsks.push(options.params.since);
+      return { data: { lines: [
+        { clientId: "cap-dabcdefgh-7", spokeAt: "2026-11-12T10:00:03.000Z", sourceLang: "en-IN", original: "Take it after food", translations: { hi: "खाने के बाद लें" }, confidenceTier: "high", check: false },
+        { clientId: "cap-dabcdefgh-8", spokeAt: "2026-11-12T10:00:04.000Z", sourceLang: "en-IN", original: "Already here", translations: {}, confidenceTier: "high", check: false },
+      ] } };
+    },
+  });
+  t.socket.connected = true;
+  t.engine.setReadLanguage("hi");
+  await settle();
+  // the second line already arrived live before the drop
+  t.socket.receive("caption", { appointmentId: APPT, from: "doctor", id: "dabcdefgh-8", final: true, text: "Already here", srcLang: "en-IN", conf: 0.9, tr: { hi: "पहले से" }, at: 1 });
+  const before = t.socket.emitted.length;
+  t.socket.connected = false;
+  const dropAt = t.clock.now();
+  t.socket.receive("disconnect", "transport close");
+  say(t, "Dard kam hai", { en: "The pain is less" }, { lang: "hi-IN", conf: 0.9 });
+  await settle();
+  t.engine.setReadLanguage("en");
+  await t.clock.advance(3000);
+  t.socket.connected = true;
+  t.socket.receive("connect");
+  await t.clock.advance(2000);
+  const during = t.socket.emitted.slice(before).map(([e]) => e);
+  assert.ok(!during.includes("caption") && !during.includes("lang-changed") && !during.includes("tr-status"), `nothing before the re-join: ${during}`);
+  t.engine.onRoomJoined();
+  await settle();
+  const after = t.socket.emitted.slice(before).map(([e, p]) => (e === "caption" ? `caption:${p.final}` : e));
+  assert.ok(after.includes("caption:true"), "the held final went out");
+  assert.ok(after.includes("lang-changed"), "my language was said again");
+  assert.deepEqual(t.sent("lang-changed").at(-1), { appointmentId: APPT, lang: "en" }, "the latest language, not the one before the drop");
+  assert.equal(backfillAsks.length, 1);
+  assert.equal(backfillAsks[0], dropAt - 30000, "from 30 s before the drop");
+  const peer = t.engine.getState().transcript.filter((e) => e.who === "peer");
+  assert.deepEqual(peer.map((e) => e.id).sort(), ["dabcdefgh-7", "dabcdefgh-8"]);
+  assert.equal(peer.filter((e) => e.backfilled).length, 1, "only the line that was really missed");
+  assert.equal(peer.find((e) => e.backfilled).text, "Take it after food");
+  await t.clock.advance(10000);
+  assert.equal(backfillAsks.length, 2, "a second look 10 s later");
+  assert.equal(t.engine.getState().transcript.filter((e) => e.backfilled).length, 1, "no duplicate from the second look");
+  await t.engine.stop();
+});
+
+test("reliable captions off (the old behaviour): captions go straight to the socket, no acks, no backfill", async () => {
+  const t = await running();
+  t.socket.connected = false;
+  t.socket.receive("disconnect", "transport close");
+  say(t, "Mujhe bukhar hai", { en: "I have a fever" }, { lang: "hi-IN", conf: 0.9 });
+  await settle();
+  assert.equal(t.sent("caption").filter((c) => c.final).length, 1);
+  t.socket.receive("caption", { appointmentId: APPT, from: "doctor", id: "d1-0", final: true, text: "Hi", srcLang: "en-IN", conf: 0.9, tr: {}, at: 1 });
+  assert.equal(t.sent("caption-ack").length, 0);
+  t.engine.onRoomJoined();
+  assert.equal(t.calls.gets.filter((g) => g.url.endsWith("/transcript/missed")).length, 0);
   await t.engine.stop();
 });

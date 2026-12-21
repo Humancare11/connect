@@ -11,7 +11,7 @@ const transcriptAccessLogSchema = new mongoose.Schema(
     appointmentId: { type: mongoose.Schema.Types.ObjectId, required: true },
     userId: { type: mongoose.Schema.Types.ObjectId, required: true },
     role: { type: String, required: true, maxlength: 30 },
-    action: { type: String, enum: ["view", "delete"], required: true },
+    action: { type: String, enum: ["view", "delete", "backfill"], required: true }, // backfill: a participant fetched the other person's missed lines after a reconnect
     // view: rows returned. delete: rows removed (filled in once the delete has finished; null until then).
     count: { type: Number, default: null },
     reason: { type: String, default: "", maxlength: 300 },

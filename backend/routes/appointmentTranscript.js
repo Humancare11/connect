@@ -1,12 +1,12 @@
 const express = require("express");
 const mongoose = require("mongoose");
 const { verifyToken } = require("../middleware/verifyToken");
-const { transcriptNoticeLimiter, transcriptWriteLimiter, transcriptReadLimiter, translationHealthLimiter } = require("../middleware/rateLimiters");
+const { transcriptNoticeLimiter, transcriptWriteLimiter, transcriptReadLimiter, translationHealthLimiter, transcriptBackfillLimiter } = require("../middleware/rateLimiters");
 const { decideAppointmentAccess, lookupParticipantBooking } = require("../utils/appointmentRoomAccess");
 const { classifyAppointmentLookupError } = require("../utils/roomDenyReason");
 const { resolveParticipantAccess, hintFrom } = require("../utils/participantIdentity");
 const { recordSecurityEvent } = require("../utils/securityMonitor");
-const { isTranscriptionEnabled, getConfidenceThresholds, getLateUploadMinutes, getTranscriptMode, isHealthLogEnabled } = require("../utils/speech/config");
+const { isTranscriptionEnabled, getConfidenceThresholds, getLateUploadMinutes, getTranscriptMode, isHealthLogEnabled, featureOn, FEATURE_FLAGS } = require("../utils/speech/config");
 const { parseHealth, formatHealthLine } = require("../utils/speech/healthSchema");
 const { getBuildSha } = require("../utils/buildSha");
 const { getClientIp } = require("../utils/clientIp");
@@ -66,6 +66,8 @@ const DENIED = {
 const TRANSCRIBABLE_STATUSES = new Set(["confirmed", "complete", "completed", "cancelled"]);
 const MACHINE_TRANSLATION_NOTICE = "Machine-translated, may contain errors.";
 const MAX_REASON = 300;
+const BACKFILL_LOOKBACK_MS = 10 * 60 * 1000; // a backfill never reaches further back than this
+const BACKFILL_LIMIT = 50;
 const DEFAULT_LIMIT = 2000;
 const MAX_LIMIT = 5000;
 
@@ -78,6 +80,12 @@ function createAppointmentTranscriptRouter({
   writeLimiter = transcriptWriteLimiter,
   readLimiter = transcriptReadLimiter,
   healthLimiter = translationHealthLimiter,
+  backfillLimiter = transcriptBackfillLimiter,
+  backfillEnabled = () => featureOn(FEATURE_FLAGS.backfill),
+  // The other person's saved lines since a time (lean rows with enc), and the audit row: replaceable in tests.
+  findMissedLines = (appointmentId, speakerRole, from, limit) =>
+    TranscriptSegment.find({ appointmentId, kind: "line", speakerRole, spokeAt: { $gte: from } }).select("+enc").sort({ spokeAt: 1, _id: 1 }).limit(limit).lean(),
+  writeAudit = (row) => TranscriptAccessLog.create(row),
   healthLogEnabled = isHealthLogEnabled,
   logHealth = (line) => console.log(line),
   serverBuild = getBuildSha,
@@ -193,6 +201,59 @@ function createAppointmentTranscriptRouter({
     if (!found.allowed) return deny(res, "not_participant");
     try { logHealth(formatHealthLine({ appointmentId, health: { ...parsed.health, role: speakerRole }, serverBuild: serverBuild() })); } catch { /* logging only */ }
     return res.status(204).end();
+  });
+
+  // ---------------------------------------------------------------------------------------------------------------- backfill
+  // GET /api/appointments/:id/transcript/missed?since=<ms>   (TRANSCRIPT_BACKFILL, on by default; 404 when it or the live feature is off)
+  // After a reconnect, a participant's browser fetches the OTHER person's lines it may have missed: only lines of this appointment, only
+  // the other speaker's, only from the last BACKFILL_LOOKBACK_MS, never lines hidden as echo or unclear, at most BACKFILL_LIMIT. Shown
+  // in the transcript panel as text, never spoken. Every fetch is audited (action "backfill"); no audit row, no lines.
+  const backfillGate = (req, res, next) => (isEnabled() && backfillEnabled() ? next() : res.status(404).json({ msg: "Not found." }));
+  router.get("/transcript/missed", backfillGate, auth, backfillLimiter, async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    const appointmentId = String(req.params.id || "");
+    if (!mongoose.isValidObjectId(appointmentId)) return deny(res, "invalid_appointment");
+    const since = Number(req.query.since);
+    if (!Number.isFinite(since) || since < 0) return bad(res, 400, "A valid since time is required.", "bad_since");
+    let resolved;
+    try {
+      const decideByLookup = async (identity, id) => {
+        const f = await lookupParticipant(identity, id);
+        return { allowed: Boolean(f.appointment && f.allowed), reason: f.appointment ? "not_participant" : "appointment_not_found", found: f };
+      };
+      resolved = await resolveParticipantAccess(req, appointmentId, decideByLookup, { hint: hintFrom(req) });
+    } catch (err) {
+      return deny(res, classifyAppointmentLookupError(err));
+    }
+    const found = resolved.access && resolved.access.found;
+    const speakerRole = noticeRoleKey(resolved.identity && resolved.identity.role);
+    if (!speakerRole || !found || !found.appointment) return deny(res, found && !found.appointment ? "appointment_not_found" : "not_participant");
+    if (!found.allowed) {
+      securityEvent(req, "Transcript backfill for an appointment the user is not part of", appointmentId);
+      return deny(res, "not_participant");
+    }
+    if (!TRANSCRIBABLE_STATUSES.has(String(found.appointment.status || "").toLowerCase())) return bad(res, 403, "This appointment is not open for transcription.", "not_active");
+    const otherRole = speakerRole === "doctor" ? "patient" : "doctor";
+    const from = new Date(Math.max(since, now().getTime() - BACKFILL_LOOKBACK_MS));
+    try {
+      const rows = await findMissedLines(appointmentId, otherRole, from, BACKFILL_LIMIT);
+      const lines = [];
+      for (const row of rows) {
+        const s = serializeSegment(row);
+        if (s.kind !== "line" || s.hidden || s.unreadable || typeof s.original !== "string") continue;
+        lines.push({ clientId: String(row.clientId || ""), spokeAt: s.spokeAt, sourceLang: s.sourceLang, original: s.original, translations: s.translations, confidenceTier: s.confidenceTier, check: Boolean(s.flags && s.flags.doseCheck) });
+      }
+      try {
+        await writeAudit({ appointmentId, userId: String(resolved.identity.userId), role: resolved.identity.role, action: "backfill", count: lines.length, ip: getClientIp(req), userAgent: String(req.get("user-agent") || "").slice(0, 300), at: now() });
+      } catch (err) {
+        console.error("[transcript] backfill audit write failed, nothing returned:", err?.name || "error");
+        return bad(res, 503, "The transcript cannot be opened right now. Please try again.", "audit_unavailable");
+      }
+      return res.json({ lines });
+    } catch (err) {
+      console.error("[transcript] backfill failed:", err?.name || "error"); // never the rows
+      return res.status(500).json({ msg: "Could not read the transcript." });
+    }
   });
 
   // ---------------------------------------------------------------------------------------------------------------- write

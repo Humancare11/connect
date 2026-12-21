@@ -125,7 +125,18 @@ function parseCaption(payload, allowed = null) {
 //   reject(socket, event, code)       tell the sender, logging only the event name and the code
 //                                     (after the payload is read, the appointment id is passed too: counted in the call report)
 //   now()                             clock for the delivery time stamp
-function createCaptionHandlers({ isEnabled, isInRoom, getSenderRole, allowLang, allowCaption, allowStatus = allowLang, relay, reject, getLanguages = () => null, now = () => Date.now() }) {
+// "caption-ack": the listener's browser confirms the finished captions it got ({ appointmentId, ids: [caption ids] }), so the speaker's
+// browser stops re-sending them (reliable captions, TRANSCRIPT_RELIABLE_CAPTIONS). Ids only, never text.
+const MAX_ACK_IDS = 20;
+function parseCaptionAck(payload) {
+  if (!isObject(payload) || Object.keys(payload).length > MAX_PAYLOAD_KEYS) return { ok: false };
+  const appointmentId = parseAppointmentId(payload.appointmentId);
+  if (!appointmentId || !Array.isArray(payload.ids) || payload.ids.length === 0 || payload.ids.length > MAX_ACK_IDS) return { ok: false };
+  if (!payload.ids.every((id) => typeof id === "string" && CAPTION_ID.test(id))) return { ok: false };
+  return { ok: true, appointmentId, ids: [...new Set(payload.ids)] };
+}
+
+function createCaptionHandlers({ isEnabled, isInRoom, getSenderRole, allowLang, allowCaption, allowStatus = allowLang, allowAck = allowCaption, relay, reject, getLanguages = () => null, now = () => Date.now() }) {
   const speakerOf = (role) => (role === "doctor" ? "doctor" : role === "user" ? "patient" : null);
 
   function onLangChanged(socket, payload) {
@@ -189,7 +200,19 @@ function createCaptionHandlers({ isEnabled, isInRoom, getSenderRole, allowLang, 
     return undefined;
   }
 
-  return { onLangChanged, onLangRequest, onCaption, onStatus, onConsent };
+  function onCaptionAck(socket, payload) {
+    if (!isEnabled()) return;
+    const parsed = parseCaptionAck(payload);
+    if (!parsed.ok) return reject(socket, "caption-ack", "invalid_payload");
+    if (!isInRoom(socket, parsed.appointmentId)) return reject(socket, "caption-ack", "not_in_room", parsed.appointmentId);
+    const from = speakerOf(getSenderRole(socket));
+    if (!from) return reject(socket, "caption-ack", "not_allowed", parsed.appointmentId);
+    if (!allowAck(socket.id)) return reject(socket, "caption-ack", "rate_limited", parsed.appointmentId);
+    relay(socket, parsed.appointmentId, "caption-ack", { appointmentId: parsed.appointmentId, ids: parsed.ids, from });
+    return undefined;
+  }
+
+  return { onLangChanged, onLangRequest, onCaption, onStatus, onConsent, onCaptionAck };
 }
 
 module.exports = {
@@ -202,6 +225,8 @@ module.exports = {
   parseCaption,
   parseStatus,
   parseConsent,
+  parseCaptionAck,
+  MAX_ACK_IDS,
   STATUSES,
   createCaptionHandlers,
 };
