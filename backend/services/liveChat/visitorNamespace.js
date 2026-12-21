@@ -37,6 +37,7 @@ const UNTRACKED_PREFIXES = [
   "/doctor-login",
   "/login",
   "/user",
+  "/profile",
   "/pay",
   "/payment",
   "/video-call",
