@@ -78,7 +78,7 @@ export function createFakeSdk() {
       // log.synthPieces() = the pieces of audio the service "streams" for one sentence (default: one tiny piece)
       const pieces = log.synthPieces ? log.synthPieces() : [new ArrayBuffer(4)];
       if (this.synthesizing && !this.fail) for (const piece of pieces) this.synthesizing(this, { result: { audioData: piece } });
-      if (this.fail) { ok({ reason: 1, errorDetails: "synthesis failed" }); return; }
+      if (this.fail) { ok({ reason: 1, errorDetails: this.failDetails || "synthesis failed" }); return; }
       ok({ reason: sdk.ResultReason.SynthesizingAudioCompleted, audioData: log.synthPieces ? concat(pieces) : new ArrayBuffer(8) });
     }
     close() { this.closed = true; }

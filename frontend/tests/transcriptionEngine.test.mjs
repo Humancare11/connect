@@ -1214,3 +1214,24 @@ test("reliable captions off (the old behaviour): captions go straight to the soc
   assert.equal(t.calls.gets.filter((g) => g.url.endsWith("/transcript/missed")).length, 0);
   await t.engine.stop();
 });
+
+test("W2: the voice service refuses the token (401): the next sentence gets a new synthesizer with the current token", async () => {
+  const lines = [];
+  const t = await running({ config: { features: { tokenEarlyRefresh: true } }, log: (what, data) => lines.push([what, data]) });
+  t.engine.setReadLanguage("en");
+  await settle();
+  const cap = (id) => t.socket.receive("caption", { appointmentId: APPT, from: "doctor", id, final: true, text: "Take one tablet", srcLang: "hi-IN", conf: 0.95, tr: { en: "Take one tablet" }, at: 1 });
+  cap("d1-0");
+  await t.clock.advance(3000);
+  const first = t.sdk.log.synths.at(-1);
+  assert.ok(first, "a synthesizer was made");
+  first.fail = true; first.failDetails = "WebSocket upgrade failed: Unauthorized (401)";
+  cap("d1-1");
+  await t.clock.advance(3000);
+  assert.equal(first.closed, true, "the refused synthesizer is closed");
+  assert.deepEqual(diagOf(lines, "voice synthesizer replaced"), [{ why: "auth_error" }]);
+  cap("d1-2");
+  await t.clock.advance(3000);
+  assert.notEqual(t.sdk.log.synths.at(-1), first, "a new one for the next sentence");
+  await t.engine.stop();
+});

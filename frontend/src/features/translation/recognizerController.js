@@ -37,6 +37,8 @@ export function createRecognizerController({
   random = Math.random,
   segmentationSilenceMs = null, // how much silence ends a sentence (null = the Azure default): shorter = the finished sentence arrives sooner
   isUnavailable = () => false, // true once the token manager has been refused for good (no point retrying)
+  freshTokenOnAuthError = false, // TRANSCRIPT_TOKEN_EARLY_REFRESH: Azure refused the token (auth error) -> the next try fetches a fresh one at once
+  reuseTokenOnRetry = false, // TRANSCRIPT_TOKEN_RETRY: a reconnect uses the still-valid token (no fetch each time); only an auth error forces one
 } = {}) {
   let status = "idle";
   let session = null; // { rec, push }
@@ -48,6 +50,7 @@ export function createRecognizerController({
   let idleTimer = null;
   let attempts = 0;
   let building = null;
+  let forceNextToken = false; // the last session ended with an auth error: the next one needs a fresh token
   const targets = new Set();
 
   function setStatus(next) {
@@ -128,6 +131,8 @@ export function createRecognizerController({
       try {
         const code = e && Number.isInteger(e.errorCode) ? e.errorCode : null;
         const names = sdk.CancellationReason ? Object.keys(sdk.CancellationReason).find((k) => sdk.CancellationReason[k] === (e && e.reason)) : "";
+        const errorName = code !== null && sdk.CancellationErrorCode ? sdk.CancellationErrorCode[code] || null : null;
+        if (freshTokenOnAuthError && (errorName === "AuthenticationFailure" || errorName === "Forbidden")) forceNextToken = true;
         onCanceled({ reason: names || String(e && e.reason), errorCode: code, errorName: code !== null && sdk.CancellationErrorCode ? sdk.CancellationErrorCode[code] || null : null, errorDetails: String((e && e.errorDetails) || "").slice(0, 200) });
       } catch { /* diagnostics must never break the call */ }
       handleFailure(mine);
@@ -175,7 +180,9 @@ export function createRecognizerController({
       retryTimer = null;
       if (stopped) return;
       try {
-        const s = await buildSession(config, { forceToken: attempts > 1 });
+        const force = forceNextToken || (!reuseTokenOnRetry && attempts > 1);
+        forceNextToken = false;
+        const s = await buildSession(config, { forceToken: force });
         if (stopped) { closeSession(s, { why: "stopped" }); return; }
         adoptSession(s);
         if (downSince !== null) {

@@ -21,6 +21,7 @@ export function createTokenManager({
   onToken = () => {},
   onPermanentFailure = () => {},
   onRefreshError = () => {}, // ({ status, code }) every failed fetch, for the diagnostics only (codes, never the token)
+  refreshBeforeMs = REFRESH_BEFORE_MS, // how long before the end a token is refreshed (TRANSCRIPT_TOKEN_EARLY_REFRESH: 2 minutes)
   now = () => Date.now(),
   setTimer = (fn, ms) => setTimeout(fn, ms),
   clearTimer = (id) => clearTimeout(id),
@@ -57,7 +58,7 @@ export function createTokenManager({
         counts.refreshes += 1; counts.lastStatus = 200; counts.lastCode = ""; counts.issuedAt = now();
         attempts = 0;
         serverFailures = 0;
-        schedule(seconds * 1000 - REFRESH_BEFORE_MS);
+        schedule(seconds * 1000 - refreshBeforeMs);
         onToken({ token: current.token, region: current.region });
         return current;
       } catch (error) {

@@ -1,11 +1,11 @@
 // Mints short-lived Azure Speech tokens so the browser never sees the key.
 //
-//   • The Azure token lives 10 minutes. We cache one for 4 minutes and share it, so every caller gets a token with at least
-//     about 6 minutes left, and a call with many refreshes does not hit Azure each time.
+//   • The Azure token lives 10 minutes. We share one for SPEECH_TOKEN_CACHE_SECONDS (default 60; it was 4 minutes), so every caller gets
+//     a token with at least about 9 minutes left, and a call with many refreshes does not hit Azure each time.
 //   • Concurrent requests share one Azure call (no stampede after the cache expires).
 //   • A per-person, per-appointment counter bounds how many tokens one call can fetch (cost cap for a call left open).
 //   • Neither the key nor a token is ever logged; failures log the HTTP status or the error name only.
-const { getSpeechConfig } = require("./config");
+const { getSpeechConfig, getTokenCacheSeconds } = require("./config");
 
 const TOKEN_LIFETIME_MS = 10 * 60 * 1000;
 const CACHE_MS = 4 * 60 * 1000;
@@ -25,6 +25,7 @@ function createSpeechTokenService({
   fetchFn = (...args) => fetch(...args),
   now = () => Date.now(),
   getConfig = () => getSpeechConfig(),
+  getCacheMs = () => getTokenCacheSeconds() * 1000,
 } = {}) {
   let cached = null; // { token, region, issuedAt }
   let inflight = null;
@@ -64,7 +65,7 @@ function createSpeechTokenService({
   async function getToken() {
     const cfg = getConfig();
     if (!cfg.ok) throw new SpeechTokenError("not_configured", 503);
-    if (cached && cached.region === cfg.region && now() - cached.issuedAt < CACHE_MS) return view(cached);
+    if (cached && cached.region === cfg.region && now() - cached.issuedAt < getCacheMs()) return view(cached);
     if (!inflight) {
       inflight = requestFromAzure(cfg)
         .then((fresh) => { cached = fresh; return fresh; })

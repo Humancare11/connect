@@ -694,6 +694,13 @@ export function createTranscriptionEngine({
     return synth;
   }
 
+  function dropSynth(why) {
+    const old = synth;
+    synth = null;
+    try { if (old) old.close(); } catch { /* already closed */ }
+    diag("voice synthesizer replaced", { why });
+  }
+
   // Opens the connection to the voice service in advance: when I pick a language, and again whenever the other person starts a sentence.
   // Throttled, never throws, and costs nothing when the connection is already open.
   function warmVoice(why) {
@@ -739,7 +746,11 @@ export function createTranscriptionEngine({
           flight.complete = true;
           flight.settleOk({ finalBytes: r.audioData ? r.audioData.byteLength : 0, synthMs });
           resolve({ audioData: r.audioData, synthMs, cold });
-        } else { flight.settleFail(new Error("synthesis failed")); reject(new Error("synthesis failed")); }
+        } else {
+          // TRANSCRIPT_TOKEN_EARLY_REFRESH: the voice service refused the token: the next sentence gets a new synthesizer with the current one
+          if (features.tokenEarlyRefresh === true && /401|auth/i.test(String((r && r.errorDetails) || ""))) dropSynth("auth_error");
+          flight.settleFail(new Error("synthesis failed")); reject(new Error("synthesis failed"));
+        }
       }, (e) => { done(); flight.settleFail(e); reject(e); });
     }));
   }
@@ -1060,6 +1071,7 @@ export function createTranscriptionEngine({
             } catch { /* diagnostics only */ }
           },
           onRefreshError: ({ status, code }) => { if (status === 403 || status === 429) diag("speech token refused", { status, code: code || "none" }); },
+          ...(features.tokenEarlyRefresh === true ? { refreshBeforeMs: 2 * 60 * 1000 } : {}),
           now, setTimer, clearTimer, random,
         });
 
@@ -1084,6 +1096,8 @@ export function createTranscriptionEngine({
           onGap: addGap,
           nowPerf, setTimer, clearTimer, random,
           isUnavailable: () => tokens.isPermanentlyFailed(),
+          freshTokenOnAuthError: features.tokenEarlyRefresh === true,
+          reuseTokenOnRetry: features.tokenRetry === true,
           segmentationSilenceMs: Number.isInteger(config.segmentationSilenceMs) ? config.segmentationSilenceMs : null,
         });
 

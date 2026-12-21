@@ -91,9 +91,9 @@ describe("speech token service", () => {
     assert.ok(!JSON.stringify(out).includes(KEY));
   });
 
-  test("a token is shared for 4 minutes, then renewed; the time left counts down", async () => {
+  test("SPEECH_TOKEN_CACHE_SECONDS=240 (the old setting): a token is shared for 4 minutes, then renewed; the time left counts down", async () => {
     const f = fakeFetch((url, o, n) => okRes("token-" + n));
-    const s = createSpeechTokenService({ fetchFn: f, now, getConfig: goodConfig });
+    const s = createSpeechTokenService({ fetchFn: f, now, getConfig: goodConfig, getCacheMs: () => CACHE_MS });
     assert.equal((await s.getToken()).token, "token-1");
     t += 3 * 60 * 1000;
     const again = await s.getToken();
@@ -107,8 +107,21 @@ describe("speech token service", () => {
     assert.equal(f.calls.length, 2);
   });
 
-  test("every token handed out has at least about 6 minutes left", async () => {
-    const s = createSpeechTokenService({ fetchFn: fakeFetch(), now, getConfig: goodConfig });
+  test("the default (60 s sharing): every token handed out has at least 9 minutes left (W2)", async () => {
+    const f = fakeFetch((url, o, n) => okRes("token-" + n));
+    const s = createSpeechTokenService({ fetchFn: f, now, getConfig: goodConfig });
+    await s.getToken();
+    t += 59 * 1000;
+    const shared = await s.getToken();
+    assert.equal(shared.token, "token-1");
+    assert.ok(shared.expiresInSeconds >= 9 * 60);
+    t += 2 * 1000;
+    assert.equal((await s.getToken()).token, "token-2", "after 60 s a fresh one");
+    assert.equal(f.calls.length, 2);
+  });
+
+  test("with the old 4 minute sharing, every token handed out has at least about 6 minutes left", async () => {
+    const s = createSpeechTokenService({ fetchFn: fakeFetch(), now, getConfig: goodConfig, getCacheMs: () => CACHE_MS });
     await s.getToken();
     t += CACHE_MS - 1;
     assert.ok((await s.getToken()).expiresInSeconds >= 5 * 60 + 59 - 1);
