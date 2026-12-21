@@ -26,6 +26,7 @@ import { createTranscriptUploader } from "./transcriptUploader.js";
 import { createVoiceQueue } from "./voiceQueue.js";
 import { createHealthMonitor } from "./healthStats.js";
 import { createCaptionOutbox, createSeenIds } from "./captionOutbox.js";
+import { medicalPhraseList } from "./medicalPhrases.js";
 
 const MAX_TRANSCRIPT_ROWS = 500;
 const SUBTITLE_HOLD_MS = 6000;
@@ -1258,6 +1259,7 @@ export function createTranscriptionEngine({
           nowPerf, setTimer, clearTimer, random,
           isUnavailable: () => tokens.isPermanentlyFailed(),
           freshTokenOnAuthError: features.tokenEarlyRefresh === true,
+          phrases: features.phraseList === true ? medicalPhraseList() : null,
           reuseTokenOnRetry: features.tokenRetry === true,
           segmentationSilenceMs: Number.isInteger(config.segmentationSilenceMs) ? config.segmentationSilenceMs : null,
         });

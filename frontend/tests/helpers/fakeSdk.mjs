@@ -84,6 +84,7 @@ export function createFakeSdk() {
     }
     close() { this.closed = true; }
   };
+  sdk.PhraseListGrammar = { fromRecognizer: (rec) => ({ addPhrases(list) { rec.phrases = [...(rec.phrases || []), ...list]; } }) };
   sdk.Connection = { fromSynthesizer: (synth) => ({ openConnection() { synth.connectionOpened = (synth.connectionOpened || 0) + 1; } }) };
   return sdk;
 }

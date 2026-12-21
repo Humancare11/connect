@@ -31,6 +31,7 @@ export function createRecognizerController({
   onCanceled = () => {}, // ({ reason, errorCode, errorName, errorDetails }) Azure ended a session: why (a short technical detail, never any words)
   onSessionEnd = () => {}, // ({ mode, locale, candidates, partials, finals, noMatches, lifeMs, why }) a session ended: what it produced (counts only)
   onConnection = () => {}, // ("open" | "close") the session's connection to Azure opened or closed: diagnostics only, it changes nothing
+  phrases = null, // TRANSCRIPT_PHRASE_LIST: words to recognise as written (drug names, doses, units, frequencies); null = none
   nowPerf = () => (typeof performance !== "undefined" ? performance.now() : Date.now()),
   setTimer = (fn, ms) => setTimeout(fn, ms),
   clearTimer = (id) => clearTimeout(id),
@@ -95,6 +96,9 @@ export function createRecognizerController({
       rec = new sdk.TranslationRecognizer(sc, audio);
     }
     const mine = { rec, push, cfg, closed: false, reported: false, stats: { partials: 0, finals: 0, noMatches: 0, startedPerf: nowPerf() } };
+    if (Array.isArray(phrases) && phrases.length && sdk.PhraseListGrammar && typeof sdk.PhraseListGrammar.fromRecognizer === "function") {
+      try { sdk.PhraseListGrammar.fromRecognizer(rec).addPhrases(phrases); } catch { /* no phrase list in this SDK: recognition works without it */ }
+    }
     // Only watches the connection (the SDK opens it itself, and again with the newest token after a drop): when it opens, and when it closes.
     try {
       const conn = sdk.Connection && typeof sdk.Connection.fromRecognizer === "function" ? sdk.Connection.fromRecognizer(rec) : null;

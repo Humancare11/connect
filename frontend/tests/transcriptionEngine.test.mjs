@@ -1439,3 +1439,14 @@ test("sticky language: while locked, short sentences (fewer than 4 words) never 
   assert.equal(t.engine.getState().lockedLang, "", "2 in a row unlock");
   await t.engine.stop();
 });
+
+test("phrase list: with TRANSCRIPT_PHRASE_LIST the recognizer gets the medical words (drugs, brands, Hindi spellings, doses, frequencies); without it none", async () => {
+  const t = await running({ config: { features: { phraseList: true } } });
+  const phrases = t.rec().phrases || [];
+  for (const p of ["paracetamol", "dolo", "metformin", "मेटफॉर्मिन", "mg", "twice a day", "BD", "खाने के बाद"]) assert.ok(phrases.includes(p), p);
+  assert.equal(new Set(phrases).size, phrases.length, "each phrase once");
+  await t.engine.stop();
+  const off = await running();
+  assert.equal(off.rec().phrases, undefined);
+  await off.engine.stop();
+});
