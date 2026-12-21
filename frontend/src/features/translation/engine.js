@@ -99,6 +99,7 @@ export function createTranscriptionEngine({
   clearTimer = (id) => clearTimeout(id),
   random = Math.random,
   doc = typeof document !== "undefined" ? document : null,
+  nav = typeof navigator !== "undefined" ? navigator : null, // for the screen wake lock (TRANSCRIPT_WAKE_LOCK)
   log = defaultLog, // diagnostics: numbers and codes, NEVER any text
   getPeerLevel = null, // () => 0..1 | null: how loud the other person is (default: measured from the remote audio element's stream)
 } = {}) {
@@ -733,6 +734,49 @@ export function createTranscriptionEngine({
     resumeAudio();
   }
 
+  // ---- W5: the screen stays on during the call; the app going to the background is said at once, on both sides -------------
+  let wakeLock = null;
+  let wakeLockAsking = false;
+  async function holdWakeLock(why) {
+    if (features.wakeLock !== true || stopped || wakeLock || wakeLockAsking) return;
+    if (!nav || !nav.wakeLock || typeof nav.wakeLock.request !== "function") return; // not supported (e.g. older iPhone): nothing to do
+    if (doc && doc.visibilityState === "hidden") return; // only a visible page may hold it
+    wakeLockAsking = true;
+    try {
+      const lock = await nav.wakeLock.request("screen");
+      if (stopped) { try { await lock.release(); } catch { /* released */ } return; }
+      wakeLock = lock;
+      try { lock.addEventListener("release", () => { if (wakeLock === lock) wakeLock = null; }); } catch { /* no events */ }
+      diag("screen wake lock held", { why });
+    } catch (error) {
+      diag("screen wake lock refused", { why, error: error && error.name ? String(error.name).slice(0, 40) : "error" });
+    } finally {
+      wakeLockAsking = false;
+    }
+  }
+  function releaseWakeLock() {
+    const lock = wakeLock;
+    wakeLock = null;
+    if (lock) { try { Promise.resolve(lock.release()).catch(() => {}); } catch { /* released */ } }
+  }
+  function onVisibilityChange() {
+    if (stopped || !doc) return;
+    const hidden = doc.visibilityState === "hidden";
+    if (features.backgroundPause === true) {
+      if (hidden) {
+        voiceQueue.clear(); // a sentence must not be spoken minutes late when the app comes back
+        setPaused("background", "app in background");
+      } else if (state.translationPaused === "background") {
+        setPaused(null, "app visible again");
+      }
+    }
+    if (!hidden) {
+      resumeAudio();
+      holdWakeLock("visible again");
+      if (statusReady) statusAnnouncer.heartbeat(); // "I am back", at once (it waits for the room like everything else)
+    }
+  }
+
   function dropSynth(why) {
     const old = synth;
     synth = null;
@@ -1075,6 +1119,11 @@ export function createTranscriptionEngine({
           const code = info && typeof info.code === "string" && /^[a-z_]{1,40}$/.test(info.code) ? info.code : "other";
           if (health.rejected(event, code)) diag("translation event refused by the server", { event, code, room: health.roomState() });
         });
+        if (doc && typeof doc.addEventListener === "function" && (features.backgroundPause === true || features.wakeLock === true)) {
+          doc.addEventListener("visibilitychange", onVisibilityChange);
+          offSocket.push(() => doc.removeEventListener("visibilitychange", onVisibilityChange));
+        }
+        holdWakeLock("call started");
         listen("lang-request", (msg) => { if (mine(msg) && !stopped) { announcer.resend(); diag("language asked for: sent again", { iHear: state.readLang }); } });
         // NOT on "connect" / the socket's "reconnect": the server refuses these until the room is joined again (not_in_room).
         // The server answers a confirmed join with "peer-joined" whenever the other person is there, and that resends them.
@@ -1255,6 +1304,7 @@ export function createTranscriptionEngine({
       emitHealth("stop");
       clearTimer(healthTimer); healthTimer = null;
       stopped = true;
+      releaseWakeLock();
       clearTimer(subtitleTimer);
       clearTimer(guardTimer); guardTimer = null;
       closeNoMatchStretch();

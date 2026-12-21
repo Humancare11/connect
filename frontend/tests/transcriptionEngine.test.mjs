@@ -89,7 +89,7 @@ function build(over = {}) {
     role: over.role || "patient", appointmentId: APPT, config: { mode: "notice", noticeVersion: "v1", thresholds: { unclearBelow: 0.4, lowBelow: 0.7 }, ...(over.config || {}) }, ...(over.log ? { log: over.log } : {}),
     http, socket, loadSdk: over.loadSdk || (async () => sdk), createAudioContext: () => audio, getLocalStream: () => stream, getRemoteElements: () => elements,
     browserLanguages: over.browserLanguages || ["en-IN", "hi"], profileCountry: over.profileCountry ?? "IN",
-    now: clock.now, nowPerf: clock.perf, setTimer: clock.setTimer, clearTimer: clock.clearTimer, random: () => 0.5, doc: null,
+    now: clock.now, nowPerf: clock.perf, setTimer: clock.setTimer, clearTimer: clock.clearTimer, random: () => 0.5, doc: over.doc ?? null, nav: over.nav ?? null,
   });
   const rec = () => sdk.log.recognizers.at(-1);
   return { engine, clock, sdk, socket, audio, elements, calls, rec, sent: (e) => socket.emitted.filter(([n]) => n === e).map(([, p]) => p) };
@@ -1281,5 +1281,76 @@ test("W4: a translated sentence whose synthesis never answers is skipped after 1
   await t.clock.advance(6000);
   assert.ok(t.audio.resumed >= 1, "asked to resume");
   assert.ok(diagOf(lines, "audio output suspended: asked to resume").length >= 1);
+  await t.engine.stop();
+});
+
+// ------------------------------------------------------------------------------------------------------------------ W5: background and wake lock
+function fakeDoc() {
+  const listeners = new Set();
+  return { visibilityState: "visible", hidden: false, addEventListener(t, f) { if (t === "visibilitychange") listeners.add(f); }, removeEventListener(t, f) { listeners.delete(f); },
+    go(state) { this.visibilityState = state; this.hidden = state === "hidden"; [...listeners].forEach((f) => f()); }, count: () => listeners.size };
+}
+function fakeNav() {
+  const nav = { requests: 0, released: 0, refuse: false, wakeLock: { request: async (kind) => { nav.requests += 1; if (nav.refuse) throw Object.assign(new Error("no"), { name: "NotAllowedError" }); return { kind, release: async () => { nav.released += 1; }, addEventListener() {} }; } } };
+  return nav;
+}
+
+test("W5: the app going to the background says so at once (my side shows it, the other side gets 'backgrounded' and hears my real voice); coming back recovers by itself", async () => {
+  const doc = fakeDoc();
+  const lines = [];
+  const t = await running({ doc, config: { features: { backgroundPause: true } }, log: (what, data) => lines.push([what, data]) });
+  t.engine.setReadLanguage("en");
+  t.engine.setCallConnected(true);
+  await settle();
+  doc.go("hidden");
+  assert.equal(t.engine.getState().translationPaused, "background");
+  assert.equal(t.sent("tr-status").at(-1).status, "backgrounded", "the other side is told at once");
+  assert.equal(t.engine.getState().realVoiceMuted, false);
+  doc.go("visible");
+  assert.equal(t.engine.getState().translationPaused, null);
+  assert.equal(t.sent("tr-status").at(-1).status, "ok", "and that I am back");
+  await t.engine.stop();
+  assert.equal(doc.count(), 0, "the listener is removed at the end");
+});
+
+test("W5: the listener side gives the real voice back when the other person's app is in the background", async () => {
+  const t = await running();
+  t.engine.setReadLanguage("en");
+  t.engine.setCallConnected(true);
+  t.socket.receive("tr-status", { appointmentId: APPT, status: "ok", from: "doctor" });
+  t.socket.receive("tr-status", { appointmentId: APPT, status: "backgrounded", from: "doctor" });
+  assert.equal(t.engine.getState().realVoiceMuted, false);
+  assert.equal(t.engine.getState().fallbackReason, "peer_backgrounded");
+  await t.engine.stop();
+});
+
+test("W5: the screen wake lock is held during the call (asked again when the page comes back) and released at the end; a refusal is only logged", async () => {
+  const doc = fakeDoc();
+  const nav = fakeNav();
+  const t = await running({ doc, nav, config: { features: { wakeLock: true } } });
+  await settle();
+  assert.equal(nav.requests, 1);
+  doc.go("hidden");
+  doc.go("visible");
+  await settle();
+  assert.equal(nav.requests, 1, "still held: not asked twice");
+  await t.engine.stop();
+  assert.equal(nav.released, 1);
+  const nav2 = fakeNav(); nav2.refuse = true;
+  const lines = [];
+  const t2 = await running({ doc: fakeDoc(), nav: nav2, config: { features: { wakeLock: true } }, log: (what, data) => lines.push([what, data]) });
+  await settle();
+  assert.deepEqual(diagOf(lines, "screen wake lock refused")[0], { why: "call started", error: "NotAllowedError" });
+  assert.equal(t2.engine.getState().phase, "running", "the call goes on");
+  await t2.engine.stop();
+});
+
+test("W5 switches off: no wake lock and no pause message (the old behaviour)", async () => {
+  const doc = fakeDoc();
+  const nav = fakeNav();
+  const t = await running({ doc, nav });
+  doc.go("hidden");
+  assert.equal(nav.requests, 0);
+  assert.equal(t.engine.getState().translationPaused, null);
   await t.engine.stop();
 });
