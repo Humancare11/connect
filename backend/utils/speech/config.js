@@ -97,6 +97,50 @@ function getVoiceStreamMode(env = process.env) {
   return ["on", "true", "1"].includes(String(env.TRANSCRIPT_VOICE_STREAM ?? "").trim().toLowerCase());
 }
 
+// ---- Phase B / D switches -----------------------------------------------------------------------------------------------------------
+// Each one can be turned off on a server without a new build (restart with the env changed); the browser reads them from
+// GET /api/transcription/config ("features"). Default ON (the fixes); only "off" / "false" / "0" turns one off.
+const FEATURE_FLAGS = {
+  reliableCaptions: "TRANSCRIPT_RELIABLE_CAPTIONS", // finished captions are acknowledged and re-sent; held while the room is re-joined
+  backfill: "TRANSCRIPT_BACKFILL", // after a reconnect, the other person's missed lines come from the saved transcript (text only)
+  tokenEarlyRefresh: "TRANSCRIPT_TOKEN_EARLY_REFRESH", // the browser refreshes the token 2 min before it runs out; auth errors restart with a fresh one
+  tokenRetry: "TRANSCRIPT_TOKEN_RETRY", // a refused token (429 / 5xx) is retried with backoff and shown as "Translation paused, retrying"
+  voiceTimeout: "TRANSCRIPT_VOICE_TIMEOUT", // a translated sentence still playing after 10 s is skipped; a suspended audio output is resumed
+  wakeLock: "TRANSCRIPT_WAKE_LOCK", // keep the screen on during the call (where the browser supports it)
+  backgroundPause: "TRANSCRIPT_BACKGROUND_PAUSE", // app in background: say so on both sides, the other side hears the real voice
+  watchdog: "TRANSCRIPT_WATCHDOG", // recognizer silent 30 s while I speak -> restart; peer speaking with no captions -> resync
+  stickyLanguage: "TRANSCRIPT_STICKY_LANGUAGE", // lock my language after confident sentences; short sentences keep it
+  phraseList: "TRANSCRIPT_PHRASE_LIST", // medical phrase list (drugs, doses, units, frequencies) sent to the recognizer
+  doseSafety: "TRANSCRIPT_DOSE_SAFETY", // a doubtful drug / dose line is not spoken: shown with a check mark and flagged in the transcript
+  hinglish: "TRANSCRIPT_HINGLISH", // Hindi in Latin letters is not taken as English
+};
+function featureOn(name, env = process.env) {
+  const raw = String(env[name] ?? "").trim().toLowerCase();
+  return !["off", "false", "0", "no"].includes(raw);
+}
+function getFeatureFlags(env = process.env) {
+  const out = {};
+  for (const [key, name] of Object.entries(FEATURE_FLAGS)) out[key] = featureOn(name, env);
+  return out;
+}
+
+// Seconds a minted Azure token is shared before a new one is fetched (SPEECH_TOKEN_CACHE_SECONDS, default 60, 0..240). Azure tokens live
+// 10 minutes, so with 60 every caller gets at least 9 minutes; the old 240 could hand out a token with only 6 left.
+function getTokenCacheSeconds(env = process.env) {
+  const raw = String(env.SPEECH_TOKEN_CACHE_SECONDS ?? "").trim();
+  const n = Number(raw);
+  return raw !== "" && Number.isInteger(n) && n >= 0 && n <= 240 ? n : 60;
+}
+
+// Speech tokens per person per appointment in any rolling hour (SPEECH_TOKEN_BUDGET_PER_HOUR, default 60). 0 = the old fixed cap for the
+// whole appointment (SPEECH_TOKEN_MAX_PER_APPOINTMENT). A 90-minute call refreshes about every 8 minutes plus some reconnects (which
+// reuse a valid token), so 60 an hour is far above real use and still bounds a script.
+function getTokenBudgetPerHour(env = process.env) {
+  const raw = String(env.SPEECH_TOKEN_BUDGET_PER_HOUR ?? "").trim();
+  const n = Number(raw);
+  return raw !== "" && Number.isInteger(n) && n >= 0 && n <= 1000 ? n : 60;
+}
+
 // TRANSCRIPT_HEALTH_LOG: the live translation health lines ([tr-health], [tr-call-report]) for finding why translation stops in a call.
 // Off unless exactly "on" / "true" / "1". Numbers and codes only; nothing is stored.
 function isHealthLogEnabled(env = process.env) {
@@ -134,6 +178,11 @@ module.exports = {
   getLanguageIdMode,
   getVoiceStreamMode,
   isHealthLogEnabled,
+  FEATURE_FLAGS,
+  featureOn,
+  getFeatureFlags,
+  getTokenCacheSeconds,
+  getTokenBudgetPerHour,
   DEFAULT_SEGMENTATION_SILENCE_MS,
   TRANSCRIPT_MODES,
   getTranscriptMode,

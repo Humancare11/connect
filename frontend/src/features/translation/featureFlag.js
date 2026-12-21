@@ -15,6 +15,15 @@ import { DEFAULT_THRESHOLDS, normalizeThresholds } from "./confidence.js";
 
 const DEFAULT_NOTICE_VERSION = "v1";
 
+// The reliability (Phase B) and accuracy (Phase D) switches. The server sends each as true / false (each on by default there, each can be
+// turned off with its env setting); anything missing or not exactly true is OFF here, so an older server keeps the old behaviour.
+export const FEATURE_KEYS = ["reliableCaptions", "backfill", "tokenEarlyRefresh", "tokenRetry", "voiceTimeout", "wakeLock", "backgroundPause", "watchdog", "stickyLanguage", "phraseList", "doseSafety", "hinglish"];
+export const FEATURES_OFF = Object.freeze(Object.fromEntries(FEATURE_KEYS.map((k) => [k, false])));
+export function normalizeFeatures(raw) {
+  const src = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  return Object.freeze(Object.fromEntries(FEATURE_KEYS.map((k) => [k, src[k] === true])));
+}
+
 export const INACTIVE = Object.freeze({
   active: false,
   buildEnabled: false,
@@ -26,6 +35,7 @@ export const INACTIVE = Object.freeze({
   languages: null, // null = every language in the table
   voiceStream: false, // true = the translated voice starts from the first audio chunk (TRANSCRIPT_VOICE_STREAM on the server)
   healthLog: false, // true = the health line is also posted to the server (TRANSCRIPT_HEALTH_LOG on the server)
+  features: FEATURES_OFF, // the reliability and accuracy switches (server env, see backend utils/speech/config.js FEATURE_FLAGS)
   languageId: "off", // "pair" = a picked language is heard together with English (TRANSCRIPT_LANGUAGE_ID on the server)
 });
 
@@ -58,6 +68,7 @@ export function normalizeServerConfig(data) {
     languageId: data.languageId === "pair" ? "pair" : "off",
     voiceStream: data.voiceStream === true,
     healthLog: data.healthLog === true, // TRANSCRIPT_HEALTH_LOG on the server: also post the health line (numbers and codes only)
+    features: normalizeFeatures(data.features),
     // the language codes switched on (TRANSCRIPT_LANGUAGES); anything else = null (leave all on)
     languages: Array.isArray(data.languages)
       ? data.languages.filter((c) => typeof c === "string" && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$/.test(c)).slice(0, 60)
