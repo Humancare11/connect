@@ -120,7 +120,17 @@ const attr = (value) => String(value).replace(/&/g, "&amp;").replace(/"/g, "&quo
 
 function assemble({ route, head, body, data, assets = [] }) {
   let page = template.replace(/<title\b[^>]*>[\s\S]*?<\/title>\s*/, "");
-  page = page.replace("</head>", `    ${[...mark(head), ...assets].join("\n    ")}\n  </head>`);
+  // The page's hero (LCP) image preload goes to the FRONT of <head>, ahead of the template's font and module
+  // preloads. Left at the end it is requested after ~25 script preloads and shares the connection with them.
+  const isImagePreload = (t) => /^<link\b[^>]*\brel="preload"[^>]*\bas="image"/.test(t);
+  const imagePreloads = head.filter(isImagePreload);
+  const firstPreload = page.search(/<link\b[^>]*\brel="(?:preload|modulepreload)"/);
+  let restOfHead = head;
+  if (imagePreloads.length && firstPreload !== -1) {
+    page = `${page.slice(0, firstPreload)}${mark(imagePreloads).join("\n  ")}\n  ${page.slice(firstPreload)}`;
+    restOfHead = head.filter((t) => !isImagePreload(t));
+  }
+  page = page.replace("</head>", `    ${[...mark(restOfHead), ...assets].join("\n    ")}\n  </head>`);
   const dataScript = data
     ? `<script id="__PRERENDER_DATA__" type="application/json">${JSON.stringify(data)
         .replace(/</g, "\\u003c")
