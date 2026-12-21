@@ -21,6 +21,8 @@
     "test": "node --test \"tests/*.test.mjs\" \"src/**/*.test.mjs\"",
     "test:soak:sim:quick": "node --expose-gc tests/soak/simSoak.mjs --minutes 10",
     "test:soak:sim": "node --expose-gc tests/soak/simSoak.mjs --minutes 60",
+    "test:soak:quick": "node tests/soak/browserSoak.mjs --minutes 10",
+    "test:soak:60": "node tests/soak/browserSoak.mjs --minutes 60",
     "test:e2e": "node --test tests/e2e/liveChatWidget.e2e.test.mjs",
     "test:e2e:booking-source": "node --test tests/e2e/bookingSource/bookingSource.e2e.test.mjs",
     "test:e2e:video-call": "node --test tests/e2e/videoCall/videoCall.e2e.test.mjs",
