@@ -917,6 +917,9 @@ const SOCKET_LIMITERS = [
 const { createCaptionHandlers } = require("./utils/speech/captionRelay");
 const { isTranscriptionEnabled: isLiveTranscriptEnabled } = require("./utils/speech/config");
 const { getEnabledLanguageSet } = require("./utils/speech/languages");
+// Per-call counts for the "[tr-call-report]" log lines (TRANSCRIPT_HEALTH_LOG on; counts and codes only). It only counts.
+const { callReport: trCallReport } = require("./utils/speech/callReport");
+const trRoleOf = (socket) => socketUsers.get(socket.id)?.role || socket.userRole;
 const captionHandlers = createCaptionHandlers({
   isEnabled: isLiveTranscriptEnabled,
   getLanguages: () => getEnabledLanguageSet(),
@@ -925,8 +928,14 @@ const captionHandlers = createCaptionHandlers({
   allowLang: (socketId) => langChangedLimiter.allow(socketId),
   allowCaption: (socketId) => captionLimiter.allow(socketId),
   allowStatus: (socketId) => trStatusLimiter.allow(socketId),
-  relay: (socket, appointmentId, event, payload) => socket.to(appointmentRoomName(appointmentId)).emit(event, payload),
-  reject: rejectSignal,
+  relay: (socket, appointmentId, event, payload) => {
+    try { trCallReport.relayed(appointmentId, trRoleOf(socket), event); } catch { /* counting only */ }
+    socket.to(appointmentRoomName(appointmentId)).emit(event, payload);
+  },
+  reject: (socket, event, code, appointmentId) => {
+    if (appointmentId) { try { trCallReport.rejected(appointmentId, trRoleOf(socket), event, code); } catch { /* counting only */ } }
+    return rejectSignal(socket, event, code);
+  },
 });
 
 app.get("/api/admin/active-users", verifyAdminToken, adminOnly, (req, res) => {
@@ -969,6 +978,18 @@ const io = new Server(server, {
   // the old one's ping timeout then removes the live participant (all our
   // bookkeeping is keyed by socket id). Every client rejoins on "connect".
 });
+
+// Live translation call report: joins and leaves of each appointment room, a final line when it empties, and a line every 5 minutes.
+// Watches socket.io's own room events only; it changes nothing about the rooms.
+{
+  const APPT_ROOM = /^appointment_([0-9a-f]{24})$/i;
+  const roleOfId = (id) => socketUsers.get(id)?.role || io.sockets.sockets.get(id)?.userRole;
+  const adapter = io.of("/").adapter;
+  adapter.on("join-room", (room, id) => { const m = APPT_ROOM.exec(String(room)); if (m) { try { trCallReport.joined(m[1], roleOfId(id)); } catch { /* counting only */ } } });
+  adapter.on("leave-room", (room, id) => { const m = APPT_ROOM.exec(String(room)); if (m) { try { trCallReport.left(m[1], roleOfId(id)); } catch { /* counting only */ } } });
+  adapter.on("delete-room", (room) => { const m = APPT_ROOM.exec(String(room)); if (m) { try { trCallReport.roomEmpty(m[1]); } catch { /* logging only */ } } });
+  trCallReport.start();
+}
 
 // Email module: tell open dashboards that mail changed (event carries only a mailbox id).
 const emailEvents = require("./services/email/emailEvents");

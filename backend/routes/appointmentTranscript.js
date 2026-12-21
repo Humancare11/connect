@@ -1,12 +1,14 @@
 const express = require("express");
 const mongoose = require("mongoose");
 const { verifyToken } = require("../middleware/verifyToken");
-const { transcriptNoticeLimiter, transcriptWriteLimiter, transcriptReadLimiter } = require("../middleware/rateLimiters");
+const { transcriptNoticeLimiter, transcriptWriteLimiter, transcriptReadLimiter, translationHealthLimiter } = require("../middleware/rateLimiters");
 const { decideAppointmentAccess, lookupParticipantBooking } = require("../utils/appointmentRoomAccess");
 const { classifyAppointmentLookupError } = require("../utils/roomDenyReason");
 const { resolveParticipantAccess, hintFrom } = require("../utils/participantIdentity");
 const { recordSecurityEvent } = require("../utils/securityMonitor");
-const { isTranscriptionEnabled, getConfidenceThresholds, getLateUploadMinutes, getTranscriptMode } = require("../utils/speech/config");
+const { isTranscriptionEnabled, getConfidenceThresholds, getLateUploadMinutes, getTranscriptMode, isHealthLogEnabled } = require("../utils/speech/config");
+const { parseHealth, formatHealthLine } = require("../utils/speech/healthSchema");
+const { getBuildSha } = require("../utils/buildSha");
 const { getClientIp } = require("../utils/clientIp");
 const { noticeRoleKey, recordNoticeShown, bothNoticesShown, recordConsentAnswer, consentState } = require("../utils/speech/transcriptNotice");
 const { MAX_BATCH, prepareBatch, serializeSegment, isLateUpload } = require("../utils/speech/transcriptSegments");
@@ -75,6 +77,10 @@ function createAppointmentTranscriptRouter({
   noticeLimiter = transcriptNoticeLimiter,
   writeLimiter = transcriptWriteLimiter,
   readLimiter = transcriptReadLimiter,
+  healthLimiter = translationHealthLimiter,
+  healthLogEnabled = isHealthLogEnabled,
+  logHealth = (line) => console.log(line),
+  serverBuild = getBuildSha,
   decideAccess = decideAppointmentAccess,
   lookupParticipant = lookupParticipantBooking,
   isEnabled = isTranscriptionEnabled,
@@ -157,6 +163,36 @@ function createAppointmentTranscriptRouter({
       console.error("[transcript-notice] could not save:", err?.name || "error");
       return res.status(500).json({ msg: "Could not record the notice." });
     }
+  });
+
+  // ---------------------------------------------------------------------------------------------------------------- health line
+  // POST /api/appointments/:id/translation-health   (TRANSCRIPT_HEALTH_LOG on, and the live feature on; otherwise 404 like no route)
+  // A participant's browser sends its health line (numbers and codes only, see utils/speech/healthSchema.js) about once a minute and when
+  // the page is hidden or closed. It is checked field by field, written as ONE "[tr-health]" log line, and answered 204. Nothing is stored.
+  // The role in the line is the one the server verified, not the one the browser wrote.
+  const healthGate = (req, res, next) => (isEnabled() && healthLogEnabled() ? next() : res.status(404).json({ msg: "Not found." }));
+  router.post("/translation-health", healthGate, auth, healthLimiter, async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    const appointmentId = String(req.params.id || "");
+    if (!mongoose.isValidObjectId(appointmentId)) return deny(res, "invalid_appointment");
+    const parsed = parseHealth(req.body);
+    if (!parsed.ok) return bad(res, 400, "The health line was not accepted.", parsed.reason);
+    let resolved;
+    try {
+      const decideByLookup = async (identity, id) => {
+        const f = await lookupParticipant(identity, id);
+        return { allowed: Boolean(f.appointment && f.allowed), reason: f.appointment ? "not_participant" : "appointment_not_found", found: f };
+      };
+      resolved = await resolveParticipantAccess(req, appointmentId, decideByLookup, { hint: hintFrom(req) });
+    } catch (err) {
+      return deny(res, classifyAppointmentLookupError(err));
+    }
+    const found = resolved.access && resolved.access.found;
+    const speakerRole = noticeRoleKey(resolved.identity && resolved.identity.role);
+    if (!speakerRole || !found || !found.appointment) return deny(res, found && !found.appointment ? "appointment_not_found" : "not_participant");
+    if (!found.allowed) return deny(res, "not_participant");
+    try { logHealth(formatHealthLine({ appointmentId, health: { ...parsed.health, role: speakerRole }, serverBuild: serverBuild() })); } catch { /* logging only */ }
+    return res.status(204).end();
   });
 
   // ---------------------------------------------------------------------------------------------------------------- write

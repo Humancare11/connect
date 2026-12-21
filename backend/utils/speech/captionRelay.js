@@ -123,6 +123,7 @@ function parseCaption(payload, allowed = null) {
 //   allowLang(socketId), allowCaption(socketId)   per-socket rate limits (true = allowed)
 //   relay(socket, appointmentId, event, payload)  deliver to the OTHER people in the room
 //   reject(socket, event, code)       tell the sender, logging only the event name and the code
+//                                     (after the payload is read, the appointment id is passed too: counted in the call report)
 //   now()                             clock for the delivery time stamp
 function createCaptionHandlers({ isEnabled, isInRoom, getSenderRole, allowLang, allowCaption, allowStatus = allowLang, relay, reject, getLanguages = () => null, now = () => Date.now() }) {
   const speakerOf = (role) => (role === "doctor" ? "doctor" : role === "user" ? "patient" : null);
@@ -131,10 +132,10 @@ function createCaptionHandlers({ isEnabled, isInRoom, getSenderRole, allowLang, 
     if (!isEnabled()) return;
     const parsed = parseLangChanged(payload, getLanguages());
     if (!parsed.ok) return reject(socket, "lang-changed", "invalid_payload");
-    if (!isInRoom(socket, parsed.appointmentId)) return reject(socket, "lang-changed", "not_in_room");
+    if (!isInRoom(socket, parsed.appointmentId)) return reject(socket, "lang-changed", "not_in_room", parsed.appointmentId);
     const from = speakerOf(getSenderRole(socket));
-    if (!from) return reject(socket, "lang-changed", "not_allowed");
-    if (!allowLang(socket.id)) return reject(socket, "lang-changed", "rate_limited");
+    if (!from) return reject(socket, "lang-changed", "not_allowed", parsed.appointmentId);
+    if (!allowLang(socket.id)) return reject(socket, "lang-changed", "rate_limited", parsed.appointmentId);
     relay(socket, parsed.appointmentId, "lang-changed", { appointmentId: parsed.appointmentId, lang: parsed.lang, from });
     return undefined;
   }
@@ -144,10 +145,10 @@ function createCaptionHandlers({ isEnabled, isInRoom, getSenderRole, allowLang, 
     if (!isEnabled()) return;
     const parsed = parseLangRequest(payload);
     if (!parsed.ok) return reject(socket, "lang-request", "invalid_payload");
-    if (!isInRoom(socket, parsed.appointmentId)) return reject(socket, "lang-request", "not_in_room");
+    if (!isInRoom(socket, parsed.appointmentId)) return reject(socket, "lang-request", "not_in_room", parsed.appointmentId);
     const from = speakerOf(getSenderRole(socket));
-    if (!from) return reject(socket, "lang-request", "not_allowed");
-    if (!allowStatus(socket.id)) return reject(socket, "lang-request", "rate_limited");
+    if (!from) return reject(socket, "lang-request", "not_allowed", parsed.appointmentId);
+    if (!allowStatus(socket.id)) return reject(socket, "lang-request", "rate_limited", parsed.appointmentId);
     relay(socket, parsed.appointmentId, "lang-request", { appointmentId: parsed.appointmentId, from });
     return undefined;
   }
@@ -156,10 +157,10 @@ function createCaptionHandlers({ isEnabled, isInRoom, getSenderRole, allowLang, 
     if (!isEnabled()) return;
     const parsed = parseStatus(payload);
     if (!parsed.ok) return reject(socket, "tr-status", "invalid_payload");
-    if (!isInRoom(socket, parsed.appointmentId)) return reject(socket, "tr-status", "not_in_room");
+    if (!isInRoom(socket, parsed.appointmentId)) return reject(socket, "tr-status", "not_in_room", parsed.appointmentId);
     const from = speakerOf(getSenderRole(socket));
-    if (!from) return reject(socket, "tr-status", "not_allowed");
-    if (!allowStatus(socket.id)) return reject(socket, "tr-status", "rate_limited");
+    if (!from) return reject(socket, "tr-status", "not_allowed", parsed.appointmentId);
+    if (!allowStatus(socket.id)) return reject(socket, "tr-status", "rate_limited", parsed.appointmentId);
     relay(socket, parsed.appointmentId, "tr-status", { appointmentId: parsed.appointmentId, status: parsed.status, from });
     return undefined;
   }
@@ -168,10 +169,10 @@ function createCaptionHandlers({ isEnabled, isInRoom, getSenderRole, allowLang, 
     if (!isEnabled()) return;
     const parsed = parseConsent(payload);
     if (!parsed.ok) return reject(socket, "tr-consent", "invalid_payload");
-    if (!isInRoom(socket, parsed.appointmentId)) return reject(socket, "tr-consent", "not_in_room");
+    if (!isInRoom(socket, parsed.appointmentId)) return reject(socket, "tr-consent", "not_in_room", parsed.appointmentId);
     const from = speakerOf(getSenderRole(socket));
-    if (!from) return reject(socket, "tr-consent", "not_allowed");
-    if (!allowStatus(socket.id)) return reject(socket, "tr-consent", "rate_limited");
+    if (!from) return reject(socket, "tr-consent", "not_allowed", parsed.appointmentId);
+    if (!allowStatus(socket.id)) return reject(socket, "tr-consent", "rate_limited", parsed.appointmentId);
     relay(socket, parsed.appointmentId, "tr-consent", { appointmentId: parsed.appointmentId, answer: parsed.answer, from });
     return undefined;
   }
@@ -180,10 +181,10 @@ function createCaptionHandlers({ isEnabled, isInRoom, getSenderRole, allowLang, 
     if (!isEnabled()) return;
     const parsed = parseCaption(payload, getLanguages());
     if (!parsed.ok) return reject(socket, "caption", parsed.reason);
-    if (!isInRoom(socket, parsed.appointmentId)) return reject(socket, "caption", "not_in_room");
+    if (!isInRoom(socket, parsed.appointmentId)) return reject(socket, "caption", "not_in_room", parsed.appointmentId);
     const from = speakerOf(getSenderRole(socket));
-    if (!from) return reject(socket, "caption", "not_allowed");
-    if (!allowCaption(socket.id)) return reject(socket, "caption", "rate_limited");
+    if (!from) return reject(socket, "caption", "not_allowed", parsed.appointmentId);
+    if (!allowCaption(socket.id)) return reject(socket, "caption", "rate_limited", parsed.appointmentId);
     relay(socket, parsed.appointmentId, "caption", { appointmentId: parsed.appointmentId, from, ...parsed.caption, at: now() });
     return undefined;
   }

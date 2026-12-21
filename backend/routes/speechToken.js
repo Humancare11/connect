@@ -8,6 +8,7 @@ const { recordSecurityEvent } = require("../utils/securityMonitor");
 const { isTranscriptionEnabled, getMaxTokensPerAppointment, getTranscriptMode } = require("../utils/speech/config");
 const { consentAllowsTranscription } = require("../utils/speech/transcriptNotice");
 const { createSpeechTokenService, SpeechTokenError } = require("../utils/speech/speechTokenService");
+const { callReport } = require("../utils/speech/callReport");
 
 // GET /api/speech-token?appointmentId=<id>
 //
@@ -34,13 +35,28 @@ function createSpeechTokenRouter({
   maxPerAppointment = getMaxTokensPerAppointment,
   mode = getTranscriptMode,
   consentAllows = consentAllowsTranscription,
+  report = callReport,
+  warn = (line) => console.warn(line),
 } = {}) {
   const router = express.Router();
+  const apptOf = (req) => (typeof req.query.appointmentId === "string" && mongoose.isValidObjectId(req.query.appointmentId) ? req.query.appointmentId : "invalid");
+  const roleOf = (role) => (role === "doctor" ? "doctor" : role === "user" ? "patient" : "other");
+
+  // Every refusal by the rate limiter (it answers before the handler) is logged: codes and counts only, never a token.
+  const watchLimiter = (req, res, next) => {
+    res.on("finish", () => {
+      if (res.statusCode !== 429 || res.locals.speechToken429Logged) return;
+      const appointmentId = apptOf(req);
+      warn(`[speech-token] 429 code=rate_limited appt=${appointmentId} role=${roleOf(req.user && req.user.role)} limit=20/10min`);
+      try { report.tokenRefused(appointmentId, req.user && req.user.role, "rate_limited"); } catch { /* logging only */ }
+    });
+    next();
+  };
 
   // Feature off: behave exactly like a route that does not exist.
   const gate = (req, res, next) => (isEnabled() ? next() : res.status(404).json({ msg: "Not found." }));
 
-  router.get("/", gate, auth, limiter, async (req, res) => {
+  router.get("/", gate, auth, watchLimiter, limiter, async (req, res) => {
     res.set("Cache-Control", "no-store");
     const appointmentId = typeof req.query.appointmentId === "string" ? req.query.appointmentId : "";
     if (!mongoose.isValidObjectId(appointmentId)) {
@@ -81,11 +97,16 @@ function createSpeechTokenRouter({
     }
 
     if (!service.allowForAppointment(appointmentId, userId, maxPerAppointment())) {
+      res.locals.speechToken429Logged = true;
+      const count = typeof service.countFor === "function" ? service.countFor(appointmentId, userId) : -1;
+      warn(`[speech-token] 429 code=appointment_cap appt=${appointmentId} role=${roleOf(resolved.identity.role)} count=${count} cap=${maxPerAppointment()}`);
+      try { report.tokenRefused(appointmentId, resolved.identity.role, "appointment_cap"); } catch { /* logging only */ }
       return res.status(429).json({ msg: "The live translation limit for this appointment has been reached.", code: "appointment_cap" });
     }
 
     try {
       const { token, region, expiresInSeconds } = await service.getToken();
+      try { report.tokenIssued(appointmentId, resolved.identity.role); } catch { /* logging only */ }
       return res.json({ token, region, expiresInSeconds });
     } catch (err) {
       if (err instanceof SpeechTokenError) {

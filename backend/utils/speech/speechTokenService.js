@@ -85,7 +85,13 @@ function createSpeechTokenService({
     return true;
   }
 
-  return { getToken, allowForAppointment, _reset() { cached = null; inflight = null; counters.clear(); } };
+  // How many tokens this person has fetched for this appointment (read only, for the 429 log line).
+  function countFor(appointmentId, userId) {
+    const entry = counters.get(`${appointmentId}:${userId}`);
+    return entry ? entry.count : 0;
+  }
+
+  return { getToken, allowForAppointment, countFor, _reset() { cached = null; inflight = null; counters.clear(); } };
 }
 
 module.exports = { createSpeechTokenService, SpeechTokenError, TOKEN_LIFETIME_MS, CACHE_MS };

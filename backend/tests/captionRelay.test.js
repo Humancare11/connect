@@ -232,7 +232,9 @@ describe("nothing is ever logged", () => {
     assert.ok(server.slice(server.indexOf("const SOCKET_LIMITERS = ["), server.indexOf("];", server.indexOf("const SOCKET_LIMITERS = ["))).includes("trStatusLimiter"));
     const list = server.slice(server.indexOf("const SOCKET_LIMITERS = ["), server.indexOf("];", server.indexOf("const SOCKET_LIMITERS = [")));
     assert.ok(list.includes("captionLimiter") && list.includes("langChangedLimiter"), "limiters are cleaned up when a socket disconnects");
-    assert.ok(server.includes("reject: rejectSignal"), "refusals go through rejectSignal, which logs event + code only");
+    // the refusal is counted for the call report (TRANSCRIPT_HEALTH_LOG) and then goes through rejectSignal, which logs event + code only
+    const wiring = server.slice(server.indexOf("const captionHandlers = createCaptionHandlers({"), server.indexOf("});", server.indexOf("const captionHandlers = createCaptionHandlers({")));
+    assert.ok(wiring.includes("reject: (socket, event, code, appointmentId) => {") && wiring.includes("return rejectSignal(socket, event, code);"), "refusals go through rejectSignal, which logs event + code only");
   });
 });
 

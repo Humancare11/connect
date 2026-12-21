@@ -97,6 +97,12 @@ function getVoiceStreamMode(env = process.env) {
   return ["on", "true", "1"].includes(String(env.TRANSCRIPT_VOICE_STREAM ?? "").trim().toLowerCase());
 }
 
+// TRANSCRIPT_HEALTH_LOG: the live translation health lines ([tr-health], [tr-call-report]) for finding why translation stops in a call.
+// Off unless exactly "on" / "true" / "1". Numbers and codes only; nothing is stored.
+function isHealthLogEnabled(env = process.env) {
+  return ["on", "true", "1"].includes(String(env.TRANSCRIPT_HEALTH_LOG ?? "").trim().toLowerCase());
+}
+
 function getLanguageIdMode(env = process.env) {
   return String(env.TRANSCRIPT_LANGUAGE_ID ?? "").trim().toLowerCase() === "pair" ? "pair" : "off";
 }
@@ -127,6 +133,7 @@ module.exports = {
   getSegmentationSilenceMs,
   getLanguageIdMode,
   getVoiceStreamMode,
+  isHealthLogEnabled,
   DEFAULT_SEGMENTATION_SILENCE_MS,
   TRANSCRIPT_MODES,
   getTranscriptMode,

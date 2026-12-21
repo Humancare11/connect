@@ -1,7 +1,7 @@
 const express = require("express");
 const { verifyToken } = require("../middleware/verifyToken");
 const { transcriptionConfigLimiter } = require("../middleware/rateLimiters");
-const { isTranscriptionEnabled, getTranscriptMode, getConfidenceThresholds, getSegmentationSilenceMs, getLanguageIdMode, getVoiceStreamMode } = require("../utils/speech/config");
+const { isTranscriptionEnabled, getTranscriptMode, getConfidenceThresholds, getSegmentationSilenceMs, getLanguageIdMode, getVoiceStreamMode, isHealthLogEnabled } = require("../utils/speech/config");
 const { TRANSCRIPT_NOTICE_VERSION } = require("../utils/speech/transcriptNotice");
 const { getEnabledLanguages } = require("../utils/speech/languages");
 
@@ -19,6 +19,7 @@ const { getEnabledLanguages } = require("../utils/speech/languages");
 //                    soon a finished sentence and its translated voice arrive (TRANSCRIPT_SEGMENTATION_SILENCE_MS).
 //     languages      the language codes the translation is switched on for (TRANSCRIPT_LANGUAGES, default en, hi, es): the app shows
 //                    exactly these, and the caption relay refuses any other.
+//     healthLog      TRANSCRIPT_HEALTH_LOG: the app also posts its health line (numbers and codes) once a minute. Default off.
 // It answers 200 even when the feature is off, so asking is always safe. It never returns the Azure key, a token, or any setting that
 // is not listed above.
 function createTranscriptionConfigRouter({
@@ -31,11 +32,12 @@ function createTranscriptionConfigRouter({
   getLanguages = getEnabledLanguages,
   getLanguageId = getLanguageIdMode,
   getVoiceStream = getVoiceStreamMode,
+  getHealthLog = isHealthLogEnabled,
 } = {}) {
   const router = express.Router();
   router.get("/", auth, limiter, (req, res) => {
     res.set("Cache-Control", "no-store");
-    res.json({ enabled: isEnabled(), mode: getMode(), noticeVersion: TRANSCRIPT_NOTICE_VERSION, confidence: getThresholds(), speed: { segmentationSilenceMs: getSegmentation() }, languages: getLanguages(), languageId: getLanguageId(), voiceStream: getVoiceStream() });
+    res.json({ enabled: isEnabled(), mode: getMode(), noticeVersion: TRANSCRIPT_NOTICE_VERSION, confidence: getThresholds(), speed: { segmentationSilenceMs: getSegmentation() }, languages: getLanguages(), languageId: getLanguageId(), voiceStream: getVoiceStream(), healthLog: isEnabled() && getHealthLog() });
   });
   return router;
 }

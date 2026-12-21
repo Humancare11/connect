@@ -114,17 +114,17 @@ describe("GET /api/transcription/config", () => {
     const get = await start({ enabled: false });
     const r = await get(someone());
     assert.equal(r.status, 200);
-    assert.deepEqual(r.body, { enabled: false, mode: "notice", noticeVersion: "v1", confidence: { unclearBelow: 0.4, lowBelow: 0.7 }, speed: { segmentationSilenceMs: 600 }, languages: ["en", "hi", "es"], languageId: "off", voiceStream: false });
+    assert.deepEqual(r.body, { enabled: false, mode: "notice", noticeVersion: "v1", confidence: { unclearBelow: 0.4, lowBelow: 0.7 }, speed: { segmentationSilenceMs: 600 }, languages: ["en", "hi", "es"], languageId: "off", voiceStream: false, healthLog: false });
     assert.equal(r.headers.get("cache-control"), "no-store");
   });
 
   test("flag on, and the mode: shown exactly", async () => {
     const on = await start({ enabled: true });
-    assert.deepEqual((await on(someone())).body, { enabled: true, mode: "notice", noticeVersion: "v1", confidence: { unclearBelow: 0.4, lowBelow: 0.7 }, speed: { segmentationSilenceMs: 600 }, languages: ["en", "hi", "es"], languageId: "off", voiceStream: false });
+    assert.deepEqual((await on(someone())).body, { enabled: true, mode: "notice", noticeVersion: "v1", confidence: { unclearBelow: 0.4, lowBelow: 0.7 }, speed: { segmentationSilenceMs: 600 }, languages: ["en", "hi", "es"], languageId: "off", voiceStream: false, healthLog: false });
     const terms = await start({ enabled: true, mode: "terms" });
     assert.equal((await terms(someone("doctor"))).body.mode, "terms");
     const consent = await start({ enabled: true, mode: "consent" });
-    assert.deepEqual((await consent(someone("doctor"))).body, { enabled: true, mode: "consent", noticeVersion: "v1", confidence: { unclearBelow: 0.4, lowBelow: 0.7 }, speed: { segmentationSilenceMs: 600 }, languages: ["en", "hi", "es"], languageId: "off", voiceStream: false });
+    assert.deepEqual((await consent(someone("doctor"))).body, { enabled: true, mode: "consent", noticeVersion: "v1", confidence: { unclearBelow: 0.4, lowBelow: 0.7 }, speed: { segmentationSilenceMs: 600 }, languages: ["en", "hi", "es"], languageId: "off", voiceStream: false, healthLog: false });
   });
 
   test("the thresholds are the ones the server uses to tag saved lines, including a custom pair from the environment", async () => {
@@ -143,19 +143,30 @@ describe("GET /api/transcription/config", () => {
     }
   });
 
+  test("healthLog: true only when TRANSCRIPT_HEALTH_LOG and the feature itself are both on", async () => {
+    for (const [enabled, health, want] of [[true, true, true], [true, false, false], [false, true, false]]) {
+      const app = express();
+      app.use("/api/transcription/config", createTranscriptionConfigRouter({ auth: fakeAuth, limiter: (req, res, next) => next(), isEnabled: () => enabled, getHealthLog: () => health }));
+      const server = await new Promise((resolve) => { const s = http.createServer(app).listen(0, "127.0.0.1", () => resolve(s)); });
+      servers.push(server);
+      const res = await fetch(`http://127.0.0.1:${server.address().port}/api/transcription/config`, { headers: { "x-test-user": JSON.stringify(someone()) } });
+      assert.equal((await res.json()).healthLog, want, `enabled=${enabled} health=${health}`);
+    }
+  });
+
   test("every signed-in role may ask; nobody else", async () => {
     const get = await start({ enabled: true });
     for (const role of ["user", "doctor", "admin", "superadmin", "partner", "employeeadmin", "paymentadmin"]) assert.equal((await get(someone(role))).status, 200, role);
     assert.equal((await get()).status, 401);
   });
 
-  test("the answer has exactly these seven fields and never carries the Azure key, a token or any other setting", async () => {
+  test("the answer has exactly these fields and never carries the Azure key, a token or any other setting", async () => {
     const saved = { k: process.env.AZURE_SPEECH_KEY, m: process.env.SPEECH_TOKEN_MAX_PER_APPOINTMENT };
     process.env.AZURE_SPEECH_KEY = KEY;
     process.env.SPEECH_TOKEN_MAX_PER_APPOINTMENT = "7";
     try {
       const r = await (await start({ enabled: true }))(someone());
-      assert.deepEqual(Object.keys(r.body).sort(), ["confidence", "enabled", "languageId", "languages", "mode", "noticeVersion", "speed", "voiceStream"]);
+      assert.deepEqual(Object.keys(r.body).sort(), ["confidence", "enabled", "healthLog", "languageId", "languages", "mode", "noticeVersion", "speed", "voiceStream"]);
       assert.equal(JSON.stringify(r.body).includes(KEY), false);
     } finally {
       for (const [name, v] of [["AZURE_SPEECH_KEY", saved.k], ["SPEECH_TOKEN_MAX_PER_APPOINTMENT", saved.m]]) if (v === undefined) delete process.env[name]; else process.env[name] = v;

@@ -346,6 +346,17 @@ const speechTokenLimiter = buildUserLimiter({
   message:  "Too many speech-token requests. Please wait {min} minutes and try again.",
 });
 
+// Live translation health line: POST /api/appointments/:id/translation-health (TRANSCRIPT_HEALTH_LOG on). The browser sends one a minute,
+// plus one when the page is hidden or closed, never more than one per 20 s: 3 a minute per signed-in person. Its own store, so it never
+// counts against the transcript, notice or speech-token limits. Per user.
+const translationHealthStore = new Map();
+const translationHealthLimiter = buildUserLimiter({
+  store:    translationHealthStore,
+  windowMs: 60 * 1000,
+  max:      3,
+  message:  "Too many requests. Please wait {min} minutes and try again.",
+});
+
 // Live transcript: POST /api/appointments/:id/transcript-notice. A person posts it once when the notice is shown, again only after a
 // reload or reconnect, so 30 per 10 minutes per signed-in person is far above real use. Per user.
 const transcriptNoticeStore = new Map();
@@ -591,6 +602,7 @@ module.exports = {
   marketingTestLimiter,
   mailboxCheckLimiter,
   speechTokenLimiter,
+  translationHealthLimiter,
   transcriptNoticeLimiter,
   transcriptWriteLimiter,
   transcriptReadLimiter,
