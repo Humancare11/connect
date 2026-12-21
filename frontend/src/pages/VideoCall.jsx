@@ -21,6 +21,7 @@ import { MEDIA_ACQUIRE_TIMEOUT_MS, mediaAcquireTimedOut } from "../utils/mediaTi
 import { isTerminalDenyReason, nextJoinRetryDelay } from "../utils/roomDenyRetry";
 import { iceRecoveryBudgetRefilled } from "../utils/iceRecoveryBudget";
 import { createRestartRequestBackoff } from "../utils/retryBackoff";
+import { createRecoveryCap, reconnectCapEnabled, PEER_PRESENT_PROBE_MS, PEER_ABSENT_MEDIA_WAIT_MS } from "../utils/recoveryCap";
 import { flagEnabled } from "../utils/featureFlags";
 import { createRetryRejoin, retryRejoinEnabled } from "../utils/retryRejoin";
 import { mediaHealthEnabled, cameraNotice, watchMediaRequest } from "../utils/mediaHealth";
@@ -676,6 +677,10 @@ const INCALL_PERMISSION_HELP_ENABLED = permissionHelpEnabled(import.meta.env.VIT
 const PEER_LEFT_STATES_ENABLED = peerLeftStatesEnabled(import.meta.env.VITE_RTC_PEER_LEFT_STATES);
 // Keep the screen on during the call (Screen Wake Lock). OFF unless VITE_RTC_WAKE_LOCK=1.
 const WAKE_LOCK_ENABLED = wakeLockEnabled(import.meta.env.VITE_RTC_WAKE_LOCK);
+// The reconnect loop stops after 5 min / 8 peer requests and shows Retry, and a
+// peer that is not in the room after our join is treated as gone (utils/recoveryCap.js).
+// OFF unless VITE_RTC_RECONNECT_CAP=1.
+const RECONNECT_CAP_ENABLED = reconnectCapEnabled(import.meta.env.VITE_RTC_RECONNECT_CAP);
 // No inbound audio packets for this long = their microphone is off or blocked.
 const PEER_AUDIO_SILENT_MS = 4500;
 // Doctor-side downgrade for a peer that lacks peerRebuild (an older mobile
@@ -1301,7 +1306,15 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
   // OFFER_ANSWER_TIMEOUT_MS — see createAndSendOffer for why this exists.
   const offerAnswerTimeoutRef = useRef(null);
   // Paces "restart ICE" requests to the peer — see utils/retryBackoff.js.
-  const restartBackoffRef = useRef(createRestartRequestBackoff());
+  const restartBackoffRef = useRef(RECONNECT_CAP_ENABLED ? createRecoveryCap() : createRestartRequestBackoff());
+  // RECONNECT_CAP: counts "peer-joined" events; the after-join presence probe;
+  // the socket effect's participant-left teardown, for that probe.
+  const peerJoinedSeqRef = useRef(0);
+  // peer-joined count when our latest join was sent: the server can say
+  // "peer-joined" before it acknowledges our join, so compare against this.
+  const joinSentSeqRef = useRef(0);
+  const peerProbeTimerRef = useRef(null);
+  const peerGoneRef = useRef(null);
   const callEventQueueRef = useRef([]);
   const roomJoinAcceptedRef = useRef(false);
   const iceRecoveryAttemptsRef = useRef(0);
@@ -2241,10 +2254,42 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
       if (!signalGate.confirm(socketId, epoch)) return;
       clearTimeout(joinConfirmTimerRef.current);
       flushCallEvents();
+      // RECONNECT_CAP: we still think the peer is here but our connection is
+      // down. If the server does not say "peer-joined" right after our join,
+      // the peer left while we were away (we missed "participant-left"): stand
+      // recovery down and show the waiting state instead of asking an empty room.
+      if (
+        RECONNECT_CAP_ENABLED &&
+        hasConnectedOnceRef.current &&
+        peerPresentRef.current &&
+        peerJoinedSeqRef.current === joinSentSeqRef.current
+      ) {
+        // The server answers our join with "peer joined" when they are in the
+        // room. No answer: they are gone. Our media can take a few seconds to
+        // notice, so wait for it to drop before standing down (up to 30 s;
+        // a connection that stays up is left alone).
+        const seq = joinSentSeqRef.current;
+        const startedAt = Date.now();
+        const check = () => {
+          peerProbeTimerRef.current = null;
+          if (completedRef.current || peerJoinedSeqRef.current !== seq) return;
+          if (!peerPresentRef.current) return;
+          if (isPcConnected(pcRef.current)) {
+            if (Date.now() - startedAt < PEER_ABSENT_MEDIA_WAIT_MS) {
+              peerProbeTimerRef.current = window.setTimeout(check, 1000);
+            }
+            return;
+          }
+          logVideoEvent("peer_absent_after_join", {});
+          peerGoneRef.current?.();
+        };
+        window.clearTimeout(peerProbeTimerRef.current);
+        peerProbeTimerRef.current = window.setTimeout(check, PEER_PRESENT_PROBE_MS);
+      }
       // A Retry that had to join first: rebuild now that the join is confirmed.
       if (retryRejoin.confirmed()) window.setTimeout(() => forceReconnectRef.current(), 0);
     },
-    [signalGate, flushCallEvents, retryRejoin],
+    [signalGate, flushCallEvents, retryRejoin, logVideoEvent],
   );
 
   // Call-level requests (restart, rebuild, camera state) stay valid across a
@@ -2313,6 +2358,7 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
     };
     const socketId = socket.id;
     const epoch = signalGate.epochNow();
+    joinSentSeqRef.current = peerJoinedSeqRef.current;
     const requestJoin = () =>
       socket.emit("join-appointment-room", joinPayload, (result) => {
         if (result?.ok) confirmJoin(socketId, epoch);
@@ -3360,6 +3406,19 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
           pc.iceConnectionState === "completed"
         )
           return;
+
+        if (RECONNECT_CAP_ENABLED) {
+          // Stop asking an empty room forever: after 5 min / 8 requests the
+          // loop ends and Retry shows. A connect, the peer joining, the network
+          // coming back or Retry resets the cap and starts it again.
+          const cap = restartBackoffRef.current;
+          cap.begin();
+          if (cap.exhausted()) {
+            logVideoEvent("ice_recovery_capped", { sent: cap.sent });
+            setReconnectStalled(true);
+            return;
+          }
+        }
 
         // A fully offline device can't gather real ICE candidates or have an
         // offer delivered — taking the action now would just burn a
@@ -4774,6 +4833,7 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
     };
 
     const handlePeerJoined = (payload = {}) => {
+      peerJoinedSeqRef.current += 1;
       restartBackoffRef.current.reset();
       flushCallEvents();
       if (heldCallTimerRef.current) {
@@ -4990,6 +5050,7 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
 
     const handleParticipantLeft = (payload) => {
       if (!mounted) return;
+      window.clearTimeout(peerProbeTimerRef.current);
       if (shouldHoldCall({ enabled: KEEP_LIVE_CALL_ENABLED, reason: payload?.reason, connected: isPcConnected(pc) })) {
         holdCall();
         return;
@@ -5236,6 +5297,7 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
     socket.on("ice-restart-request", handleIceRestartRequest);
     socket.on("peer-joined", handlePeerJoined);
     socket.on("participant-left", handleParticipantLeft);
+    peerGoneRef.current = () => handleParticipantLeft();
     socket.on("peer-socket-down", handlePeerSocketDown);
     socket.on("peer-socket-up", handlePeerSocketUp);
     socket.on("appointment-message", handleChatMessage);

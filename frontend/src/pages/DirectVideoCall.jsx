@@ -18,6 +18,7 @@ import { retryDebugLog, retryDebugPollInboundVideoStats } from "../utils/retryDe
 import { isRetryableDirectCode, nextJoinRetryDelay } from "../utils/roomDenyRetry";
 import { iceRecoveryBudgetRefilled } from "../utils/iceRecoveryBudget";
 import { createRestartRequestBackoff } from "../utils/retryBackoff";
+import { createRecoveryCap, reconnectCapEnabled, PEER_PRESENT_PROBE_MS, PEER_ABSENT_MEDIA_WAIT_MS } from "../utils/recoveryCap";
 import { buildCallStatsSample } from "../utils/callStatsSample";
 import { flagEnabled } from "../utils/featureFlags";
 import { glareFixEnabled, makeLocalOffer } from "../utils/offerGlare";
@@ -444,6 +445,10 @@ const VIDEO_PAUSE_ENABLED = ADAPTIVE_VIDEO_ENABLED && isVideoPauseEnabled(import
 const PEER_LEFT_STATES_ENABLED = peerLeftStatesEnabled(import.meta.env.VITE_RTC_PEER_LEFT_STATES);
 // Keep the screen on during the call (Screen Wake Lock). OFF unless VITE_RTC_WAKE_LOCK=1.
 const WAKE_LOCK_ENABLED = wakeLockEnabled(import.meta.env.VITE_RTC_WAKE_LOCK);
+// The reconnect loop stops after 5 min / 8 peer requests and shows Retry, and a
+// peer that is not in the room after our join is treated as gone (utils/recoveryCap.js).
+// OFF unless VITE_RTC_RECONNECT_CAP=1.
+const RECONNECT_CAP_ENABLED = reconnectCapEnabled(import.meta.env.VITE_RTC_RECONNECT_CAP);
 // This page sets no sender limits of its own: the browser's defaults come back.
 const FULL_CAMERA_TUNING = {};
 const isPcConnected = (peer) =>
@@ -920,7 +925,13 @@ export default function DirectVideoCall() {
   const iceRecoveryAttemptsRef = useRef(0);
   const lastIceRecoveryAtRef = useRef(0);
   // Paces "restart ICE" requests to the peer — see utils/retryBackoff.js.
-  const restartBackoffRef = useRef(createRestartRequestBackoff());
+  const restartBackoffRef = useRef(RECONNECT_CAP_ENABLED ? createRecoveryCap() : createRestartRequestBackoff());
+  // RECONNECT_CAP: counts "peer joined" events, and the after-join presence probe.
+  const peerJoinedSeqRef = useRef(0);
+  // peer-joined count when our latest join was sent: the server can say
+  // "peer joined" before it confirms our join, so compare against this.
+  const joinSentSeqRef = useRef(0);
+  const peerProbeTimerRef = useRef(null);
   const hasConnectedOnceRef = useRef(false);
   // Set on a disconnected/failed transition after the call has connected at
   // least once, and consumed the next time the connection reports healthy
@@ -2845,6 +2856,7 @@ export default function DirectVideoCall() {
 
     const handlePeerJoined = ({ name, resumedCall } = {}) => {
       if (!mountedRef.current) return;
+      peerJoinedSeqRef.current += 1;
       restartBackoffRef.current.reset();
       if (heldCallTimerRef.current) {
         stopHoldingCall(); // they are back
@@ -3036,6 +3048,7 @@ export default function DirectVideoCall() {
 
     const handleParticipantLeft = (payload) => {
       if (!mountedRef.current) return;
+      window.clearTimeout(peerProbeTimerRef.current);
       const currentPc = pcRef.current;
       if (shouldHoldCall({ enabled: KEEP_LIVE_CALL_ENABLED, reason: payload?.reason, connected: isPcConnected(currentPc) })) {
         holdCall(currentPc);
@@ -3288,6 +3301,19 @@ export default function DirectVideoCall() {
           pc.iceConnectionState === "completed"
         )
           return;
+
+        if (RECONNECT_CAP_ENABLED) {
+          // Stop asking an empty room forever: after 5 min / 8 requests the
+          // loop ends and Retry shows. A connect, the peer joining, the network
+          // coming back or Retry resets the cap and starts it again.
+          const cap = restartBackoffRef.current;
+          cap.begin();
+          if (cap.exhausted()) {
+            retryDebugLog(isInitiatorRef.current ? "initiator" : "guest", roomId, "scheduleIceRestart:CAP_STOP", { sent: cap.sent });
+            setReconnectStalled(true);
+            return;
+          }
+        }
 
         // A fully offline device can't gather real ICE candidates or have an
         // offer delivered — taking the action now would just burn a
@@ -3960,6 +3986,38 @@ export default function DirectVideoCall() {
       });
       // Peer connection setup is deferred to handlePeerJoined — see the
       // comment on setupPeerConnection for why.
+      // RECONNECT_CAP: we still think the peer is here but our connection is
+      // down. If the server does not say "peer joined" right after our join,
+      // the peer left while we were away (we missed "left"): stand recovery
+      // down and show the waiting state instead of asking an empty room.
+      if (
+        RECONNECT_CAP_ENABLED &&
+        hasConnectedOnceRef.current &&
+        peerPresentRef.current &&
+        peerJoinedSeqRef.current === joinSentSeqRef.current
+      ) {
+        // The server answers our join with "peer joined" when they are in the
+        // room. No answer: they are gone. Our media can take a few seconds to
+        // notice, so wait for it to drop before standing down (up to 30 s;
+        // a connection that stays up is left alone).
+        const seq = joinSentSeqRef.current;
+        const startedAt = Date.now();
+        const check = () => {
+          peerProbeTimerRef.current = null;
+          if (!mountedRef.current || peerJoinedSeqRef.current !== seq) return;
+          if (!peerPresentRef.current) return;
+          if (isPcConnected(pcRef.current)) {
+            if (Date.now() - startedAt < PEER_ABSENT_MEDIA_WAIT_MS) {
+              peerProbeTimerRef.current = window.setTimeout(check, 1000);
+            }
+            return;
+          }
+          retryDebugLog(isInitiatorRef.current ? "initiator" : "guest", roomId, "peer_absent_after_join:STOP_RECOVERY", {});
+          handleParticipantLeft();
+        };
+        window.clearTimeout(peerProbeTimerRef.current);
+        peerProbeTimerRef.current = window.setTimeout(check, PEER_PRESENT_PROBE_MS);
+      }
       // Harmless no-op if no peer is in the room yet (nothing to broadcast
       // to) — handlePeerJoined re-announces the moment one actually is.
       announceMediaState();
@@ -3973,7 +4031,8 @@ export default function DirectVideoCall() {
       }
     };
 
-    const emitJoin = () =>
+    const emitJoin = () => {
+      joinSentSeqRef.current = peerJoinedSeqRef.current;
       socket.emit("join-direct-room", {
         roomId,
         guestId: guestIdRef.current,
@@ -3981,6 +4040,7 @@ export default function DirectVideoCall() {
         sessionToken: sessionTokenRef.current,
         tabId,
       });
+    };
 
     // The join is answered with "direct-room-joined" (success) or a refusal
     // event. Until that arrives nothing else is sent (the gate). If it does not
