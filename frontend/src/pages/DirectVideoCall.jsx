@@ -798,6 +798,9 @@ export default function DirectVideoCall() {
   // denied/busy and has since fixed it, without making them leave and rejoin.
   const [retryingInCallMedia, setRetryingInCallMedia] = useState(false);
   const retryingInCallMediaRef = useRef(false);
+  // A stream from the browser's Allow button that arrived while a retry was
+  // running: published as soon as that retry ends instead of being dropped.
+  const pendingProvidedStreamRef = useRef(null);
   // True when the ICE config in use has no TURN relay (backend misconfigured
   // / unreachable and we fell back to STUN-only). The call can still work on
   // permissive networks, but will fail across strict NATs — tell the guest
@@ -4602,7 +4605,20 @@ export default function DirectVideoCall() {
   // device, so they don't have to leave and rejoin. replaceTrack on an
   // existing sender needs no renegotiation; addTrack for a kind we weren't
   // sending triggers the normal onnegotiationneeded path.
+  const flushPendingProvidedStream = () => {
+    const stream = pendingProvidedStreamRef.current;
+    if (!stream) return;
+    pendingProvidedStreamRef.current = null;
+    window.setTimeout(() => {
+      if (mountedRef.current) void retryInCallMediaRef.current?.(stream);
+    }, 0);
+  };
+
   const retryInCallMedia = useCallback(async (providedStream) => {
+    if (retryingInCallMediaRef.current && providedStream && typeof providedStream.getTracks === "function") {
+      pendingProvidedStreamRef.current = providedStream;
+      return;
+    }
     const pc = pcRef.current;
     if (INCALL_PERMISSION_HELP_ENABLED && !pc && stageRef.current === "call" && !retryingInCallMediaRef.current) {
       // Allowed before the connection exists (the other person is still joining):
@@ -4651,6 +4667,7 @@ export default function DirectVideoCall() {
       } finally {
         retryingInCallMediaRef.current = false;
         if (mountedRef.current) setRetryingInCallMedia(false);
+        flushPendingProvidedStream();
       }
       return;
     }
@@ -4788,6 +4805,7 @@ export default function DirectVideoCall() {
     } finally {
       retryingInCallMediaRef.current = false;
       if (mountedRef.current) setRetryingInCallMedia(false);
+      flushPendingProvidedStream();
     }
   }, [assignStreams, roomId, setupMutedReminderMeter]);
 

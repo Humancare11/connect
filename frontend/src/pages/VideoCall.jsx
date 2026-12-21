@@ -1455,6 +1455,7 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
     labelsAvailable: false,
   });
   const [retryingMedia, setRetryingMedia] = useState(false);
+  const pendingProvidedStreamRef = useRef(null);
   // The failed devices while joining is held: [{ device, reason, message }].
   const [gateProblems, setGateProblems] = useState([]);
   const gateProblemsRef = useRef([]);
@@ -6446,7 +6447,14 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
   );
 
   const retryMediaPermissions = useCallback(async (providedStream) => {
-    if (retryingMedia) return;
+    if (retryingMedia) {
+      // The browser's Allow button handed over a stream while an automatic
+      // retry was running: keep it and publish it as soon as that retry ends.
+      if (providedStream && typeof providedStream.getTracks === "function") {
+        pendingProvidedStreamRef.current = providedStream;
+      }
+      return;
+    }
     const pc = pcRef.current;
     if (!pc || pc.signalingState === "closed") {
       setCamError(true);
@@ -6651,6 +6659,13 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
   ]);
 
   retryMediaPermissionsRef.current = retryMediaPermissions;
+
+  useEffect(() => {
+    if (retryingMedia || !pendingProvidedStreamRef.current) return;
+    const stream = pendingProvidedStreamRef.current;
+    pendingProvidedStreamRef.current = null;
+    void retryMediaPermissions(stream);
+  }, [retryingMedia, retryMediaPermissions]);
 
   const mediaHealth = useMediaHealth({
     enabled: MEDIA_HEALTH_ENABLED,
