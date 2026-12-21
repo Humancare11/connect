@@ -125,8 +125,6 @@ function buildRobotsTxt(isProduction) {
     "Disallow: /services-prices",
     "Disallow: /appointment-booking/form",
     "Disallow: /appointment-booking/category-confirm",
-    "Disallow: /category-consultant",
-    "Disallow: /service-consultant",
     "Disallow: /direct-video-call/",
     "Disallow: /api/",
     "",
