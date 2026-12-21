@@ -449,6 +449,12 @@ const WAKE_LOCK_ENABLED = wakeLockEnabled(import.meta.env.VITE_RTC_WAKE_LOCK);
 // peer that is not in the room after our join is treated as gone (utils/recoveryCap.js).
 // OFF unless VITE_RTC_RECONNECT_CAP=1.
 const RECONNECT_CAP_ENABLED = reconnectCapEnabled(import.meta.env.VITE_RTC_RECONNECT_CAP);
+// Blocked mic/camera badges (with VITE_RTC_INCALL_PERMISSION_HELP): shown while
+// the other person is in the call, not only while media is connected, and our
+// blocked state is sent again every few seconds until it is fixed, so a lost or
+// reset message cannot hide it. OFF unless VITE_RTC_BLOCKED_BADGE=1.
+const BLOCKED_BADGE_ENABLED = /^(1|true|on|yes)$/i.test(String(import.meta.env.VITE_RTC_BLOCKED_BADGE ?? "").trim());
+const BLOCKED_STATE_RESEND_MS = 5000;
 // This page sets no sender limits of its own: the browser's defaults come back.
 const FULL_CAMERA_TUNING = {};
 const isPcConnected = (peer) =>
@@ -4548,6 +4554,16 @@ export default function DirectVideoCall() {
     [],
   );
 
+  // BLOCKED_BADGE: while our mic or camera is blocked, tell the peer again every
+  // few seconds, so a message lost in a reconnect (or reset by their rejoin)
+  // cannot leave them without the badge.
+  useEffect(() => {
+    if (!BLOCKED_BADGE_ENABLED || !INCALL_PERMISSION_HELP_ENABLED || stage !== "call" || !peerPresent) return undefined;
+    if (!localAudioMissing && !localVideoMissing) return undefined;
+    const timer = window.setInterval(() => announceMediaState(), BLOCKED_STATE_RESEND_MS);
+    return () => window.clearInterval(timer);
+  }, [localAudioMissing, localVideoMissing, stage, peerPresent, announceMediaState]);
+
   // Tell the peer again when a blocked mic/camera gets fixed (or breaks).
   useEffect(() => {
     localMissingRef.current = { audio: localAudioMissing, video: localVideoMissing };
@@ -5331,6 +5347,9 @@ export default function DirectVideoCall() {
   }
 
   const connected = callStatus === "connected";
+  // Where the other person's badges show: while connected, or (BLOCKED_BADGE)
+  // whenever they are in the call - a blocked device often means no media yet.
+  const peerTileShown = connected || (BLOCKED_BADGE_ENABLED && peerPresent);
   // The words shown while not connected: only waiting when nobody else is in the room.
   const waitingView = directWaitingView({ callStatus, peerPresent, hasPin, role, peerName });
 
@@ -5436,13 +5455,13 @@ export default function DirectVideoCall() {
               className={`hc-vc__main-video${isSwapped ? " hc-vc__video--local" : ""}${isMainVideoPortrait ? " hc-vc__main-video--portrait" : ""}`}
             />
 
-            {INCALL_PERMISSION_HELP_ENABLED && connected && camHidden(peerMedia.cam) && !isSwapped && (
+            {INCALL_PERMISSION_HELP_ENABLED && peerTileShown && camHidden(peerMedia.cam) && !isSwapped && (
               <TileCover variant="peer" name={peerName} />
             )}
             {INCALL_PERMISSION_HELP_ENABLED && camHidden(selfMedia.cam) && isSwapped && (
               <TileCover variant={selfMedia.cam === "blocked" ? "self-blocked" : "self-off"} name={selfName} />
             )}
-            {INCALL_PERMISSION_HELP_ENABLED && connected && (
+            {INCALL_PERMISSION_HELP_ENABLED && peerTileShown && (
               <PeerMediaStatus mic={peerMedia.mic} cam={peerMedia.cam} peerRole={peerRoleName} />
             )}
 
@@ -5714,7 +5733,7 @@ export default function DirectVideoCall() {
                 className={`hc-vc__pip-video${!isSwapped ? " hc-vc__video--local" : ""}${isPipVideoPortrait ? " hc-vc__pip-video--portrait" : ""}`}
               />
 
-              {INCALL_PERMISSION_HELP_ENABLED && connected && camHidden(peerMedia.cam) && isSwapped && (
+              {INCALL_PERMISSION_HELP_ENABLED && peerTileShown && camHidden(peerMedia.cam) && isSwapped && (
                 <TileCover variant="peer" name={peerName} />
               )}
               {INCALL_PERMISSION_HELP_ENABLED && camHidden(selfMedia.cam) && !isSwapped && (

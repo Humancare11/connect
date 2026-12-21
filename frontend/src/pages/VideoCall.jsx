@@ -677,6 +677,12 @@ const WAKE_LOCK_ENABLED = wakeLockEnabled(import.meta.env.VITE_RTC_WAKE_LOCK);
 // peer that is not in the room after our join is treated as gone (utils/recoveryCap.js).
 // OFF unless VITE_RTC_RECONNECT_CAP=1.
 const RECONNECT_CAP_ENABLED = reconnectCapEnabled(import.meta.env.VITE_RTC_RECONNECT_CAP);
+// Blocked mic/camera badges (with VITE_RTC_INCALL_PERMISSION_HELP): shown while
+// the other person is in the call, not only while media is connected, and our
+// blocked state is sent again every few seconds until it is fixed, so a lost or
+// reset message cannot hide it. OFF unless VITE_RTC_BLOCKED_BADGE=1.
+const BLOCKED_BADGE_ENABLED = /^(1|true|on|yes)$/i.test(String(import.meta.env.VITE_RTC_BLOCKED_BADGE ?? "").trim());
+const BLOCKED_STATE_RESEND_MS = 5000;
 // Late answers from a replaced connection are dropped, and the orphaned-answer
 // recheck leaves young / never-negotiated connections alone (utils/staleSignal.js).
 // OFF unless VITE_RTC_STALE_SIGNAL_GUARD=1.
@@ -6681,6 +6687,26 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
     if (peerJoined) sendCameraState();
   }, [localMissing.video, peerJoined, sendCameraState]);
 
+  // BLOCKED_BADGE: while our mic or camera is blocked, tell the peer again every
+  // few seconds, so a message lost in a reconnect (or reset by their rejoin)
+  // cannot leave them without the badge.
+  useEffect(() => {
+    if (!BLOCKED_BADGE_ENABLED || !INCALL_PERMISSION_HELP_ENABLED || !peerJoined) return undefined;
+    if (!localMissing.audio && !localMissing.video) return undefined;
+    const send = () =>
+      sendRequest(
+        "media-state",
+        mediaStatePayload({
+          micMissing: localMissing.audio,
+          camMissing: localMissing.video,
+          micOn: !isMutedRef.current,
+          camOn: !isCamOffRef.current,
+        }),
+      );
+    const timer = window.setInterval(send, BLOCKED_STATE_RESEND_MS);
+    return () => window.clearInterval(timer);
+  }, [localMissing.audio, localMissing.video, peerJoined, sendRequest]);
+
   // Mic + camera, with why (off by choice vs blocked), whenever it changes and
   // when the other person (re)joins. A server without the relay just ignores it.
   useEffect(() => {
@@ -6856,6 +6882,9 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
   const peerMedia = peerMediaMsg
     ? peerMediaState(peerMediaMsg)
     : { ...peerMediaState(null, { silentGuess: peerAudioSilent }), cam: peerCamOff ? "off" : "on" };
+  // Where the other person's badges show: while connected, or (BLOCKED_BADGE)
+  // whenever they are in the call - a blocked device often means no media yet.
+  const peerTileShown = isRemoteConnected || (BLOCKED_BADGE_ENABLED && peerJoined);
 
   const otherParty = useMemo(() => {
     if (!appt) return null;
@@ -7417,13 +7446,13 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
               </div>
             )}
 
-            {INCALL_PERMISSION_HELP_ENABLED && isRemoteConnected && camHidden(peerMedia.cam) && !isSwapped && (
+            {INCALL_PERMISSION_HELP_ENABLED && peerTileShown && camHidden(peerMedia.cam) && !isSwapped && (
               <TileCover variant="peer" name={otherParty.name} />
             )}
             {INCALL_PERMISSION_HELP_ENABLED && camHidden(selfMedia.cam) && isSwapped && (
               <TileCover variant={selfMedia.cam === "blocked" ? "self-blocked" : "self-off"} name={currentUser.name} />
             )}
-            {INCALL_PERMISSION_HELP_ENABLED && isRemoteConnected && (
+            {INCALL_PERMISSION_HELP_ENABLED && peerTileShown && (
               <PeerMediaStatus mic={peerMedia.mic} cam={peerMedia.cam} peerRole={isDoctor ? "patient" : "doctor"} />
             )}
 
@@ -7588,7 +7617,7 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
                 className={`hc-vc__pip-video${!isSwapped ? " hc-vc__video--local" : ""}${isPipVideoPortrait ? " hc-vc__pip-video--portrait" : ""}`}
               />
 
-              {INCALL_PERMISSION_HELP_ENABLED && isRemoteConnected && camHidden(peerMedia.cam) && isSwapped && (
+              {INCALL_PERMISSION_HELP_ENABLED && peerTileShown && camHidden(peerMedia.cam) && isSwapped && (
                 <TileCover variant="peer" name={otherParty.name} />
               )}
               {INCALL_PERMISSION_HELP_ENABLED && camHidden(selfMedia.cam) && !isSwapped && (
