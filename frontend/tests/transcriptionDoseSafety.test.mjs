@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { checkDoseTranslation, doseFacts, normalizeTerms, isDoseLine } from "../src/features/translation/medicalTerms.js";
 import { createCaptionReceiver } from "../src/features/translation/captionProtocol.js";
+import { isHinglish, hinglishScore } from "../src/features/translation/hinglish.js";
 import { lineMarks } from "../src/features/translation/transcriptViewModel.js";
 
 test("doseFacts finds drugs (generic, brand, Hindi spelling), numbers, units and how often", () => {
@@ -81,7 +82,6 @@ test("the doctor's transcript view marks a doseCheck line with ⚠ check", () =>
 });
 
 // ---------------------------------------------------------------------------------------------------------------- D: Hinglish
-import { isHinglish, hinglishScore } from "../src/features/translation/hinglish.js";
 test("Hinglish: Hindi in Latin letters and mixed sentences are recognised; ordinary English, even with 'main', 'to', 'pet', is not", () => {
   for (const s of ["main achha hoon", "mujhe bukhar hai", "mujhe kal raat se bukhar hai", "Doctor sahab mera pet dard kar raha hai", "Main paracetamol 500 mg din mein do baar leta hoon", "kya main yeh dawai khane ke baad le sakta hoon"]) assert.equal(isHinglish(s), true, s);
   for (const s of ["I have a fever since yesterday", "Take paracetamol twice a day after food", "Please come back to me in two days", "My pet has a pair of shoes", "The main thing is to rest", "I am fine ji", "मुझे बुखार है"]) assert.equal(isHinglish(s), false, s);

@@ -22,7 +22,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as sdk from "microsoft-cognitiveservices-speech-sdk";
-import { readWav16k, speechEndMs, wordErrorRate, languageOk, summarise, termsHeard, passMarks, PASS } from "./lib.mjs";
+import { readWav16k, speechEndMs, wordErrorRate, languageOk, summarise, termsHeard, passMarks, PASS, phaseDScore, phaseDMarks, DOSE_PASS_PCT } from "./lib.mjs";
+import { medicalPhraseList } from "../../src/features/translation/medicalPhrases.js";
 import { LANGUAGES } from "../../src/features/translation/languages.data.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -40,7 +41,8 @@ const ENGLISH = list("--english", "en-US,en-IN");
 const PHRASES = list("--phrases", "off,on");
 const VOICE = !has("--no-voice");
 const phraseFile = arg("--phrase-file") || path.join(here, "phrases.json");
-const phraseList = JSON.parse(fs.readFileSync(phraseFile, "utf8")).phrases || [];
+// The app's own medical phrase list (TRANSCRIPT_PHRASE_LIST, medicalPhrases.js) plus the extra phrases in the phrase file.
+const phraseList = [...new Set([...medicalPhraseList(), ...(JSON.parse(fs.readFileSync(phraseFile, "utf8")).phrases || [])])];
 // The sentence is read by a neural voice for the "tts" source (Hindi or Indian English).
 const READERS = { hi: "hi-IN-SwaraNeural", en: "en-IN-NeerjaNeural" };
 // The listener hears the app's own voice for their language (languages.data.js).
@@ -61,7 +63,7 @@ const plannedRuns = wanted.reduce((n, c) => n + armsFor(c).length * (1 + (clipsD
 
 if (has("--plan") || !process.env.AZURE_SPEECH_KEY) {
   console.log(`${wanted.length} clips, ${plannedRuns} runs (modes ${MODES.join("+")}, English ${ENGLISH.join("+")}, phrase list ${PHRASES.join("+")}, voice ${VOICE ? "on" : "off"}), about ${Math.ceil((plannedRuns * 9) / 60)} min.`);
-  console.log(`Phrase list: ${phraseList.length} phrases from ${path.basename(phraseFile)}.`);
+  console.log(`Phrase list: ${phraseList.length} phrases (the app's medical list + ${path.basename(phraseFile)}).`);
   console.log(`Needs AZURE_SPEECH_KEY and AZURE_SPEECH_REGION in this terminal's environment${has("--plan") ? "" : " (not set: nothing was sent)"}.`);
   if (clipsDir) for (const c of wanted) console.log(`${c.id}: ${fs.existsSync(path.join(clipsDir, `${c.id}.wav`)) ? "recording found" : "NO recording (tts only)"}`);
   process.exit(has("--plan") ? 0 : 2);
@@ -169,6 +171,8 @@ for (const c of wanted) {
         const voiceText = last ? (listenerCode === "en" ? last.en : last.other) : "";
         const v = VOICE && r.finalAfterSpeechMs !== null ? await voiceTiming(voiceText, appVoice(listenerCode)) : { firstAudioMs: null, fullMs: null };
         const t = termsHeard(c.terms || [], heard);
+        // Phase D: what the app would do (drug / dose check against the translation the listener gets, Hinglish counted as Hindi)
+        const d = phaseDScore(c, r.finals.map((f) => ({ text: f.text, lang: f.lang, conf: f.conf, tr: listenerCode === "en" ? f.en : f.other })));
         rows.push({
           id: c.id, source, mode: arm.mode, english: arm.english, phrases: arm.phrases, phrasesApplied: r.phrasesApplied,
           arm: `${arm.english} | phrases ${arm.phrases}`, picked: c.picked, expect: c.expect,
@@ -178,11 +182,12 @@ for (const c of wanted) {
           termsFound: t.found, termsTotal: t.total, termsMissed: t.missed.join(" ; "),
           firstWordMs: r.firstWordMs, finalAfterSpeechMs: r.finalAfterSpeechMs,
           ttsFirstAudioMs: v.firstAudioMs, ttsFullMs: v.fullMs,
+          dose: d.dose, doseHeardOk: d.doseHeardOk, doseTrOk: d.doseTrOk, checkFired: d.checkFired, wrongSpoken: d.wrongSpoken, hinglishHindi: d.hinglishHindi,
           voiceStreamMs: v.firstAudioMs === null ? null : r.finalAfterSpeechMs + v.firstAudioMs,
           voiceFullMs: v.fullMs === null ? null : r.finalAfterSpeechMs + v.fullMs,
         });
         const row = rows.at(-1);
-        process.stdout.write(`${label}: ${row.heardLangs || "(nothing)"} wer ${row.wer}${row.termsTotal ? ` terms ${row.termsFound}/${row.termsTotal}` : ""} subtitle ${row.finalAfterSpeechMs} ms voice ${row.voiceStreamMs} ms\n`);
+        process.stdout.write(`${label}: ${row.heardLangs || "(nothing)"} wer ${row.wer}${row.termsTotal ? ` terms ${row.termsFound}/${row.termsTotal}` : ""}${row.dose ? ` dose ${row.doseTrOk ? "ok" : "WRONG"}${row.checkFired ? " (check)" : ""}` : ""} subtitle ${row.finalAfterSpeechMs} ms voice ${row.voiceStreamMs} ms\n`);
       } catch (e) { console.error(`${label}: failed (${hideKey(e.message).slice(0, 160)})`); }
     }
   }
@@ -190,7 +195,7 @@ for (const c of wanted) {
 
 const cell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
 const cols = ["id", "source", "mode", "english", "phrases", "phrasesApplied", "picked", "expect", "heardLangs", "languageOk", "wer", "termsFound", "termsTotal", "termsMissed", "conf", "segments",
-  "firstWordMs", "finalAfterSpeechMs", "ttsFirstAudioMs", "ttsFullMs", "voiceStreamMs", "voiceFullMs", "text", "en"];
+  "firstWordMs", "finalAfterSpeechMs", "ttsFirstAudioMs", "ttsFullMs", "voiceStreamMs", "voiceFullMs", "dose", "doseHeardOk", "doseTrOk", "checkFired", "wrongSpoken", "hinglishHindi", "text", "en"];
 fs.writeFileSync(path.join(outDir, "results.csv"), [cols.join(","), ...rows.map((r) => cols.map((k) => cell(r[k])).join(","))].join("\n"), "utf8");
 
 const mark = (ok) => (ok === null ? "n/a" : ok ? "pass" : "FAIL");
@@ -208,6 +213,17 @@ const md = [
   "",
   `Phrase list applied: ${rows.filter((r) => r.phrases === "on").every((r) => r.phrasesApplied) ? "yes, in every run that asked for it" : "NOT in every run that asked for it (see phrasesApplied in results.csv)"}.`,
   "Transcript completeness is measured in the two-browser call test, not here.",
+  "",
+  `## Phase D per arm (drug/dose right >= ${DOSE_PASS_PCT}% of clips about medicine, heard AND translated; a wrong dose must never be spoken)`,
+  "",
+  "| source | mode | English | phrase list | clips about medicine | dose right % (heard / translated) | ⚠ fired % (medicine / all) | wrong dose spoken | Hinglish as Hindi % (n) | result |",
+  "|---|---|---|---|---|---|---|---|---|---|",
+  ...phaseDMarks(rows).map((m) => {
+    const [src, mode, english, phrases] = m.key.split(" | ");
+    return `| ${src} | ${mode} | ${english} | ${String(phrases).replace("phrases ", "")} | ${m.doseN} | ${m.doseHeardPct ?? "n/a"} / ${m.dosePct ?? "n/a"} (${mark(m.pass.dose)}) | ${m.checkFiredPct ?? "n/a"} / ${m.checkFiredAllPct ?? "n/a"} | ${m.wrongSpoken} (${mark(m.pass.wrongSpoken)}) | ${m.hinglishHindiPct ?? "n/a"} (${m.hinglishN}) | ${Object.values(m.pass).every((x) => x !== false) ? "pass" : "FAIL"} |`;
+  }),
+  "",
+  "A sentence counts as wrong when what was heard, or the translation the listener gets, differs from what was said in a drug, a number (other than 1), a unit or how often. The check can only catch a translation that differs from what was HEARD, or a low confidence; a number misheard with high confidence is not caught (shown here as a wrong dose spoken).",
   "",
   "## Per group (H/E/F/D clean, M Hinglish, N numbers and doses)",
   "",

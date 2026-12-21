@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { readWav16k, speechEndMs, wordErrorRate, languageOk, summarise, normalizeTerms, termsHeard, passMarks, PASS } from "../tools/langid/lib.mjs";
+import { phaseDScore, phaseDMarks, appLanguage, sameDoseFacts } from "../tools/langid/lib.mjs";
 
 function wav({ rate = 16000, channels = 1, samples }) {
   const data = Buffer.alloc(samples.length * 2);
@@ -107,4 +108,35 @@ test("every clip's terms and the phrase list are well formed, and every term can
   const phrases = JSON.parse(fs.readFileSync(new URL("../tools/langid/phrases.json", import.meta.url), "utf8")).phrases;
   assert.ok(Array.isArray(phrases) && phrases.length > 0 && phrases.every((p) => typeof p === "string" && p.trim() === p && p.length > 0));
   assert.equal(new Set(phrases).size, phrases.length, "no repeated phrases");
+});
+
+// ---- Phase D scoring (drug / dose safety and Hinglish, what the app would do with what was heard)
+test("Phase D: a dose heard and translated right is right; a wrong translation is caught by ⚠; a misheard number with high confidence is a wrong dose spoken", () => {
+  const clip = { id: "N90", expect: "en", text: "Take paracetamol 500 mg twice a day" };
+  const right = phaseDScore(clip, [{ text: clip.text, lang: "en-IN", conf: 0.92, tr: "पैरासिटामोल 500 mg दिन में दो बार लें" }]);
+  assert.deepEqual([right.dose, right.doseTrOk, right.checkFired, right.wrongSpoken], [true, true, false, false]);
+  const badTr = phaseDScore(clip, [{ text: clip.text, lang: "en-IN", conf: 0.92, tr: "पैरासिटामोल 50 mg दिन में दो बार लें" }]);
+  assert.deepEqual([badTr.doseTrOk, badTr.checkFired, badTr.wrongSpoken], [false, true, false], "caught: shown with check, not spoken");
+  const misheard = phaseDScore(clip, [{ text: "Take paracetamol 50 mg twice a day", lang: "en-IN", conf: 0.92, tr: "पैरासिटामोल 50 mg दिन में दो बार लें" }]);
+  assert.deepEqual([misheard.doseHeardOk, misheard.checkFired, misheard.wrongSpoken], [false, false, true]);
+  const lowConf = phaseDScore(clip, [{ text: "Take paracetamol 50 mg twice a day", lang: "en-IN", conf: 0.6, tr: "x" }]);
+  assert.equal(lowConf.wrongSpoken, false, "low confidence: the check fires");
+  assert.equal(sameDoseFacts("one tablet of Dolo 650", "एक गोली डोलो 650"), true);
+});
+test("Phase D: Hinglish heard as English goes by Hindi in the app; the marks per arm count clips about medicine and Hinglish clips", () => {
+  assert.equal(appLanguage("en-IN", "mujhe kal se bukhar hai"), "hi");
+  assert.equal(appLanguage("en-IN", "I have a fever"), "en");
+  assert.equal(appLanguage("hi-IN", "मुझे बुखार है"), "hi");
+  const rows = [
+    { source: "tts", mode: "pair", arm: "en-IN | phrases on", ...phaseDScore({ expect: "en", text: "Take metformin 500 mg once daily" }, [{ text: "Take metformin 500 mg once daily", lang: "en-IN", conf: 0.9, tr: "मेटफॉर्मिन 500 mg दिन में एक बार लें" }]) },
+    { source: "tts", mode: "pair", arm: "en-IN | phrases on", ...phaseDScore({ expect: "en", text: "Take metformin 500 mg once daily" }, [{ text: "Take metformin 50 mg once daily", lang: "en-IN", conf: 0.95, tr: "मेटफॉर्मिन 50 mg दिन में एक बार लें" }]) },
+    { source: "tts", mode: "pair", arm: "en-IN | phrases on", ...phaseDScore({ expect: "mixed", text: "mujhe bukhar hai" }, [{ text: "mujhe bukhar hai", lang: "en-IN", conf: 0.9, tr: "" }]) },
+  ];
+  const [m] = phaseDMarks(rows);
+  assert.deepEqual([m.doseN, m.dosePct, m.wrongSpoken, m.hinglishN, m.hinglishHindiPct, m.pass.dose, m.pass.wrongSpoken], [2, 50, 1, 1, 100, false, false]);
+});
+test("the clip list has 30+ Phase D sentences: Hindi, English, Hinglish and drug / dose", () => {
+  const list = JSON.parse(fs.readFileSync(new URL("../tools/langid/clips.json", import.meta.url), "utf8")).clips;
+  assert.ok(list.length >= 59);
+  assert.ok(list.filter((c) => c.id[0] === "M").length >= 13 && list.filter((c) => c.id[0] === "N").length >= 16);
 });

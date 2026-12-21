@@ -129,3 +129,65 @@ export function passMarks(rows) {
     };
   });
 }
+
+// ---- Phase D: what the app does with what was heard (drug / dose safety and Hinglish), scored per clip -------------------------
+import { doseFacts, isDoseLine, checkDoseTranslation } from "../../src/features/translation/medicalTerms.js";
+import { isHinglish } from "../../src/features/translation/hinglish.js";
+export const DOSE_PASS_PCT = 95;
+
+// Do two sentences say the same about medicine (the same drugs, numbers other than 1, strength units and how often)?
+export function sameDoseFacts(a, b) {
+  const x = doseFacts(a), y = doseFacts(b);
+  const nums = (f) => f.numbers.filter((n) => n !== "1").join(",");
+  return x.drugs.join(",") === y.drugs.join(",") && nums(x) === nums(y) && x.units.join(",") === y.units.join(",") && x.freq.join(",") === y.freq.join(",");
+}
+
+// The language the app goes by (TRANSCRIPT_HINGLISH): Hindi in Latin letters heard as English counts as Hindi.
+export function appLanguage(locale, text) {
+  const base = String(locale || "").toLowerCase().split("-")[0];
+  return base === "en" && isHinglish(text) ? "hi" : base;
+}
+
+// One clip, after recognition: finals = [{ text, lang, conf, tr }] (tr = the translation the listener gets).
+//   dose          the clip is about medicine (its own text names a drug, a dose with a unit, or how often)
+//   doseHeardOk   what was heard says the same about medicine as what was said
+//   doseTrOk      ...and so does the translation the listener gets (checked against what was SAID)
+//   checkFired    the app's check (TRANSCRIPT_DOSE_SAFETY) marked at least one sentence "⚠ check" (not spoken)
+//   wrongSpoken   the translation was wrong about medicine and the check did NOT fire: a wrong dose would have been spoken
+//   hinglishHindi for a Hinglish clip (expect "mixed"): every sentence goes by Hindi in the app (TRANSCRIPT_HINGLISH)
+export function phaseDScore(clip, finals) {
+  const heard = finals.map((f) => f.text).join(" ");
+  const tr = finals.map((f) => f.tr || "").join(" ");
+  const dose = isDoseLine(doseFacts(clip.text));
+  const checkFired = finals.some((f) => { const r = checkDoseTranslation({ source: f.text, translation: f.tr || null, confidence: f.conf }); return r.relevant && !r.ok; });
+  const doseHeardOk = dose ? sameDoseFacts(clip.text, heard) : null;
+  const doseTrOk = dose ? doseHeardOk && sameDoseFacts(clip.text, tr) : null;
+  return {
+    dose, doseHeardOk, doseTrOk, checkFired,
+    wrongSpoken: dose ? !doseTrOk && !checkFired : false,
+    hinglishHindi: clip.expect === "mixed" ? finals.length > 0 && finals.every((f) => appLanguage(f.lang, f.text) === "hi") : null,
+  };
+}
+
+// Per arm: drug/dose right % (heard and translated), how often ⚠ fired, wrong doses that would have been spoken, Hinglish as Hindi %.
+export function phaseDMarks(rows) {
+  const arms = new Map();
+  for (const r of rows) {
+    const key = `${r.source} | ${r.mode}${r.arm ? ` | ${r.arm}` : ""}`;
+    if (!arms.has(key)) arms.set(key, []);
+    arms.get(key).push(r);
+  }
+  const pct = (part, all) => (all.length ? Math.round((100 * part.length) / all.length) : null);
+  return [...arms.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([key, list]) => {
+    const dose = list.filter((r) => r.dose);
+    const mixed = list.filter((r) => r.hinglishHindi !== null && r.hinglishHindi !== undefined);
+    const dosePct = pct(dose.filter((r) => r.doseTrOk), dose);
+    return {
+      key, doseN: dose.length, dosePct, doseHeardPct: pct(dose.filter((r) => r.doseHeardOk), dose),
+      checkFiredPct: pct(dose.filter((r) => r.checkFired), dose), checkFiredAllPct: pct(list.filter((r) => r.checkFired), list),
+      wrongSpoken: dose.filter((r) => r.wrongSpoken).length,
+      hinglishN: mixed.length, hinglishHindiPct: pct(mixed.filter((r) => r.hinglishHindi), mixed),
+      pass: { dose: dosePct === null ? null : dosePct >= DOSE_PASS_PCT, wrongSpoken: dose.length ? dose.every((r) => !r.wrongSpoken) : null },
+    };
+  });
+}

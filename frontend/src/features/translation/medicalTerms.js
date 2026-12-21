@@ -40,6 +40,7 @@ function wordsToNumbers(tokens) {
     const unit = EN_UNITS[t] ?? HI_NUMBERS[t];
     const tens = EN_TENS[t];
     if (unit === undefined && tens === undefined && !/^\d+(\.\d+)?$/.test(t)) { out.push(t); continue; }
+    if (/^\d/.test(t)) { out.push(t); continue; } // a number written in digits is complete ("Dolo 650 one tablet" is 650 and 1, not 651)
     let value = unit ?? tens ?? Number(t);
     let used = false;
     for (let j = i + 1; j < tokens.length; j++) {
