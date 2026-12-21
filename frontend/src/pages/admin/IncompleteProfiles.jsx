@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { Activity, ClipboardList, User, X } from "lucide-react";
 import api, { getUserAuthToken } from "../../api";
 import Modal from "../../components/ui/Modal";
 import { useConfirm } from "../../components/ui/ConfirmDialog";
@@ -560,48 +561,148 @@ export default function IncompleteProfiles() {
       <Modal
         open={Boolean(viewing)}
         onClose={() => setViewing(null)}
-        title="Pending signup"
-        actions={
-          <button type="button" className="adp-btn adp-btn--ghost" onClick={() => setViewing(null)}>
+        className="ip-modal"
+      >
+        <div className="ip-modal-header">
+          <div className="ip-modal-header-main">
+            <div className="ip-modal-title-row">
+              <h2 className="ip-modal-title">Pending Signup</h2>
+              {viewRow && (
+                <div className="ip-modal-badges">
+                  {viewRow.signupMethod === "email" && viewRow.email && (
+                    <span className="ip-tag ip-tag--unverified">Unverified</span>
+                  )}
+                  <span className={`ip-tag ip-tag--step-${viewRow.pendingStep}`}>
+                    {STEP_LABELS[viewRow.pendingStep] || "—"}
+                  </span>
+                </div>
+              )}
+            </div>
+            <p className="ip-modal-subtitle">Registration information and activity details.</p>
+          </div>
+          <button
+            type="button"
+            className="ip-modal-close"
+            aria-label="Close modal"
+            onClick={() => setViewing(null)}
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="ip-modal-body">
+          {viewing?.loading ? (
+            <div className="adp-loading">
+              <div className="adp-spinner" />
+            </div>
+          ) : viewRow ? (
+            <div className="ip-modal-sections">
+              {viewing.error && <p className="ip-detail-error">{viewing.error}</p>}
+
+              <section className="ip-section">
+                <h3 className="ip-section-heading">
+                  <User size={15} aria-hidden="true" />
+                  <span>Personal Information</span>
+                </h3>
+                <div className="ip-info-grid">
+                  <div className="ip-info-item">
+                    <span className="ip-info-label">Full Name</span>
+                    <span className="ip-info-value">{viewRow.name || "—"}</span>
+                  </div>
+                  <div className="ip-info-item">
+                    <span className="ip-info-label">Email Address</span>
+                    <span className="ip-info-value ip-info-value--break">{viewRow.email || "—"}</span>
+                  </div>
+                  <div className="ip-info-item">
+                    <span className="ip-info-label">Mobile Number</span>
+                    <span className="ip-info-value">{viewRow.mobile || "—"}</span>
+                  </div>
+                  <div className="ip-info-item">
+                    <span className="ip-info-label">Signup Method</span>
+                    <span className="ip-info-value">{METHOD_LABELS[viewRow.signupMethod] || "—"}</span>
+                  </div>
+                </div>
+              </section>
+
+              <section className="ip-section">
+                <h3 className="ip-section-heading">
+                  <ClipboardList size={15} aria-hidden="true" />
+                  <span>Registration Details</span>
+                </h3>
+                <div className="ip-info-grid">
+                  <div className="ip-info-item ip-info-item--wide">
+                    <span className="ip-info-label">Current Registration Step</span>
+                    <span className="ip-info-value ip-info-value--inline">
+                      <span className={`ip-tag ip-tag--step-${viewRow.pendingStep}`}>
+                        {STEP_LABELS[viewRow.pendingStep] || "—"}
+                      </span>
+                      <span>{STEP_DETAILS[viewRow.pendingStep] || "—"}</span>
+                    </span>
+                  </div>
+                  <div className="ip-info-item">
+                    <span className="ip-info-label">Country</span>
+                    <span className="ip-info-value">{viewRow.country || "—"}</span>
+                  </div>
+                  <div className="ip-info-item">
+                    <span className="ip-info-label">State / Province</span>
+                    <span className="ip-info-value">{viewRow.state || "—"}</span>
+                  </div>
+                  <div className="ip-info-item">
+                    <span className="ip-info-label">City</span>
+                    <span className="ip-info-value">{viewRow.city || "—"}</span>
+                  </div>
+                  <div className="ip-info-item">
+                    <span className="ip-info-label">Account Status</span>
+                    <span className="ip-info-value">
+                      {viewRow.alreadyRegistered
+                        ? "An account with this email now exists"
+                        : "No account yet"}
+                    </span>
+                  </div>
+                </div>
+              </section>
+
+              <section className="ip-section">
+                <h3 className="ip-section-heading">
+                  <Activity size={15} aria-hidden="true" />
+                  <span>Activity Information</span>
+                </h3>
+                <div className="ip-info-grid">
+                  <div className="ip-info-item">
+                    <span className="ip-info-label">Registration Attempts</span>
+                    <span className="ip-info-value ip-num-left">{String(viewRow.attemptCount || 0)}</span>
+                  </div>
+                  <div className="ip-info-item">
+                    <span className="ip-info-label">Created Date</span>
+                    <span className="ip-info-value">{formatDate(viewRow.createdAt)}</span>
+                  </div>
+                  <div className="ip-info-item">
+                    <span className="ip-info-label">Last Activity</span>
+                    <span className="ip-info-value">{formatDate(lastActivity(viewRow))}</span>
+                  </div>
+                  <div className="ip-info-item">
+                    <span className="ip-info-label">Platform / Browser</span>
+                    <span className="ip-info-value">
+                      {[viewRow.registrationPlatform, viewRow.registrationSubType, viewRow.registrationAppVersion]
+                        .filter(Boolean)
+                        .join(" · ") || "—"}
+                    </span>
+                  </div>
+                  <div className="ip-info-item ip-info-item--wide">
+                    <span className="ip-info-label">IP Address</span>
+                    <span className="ip-info-value ip-info-value--mono">{viewRow.registrationIp || "—"}</span>
+                  </div>
+                </div>
+              </section>
+            </div>
+          ) : null}
+        </div>
+
+        <div className="ip-modal-footer">
+          <button type="button" className="adp-btn ip-modal-close-btn" onClick={() => setViewing(null)}>
             Close
           </button>
-        }
-      >
-        {viewing?.loading ? (
-          <div className="adp-loading">
-            <div className="adp-spinner" />
-          </div>
-        ) : viewRow ? (
-          <div className="ip-detail">
-            {viewing.error && <p className="ip-detail-error">{viewing.error}</p>}
-            {[
-              ["Name", viewRow.name],
-              ["Email", `${viewRow.email}${viewRow.signupMethod === "email" ? " (unverified)" : ""}`],
-              ["Mobile", viewRow.mobile],
-              ["Signup method", METHOD_LABELS[viewRow.signupMethod]],
-              ["Step", STEP_DETAILS[viewRow.pendingStep]],
-              ["Country", viewRow.country],
-              ["State / Province", viewRow.state],
-              ["City", viewRow.city],
-              ["Attempts", String(viewRow.attemptCount || 0)],
-              ["Created", formatDate(viewRow.createdAt)],
-              ["Last activity", formatDate(lastActivity(viewRow))],
-              ["Platform", [viewRow.registrationPlatform, viewRow.registrationSubType, viewRow.registrationAppVersion].filter(Boolean).join(" · ")],
-              ["IP address", viewRow.registrationIp],
-              [
-                "Account",
-                viewRow.alreadyRegistered
-                  ? "An account with this email now exists"
-                  : "No account yet",
-              ],
-            ].map(([label, value]) => (
-              <div className="adp-detail-row" key={label}>
-                <span className="adp-detail-label">{label}</span>
-                <span className="adp-detail-value">{value || "—"}</span>
-              </div>
-            ))}
-          </div>
-        ) : null}
+        </div>
       </Modal>
     </div>
   );
