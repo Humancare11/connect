@@ -13,8 +13,9 @@ import {
 import { DaysPicker, DocumentUpload, Field, HoursPicker, Info, LicenceFiles, MultiSelect, PhotoUpload, Req, SearchableSelect, ServiceFeeRow } from "./enrollment/fields";
 import {
   STEP_FORM_KEYS, STEP_NAMES, clearDraft, formErrors, formatErrors, isStepComplete, patchData, readDraft, rejectedKeys,
-  requiredErrors, stepData, stepErrors, submitData, toForm, writeDraft,
+  requiredErrors, stepData, submitData, toForm, writeDraft,
 } from "./enrollment/formModel";
+import { canReachStep, executeStepNavigation, validateStep, validationNoticeText } from "./enrollment/navigation";
 import { autosaves, createAutosave, tokenNeedsRefresh } from "./enrollment/autosave";
 import { documentSaved, fileStatus, licenceSaved } from "./enrollment/uploadStatus";
 import {
@@ -227,6 +228,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
   // The latest values, readable by saves that run after the render that started them.
   const formRef = useRef(form);
   const recordRef = useRef(record);
+  const busyRef = useRef(false);
   const apply = (changes) => {
     formRef.current = { ...formRef.current, ...changes };
     setForm(formRef.current);
@@ -327,6 +329,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
 
   const set = (key, value) => {
     apply({ [key]: value });
+    if (recordRef.current?.approvalStatus === "rejected" && !resubmitting) setResubmitting(true);
     const current = STEP_NAMES[step - 1];
     const owner = STEP_FORM_KEYS[current]?.includes(key) ? current : STEP_NAMES.find((name) => STEP_FORM_KEYS[name].includes(key));
     if (autosaves(recordRef.current)) keepTokenFresh();
@@ -412,22 +415,34 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
     }
     // A fee the payload cannot carry must not end in "Saved".
     if (name === "availability") {
-      const found = formatErrors(name, form, record);
+      const found = formatErrors(name, formRef.current, recordRef.current);
       if (SERVICE_FEE_KEYS.some((key) => found[key])) {
         setErrors(Object.fromEntries(SERVICE_FEE_KEYS.map((key) => [key, found[key]])));
         setNotice({ ok: false, text: "Please correct the highlighted fields." });
         return false;
       }
     }
+    busyRef.current = true;
     setBusy(true);
     try {
+      let refusedNotice = null;
       await autosave.run(async () => {
         const data = withUploadTokens(stepData(name, formRef.current));
         const res = await api.patch(STEP_URL, { doctorId, step: name, data, final: true });
         const saved = res.data?.enrollment;
         if (saved) updateRecord(saved);
+        const refused = res.data?.licenceRefused;
+        if (Array.isArray(refused) && refused.length) {
+          const gone = (item) => refused.some((place) => place.kind === item.kind && place.name === item.name);
+          apply({ additionalLicences: formRef.current.additionalLicences.filter((item) => !gone(item)) });
+          refusedNotice = (res.data.licenceNotice || []).join(" ");
+        }
         return isDecided(saved) ? [] : STEP_FORM_KEYS[name];
       });
+      if (refusedNotice) {
+        setNotice({ ok: false, text: refusedNotice });
+        return false;
+      }
       setErrors({});
       setNotice({ ok: true, saved: true, text: "Saved" });
       return true;
@@ -436,14 +451,15 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
       setNotice({ ok: false, text: err.response?.data?.message || "Could not save. Please check your connection and try again." });
       return false;
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
 
   // A ticked service needs its fee (the currency is asked for by the field rules once a fee is typed).
-  const serviceOn = (tick, fee) => Boolean(serviceTicks[tick]) || String(form[fee] ?? "").trim() !== "";
-  const missingServiceFees = () => Object.fromEntries(
-    SERVICES.filter(({ tick, fee }) => serviceOn(tick, fee) && String(form[fee] ?? "").trim() === "").map(({ fee }) => [fee, "Please enter your fee"]),
+  const serviceOn = (tick, fee, source = form) => Boolean(serviceTicks[tick]) || String(source[fee] ?? "").trim() !== "";
+  const missingServiceFees = (source = formRef.current) => Object.fromEntries(
+    SERVICES.filter(({ tick, fee }) => serviceOn(tick, fee, source) && String(source[fee] ?? "").trim() === "").map(({ fee }) => [fee, "Please enter your fee"]),
   );
   const toggleService = ({ tick, fee, currency }) => {
     if (serviceOn(tick, fee)) {
@@ -456,19 +472,27 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
     }
   };
 
-  const continueFrom = async (number) => {
-    const name = STEP_NAMES[number - 1];
-    const found = { ...stepErrors(name, form, record), ...(name === "availability" ? missingServiceFees() : {}) };
-    if (Object.keys(found).length) {
-      setErrors(found);
-      // Anything that is not a format error is a missing value (mandatory fields, a started payout).
-      const wrong = formatErrors(name, form, record);
-      const missing = Object.keys(found).some((key) => !wrong[key]);
-      setNotice({ ok: false, text: missing ? "Please complete the required fields." : "Please correct the highlighted fields." });
-      return;
-    }
-    if (await saveStep(name)) goStep(number + 1);
+  const getExtraStepErrors = (stepNumber) => (
+    STEP_NAMES[stepNumber - 1] === "availability" ? missingServiceFees(formRef.current) : {}
+  );
+
+  // Centralized step navigation: validates & saves forward steps, allows backward navigation freely.
+  const navigateToStep = async (targetStep) => {
+    if (busyRef.current) return false;
+    return executeStepNavigation({
+      currentStep: step,
+      targetStep,
+      getForm: () => formRef.current,
+      getRecord: () => recordRef.current,
+      getExtraErrors: getExtraStepErrors,
+      saveStep,
+      goStep,
+      setErrors,
+      setNotice,
+    });
   };
+
+  const continueFrom = (number) => navigateToStep(number + 1);
 
   const mandatoryComplete = ["identity", "licence"].every((name) => Object.keys(requiredErrors(name, form)).length === 0);
   const canSubmit = mandatoryComplete && !approved && (!submitted || (rejected && resubmitting));
@@ -479,15 +503,17 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
       return;
     }
     // Show the first step with a wrong value instead of sending it.
-    for (const [index, name] of STEP_NAMES.entries()) {
-      const found = { ...stepErrors(name, form, record), ...(name === "availability" ? missingServiceFees() : {}) };
-      if (Object.keys(found).length) {
-        goStep(index + 1);
-        setErrors(found);
-        setNotice({ ok: false, text: "Please correct the highlighted fields." });
+    for (const [index] of STEP_NAMES.entries()) {
+      const stepNumber = index + 1;
+      const validation = validateStep(stepNumber, formRef.current, recordRef.current, getExtraStepErrors(stepNumber));
+      if (!validation.valid) {
+        goStep(stepNumber);
+        setErrors(validation.errors);
+        setNotice({ ok: false, text: validationNoticeText(validation.hasMissing) });
         return;
       }
     }
+    busyRef.current = true;
     setBusy(true);
     setNotice(null);
     try {
@@ -505,13 +531,14 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
       if (saved) onComplete?.(saved);
     } catch (err) {
       const fields = formErrors(err.response?.data?.errors);
-      const first = STEP_NAMES.findIndex((name) => Object.keys(stepData(name, form)).some((key) => fields[key]));
+      const first = STEP_NAMES.findIndex((name) => Object.keys(stepData(name, formRef.current)).some((key) => fields[key]));
       if (first >= 0) {
         goStep(first + 1);
         setErrors(fields);
       }
       setNotice({ ok: false, text: err.response?.data?.message || "Failed to submit. Please try again." });
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
@@ -1017,21 +1044,26 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
               Explore your steps<span className="de-explore-chevron" aria-hidden="true" />
             </button>
             <div id="de-steplist" className={`de-steplist${stepsOpen ? " de-open" : ""}`}>
-            {LEFT_STEPS.map((item, i) => (
-              <button
-                type="button"
-                key={item.title}
-                className={`de-step${done[i] ? " de-complete" : ""}${step === i + 1 ? " de-active" : ""}`}
-                aria-current={step === i + 1 ? "step" : undefined}
-                onClick={() => goStep(i + 1)}
-              >
-                <span className="de-circle">{done[i] ? <CheckIcon /> : i + 1}</span>
-                <span className="de-steptext"><b>{item.title}</b><small>{item.text}</small></span>
-                <span className={`de-badge ${done[i] ? "de-completed" : item.mandatory ? "de-mandatory" : "de-optional"}`}>
-                  {done[i] ? "Completed" : item.mandatory ? "Mandatory" : "Optional"}
-                </span>
-              </button>
-            ))}
+            {LEFT_STEPS.map((item, i) => {
+              const target = i + 1;
+              const { eligible } = canReachStep(target, step, form, record, getExtraStepErrors);
+              return (
+                <button
+                  type="button"
+                  key={item.title}
+                  className={`de-step${done[i] ? " de-complete" : ""}${step === target ? " de-active" : ""}`}
+                  aria-current={step === target ? "step" : undefined}
+                  aria-disabled={!eligible ? "true" : undefined}
+                  onClick={() => navigateToStep(target)}
+                >
+                  <span className="de-circle">{done[i] ? <CheckIcon /> : target}</span>
+                  <span className="de-steptext"><b>{item.title}</b><small>{item.text}</small></span>
+                  <span className={`de-badge ${done[i] ? "de-completed" : item.mandatory ? "de-mandatory" : "de-optional"}`}>
+                    {done[i] ? "Completed" : item.mandatory ? "Mandatory" : "Optional"}
+                  </span>
+                </button>
+              );
+            })}
             <div className="de-callout de-mint">
               <b>Clinic-only listing</b><br />
               <small>If you prefer not to register as an individual doctor, you can add your clinic details for potential referrals.</small>
@@ -1047,12 +1079,22 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
 
           <main className="de-panel de-center">
             <nav className="de-navsteps" aria-label="Onboarding steps" ref={navRef}>
-              {NAV_STEPS.map((label, i) => (
-                <button type="button" key={label} className={`de-navstep${step === i + 1 ? " de-current" : ""}`} onClick={() => goStep(i + 1)}>
-                  <div className="de-n">{i + 1}</div>
-                  {label}
-                </button>
-              ))}
+              {NAV_STEPS.map((label, i) => {
+                const target = i + 1;
+                const { eligible } = canReachStep(target, step, form, record, getExtraStepErrors);
+                return (
+                  <button
+                    type="button"
+                    key={label}
+                    className={`de-navstep${step === target ? " de-current" : ""}`}
+                    aria-disabled={!eligible ? "true" : undefined}
+                    onClick={() => navigateToStep(target)}
+                  >
+                    <div className="de-n">{target}</div>
+                    {label}
+                  </button>
+                );
+              })}
             </nav>
             {step === CLINIC_STEP
               ? <ClinicListingForm doctorId={doctorId} onBack={() => goStep(3)} />
