@@ -397,9 +397,9 @@ export default function Ab() {
   }, [searchFocused]);
 
   const tabs = [
-    { id: "cat", num: "01", label: "Categories" },
-    { id: "spec", num: "02", label: "Specialties" },
-    { id: "cond", num: "03", label: "Conditions" },
+    { id: "cat", label: "Categories" },
+    { id: "spec", label: "Specialties" },
+    { id: "cond", label: "Conditions" },
   ];
 
   const activeTabId = browseTab ?? drillLevel;
@@ -501,7 +501,8 @@ export default function Ab() {
         ? "general-consultation"
         : slugify(condName);
     // The pricing slug (key of the public price table) of this category, so the booking page can show its EUR / GBP / INR price.
-    const pricingSlug = enrichedTree.find((c) => c.id === specialty.catId)?.pricingSlug || "";
+    const pricingSlug =
+      enrichedTree.find((c) => c.id === specialty.catId)?.pricingSlug || "";
     navigate(
       `/appointment-booking/${catSlugForUrl}/${specSlugForUrl}/${condSlugForUrl}`,
       {
@@ -592,7 +593,7 @@ export default function Ab() {
       ? "Search categories..."
       : activeTabId === "spec"
         ? "Search specialties..."
-        : "Search conditions / symptoms...";
+        : "Search for conditions...";
 
   const drillConditions = activeSpec ? activeSpec.conditions : [];
 
@@ -680,9 +681,7 @@ export default function Ab() {
                       <>
                         {searchResults.categories.length > 0 && (
                           <div className="search-group">
-                            <div className="search-group-label">
-                              Categories
-                            </div>
+                            <div className="search-group-label">Categories</div>
                             {searchResults.categories.map((c) => (
                               <button
                                 key={`cat-${c.id}`}
@@ -749,9 +748,7 @@ export default function Ab() {
 
                         {searchResults.conditions.length > 0 && (
                           <div className="search-group">
-                            <div className="search-group-label">
-                              Conditions / Symptoms
-                            </div>
+                            <div className="search-group-label">Conditions</div>
                             {searchResults.conditions.map((c, i) => (
                               <button
                                 key={`cond-${c.catId}-${c.to}-${c.name}-${i}`}
@@ -821,8 +818,19 @@ export default function Ab() {
                           const description =
                             c.description || "No description added yet.";
                           return (
-                            <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); ((e) =>
-                                handleCardClick(e, () => handleOpenCat(c)))(e); } }}
+                            <div
+                              role="button"
+                              tabIndex={0}
+                              onKeyDown={(e) => {
+                                if (e.target !== e.currentTarget) return;
+                                if (e.key === "Enter" || e.key === " ") {
+                                  e.preventDefault();
+                                  ((e) =>
+                                    handleCardClick(e, () => handleOpenCat(c)))(
+                                    e,
+                                  );
+                                }
+                              }}
                               key={c.id}
                               className="catcard"
                               onClick={(e) =>
@@ -856,7 +864,9 @@ export default function Ab() {
                             : treeError || "No categories match."}
                           {treeError && !treeLoading && (
                             <div>
-                              <RetryButton onRetry={() => fetchAppointmentTree()} />
+                              <RetryButton
+                                onRetry={() => fetchAppointmentTree()}
+                              />
                             </div>
                           )}
                         </div>
@@ -885,10 +895,19 @@ export default function Ab() {
                             catLabel: activeCat.label,
                           };
                           return (
-                            <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); ((e) =>
-                                handleCardClick(e, () =>
-                                  handleOpenSpec(specialtyWithCat),
-                                ))(e); } }}
+                            <div
+                              role="button"
+                              tabIndex={0}
+                              onKeyDown={(e) => {
+                                if (e.target !== e.currentTarget) return;
+                                if (e.key === "Enter" || e.key === " ") {
+                                  e.preventDefault();
+                                  ((e) =>
+                                    handleCardClick(e, () =>
+                                      handleOpenSpec(specialtyWithCat),
+                                    ))(e);
+                                }
+                              }}
                               key={s.id || s.name}
                               className="spec"
                               onClick={(e) =>
@@ -937,10 +956,19 @@ export default function Ab() {
                           ([name]) => !q || name.toLowerCase().includes(q),
                         )
                         .map(([name, icon]) => (
-                          <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); ((e) =>
-                              handleCardClick(e, () =>
-                                handleSelectCond(name, icon, activeSpec),
-                              ))(e); } }}
+                          <div
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(e) => {
+                              if (e.target !== e.currentTarget) return;
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                ((e) =>
+                                  handleCardClick(e, () =>
+                                    handleSelectCond(name, icon, activeSpec),
+                                  ))(e);
+                              }
+                            }}
                             key={name}
                             className="condcard"
                             onClick={(e) =>
@@ -956,14 +984,23 @@ export default function Ab() {
                             <div className="book-link">Book →</div>
                           </div>
                         ))}
-                      <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); ((e) =>
-                          handleCardClick(e, () =>
-                            handleSelectCond(
-                              "General Consultation",
-                              "stethoscope",
-                              activeSpec,
-                            ),
-                          ))(e); } }}
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(e) => {
+                          if (e.target !== e.currentTarget) return;
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            ((e) =>
+                              handleCardClick(e, () =>
+                                handleSelectCond(
+                                  "General Consultation",
+                                  "stethoscope",
+                                  activeSpec,
+                                ),
+                              ))(e);
+                          }
+                        }}
                         className={`condcard condcard-other${!activeSpec.priceAvailable ? " condcard--disabled" : ""}`}
                         onClick={(e) =>
                           handleCardClick(e, () =>
@@ -997,8 +1034,19 @@ export default function Ab() {
                 <div className="grid">
                   {visibleFlatSpecialties.length ? (
                     visibleFlatSpecialties.map((s) => (
-                      <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); ((e) =>
-                          handleCardClick(e, () => handleFlatSpecClick(s)))(e); } }}
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(e) => {
+                          if (e.target !== e.currentTarget) return;
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            ((e) =>
+                              handleCardClick(e, () => handleFlatSpecClick(s)))(
+                              e,
+                            );
+                          }
+                        }}
                         key={(s.id || s.name) + s.catId}
                         className="spec"
                         onClick={(e) =>
@@ -1035,8 +1083,19 @@ export default function Ab() {
                 <div className="condgrid">
                   {visibleFlatConditions.length ? (
                     visibleFlatConditions.map((c, i) => (
-                      <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); ((e) =>
-                          handleCardClick(e, () => handleFlatCondClick(c)))(e); } }}
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(e) => {
+                          if (e.target !== e.currentTarget) return;
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            ((e) =>
+                              handleCardClick(e, () => handleFlatCondClick(c)))(
+                              e,
+                            );
+                          }
+                        }}
                         key={i}
                         className={`condcard${!c.priceAvailable ? " condcard--disabled" : ""}`}
                         onClick={(e) =>

@@ -10,7 +10,7 @@
 //
 // CONFIRMED MAPPING (AI service name -> the record its page's booking charges):
 //   key                       AI name                      page the AI links to            source    record
-//   general-consultation      General consultation         /online-doctor-consultation     service   general-consultations
+//   general-consultation      General consultation         /appointment-booking            service   general-consultations
 //   mental-health             Mental health support        /mental-health                  category  mental
 //   doctor-notes              Doctor notes & sick notes    /doctors-note                   category  general   (the page books category=general)
 //   lab-requisitions          Lab requisitions             /lab-requisitions               service   lab-requisitions
@@ -22,7 +22,7 @@
 const { normalizeCurrency, SUPPORTED_CURRENCIES } = require("../../utils/currencyConfig");
 
 const AI_SERVICES = [
-  { key: "general-consultation", name: "General consultation", page: "/online-doctor-consultation", source: "service", ref: "general-consultations" },
+  { key: "general-consultation", name: "General consultation", page: "/appointment-booking", source: "service", ref: "general-consultations" },
   { key: "mental-health", name: "Mental health support", page: "/mental-health", source: "category", ref: "mental" },
   { key: "doctor-notes", name: "Doctor notes & sick notes", page: "/doctors-note", source: "category", ref: "general" },
   { key: "lab-requisitions", name: "Lab requisitions", page: "/lab-requisitions", source: "service", ref: "lab-requisitions" },

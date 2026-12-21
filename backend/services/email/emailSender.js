@@ -11,6 +11,7 @@ const EmailSignature = require("../../models/EmailSignature");
 const mongoose = require("mongoose");
 const crypto = require("crypto");
 const { newToken, linkUrl, downloadUrl } = require("./trackingToken");
+const { prepareRichBody } = require("./richBody");
 
 // Max tracked links per mail; links beyond this stay as they were written.
 const MAX_TRACKED_LINKS = 50;
@@ -60,8 +61,17 @@ function friendlySendError(err) {
 //  - a double-click is caught by the unique (sentByAdmin, clientRequestId) index,
 //  - a failure is visible in Sent as "Failed" with the reason.
 // → { message, duplicate }
-async function dispatch({ mailbox, actor, to, cc = [], subject, body, files = [], clientRequestId, thread = null, gmail, store, trackOpens, secureLinks = false, useSignature = false, trackingState }) {
+async function dispatch({ mailbox, actor, to, cc = [], subject, body, bodyHtml = "", files = [], clientRequestId, thread = null, gmail, store, trackOpens, secureLinks = false, useSignature = false, trackingState }) {
   const requestId = cleanRequestId(clientRequestId);
+
+  // A message from the rich-text box: cleaned here (never trust the browser's HTML), and the plain-text
+  // twin is made from the cleaned HTML. Without bodyHtml (an older client) the plain `body` is used as before.
+  let richHtml = "";
+  if (typeof bodyHtml === "string" && bodyHtml.trim()) {
+    const rich = prepareRichBody(bodyHtml);
+    richHtml = rich.html;
+    body = rich.text;
+  }
 
   if (requestId) {
     const existing = await EmailMessage.findOne({ sentByAdmin: actor.id, clientRequestId: requestId });
@@ -137,6 +147,7 @@ async function dispatch({ mailbox, actor, to, cc = [], subject, body, files = []
     cc,
     subject,
     body,
+    bodyHtml: richHtml,
     inReplyTo: thread?.inReplyTo || "",
     references: thread?.references || [],
     attachments: files,
@@ -287,8 +298,8 @@ async function dispatch({ mailbox, actor, to, cc = [], subject, body, files = []
   return { message: await EmailMessage.findById(doc._id), duplicate: false };
 }
 
-function sendNewMail({ mailbox, actor, to, cc, subject, body, files, clientRequestId, gmail, store, trackOpens, secureLinks, useSignature, trackingState }) {
-  return dispatch({ mailbox, actor, to, cc, subject, body, files, clientRequestId, gmail, store, trackOpens, secureLinks, useSignature, trackingState });
+function sendNewMail({ mailbox, actor, to, cc, subject, body, bodyHtml, files, clientRequestId, gmail, store, trackOpens, secureLinks, useSignature, trackingState }) {
+  return dispatch({ mailbox, actor, to, cc, subject, body, bodyHtml, files, clientRequestId, gmail, store, trackOpens, secureLinks, useSignature, trackingState });
 }
 
 // Decides what a reply to `opened` answers, from stored data only (never the request):
@@ -312,7 +323,7 @@ function pickReplyTarget(opened, thread) {
 // Claim-then-send: the received mail is atomically marked "replied by <admin>"
 // first, so two admins answering at once can't both go through; a failed send
 // restores whatever was there before.
-async function sendReply({ mailbox, actor, anchor, claimTarget, replyTo, subject, body, files, clientRequestId, confirm = false, gmail, store, trackOpens, secureLinks = false, useSignature = false, trackingState }) {
+async function sendReply({ mailbox, actor, anchor, claimTarget, replyTo, subject, body, bodyHtml = "", files, clientRequestId, confirm = false, gmail, store, trackOpens, secureLinks = false, useSignature = false, trackingState }) {
   // Refuse a signature the admin does not have BEFORE anything is claimed or looked up.
   await resolveSignatureUse(actor, useSignature);
 
@@ -355,6 +366,7 @@ async function sendReply({ mailbox, actor, anchor, claimTarget, replyTo, subject
       to: [replyTo],
       subject,
       body,
+      bodyHtml,
       files,
       clientRequestId,
       thread: {

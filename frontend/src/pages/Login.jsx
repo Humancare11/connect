@@ -98,6 +98,7 @@ import {
   fetchVisitorCountry,
   pickDetectedCountry,
 } from "../utils/visitorCountry";
+import { track } from "../analytics/track";
 
 // Live draft of the register form (admin Incomplete Profiles): saved this long after typing stops.
 const DRAFT_DEBOUNCE_MS = 1500;
@@ -494,6 +495,7 @@ export default function AuthPage() {
           return;
         }
         saveUserToken(res.data);
+        track("login", { method: "google" });
         afterLogin(res.data.user);
       } catch (err) {
         setFormError(err.response?.data?.msg || "Google Sign-In failed.");
@@ -532,6 +534,7 @@ export default function AuthPage() {
       });
       saveUserToken(res.data);
       finishDraft();
+      track("sign_up", { method: "google" });
       afterLogin(res.data.user);
     } catch (err) {
       setFormError(err.response?.data?.msg || "Registration failed.");
@@ -548,6 +551,7 @@ export default function AuthPage() {
     try {
       const res = await api.post("/api/auth/login", loginForm);
       saveUserToken(res.data);
+      track("login", { method: "email" });
       afterLogin(res.data.user);
     } catch (err) {
       setFormError(err.response?.data?.msg || "Login failed.");
@@ -639,6 +643,7 @@ export default function AuthPage() {
         privacyConsent: false,
         hipaaConsent: false,
       });
+      track("sign_up", { method: "email" });
       afterLogin(res.data.user);
     } catch (err) {
       setOtpValue("");

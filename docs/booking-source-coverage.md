@@ -10,14 +10,14 @@ Every public route (no params, not noindex/private) and what the resolver names 
 | --- | --- |
 | data (searchIndex) | 231 |
 | hand table / structure | 17 |
-| SEO title | 34 |
+| SEO title | 20 |
 | path only (fallback) | 25 |
 | private (never named) | 0 |
-| **Public routes** | **307** |
+| **Public routes** | **293** |
 
-Not counted: 90 private/noindex routes (dashboards, login, payment, booking steps) and 39 routes with params (below).
+Not counted: 91 private/noindex routes (dashboards, login, payment, booking steps) and 39 routes with params (below).
 
-By type: condition 220, speciality 30, page 20, blog 14, category 12, service 9, home 1, symptom 1.
+By type: condition 220, speciality 30, page 20, category 12, service 9, home 1, symptom 1.
 
 ## Fall back to the path (review these)
 
@@ -56,37 +56,23 @@ By type: condition 220, speciality 30, page 20, blog 14, category 12, service 9,
 | `/about-us` | page | About Humancare Connect |
 | `/accessibility-statement` | page | Accessibility Statement |
 | `/account-deletion-policy` | page | Account Deletion Policy |
-| `/are-online-doctors-real-doctors` | blog | Are Online Doctors Real Doctors? |
 | `/blogs` | page | Healthcare & Wellness |
 | `/burnout` | page | Burnout Support Online |
 | `/california-privacy-rights-notice` | page | California Privacy Rights Notice |
 | `/career` | page | Doctor Careers |
 | `/chronic-medication-management` | page | Chronic Medication Management Online |
-| `/conditions-treated-through-telemedicine` | blog | How to Choose the Best Telemedicine Provider: 10 Key Factors |
 | `/contact-us` | page | Telemedicine Services Support |
 | `/cookie-policy` | page | Cookie Policy |
 | `/corporates` | page | Corporate Telemedicine Services |
 | `/doctors-note-sick-notes` | page | Doctor's Note & Sick Notes |
-| `/future-of-telemedicine` | blog | Future of Telemedicine |
 | `/hipaa-notice-of-privacy-practices` | page | HIPAA Notice of Privacy Practices |
-| `/how-does-a-telemedicine-appointment-work` | blog | How Does a Telemedicine Appointment Work? Step-by-Step Guide |
-| `/is-telemedicine-safe` | blog | Is Telemedicine Safe? |
 | `/medical-services` | page | Online Healthcare Services |
-| `/migraine-vs-headache-symptoms-causes-differences-and-treatment-options` | blog | Migraine vs Headache: Symptoms, Causes & Treatment |
-| `/online-doctor-consultation` | blog | Online Doctor Consultation Guide |
 | `/privacy-policy` | page | Privacy Policy |
 | `/provider-terms-of-service` | page | Provider Terms of Service |
 | `/refund-cancellation-policy` | page | Refund and Cancellation Policy |
 | `/support-center` | page | Telemedicine & Online Doctor Support |
-| `/telehealth-for-hypertension` | blog | Telehealth for Hypertension: Treat High Blood Pressure Online |
 | `/telehealth-informed-consent` | page | Telehealth Informed Consent |
-| `/telemedicine-cost-usa` | blog | Telemedicine Cost USA |
-| `/telemedicine-services` | blog | Telemedicine Services |
-| `/telemedicine-vs-in-person-doctor-visits` | blog | Telemedicine vs In-Person Doctor Visits |
 | `/terms-of-service` | page | Terms of Service |
-| `/top-telemedicine-platforms-providers` | blog | Top Telemedicine Platforms & Providers |
-| `/uti-symptoms-causes-treatment-&-when-to-see-a-doctor` | blog | UTI Symptoms, Causes, Treatment & When to See a Doctor |
-| `/what-is-telemedicine` | blog | What Is Telemedicine? |
 
 ## Hand table and structural rules
 

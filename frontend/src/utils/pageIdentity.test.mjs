@@ -142,11 +142,10 @@ describe("resolvePage", () => {
     }
   });
 
-  test("articles are blogs, named from the SEO title", () => {
+  test("the removed hand-built article paths are no longer blogs", () => {
     const r = resolvePage("/are-online-doctors-real-doctors");
-    assert.equal(r.type, "blog");
-    assert.equal(r.via, "seo");
-    assert.equal(r.name, "Are Online Doctors Real Doctors?");
+    assert.notEqual(r.type, "blog");
+    assert.notEqual(r.via, "seo");
   });
 
   test("a blog post made in Super Admin says so itself; any other unknown page is not called a blog", () => {
@@ -185,7 +184,7 @@ describe("coverage over every public route in App.jsx", () => {
   const rows = [...report.matchAll(/^\| `([^`]+)` \| ([a-z_]+) \| (.*) \|$/gm)].map((m) => ({ route: m[1], type: m[2], name: m[3] }));
 
   test("the report lists the routes and every name in it is safe display text", () => {
-    assert.ok(rows.length > 300, `${rows.length} rows`);
+    assert.ok(rows.length > 280, `${rows.length} rows`);
     for (const r of rows) {
       assert.ok(SOURCE_TYPES.includes(r.type), r.route);
       const name = r.name === "—" ? "" : r.name.replace(/\\\|/g, "|");

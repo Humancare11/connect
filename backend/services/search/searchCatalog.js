@@ -125,7 +125,7 @@ function toPublicBlog(raw) {
 async function loadPublicBlogs(sources) {
   if (Array.isArray(sources.blogs)) return sources.blogs;
   if (!sources.Blog) return [];
-  const rows = await sources.Blog.find({ status: "published" })
+  const rows = await sources.Blog.find({ status: "published", isLegacy: { $ne: true } })
     .select("slug title excerpt readTime")
     .sort({ isLegacy: 1, legacyOrder: 1, publishedAt: -1 })
     .lean();

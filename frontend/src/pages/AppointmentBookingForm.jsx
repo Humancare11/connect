@@ -33,6 +33,7 @@ import { normalizeAppointmentTree, selectionFromUrl, selectionMatchesRoute } fro
 import ReportFileList from "../components/ReportFileList";
 import "./Appointment.css";
 import useModalA11y from "../hooks/useModalA11y";
+import { track, bookingServiceType } from "../analytics/track";
 
 const stripePromise = loadStripe(import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY);
 const PAYPAL_CLIENT_ID = import.meta.env.VITE_PAYPAL_CLIENT_ID || "";
@@ -229,6 +230,7 @@ function StripeForm({
     setPayError("");
 
     savePendingBooking({ selection, formData, uploadedReports });
+    track("payment_start", { payment_provider: "stripe", service_type: bookingServiceType(selection) });
 
     const { error, paymentIntent } = await stripe.confirmPayment({
       elements,
@@ -239,6 +241,7 @@ function StripeForm({
     });
 
     if (error) {
+      track("payment_failed", { payment_provider: "stripe", reason_code: error.code || error.type });
       sessionStorage.removeItem(BOOKING_PENDING_KEY);
       setPayError(error.message);
       setPaying(false);
@@ -474,6 +477,7 @@ export function PaymentStage({
       throw new Error(err.response?.data?.msg || "Your files could not be checked. Please try again.");
     }
     if (await currencyChangedBeforeCharge()) throw new Error(CHANGED_MSG);
+    track("payment_start", { payment_provider: "paypal", service_type: bookingServiceType(selection) });
     const res = await api.post("/api/paypal/create-order-by-amount", {
       priceType,
       priceRef,
@@ -490,9 +494,12 @@ export function PaymentStage({
       const res = await api.post("/api/paypal/capture-order", {
         orderId: data.orderID,
       });
-      if (res.data.status === "COMPLETED")
+      if (res.data.status === "COMPLETED") {
+        track("payment_success", { payment_provider: "paypal", value: chargeRef.current?.amount, currency: chargeRef.current?.currency });
         onComplete(res.data.orderId, "paypal", chargeRef.current);
+      }
     } catch (err) {
+      track("payment_failed", { payment_provider: "paypal", reason_code: "capture_failed" });
       setPaypalError(
         err.response?.data?.msg || "PayPal payment failed. Please try again.",
       );
@@ -515,6 +522,7 @@ export function PaymentStage({
         setRazorpayBusy(false);
         return;
       }
+      track("payment_start", { payment_provider: "razorpay", service_type: bookingServiceType(selection) });
       const res = await api.post("/api/razorpay/create-order", { priceType, priceRef }, WEB_CLIENT_CONFIG);
       if (!(await chargeMatchesScreen(res.data))) throw new Error(CHANGED_MSG);
       updateCharge(chargeOf(res.data));
@@ -526,15 +534,18 @@ export function PaymentStage({
           description: `${selection?.catLabel || "Consultation"} booking fee`,
           onSuccess: (response) => {
             setRazorpayBusy(false);
+            track("payment_success", { payment_provider: "razorpay", value: chargeRef.current?.amount, currency: chargeRef.current?.currency });
             onComplete(response, "razorpay", chargeRef.current);
           },
           onDismiss: () => {
             setRazorpayBusy(false);
+            track("payment_failed", { payment_provider: "razorpay", reason_code: "cancelled" });
             setRazorpayError("Payment was cancelled. You have not been charged. You can try again.");
           },
         }),
       );
       checkout.on("payment.failed", (failure) => {
+        track("payment_failed", { payment_provider: "razorpay", reason_code: failure?.error?.code || failure?.error?.reason });
         setRazorpayError(failure?.error?.description || "Payment failed. Please try again.");
       });
       checkout.open();
@@ -702,7 +713,10 @@ export function PaymentStage({
               selection={selection}
               formData={formData}
               uploadedReports={uploadedReports}
-              onSuccess={(piId) => onComplete(piId, "stripe", chargeRef.current)}
+              onSuccess={(piId) => {
+                track("payment_success", { payment_provider: "stripe", value: chargeRef.current?.amount, currency: chargeRef.current?.currency });
+                onComplete(piId, "stripe", chargeRef.current);
+              }}
             />
           </Elements>
         )}
@@ -726,9 +740,10 @@ export function PaymentStage({
                 }}
                 createOrder={createPaypalOrder}
                 onApprove={onPaypalApprove}
-                onError={(err) =>
-                  setPaypalError(err.message || "PayPal encountered an error.")
-                }
+                onError={(err) => {
+                  track("payment_failed", { payment_provider: "paypal", reason_code: "paypal_error" });
+                  setPaypalError(err.message || "PayPal encountered an error.");
+                }}
               />
             )}
             {paypalError && (
@@ -892,6 +907,7 @@ export default function AppointmentBookingForm() {
         files: formData.files || [],
       }));
       // Payment starts only once the profile has a date of birth and gender; otherwise ask for them first (once, ever).
+      track("booking_step", { step_name: profileIsComplete(user) ? "payment" : "details", service_type: bookingServiceType(selection) });
       setStage(profileIsComplete(user) ? "payment" : "details");
     } catch (err) {
       setProceedErr(
@@ -916,6 +932,7 @@ export default function AppointmentBookingForm() {
     sessionStorage.removeItem(BOOKING_PENDING_KEY);
 
     if (redirectStatus === "succeeded" && pending) {
+      track("payment_success", { payment_provider: "stripe" });
       setSelection(pending.selection);
       createAppointment(
         piId,
@@ -924,6 +941,7 @@ export default function AppointmentBookingForm() {
         pending.uploadedReports || [],
       );
     } else {
+      track("payment_failed", { payment_provider: "stripe", reason_code: redirectStatus || "redirect_not_completed" });
       if (pending?.selection) setSelection(pending.selection);
       setProceedErr("Payment was not completed. Please try again.");
     }
@@ -1018,6 +1036,7 @@ export default function AppointmentBookingForm() {
       setProceedErr(pricingIssue);
       return;
     }
+    track("booking_start", { service_type: bookingServiceType(selection) });
     setConsents({ agree: false, age: false }); // reset
     setShowConsentModal(true);
   };
@@ -1053,6 +1072,7 @@ export default function AppointmentBookingForm() {
   };
 
   const createAppointment = async (paymentRef, gateway, formData, reports) => {
+    track("booking_step", { step_name: "confirming", service_type: bookingServiceType(selection) });
     setStage("confirming");
     setConfirmErr("");
     try {
@@ -1073,6 +1093,7 @@ export default function AppointmentBookingForm() {
       setReportsWarning(created.data?.warning || "");
       sessionStorage.removeItem(BOOKING_PENDING_KEY);
       sessionStorage.removeItem(BOOKING_RESUME_KEY);
+      track("booking_complete", { payment_provider: gateway, service_type: bookingServiceType(selection) });
       setStage("success");
     } catch (err) {
       setConfirmErr(
@@ -1465,7 +1486,10 @@ export default function AppointmentBookingForm() {
         ══════════════════════════════════════ */}
         {stage === "details" && (
           <PatientDetailsStep
-            onSaved={() => setStage("payment")}
+            onSaved={() => {
+              track("booking_step", { step_name: "payment", service_type: bookingServiceType(selection) });
+              setStage("payment");
+            }}
             onBack={() => {
               setStage("form");
               setConfirmErr("");
@@ -1487,7 +1511,10 @@ export default function AppointmentBookingForm() {
               setConfirmErr("");
             }}
             onComplete={handlePaymentComplete}
-            onProfileIncomplete={() => setStage("details")}
+            onProfileIncomplete={() => {
+              track("booking_step", { step_name: "details", service_type: bookingServiceType(selection) });
+              setStage("details");
+            }}
           />
         )}
 

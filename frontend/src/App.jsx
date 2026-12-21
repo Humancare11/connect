@@ -10,6 +10,7 @@ import {
 import { MotionConfig } from "framer-motion";
 import { REDIRECTS } from "./seo/redirects";
 import RouteSeo from "./seo/RouteSeo";
+import AnalyticsLoader from "./analytics/AnalyticsLoader";
 import BookingSourceTracker from "./components/BookingSourceTracker";
 import { CurrencyRouteWatcher } from "./context/CurrencyContext";
 import {
@@ -25,6 +26,8 @@ import {
 import "./App.css";
 import Header from "./components/Header";
 import Footer from "./components/Footer";
+import RelatedLinks from "./components/RelatedLinks/RelatedLinks";
+import PageReview from "./components/PageReview/PageReview";
 import CallErrorBoundary from "./components/CallErrorBoundary";
 import ErrorBoundary from "./components/ui/ErrorBoundary";
 import PageH1 from "./components/ui/PageH1";
@@ -76,39 +79,6 @@ import {
 // import AboutUs from "./pages/AboutPage";
 const AboutPage = lazy(() => import("./pages/AboutPage")); // about us page
 
-// iNDIVIDUAL bLOG PAGES
-const Telemedicine = lazy(() => import("./pages/Blogs/Telemedicine"));
-const TelemedicineServices = lazy(
-  () => import("./pages/Blogs/TelemedicineServices"),
-);
-const HowTelemedicineAppointmentWork = lazy(
-  () => import("./pages/Blogs/HowTelemedicineAppointmentWork"),
-);
-const OnlineDoctorConsultation = lazy(
-  () => import("./pages/Blogs/OnlineDoctorConsultation"),
-);
-const MedicalConditions = lazy(() => import("./pages/Blogs/MedicalConditions"));
-const TopTelemedicinePlatforms = lazy(
-  () => import("./pages/Blogs/TopTelemedicinePlatforms"),
-);
-const TelemedicineSafe = lazy(() => import("./pages/Blogs/TelemedicineSafe"));
-const TelemedicineInPerson = lazy(
-  () => import("./pages/Blogs/TelemedicineInPerson"),
-);
-const TelemedicineCost = lazy(() => import("./pages/Blogs/TelemedicineCost"));
-const OnlineDoctorRealDoctor = lazy(
-  () => import("./pages/Blogs/OnlineDoctorsRealDoctors"),
-);
-const FutureofTelemedicine = lazy(
-  () => import("./pages/Blogs/FutureofTelemedicine"),
-);
-const UTI = lazy(() => import("./pages/Blogs/UTI"));
-const MigraineVsHeadache = lazy(
-  () => import("./pages/Blogs/MigraineVsHeadache"),
-);
-const TelehealthforHypertension = lazy(
-  () => import("./pages/Blogs/TelehealthforHypertension"),
-);
 const PCP = lazy(() => import("./pages/PCP")); // PCP Page
 const DoctorCareers = lazy(() => import("./pages/DoctorCareers")); // Career Page for Doctors
 const FAQ = lazy(() => import("./pages/FAQPage")); // FAQ page
@@ -1271,8 +1241,8 @@ function SiteCookieBanner() {
     () => true,
     () => false,
   );
-  // Part of the live chat rollout: without VITE_LIVECHAT_ENABLED=true the site behaves as before (banner only at /cookies).
-  if (import.meta.env.VITE_LIVECHAT_ENABLED !== "true") return null;
+  // Shown on every public page, whatever VITE_LIVECHAT_ENABLED says: Google Tag Manager now loads only after the visitor
+  // accepts here (src/analytics/AnalyticsLoader.jsx), so the banner must always be reachable.
   if (!mounted || !isPublicPagePath(pathname) || pathname === "/cookies")
     return null;
   return (
@@ -1333,6 +1303,7 @@ export function AppLayout() {
       <SkipLink />
       <ScrollToTop />
       <RouteSeo />
+      <AnalyticsLoader />
       <BookingSourceTracker />
       <CurrencyRouteWatcher />
       <SessionTimeoutManager />
@@ -1812,7 +1783,18 @@ export function AppLayout() {
                   element={
                     <PrivateRoute allowedRoles={["admin", "superadmin"]}>
                       <AdminLayout>
-                        <AdminPartnerCases />
+                        <AdminPartnerCases key="standard" source="standard" />
+                      </AdminLayout>
+                    </PrivateRoute>
+                  }
+                />
+                <Route
+                  path="/admin-dashboard/white-label-cases"
+                  element={
+                    <PrivateRoute allowedRoles={["admin", "superadmin"]}>
+                      <AdminLayout>
+                        {/* Same list as Partner Cases. The key keeps search text and rows from carrying over. */}
+                        <AdminPartnerCases key="white-label" source="white-label" />
                       </AdminLayout>
                     </PrivateRoute>
                   }
@@ -2232,13 +2214,13 @@ export function AppLayout() {
                 />
                 <Route
                   // The House Call Requests and Clinic Visit Requests pages were removed: white label bookings are handled
-                  // from Partner Cases. Old bookmarks and saved notification links land there.
+                  // from White Label Cases. Old bookmarks and saved notification links land there.
                   path="/admin-dashboard/house-call-requests"
-                  element={<Navigate to="/admin-dashboard/partner-cases" replace />}
+                  element={<Navigate to="/admin-dashboard/white-label-cases" replace />}
                 />
                 <Route
                   path="/admin-dashboard/clinic-visit-requests"
-                  element={<Navigate to="/admin-dashboard/partner-cases" replace />}
+                  element={<Navigate to="/admin-dashboard/white-label-cases" replace />}
                 />
                 <Route
                   path="/admin-dashboard/appointment-entries"
@@ -3445,65 +3427,6 @@ export function AppLayout() {
                 />
                 <Route path="/primary-care-provider" element={<PCP />} />{" "}
                 {/* PCP */}
-                {/* Blog individual Pages */}
-                <Route
-                  path="/what-is-telemedicine"
-                  element={<Telemedicine />}
-                />
-                <Route
-                  path="/telemedicine-services"
-                  element={<TelemedicineServices />}
-                />
-                <Route
-                  path="/how-does-a-telemedicine-appointment-work"
-                  element={<HowTelemedicineAppointmentWork />}
-                />
-                <Route
-                  path="/online-doctor-consultation"
-                  element={<OnlineDoctorConsultation />}
-                />
-                <Route
-                  path="/conditions-treated-through-telemedicine"
-                  element={<MedicalConditions />}
-                />
-                <Route
-                  path="/top-telemedicine-platforms-providers"
-                  element={<TopTelemedicinePlatforms />}
-                />
-                <Route
-                  path="/is-telemedicine-safe"
-                  element={<TelemedicineSafe />}
-                />
-                <Route
-                  path="/telemedicine-vs-in-person-doctor-visits"
-                  element={<TelemedicineInPerson />}
-                />
-                <Route
-                  path="/telemedicine-cost-usa"
-                  element={<TelemedicineCost />}
-                />
-                <Route
-                  path="/are-online-doctors-real-doctors"
-                  element={<OnlineDoctorRealDoctor />}
-                />
-                <Route
-                  path="/future-of-telemedicine"
-                  element={<FutureofTelemedicine />}
-                />
-                <Route
-                  path="/uti-symptoms-causes-treatment-&-when-to-see-a-doctor"
-                  element={<UTI />}
-                />
-                <Route
-                  path="/migraine-vs-headache-symptoms-causes-differences-and-treatment-options"
-                  element={<MigraineVsHeadache />}
-                />
-                <Route
-                  path="/telehealth-for-hypertension"
-                  element={<TelehealthforHypertension />}
-                />
-
-
                 <Route path="/uti-treatment-online" element={<UtiPage />} />
 <Route path="/cold-flu-treatment-online" element={<ColdFluPage />} />
 <Route path="/doctors-note-online" element={<DoctorsNotePage />} />
@@ -3663,6 +3586,8 @@ export function AppLayout() {
           </HasMainContext.Provider>
         </MainWrap>
 
+        {!hideLayout && <PageReview />}
+        {!hideLayout && <RelatedLinks />}
         {!hideLayout && <Footer />}
       </Suspense>
     </MotionConfig>

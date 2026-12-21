@@ -4,7 +4,7 @@
 const QUICK_OPTIONS = [
   {
     key: "consultation",
-    link: "/online-doctor-consultation",
+    link: "/appointment-booking",
     label: "Online Consultation with Prescription",
     icon: "stethoscope",
     reply:

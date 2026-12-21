@@ -348,16 +348,6 @@ const TRUST_CARDS = [
   },
 ];
 
-// small helper to create fragment links for cards
-function slugify(text = "") {
-  return text
-    .toString()
-    .toLowerCase()
-    .trim()
-    .replace(/\s+/g, "-")
-    .replace(/[^a-z0-9-]/g, "");
-}
-
 // ── Scroll reveal hook ────────────────────────────────────────────────────────
 function useScrollReveal(threshold = 0.1) {
   const ref = useRef(null);
@@ -668,7 +658,6 @@ export default function Ent({ data = SPECIALTY_DATA }) {
                   key={i}
                   {...s}
                   delay={i * 55}
-                  href={`/specialties/${data.slug}#service-${i}`}
                 />
               ))}
             </div>
@@ -713,7 +702,6 @@ export default function Ent({ data = SPECIALTY_DATA }) {
                   key={i}
                   {...c}
                   delay={Math.min(i, 7) * 45}
-                  href={`/specialties/${data.slug}#condition-${slugify(c.name)}`}
                 />
               ))}
             </div>

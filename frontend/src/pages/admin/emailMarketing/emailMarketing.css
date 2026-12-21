@@ -199,3 +199,25 @@ button.mk-phchip { cursor: pointer; }
   .mk-body, .mk-chead { padding-left: 16px; padding-right: 16px; }
   .mk-inbox iframe { height: 480px; }
 }
+
+/* Write email: the rich text editor */
+.mk-rte { border: 1px solid var(--mk-line); border-radius: 10px; background: var(--mk-surface); overflow: hidden; }
+.mk-rte:focus-within { border-color: var(--mk-blue); }
+.mk-rte-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px 8px; background: var(--mk-soft); border-bottom: 1px solid var(--mk-line); }
+.mk-rte-btn { min-width: 32px; height: 32px; padding: 0 8px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--mk-ink); font-size: 13px; font-weight: 600; cursor: pointer; }
+.mk-rte-btn:hover:not(:disabled) { background: var(--mk-hover); border-color: var(--mk-line); }
+.mk-rte-btn.on { background: var(--mk-blue-soft); border-color: var(--mk-blue); color: var(--mk-blue); }
+.mk-rte-btn:disabled { opacity: 0.4; cursor: default; }
+.mk-rte-sep { width: 1px; height: 20px; background: var(--mk-line); margin: 0 4px; }
+.mk-rte-link { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px; border-bottom: 1px solid var(--mk-line); background: var(--mk-blue-soft); }
+.mk-rte-link label { font-size: 12.5px; font-weight: 700; }
+.mk-rte-link .mk-inp { flex: 1 1 240px; min-width: 0; }
+.mk-rte-hint { padding: 6px 10px; font-size: 12.5px; color: var(--mk-amber); background: var(--mk-amber-soft); border-bottom: 1px solid var(--mk-line); }
+.mk-rte-surface { background: #ffffff; }
+.mk-rte-doc { min-height: 260px; max-height: 520px; overflow: auto; padding: 16px; outline: none; font-family: Arial, Helvetica, sans-serif; font-size: 15px; line-height: 1.6; color: #16213e; background: #ffffff; }
+.mk-rte-doc p { margin: 0 0 14px; }
+.mk-rte-doc h2 { margin: 0 0 12px; font-size: 20px; line-height: 1.3; }
+.mk-rte-doc h3 { margin: 0 0 10px; font-size: 17px; line-height: 1.3; }
+.mk-rte-doc ul, .mk-rte-doc ol { margin: 0 0 14px; padding-left: 24px; }
+.mk-rte-doc li p { margin: 0 0 4px; }
+.mk-rte-doc a { color: #2563eb; text-decoration: underline; }

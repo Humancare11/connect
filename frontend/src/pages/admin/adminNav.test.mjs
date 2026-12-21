@@ -2,7 +2,8 @@
 // sidebar was redesigned (docs/ui-baseline/sidebar-items.json); the redesign must not add, remove or reorder anything.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildNav, NAV_ITEMS } from "./adminNav.js";
+import { buildNav, NAV_ITEMS, pathMatches } from "./adminNav.js";
+import { WHITE_LABEL_CASES_NAME } from "./caseListKinds.js";
 
 const shape = (role, liveChat) =>
   buildNav(role, { liveChat }).map((item) =>
@@ -20,6 +21,8 @@ const SHARED = [
   { label: "Documents", children: [["Manual Invoices", "/admin-dashboard/manual-invoices"], ["Guarantee of Payment", "/admin-dashboard/gop"], ["Medical Report", "/admin-dashboard/medical-reports"]] },
   { label: "Visit Notes", to: "/admin-dashboard/visit-notes", newTab: false },
   { label: "Partner Cases", to: "/admin-dashboard/partner-cases", newTab: false },
+  // Added after the redesign baseline: white label bookings got their own page, a single entry under Partner Cases.
+  { label: WHITE_LABEL_CASES_NAME, to: "/admin-dashboard/white-label-cases", newTab: false },
   { label: "Email", to: "/admin-dashboard/email", newTab: false },
 ];
 const TAIL = [
@@ -28,7 +31,7 @@ const TAIL = [
 ];
 const LIVE = { label: "Live Chat", to: "/admin-dashboard/live-chat", newTab: true };
 
-test("admin and super admin: the same fifteen entries in the same order, Live Chat (new tab) only in live-chat builds", () => {
+test("admin and super admin: the same sixteen entries in the same order, Live Chat (new tab) only in live-chat builds", () => {
   for (const role of ["admin", "superadmin"]) {
     assert.deepEqual(shape(role, true), [...SHARED, LIVE, ...TAIL], role);
     assert.deepEqual(shape(role, false), [...SHARED, ...TAIL], `${role} without live chat`);
@@ -81,4 +84,21 @@ test("the menu entries the booking pages light are real, visible entries", async
   }
   // Each is its own entry, so only one is lit at a time.
   assert.equal(new Set(["", "cases"].map(listPathOf)).size, 2);
+});
+
+test("White Label Cases is one plain top-level entry (no group), right under Partner Cases, for admin and super admin only", () => {
+  for (const role of ["admin", "superadmin"]) {
+    const items = buildNav(role, { liveChat: false });
+    const entry = items[items.findIndex((i) => i.label === "Partner Cases") + 1];
+    assert.equal(entry.label, WHITE_LABEL_CASES_NAME, role);
+    assert.equal(entry.path, "/admin-dashboard/white-label-cases", role);
+    assert.equal(entry.links, undefined, `${role}: not a group`);
+    assert.ok(!items.some((i) => i.label === "White Label"), `${role}: no White Label group`);
+    // The list lights it by its own address; the case detail and the assign page name it through useNavActive
+    // (adminNavActive.js), which AdminLayout honours because the entry is visible.
+    assert.ok(pathMatches(entry.path, "/admin-dashboard/white-label-cases", false));
+  }
+  for (const role of ["paymentadmin", "employeeadmin"]) {
+    assert.ok(!buildNav(role, { liveChat: false }).some((i) => i.label === WHITE_LABEL_CASES_NAME), role);
+  }
 });

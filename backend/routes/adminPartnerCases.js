@@ -19,25 +19,45 @@ const actor = (req) => ({ id: req.user.id, name: req.user.name || req.user.email
 // copied: only the fields the admin pages need are selected. The list gets the ZIP and the clinic but NOT the patient's
 // address; the detail response (`full`) adds visit.address and visit.patientAddress. Admin routes only: the partner
 // serializers never go through this file.
-const APPOINTMENT_LIST_FIELDS = "specialty consultationType status date time doctorId visit.zip visit.clinicName visit.clinicAddress visit.city";
+// originalDoctorName: the doctor before an admin swapped it (the list's "Originally with" hint).
+const APPOINTMENT_LIST_FIELDS = "specialty consultationType status date time doctorId originalDoctorName visit.zip visit.clinicName visit.clinicAddress visit.city";
 const APPOINTMENT_DETAIL_FIELDS = `${APPOINTMENT_LIST_FIELDS} visit.address visit.patientAddress`;
 
-const populateCase = (query, full = false) =>
+// withEmail (the list only): also reads the patient's contact email from the user record. A white label patient's own
+// `email` is an internal login address that is never shown; `contactEmail` is the real one the partner sent. It comes back
+// as the case's `patientEmail`; the user record itself is never returned (see withPatientEmail).
+const populateCase = (query, full = false, withEmail = false) =>
   query
     .populate("partner", "companyName partnerCode status")
     .populate("assignedDoctor", "name email")
     .populate({
       path: "linkedAppointment",
-      select: full ? APPOINTMENT_DETAIL_FIELDS : APPOINTMENT_LIST_FIELDS,
-      populate: { path: "doctorId", select: "name" },
+      select: (full ? APPOINTMENT_DETAIL_FIELDS : APPOINTMENT_LIST_FIELDS) + (withEmail ? " patientId" : ""),
+      populate: [{ path: "doctorId", select: "name" }, ...(withEmail ? [{ path: "patientId", select: "contactEmail" }] : [])],
     });
+
+// Moves the populated patient's contact email onto the case and drops the user from the response.
+function withPatientEmail(item) {
+  const appointment = item.linkedAppointment;
+  if (!appointment || typeof appointment !== "object") return { ...item, patientEmail: "" };
+  const { patientId, ...rest } = appointment;
+  return { ...item, linkedAppointment: rest, patientEmail: (patientId && typeof patientId === "object" && patientId.contactEmail) || "" };
+}
 // Detail and every response after a change: the full visit.
 const populateDetail = (query) => populateCase(query, true);
 
-// GET /api/admin/partner-cases — list ALL partner cases with filters + pagination
+// ?source=white-label | standard splits the two admin pages. "standard" is everything that is not white label (Partner
+// Dashboard cases carry no source at all). No parameter, or any other value, means all cases.
+const SOURCE_FILTERS = {
+  "white-label": { source: "white-label" },
+  standard: { source: { $ne: "white-label" } },
+};
+const sourceFilter = (value) => (Object.hasOwn(SOURCE_FILTERS, value) ? SOURCE_FILTERS[value] : {});
+
+// GET /api/admin/partner-cases — list partner cases with filters + pagination
 router.get("/", async (req, res) => {
   try {
-    const filter = {};
+    const filter = { ...sourceFilter(req.query.source) };
     if (PartnerCase.CASE_STATUSES.includes(req.query.status)) filter.status = req.query.status;
     if (["routine", "urgent", "emergency"].includes(req.query.urgency)) filter.urgency = req.query.urgency;
     if (req.query.partner && mongoose.Types.ObjectId.isValid(req.query.partner)) {
@@ -53,7 +73,7 @@ router.get("/", async (req, res) => {
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 25));
 
     const [items, total] = await Promise.all([
-      populateCase(PartnerCase.find(filter))
+      populateCase(PartnerCase.find(filter), false, true)
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
         .limit(limit)
@@ -61,7 +81,7 @@ router.get("/", async (req, res) => {
       PartnerCase.countDocuments(filter),
     ]);
 
-    res.json({ items, total, page, limit, pages: Math.ceil(total / limit) });
+    res.json({ items: items.map(withPatientEmail), total, page, limit, pages: Math.ceil(total / limit) });
   } catch (err) {
     console.error("admin list partner cases error:", err);
     res.status(500).json({ msg: "Server error." });
@@ -71,7 +91,7 @@ router.get("/", async (req, res) => {
 // GET /api/admin/partner-cases/stats — status breakdown
 router.get("/stats", async (req, res) => {
   try {
-    const rows = await PartnerCase.aggregate([{ $group: { _id: "$status", count: { $sum: 1 } } }]);
+    const rows = await PartnerCase.aggregate([{ $match: sourceFilter(req.query.source) }, { $group: { _id: "$status", count: { $sum: 1 } } }]);
     const stats = Object.fromEntries(PartnerCase.CASE_STATUSES.map((s) => [s, 0]));
     rows.forEach((r) => {
       if (r._id in stats) stats[r._id] = r.count;
@@ -108,7 +128,7 @@ function blockWhiteLabelCase(req, res, next) {
   if (req.path.endsWith("/status") && req.body?.status === "invoiced") return next();
   return res.status(409).json({
     code: "white_label_case",
-    msg: "This case is a white label booking. Assign the doctor and change its status from Admin → Appointments.",
+    msg: "This case is a white label booking. Use its Assign or Open button to assign the doctor and change its status.",
   });
 }
 

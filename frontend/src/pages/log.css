@@ -574,6 +574,8 @@
   .main-log {
     padding-top: 24px;
     padding-bottom: 40px;
+    padding-left: 12px;
+    padding-right: 12px;
     align-items: flex-start;
   }
 
@@ -581,7 +583,26 @@
     min-height: auto;
     width: 100%;
     border-radius: 18px;
-    margin: 0 12px;
+    margin: 0 auto;
+  }
+
+  .flow-card {
+    padding: 32px 16px 24px;
+  }
+
+  .auth-wrapper .otp-boxes {
+    min-width: 0;
+    gap: clamp(4px, 1.3vw, 6px);
+  }
+
+  .auth-wrapper .otp-box {
+    width: clamp(32px, 10vw, 40px) !important;
+    height: 48px !important;
+    flex: 0 0 clamp(32px, 10vw, 40px) !important;
+  }
+
+  .auth-wrapper .flow-card form > button[type="submit"] {
+    padding: 12px 16px !important;
   }
 
   .auth-form-box {
@@ -832,6 +853,25 @@
   padding: 40px 40px 32px;
   text-align: center;
   width: 100%;
+}
+
+.auth-wrapper .flow-card form {
+  padding: 0 !important;
+}
+
+.auth-wrapper .flow-card form > button[type="submit"] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  max-width: 320px;
+  min-height: 50px;
+  height: auto;
+  margin-left: auto;
+  margin-right: auto;
+  padding: 12px 16px;
+  line-height: 1.25;
+  white-space: normal;
 }
 
 /* ── Flow icon badge ────────────────────────────────────── */
@@ -1434,4 +1474,10 @@
   content: "";
   position: absolute;
   inset: -10px;
+}
+
+@media (max-width: 768px) {
+  .auth-wrapper .flow-card {
+    padding: 32px 16px 24px;
+  }
 }

@@ -1,3 +1,5 @@
+import { WHITE_LABEL_CASES_NAME, WHITE_LABEL_CASES_PATH } from "./caseListKinds.js";
+
 // The admin panel's menu: one list, every role's view of it, in the order it is drawn. Only data here (icons are named,
 // AdminLayout draws them), so the list can be tested without a browser. See adminNav.test.mjs.
 //
@@ -70,6 +72,8 @@ export const NAV_ITEMS = [
     icon: "chart",
   },
   { key: "partner-cases", label: "Partner Cases", path: "/admin-dashboard/partner-cases", roles: ["admin", "superadmin"], icon: "partners" },
+  // Bookings made through white label partners. Their companies are set up in the Super Admin portal, not here.
+  { key: "white-label-cases", label: WHITE_LABEL_CASES_NAME, path: WHITE_LABEL_CASES_PATH, roles: ["admin", "superadmin"], icon: "partners" },
   // Shared company mailboxes (support@, tech@). Same visibility rule as the
   // other admin pages: admin + superadmin, never the payment admin.
   { key: "email", label: "Email", path: "/admin-dashboard/email", roles: ["admin", "superadmin"], icon: "email" },

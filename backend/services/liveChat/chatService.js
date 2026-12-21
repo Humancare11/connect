@@ -291,7 +291,8 @@ function createChatService({
     return { text: guarded.text, extra: booking ? { ...extra, links: [booking] } : extra };
   }
 
-  // The Pricing blog (/telemedicine-cost-usa) shows generic market ranges, not our prices: the booking page replaces it.
+  // The former Pricing blog (/telemedicine-cost-usa, now removed) showed generic market ranges, not our prices: the booking
+  // page replaces it if an old link still arrives.
   const PRICING_BLOG = "/telemedicine-cost-usa";
   function withoutPricingBlog(links) {
     if (!links.some((l) => l.url === PRICING_BLOG)) return links;

@@ -28,7 +28,6 @@ export const PAGES = [
   ["category", "/mental-health"],
   ["doctor-profile", `/doctors/${doctor}`],
   ["blog-post-admin", `/${blog}`],
-  ["blog-article", "/what-is-telemedicine"],
   ["about", "/about-us"],
   ["booking-picker", "/appointment-booking"],
   ["booking-form-loggedout", "/appointment-booking/mental-health/psychiatry/anxiety"],

@@ -27,6 +27,7 @@ import useModalA11y from "../hooks/useModalA11y";
 import ReportFileList from "../components/ReportFileList";
 import PatientDetailsStep from "../components/booking/PatientDetailsStep";
 import { profileIsComplete } from "../utils/patientProfile";
+import { track, bookingServiceType } from "../analytics/track";
 
 // The title of the "Next Availability" option on the intake's timing step (CategoryConsultant).
 const NEXT_AVAILABILITY_LABEL = "Next Availability";
@@ -84,6 +85,7 @@ export default function CategoryAppointmentConfirm() {
     const p = readPendingBooking();
     if (p?.selection) setSelection(p.selection);
     if (p?.formData?.date) setDate(p.formData.date);
+    track("booking_step", { step_name: profileIsComplete(user) ? "payment" : "details", service_type: bookingServiceType(p?.selection) });
     setStage(profileIsComplete(user) ? "payment" : "details");
   }, [authLoading, user]);
 
@@ -198,10 +200,12 @@ export default function CategoryAppointmentConfirm() {
       });
       return;
     }
+    track("booking_step", { step_name: profileIsComplete(user) ? "payment" : "details", service_type: bookingServiceType(selection) });
     setStage(profileIsComplete(user) ? "payment" : "details");
   };
 
   const createAppointment = async (paymentRef, gateway) => {
+    track("booking_step", { step_name: "confirming", service_type: bookingServiceType(selection) });
     setStage("confirming");
     setConfirmErr("");
     try {
@@ -246,6 +250,7 @@ export default function CategoryAppointmentConfirm() {
         setReportsWarning(created.data?.warning || "");
       }
       clearPendingBooking();
+      track("booking_complete", { payment_provider: gateway, service_type: bookingServiceType(selection) });
       setStage("success");
     } catch (err) {
       setConfirmErr(
@@ -409,7 +414,10 @@ export default function CategoryAppointmentConfirm() {
 
         {stage === "details" && (
           <PatientDetailsStep
-            onSaved={() => setStage("payment")}
+            onSaved={() => {
+              track("booking_step", { step_name: "payment", service_type: bookingServiceType(selection) });
+              setStage("payment");
+            }}
             onBack={() => {
               setStage("form");
               setConfirmErr("");
@@ -427,7 +435,10 @@ export default function CategoryAppointmentConfirm() {
               setStage("form");
               setConfirmErr("");
             }}
-            onProfileIncomplete={() => setStage("details")}
+            onProfileIncomplete={() => {
+              track("booking_step", { step_name: "details", service_type: bookingServiceType(selection) });
+              setStage("details");
+            }}
             onComplete={(paymentRef, gateway) =>
               createAppointment(paymentRef, gateway)
             }

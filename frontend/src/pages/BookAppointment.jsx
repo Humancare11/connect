@@ -17,6 +17,7 @@ import { useAuth } from "../context/AuthContext";
 import { useCurrency } from "../hooks/useCurrency";
 import PatientDetailsStep from "../components/booking/PatientDetailsStep";
 import { profileIsComplete, isProfileIncompleteError, WEB_CLIENT_CONFIG } from "../utils/patientProfile";
+import { track } from "../analytics/track";
 
 const stripePromise = loadStripe(import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY);
 const PAYPAL_CLIENT_ID = import.meta.env.VITE_PAYPAL_CLIENT_ID || "";
@@ -147,6 +148,7 @@ function StripeForm({
       "ap_booking_pending",
       JSON.stringify({ doctor, form, reports, amount }),
     );
+    track("payment_start", { payment_provider: "stripe", service_type: "consultation" });
 
     const { error } = await stripe.confirmPayment({
       elements,
@@ -157,11 +159,13 @@ function StripeForm({
     });
 
     if (error) {
+      track("payment_failed", { payment_provider: "stripe", reason_code: error.code || error.type });
       sessionStorage.removeItem("ap_booking_pending");
       setPayError(error.message);
       setPaying(false);
     } else {
       const piId = clientSecret.match(/^(pi_\w+)_secret_/)?.[1];
+      track("payment_success", { payment_provider: "stripe" });
       if (piId) onSuccess(piId);
     }
   };
@@ -289,6 +293,7 @@ export function PaymentStage({
 
   const createPaypalOrder = async () => {
     setPaypalError("");
+    track("payment_start", { payment_provider: "paypal", service_type: "consultation" });
     try {
       const doctorId = getBookingDoctorId(doctor);
       const res = await api.post("/api/paypal/create-order", { doctorId }, WEB_CLIENT_CONFIG);
@@ -313,9 +318,11 @@ export function PaymentStage({
         orderId: data.orderID,
       });
       if (res.data.status === "COMPLETED") {
+        track("payment_success", { payment_provider: "paypal" });
         onComplete(res.data.orderId, "paypal", res.data.amountCents);
       }
     } catch (err) {
+      track("payment_failed", { payment_provider: "paypal", reason_code: "capture_failed" });
       setPaypalError(
         err.response?.data?.msg || "PayPal payment failed. Please try again.",
       );
@@ -476,12 +483,13 @@ export function PaymentStage({
                 }}
                 createOrder={createPaypalOrder}
                 onApprove={onPaypalApprove}
-                onError={(err) =>
+                onError={(err) => {
+                  track("payment_failed", { payment_provider: "paypal", reason_code: "paypal_error" });
                   setPaypalError(
                     err.message ||
                     "PayPal encountered an error. Please try again.",
-                  )
-                }
+                  );
+                }}
               />
             )}
             {paypalError && (
@@ -546,6 +554,7 @@ export default function BookAppointment() {
     sessionStorage.removeItem("ap_booking_pending");
 
     if (redirectStatus === "succeeded" && pending) {
+      track("payment_success", { payment_provider: "stripe" });
       setDoctor(pending.doctor);
       setForm(pending.form);
       setReports(pending.reports);
@@ -560,6 +569,7 @@ export default function BookAppointment() {
         pending.amount,
       );
     } else {
+      track("payment_failed", { payment_provider: "stripe", reason_code: redirectStatus || "redirect_not_completed" });
       if (pending) {
         setDoctor(pending.doctor);
         setForm(pending.form);
@@ -662,6 +672,8 @@ export default function BookAppointment() {
         );
       }
       setPaymentAmount(res.data.feeCents);
+      track("booking_start", { service_type: "consultation" });
+      track("booking_step", { step_name: profileIsComplete(user) ? "payment" : "details", service_type: "consultation" });
       // Payment starts only once the profile has a date of birth and gender; otherwise ask for them first (once, ever).
       setStage(profileIsComplete(user) ? "payment" : "details");
     } catch (err) {
@@ -676,6 +688,7 @@ export default function BookAppointment() {
   /* Called after either Stripe or PayPal payment succeeds */
   const handlePaymentComplete = (paymentRef, gateway, amountPaise) => {
     if (amountPaise) setPaymentAmount(amountPaise);
+    track("booking_step", { step_name: "confirming", service_type: "consultation" });
     setStage("confirming");
     bookAppointment(paymentRef, gateway);
   };
@@ -704,6 +717,7 @@ export default function BookAppointment() {
       const res = await api.post("/api/appointments", withBookingSource(body));
       setAppointment(res.data.appointment);
       if (amt) setPaymentAmount(amt);
+      track("booking_complete", { payment_provider: gateway, service_type: "consultation" });
       setStage("success");
       notifyUserActivityUpdated({
         source: "appointment",
@@ -1017,7 +1031,10 @@ export default function BookAppointment() {
         {/* ── Stage: details (only when the profile has no date of birth / gender) ── */}
         {stage === "details" && (
           <PatientDetailsStep
-            onSaved={() => setStage("payment")}
+            onSaved={() => {
+              track("booking_step", { step_name: "payment", service_type: "consultation" });
+              setStage("payment");
+            }}
             onBack={() => setStage("form")}
           />
         )}
@@ -1032,7 +1049,10 @@ export default function BookAppointment() {
             onBack={() => setStage("form")}
             onComplete={handlePaymentComplete}
             formatFee={formatFee}
-            onProfileIncomplete={() => setStage("details")}
+            onProfileIncomplete={() => {
+              track("booking_step", { step_name: "details", service_type: "consultation" });
+              setStage("details");
+            }}
           />
         )}
 

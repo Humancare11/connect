@@ -45,6 +45,7 @@ export function SeoTags({ title, description, robots, image, canonical: canonica
           description: finalDescription,
           image: finalImage,
           types: entry?.schema,
+          review: entry,
           offer: usdPrice ? { price: usdPrice } : undefined,
         });
     jsonLd = schemaScriptContent(nodes);

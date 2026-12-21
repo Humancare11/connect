@@ -549,22 +549,7 @@ const faqGroups = [
   },
 ];
 
-// JSON-LD FAQPage structured data, built from the same FAQ content above so
-// the rich-result markup can never drift out of sync with what's on screen.
-const faqJsonLd = {
-  "@context": "https://schema.org",
-  "@type": "FAQPage",
-  mainEntity: faqGroups.flatMap((group) =>
-    group.items.map((item) => ({
-      "@type": "Question",
-      name: item.q,
-      acceptedAnswer: {
-        "@type": "Answer",
-        text: item.a,
-      },
-    })),
-  ),
-};
+// FAQPage structured data comes from the shared <FAQ> component below (components/FAQ/FAQ.jsx).
 
 // ── FAQ Accordion item ───────────────────────────────────────────────────────
 function FaqItem({ q, a, isOpen, onToggle }) {
@@ -606,7 +591,6 @@ export default function Specialties() {
       <SEO />
       <Helmet>
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <script type="application/ld+json">{JSON.stringify(faqJsonLd)}</script>
       </Helmet>
 
       {/* hero */}

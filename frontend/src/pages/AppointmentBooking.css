@@ -232,11 +232,11 @@
 }
 
 .hcc-sx .switch button:not(.active):hover {
-  background: rgba(11, 87, 232, 0.06);
+  background: rgba(11, 87, 232, 0.025);
 }
 
 .hcc-sx .switch button:not(.active):hover .tab-label {
-  color: var(--navy-deep);
+  color: var(--muted);
 }
 
 .hcc-sx .switch .glider {
@@ -1130,13 +1130,20 @@
   }
 
   .hcc-sx .switch button {
-    flex: 1 1 calc(50% - 4px);
+    flex: 1 1 0;
+    min-width: 0;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     min-height: 44px;
+    gap: 4px;
     font-size: 12.5px;
-    padding: 11px 8px;
+    padding: 10px 4px;
+  }
+
+  .hcc-sx .switch button .tab-num {
+    font-size: 9px;
+    letter-spacing: 0;
   }
 
   .hcc-sx .search input {
@@ -1163,7 +1170,7 @@
     justify-content: center;
     gap: 4px;
     padding: 8px 2px;
-    font-size: 10.5px;
+    font-size: 11.5px;
   }
 
   .hcc-sx .switch button .tab-num {

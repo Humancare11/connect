@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import emailApi, { apiMessage } from "../../../api/emailApi";
-import { AttachmentList, Avatar, GmailMark, Icon, MailboxChip, SecureLinksToggle, SignatureStrip, TrackingNote } from "./EmailParts";
-import { messageOf } from "./signatureUtils";
+import { AttachmentList, Avatar, GmailMark, Icon, MailboxChip, SecureLinksToggle, SignatureBlock, SignatureMenu, TrackingNote } from "./EmailParts";
+import { isRichEmpty } from "../../../components/RichEditor/richEditorUtils";
 import { SentSignatureImage } from "./SignatureView";
 import { useSignatureChoice } from "./useSignatureChoice";
 import {
@@ -22,6 +22,9 @@ import {
   internalCaveat,
   useEmailShell,
 } from "./emailUtils";
+
+// The editor (Tiptap) loads on demand, when a reply box opens.
+const RichEditor = lazy(() => import("../../../components/RichEditor/RichEditor"));
 
 // The text of a mail. A mail that went out with the sender's signature shows that image (its
 // own stored copy) below the message, as the recipient sees it.
@@ -148,8 +151,9 @@ function InfoBoxes({ m, views }) {
 }
 
 function ReplyBox({ message, reply, adminName, tracking, onSent, onCancel }) {
-  const [body, setBody] = useState("");
-  const bodyRef = useRef(null);
+  const [bodyHtml, setBodyHtml] = useState("");
+  const editorRef = useRef(null);
+  const setEditor = useCallback((ed) => { editorRef.current = ed; }, []);
   // My signature image is added by the server when the box under the reply is ticked.
   const signature = useSignatureChoice();
   const [secure, setSecure] = useState(false);
@@ -163,7 +167,8 @@ function ReplyBox({ message, reply, adminName, tracking, onSent, onCancel }) {
   const send = useMutation({
     mutationFn: ({ confirm }) => {
       const fd = new FormData();
-      fd.append("body", body.trim());
+      fd.append("bodyHtml", bodyHtml);
+      fd.append("body", (editorRef.current?.getText({ blockSeparator: "\n\n" }) || "").trim());
       if (signature.use) fd.append("signature", "1");
       fd.append("clientRequestId", requestId.current);
       if (confirm) fd.append("confirm", "1");
@@ -187,7 +192,7 @@ function ReplyBox({ message, reply, adminName, tracking, onSent, onCancel }) {
   const submit = (e, confirm = false) => {
     e?.preventDefault();
     if (send.isPending) return;
-    if (!messageOf(body)) {
+    if (isRichEmpty(bodyHtml)) {
       setError("The reply is empty.");
       return;
     }
@@ -214,8 +219,11 @@ function ReplyBox({ message, reply, adminName, tracking, onSent, onCancel }) {
           · as <b>{adminName}</b>
         </span>
       </div>
-      <textarea ref={bodyRef} aria-label="Reply message" placeholder="Write your reply…" value={body} onChange={(e) => setBody(e.target.value)} autoFocus />
-      <SignatureStrip field={signature} />
+      <Suspense fallback={<div className="em-rte-loading" aria-busy="true">Loading editor…</div>}>
+        <RichEditor className="em-rte" label="Reply message" placeholder="Write your reply…" autoFocus initialHtml={bodyHtml} onChange={setBodyHtml} onReady={setEditor}>
+          <SignatureBlock field={signature} />
+        </RichEditor>
+      </Suspense>
       {conflict && (
         <div className="em-banner warn" role="alert">
           <span>
@@ -241,14 +249,15 @@ function ReplyBox({ message, reply, adminName, tracking, onSent, onCancel }) {
           <input type="file" multiple accept={ACCEPT_ATTR} onChange={onFiles} aria-label="Attach files to reply" />
           <Icon name="clip" />
         </label>
+        <SignatureMenu field={signature} />
         {tracking?.available && internalCaveat([message.from?.address], tracking) ? (
           <small className="em-trkwarn">{internalCaveat([message.from?.address], tracking)}</small>
         ) : null}
         {tracking?.secureLinks && files.length > 0 && <SecureLinksToggle checked={secure} onChange={setSecure} days={tracking.secureLinkDays} />}
         {error && <span className="em-errtext" role="alert">{error}</span>}
         <span style={{ flex: 1 }} />
-        <button type="button" className="em-btn em-btn-ghost" onClick={onCancel}>
-          Discard
+        <button type="button" className="em-iconbtn" onClick={onCancel} aria-label="Discard reply" title="Discard reply">
+          <Icon name="trash" size={20} />
         </button>
       </div>
     </form>

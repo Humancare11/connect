@@ -12,7 +12,7 @@ const BOOK = "Book an appointment";
 const AGENT = "Talk to a live agent";
 const AGENT_URL = "#talk-to-live-agent";
 
-describe("live chat: at most ONE link button (matching page, else Pricing, else Book only when asked, else Talk to a live agent, else none)", () => {
+describe("live chat: at most ONE link button (matching page, else Book on price words, else Book only when asked, else Talk to a live agent, else none)", () => {
   // [patient message, topic is medical, expected link titles when the model names no page]
   const TABLE = [
     ["leg pain", true, ["Joint Pain"]],
@@ -29,7 +29,7 @@ describe("live chat: at most ONE link button (matching page, else Pricing, else 
     ["I need to fill my car with gas", true, [AGENT]],
     ["skin", true, [AGENT]],
     ["I feel sad", true, [AGENT]],
-    ["what is the price of a gas card", false, ["Pricing"]],
+    ["what is the price of a gas card", false, [BOOK]],
     ["who are you?", false, []],
     ["hi", false, []],
     ["thanks", false, []],
@@ -38,10 +38,10 @@ describe("live chat: at most ONE link button (matching page, else Pricing, else 
     ["Need prescription", false, ["Online prescription refills"]],
     ["can I get a prescription refill", false, ["Online prescription refills"]],
     ["prescription refill price", false, ["Online prescription refills"]],
-    ["price?", false, ["Pricing"]],
-    ["how much", false, ["Pricing"]],
-    ["how much does it cost", false, ["Pricing"]],
-    ["how much to book an appointment", false, ["Pricing"]], // price beats Book
+    ["price?", false, [BOOK]],
+    ["how much", false, [BOOK]],
+    ["how much does it cost", false, [BOOK]],
+    ["how much to book an appointment", false, [BOOK]],
     // a service topic with no page of its own: the live-agent button
     ["I need a fit to fly certificate", false, [AGENT]],
     ["tell me about the consultation", false, [AGENT]],
@@ -53,7 +53,7 @@ describe("live chat: at most ONE link button (matching page, else Pricing, else 
     // Hindi / Spanish
     ["mujhe prescription chahiye", false, ["Online prescription refills"]],
     ["necesito una receta", false, ["Online prescription refills"]],
-    ["cuanto cuesta", false, ["Pricing"]],
+    ["cuanto cuesta", false, [BOOK]],
     ["sar dard ho raha hai", true, ["Headache"]],
     ["hola", false, []],
   ];
@@ -94,12 +94,12 @@ describe("live chat: at most ONE link button (matching page, else Pricing, else 
 
   test("health-topic pages are never added when the setting forbids them, but service pages still are", () => {
     assert.deepEqual(titles(sp.arrange([], { allowContent: false, medical: true, hintText: "back pain" })), [AGENT]);
-    assert.deepEqual(titles(sp.arrange([], { allowContent: false, medical: false, hintText: "price?" })), ["Pricing"]);
+    assert.deepEqual(titles(sp.arrange([], { allowContent: false, medical: false, hintText: "price?" })), [BOOK]);
   });
 
   test("a page the model names is kept alone; the fallback adds no second page", () => {
-    const pricing = sp.pages.find((p) => p.title === "Pricing");
-    assert.deepEqual(titles(sp.arrange([pricing.url], { allowContent: true, medical: false, hintText: "price?" })), ["Pricing"]);
+    assert.equal(sp.pages.some((p) => p.title === "Pricing"), false);
+    assert.deepEqual(titles(sp.arrange(["/doctors-note"], { allowContent: true, medical: false, hintText: "thanks" })), ["Doctor's note (sick note)"]);
   });
 
   test("the model suggesting Refills + Pricing + Book still yields one button; a price in the AI's own text adds nothing", () => {
@@ -141,7 +141,7 @@ describe("live chat: at most ONE link button (matching page, else Pricing, else 
     const lines = [];
     const logged = createSitePages(undefined, { log: (l) => lines.push(l) });
     logged.arrange(["/online-prescription-refills", "/telemedicine-cost-usa", "/appointment-booking"], { allowContent: true, medical: false, hintText: "Need prescription" });
-    assert.deepEqual(lines, ["[livechat] links: model=[/online-prescription-refills,/telemedicine-cost-usa,/appointment-booking] -> shown=[/online-prescription-refills]"]);
+    assert.deepEqual(lines, ["[livechat] links: model=[/online-prescription-refills,/appointment-booking] -> shown=[/online-prescription-refills]"]);
     lines.length = 0;
     logged.arrange(["/online-prescription-refills"], { allowContent: true, medical: false, hintText: "Need prescription" });
     logged.arrange([], { allowContent: true, medical: false, hintText: "hi" });

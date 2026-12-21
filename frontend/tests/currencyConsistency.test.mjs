@@ -135,7 +135,7 @@ test("no made-up fallback price (|| 49, ?? 49) and no leftover self-fetching pri
 
 test("no page or component writes a dollar price into its copy (they all use PriceText with the shared hooks)", () => {
   // Editorial market-price ranges in a blog article are not our price; everything else must be price-neutral.
-  const allowed = new Set(["pages/Blogs/TelemedicineCost.jsx"]);
+  const allowed = new Set();
   const offenders = [];
   for (const file of sources()) {
     const name = rel(file);

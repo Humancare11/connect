@@ -241,11 +241,6 @@ button.em-att-main:hover .em-att-nm { text-decoration: underline; }
 
 .em-replybox { margin: 18px 24px 0 72px; border: 1px solid var(--em-line); border-radius: var(--em-radius); box-shadow: 0 1px 4px rgba(11, 4, 67, 0.06); overflow: hidden; }
 .em-rb-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 10px 14px; border-bottom: 1px solid var(--em-line); font-size: 13px; color: var(--em-muted); }
-.em-replybox textarea { overscroll-behavior: contain; display: block; width: 100%; border: 0; outline: 0; resize: vertical; min-height: 140px; padding: 12px 14px; background: transparent; }
-.em-replybox textarea:focus-visible {
-  outline: 2px solid var(--primary, #2563eb);
-  outline-offset: 2px;
-}
 .em-rb-foot { display: flex; align-items: center; gap: 10px; padding: 10px 14px; flex-wrap: wrap; }
 .em-rb-foot .em-atts { margin: 0; flex-basis: 100%; }
 .em-reply-actions { display: flex; gap: 10px; margin: 18px 24px 0 72px; flex-wrap: wrap; }
@@ -272,17 +267,13 @@ button.em-att-main:hover .em-att-nm { text-decoration: underline; }
 .em-c-head button { border: 0; background: transparent; font-size: 20px; line-height: 1; color: rgba(255, 255, 255, 0.8); width: 28px; height: 28px; border-radius: 6px; display: inline-grid; place-items: center; }
 .em-c-head button:hover { background: rgba(255, 255, 255, 0.15); color: #fff; }
 .em-c-btns { display: flex; gap: 2px; }
-.em-compose form { display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
+.em-compose form { display: flex; flex-direction: column; overflow: hidden; min-height: 0; flex: 1 1 auto; }
+.em-c-row, .em-c-foot { flex: none; }
 .em-c-row { display: flex; align-items: center; gap: 10px; padding: 0 14px; border-bottom: 1px solid var(--em-line); min-height: 42px; }
 .em-c-row label { font-size: 13px; color: var(--em-muted); flex: none; min-width: 44px; }
 .em-c-row input, .em-c-row select { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; padding: 10px 0; }
 .em-c-row input:focus-visible,
 .em-c-row select:focus-visible {
-  outline: 2px solid var(--primary, #2563eb);
-  outline-offset: 2px;
-}
-.em-compose textarea { overscroll-behavior: contain; border: 0; outline: 0; resize: none; min-height: 200px; padding: 12px 14px; background: transparent; }
-.em-compose textarea:focus-visible {
   outline: 2px solid var(--primary, #2563eb);
   outline-offset: 2px;
 }
@@ -292,7 +283,6 @@ button.em-att-main:hover .em-att-nm { text-decoration: underline; }
 .em-compose.full { left: 50%; top: 50%; right: auto; bottom: auto; transform: translate(-50%, -50%); width: min(1000px, calc(100% - 48px)); height: calc(100% - 48px); max-height: none; border-radius: 12px; }
 .em-compose.full .em-c-head { padding: 12px 16px; font-size: 15px; }
 .em-compose.full form { flex: 1; }
-.em-compose.full textarea { flex: 1; min-height: 260px; font-size: 16px; padding: 16px; }
 .em-compose.full .em-c-row { padding: 0 16px; }
 
 .em-toast { position: fixed; left: 24px; bottom: 24px; background: #01164a; color: #fff; padding: 12px 18px; border-radius: 8px; font-size: 14px; z-index: 310; max-width: calc(100% - 48px); }
@@ -475,12 +465,34 @@ button.em-att-main:hover .em-att-nm { text-decoration: underline; }
 .sg-img-wait { max-width: 100%; display: grid; place-items: center; border: 1px dashed var(--em-line); border-radius: 6px; color: var(--em-muted); font-size: 12.5px; background: var(--em-sunk); }
 .sg-sent { margin: 6px 0 6px; }
 .sg-sent .sg-img { max-width: 100%; height: auto; }
-.em-sigstrip { margin: 6px 12px 0; border: 1px solid var(--em-line); border-radius: 12px; padding: 10px 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-.em-sigstrip.has-image { flex-direction: column; align-items: stretch; gap: 10px; }
-.em-sigstrip-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.em-sigstrip .em-trkopt { font-weight: 600; }
-.em-sig-link { color: var(--em-accent); font-size: 12.5px; font-weight: 600; text-decoration: none; margin-left: auto; }
-.em-sig-link:hover { text-decoration: underline; }
 .sg-thumb { width: 420px; border: 1px solid var(--em-line); }
-.em-sigstrip.off .sg-thumb { opacity: .3; filter: grayscale(1); }
 @media (max-width: 560px) { .sg-card { padding: 16px; } }
+
+/* Rich-text message box (compose + reply). The editor itself is components/RichEditor.
+   Header, From/To/Cc/Subject, toolbar and the Send row stay fixed; the body and the signature scroll together. */
+.em-rte-loading { padding: 14px; color: var(--em-muted); font-size: 13px; min-height: 120px; }
+.em-compose .em-rte { flex: 1 1 auto; }
+.em-compose:not(.full) .rte-scroll { min-height: 220px; max-height: 46vh; }
+.em-replybox .rte-scroll { min-height: 170px; max-height: 420px; }
+.em-compose.full .rte-doc { min-height: 260px; font-size: 16px; padding: 18px 20px 6px; }
+.em-compose.full .em-rte, .em-compose.full .rte-scroll { flex: 1 1 auto; }
+
+.em-iconbtn { position: relative; display: inline-grid; place-items: center; width: 38px; height: 38px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--em-muted); cursor: pointer; }
+.em-iconbtn:hover { background: var(--em-hover); color: var(--em-fg); }
+.em-iconbtn.on { color: #1a56db; }
+.em-iconbtn:focus-visible { outline: 2px solid var(--em-accent); }
+.em-sigmenu { position: relative; display: inline-flex; }
+.em-sigmenu-pop { position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 5; min-width: 220px; padding: 6px; background: var(--em-surface); border: 1px solid var(--em-line); border-radius: 10px; box-shadow: 0 8px 24px rgba(11, 4, 67, 0.18); display: flex; flex-direction: column; }
+.em-sigmenu-item { display: flex; align-items: center; gap: 6px; width: 100%; padding: 8px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--em-fg); font-size: 13.5px; text-align: left; text-decoration: none; cursor: pointer; }
+.em-sigmenu-item:hover, .em-sigmenu-item:focus-visible { background: var(--em-hover); outline: none; }
+.em-sigmenu-tick { width: 18px; display: inline-grid; place-items: center; color: #1a56db; flex: none; }
+.em-sigmenu-sep { height: 1px; margin: 4px 2px; background: var(--em-line); }
+.em-sigblock { padding: 4px 16px 16px; font-family: Arial, Helvetica, sans-serif; font-size: 15px; line-height: 1.6; color: #1f1f1f; }
+.em-sigblock-dash { color: #667085; margin-bottom: 4px; }
+.em-sigblock .sg-thumb { max-width: 100%; height: auto; border: 0; display: block; }
+/* .em-compose button { color: inherit } is more specific than the editor's own colours: restate them. */
+.em-compose .rte-btn, .em-root .rte-btn { color: #475467; }
+.em-compose .rte-btn.on, .em-root .rte-btn.on { color: #1a56db; }
+.em-compose .rte-act, .em-root .rte-act { color: #344054; }
+.em-compose .rte-act.primary, .em-root .rte-act.primary { color: #fff; }
+.em-compose .em-iconbtn.on, .em-root .em-iconbtn.on { color: #1a56db; }

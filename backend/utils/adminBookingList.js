@@ -342,6 +342,8 @@ function coveredRowFields(a) {
       specialties: getConfig(partner || {}).specialties,
       // Q7: how the consultation happens, and where for a house call or clinic visit (a request the admin confirms).
       consultationType: a.consultationType || "video",
+      // The booking's partner case (admin pages link to it); the single-booking endpoint adds its caseNumber.
+      partnerCaseId: a.billing?.partnerCase ? String(a.billing.partnerCase) : "",
       // Where the patient said they are, and whether they asked for the earliest time.
       location: { country: a.patientCountry || "", state: a.patientState || "", city: a.patientCity || "" },
       asap: a.asap === true,

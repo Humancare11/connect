@@ -1234,36 +1234,55 @@ h4 {
     margin-bottom: 22px;
   }
 
-  /* Search bar stacks on mobile */
+  /* Keep the search input and button together on mobile */
   .search-wrapper {
     max-width: 100%;
     margin-bottom: 16px;
   }
 
   .search-bar {
-    flex-direction: column;
-    padding: 10px;
+    flex-direction: row;
+    align-items: center;
+    padding: 8px;
     border-radius: 16px;
-    gap: 8px;
+    gap: 6px;
     /* FIX: remove overflow:hidden so border-radius shows on stacked layout */
     overflow: visible;
   }
 
   .search-bar input {
-    padding: 11px 12px;
+    flex: 1 1 0;
+    min-width: 0;
+    width: 0;
+    padding: 10px 4px;
     font-size: 14px;
-    width: 100%;
   }
 
   .search-bar input::placeholder {
-    font-size: 13px;
+    font-size: clamp(9px, 2.8vw, 10px);
   }
 
   .search-bar button {
-    width: 100%;
-    padding: 12px 24px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: auto;
+    min-width: 0;
+    align-self: auto;
+    padding: 8px 12px;
     border-radius: 12px;
     font-size: 14px;
+    line-height: 1.2;
+  }
+
+  .search-bar button::before {
+    content: "";
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    flex: 0 0 14px;
+    background: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-4-4'/%3E%3C/svg%3E");
   }
 
   /* FIX: suggestions width on mobile so it doesn't overflow viewport */
@@ -1383,7 +1402,7 @@ h4 {
   }
 
   .hero-right {
-    min-height: 420px;
+    min-height: 490px;
   }
 
   .timeline-container {
@@ -1417,7 +1436,11 @@ h4 {
      out of existence on screens under ~400px. Give it an explicit height
      like every other breakpoint does. */
   .scene-viewport {
-    height: 210px;
+    height: 280px;
+  }
+
+  .scene-content {
+    justify-content: flex-start;
   }
 
   .scene-title {
@@ -1745,7 +1768,7 @@ h4 {
 
 @media (max-width: 520px) {
   .testimonials-section {
-    padding: var(--section-gap-sm) 0;
+    padding: 40px 0;
   }
 
   .testi-title {
@@ -1759,16 +1782,25 @@ h4 {
   }
 
   .testi-header {
-    margin-bottom: 36px;
+    margin-bottom: 26px;
     padding: 0 16px;
   }
 
-  /* FIX: narrower cards on small phones so the mask edge fade still works */
+  .testi-marquee-container {
+    gap: 14px;
+    -webkit-mask-image: linear-gradient(to right, transparent 0%, black 4%, black 96%, transparent 100%);
+    mask-image: linear-gradient(to right, transparent 0%, black 4%, black 96%, transparent 100%);
+  }
+
+  .testi-marquee-row {
+    gap: 12px;
+  }
+
   .testi-card-v2 {
-    width: 240px;
-    min-height: 120px;
-    padding: 18px 20px;
-    border-radius: 18px;
+    width: min(230px, calc(100vw - 48px));
+    min-height: 150px;
+    padding: 16px 18px;
+    border-radius: 16px;
   }
 
   .testi-quote {
@@ -1917,18 +1949,23 @@ h4 {
 
 .cta-btn-g {
   padding: 15px 32px;
-  background: transparent;
-  border: none;
-  color: rgba(255, 255, 255, 0.65);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  color: #ffffff;
   border-radius: 50px;
   font-family: var(--font-primary);
   font-size: 14px;
   cursor: pointer;
-  transition: color 0.25s ease;
+  transition:
+    color 0.25s ease,
+    background 0.25s ease,
+    border-color 0.25s ease;
 }
 
 .cta-btn-g:hover {
-  color: rgba(255, 255, 255, 0.95);
+  background: #ffffff;
+  border-color: #ffffff;
+  color: #1e2d4a;
 }
 
 .cta-pills {

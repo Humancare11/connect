@@ -163,6 +163,8 @@ function createSitePages(initialPages = require("../../data/liveChatSitePages.js
       }
       const wanted = serviceFor(hintText); // a service named by the patient's words (Pricing only when nothing more specific)
       if (wanted) return wanted;
+      // A price question when the site has no Pricing page: Book, where our real prices are shown.
+      if (!pricing && fold(serviceTitleFor(hintText)) === "pricing") return bookingFor(BOOKING_URL);
       if (isExplicitBooking(hintText)) return bookingFor(BOOKING_URL);
       const modelService = suggested.find((l) => !isContent(l.url) && !isBookingPage(l.url) && !isPricing(l.url));
       if (modelService) return modelService;

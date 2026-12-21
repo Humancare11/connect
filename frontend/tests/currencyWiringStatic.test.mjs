@@ -66,7 +66,6 @@ test("the doctor-fee booking page stays USD", () => {
 });
 
 test("marketing and prerendered prices are untouched", () => {
-  assert.equal(/useSiteCurrency|CurrencyContext/.test(read("pages", "Blogs", "TelemedicineCost.jsx")), false);
   assert.equal(/useSiteCurrency|CurrencyContext/.test(read("seo", "routes.js")), false);
 });
 

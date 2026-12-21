@@ -10,6 +10,7 @@ const mongoose = require("mongoose");
 const kit = require("./helpers/whiteLabelKit");
 const Appointment = require("../models/Appointment");
 const PartnerCase = require("../models/PartnerCase");
+const User = require("../models/User");
 const WhiteLabelNotification = require("../models/WhiteLabelNotification");
 const { CONSENT_VERSION } = require("../services/whiteLabel/bookingService");
 
@@ -46,7 +47,10 @@ const admins = (path) => kit.call(env.base, "GET", `/api/admin/partner-cases${pa
 before(async () => {
   env = await kit.start({
     replSet: true,
-    mount: (app) => app.use("/api/admin/partner-cases", require("../routes/adminPartnerCases")),
+    mount: (app) => {
+      app.use("/api/admin/partner-cases", require("../routes/adminPartnerCases"));
+      app.use("/api/admin/bookings", require("../routes/adminBookings").create());
+    },
   });
   await Promise.all([Appointment.init(), PartnerCase.init(), WhiteLabelNotification.init()]);
   process.env.WHITE_LABEL_ENV = "staging";
@@ -146,5 +150,85 @@ describe("old cases do not crash", () => {
       assert.equal(detail.status, 200);
       assert.equal(detail.body.linkedAppointment, null);
     }
+  });
+});
+
+describe("source filter (Partner Cases and White Label Cases pages)", () => {
+  let portal;
+  before(async () => {
+    // A Partner Dashboard case has no source; one saved as "partner-portal" is standard too.
+    const base = { partner: partner._id, submittedBy: new mongoose.Types.ObjectId(), serviceType: "teleconsultation", patient: { name: "Portal Patient" } };
+    portal = [
+      await PartnerCase.create({ ...base, caseNumber: `STD-${Date.now()}-1` }),
+      await PartnerCase.create({ ...base, caseNumber: `STD-${Date.now()}-2`, source: "partner-portal", status: "cancelled" }),
+    ];
+  });
+
+  const ids = (res) => res.body.items.map((c) => String(c._id));
+
+  test("white-label lists only white label cases, standard lists every other case, and the two add up to all", async () => {
+    const [all, wl, standard] = await Promise.all(["", "&source=white-label", "&source=standard"].map((q) => admins(`?limit=100${q}`)));
+    assert.ok(wl.body.items.length >= 3 && wl.body.items.every((c) => c.source === "white-label"));
+    assert.ok(standard.body.items.every((c) => c.source !== "white-label"));
+    for (const doc of portal) {
+      assert.ok(ids(standard).includes(String(doc._id)));
+      assert.ok(!ids(wl).includes(String(doc._id)));
+    }
+    assert.equal(wl.body.total + standard.body.total, all.body.total);
+  });
+
+  test("it combines with search and pagination, and an unknown value means all", async () => {
+    const searched = await admins("?source=white-label&q=Portal%20Patient");
+    assert.equal(searched.body.total, 0);
+    const paged = await admins("?source=standard&q=Portal%20Patient&limit=1");
+    assert.equal(paged.body.total, 2);
+    assert.equal(paged.body.pages, 2);
+    const [all, unknown] = await Promise.all([admins(""), admins("?source=toString")]);
+    assert.equal(unknown.body.total, all.body.total);
+  });
+
+  test("stats follow the same filter", async () => {
+    const [all, wl, standard] = await Promise.all(["", "?source=white-label", "?source=standard"].map((q) => admins(`/stats${q}`)));
+    for (const status of PartnerCase.CASE_STATUSES) assert.equal(wl.body[status] + standard.body[status], all.body[status], status);
+    assert.ok(standard.body.cancelled >= 1);
+    assert.equal(wl.body.cancelled, 0);
+  });
+});
+
+describe("white label list fields: patient email, original doctor, case link", () => {
+  test("the list carries the patient's contact email (never the internal login address or the user record)", async () => {
+    const res = await admins("");
+    const item = findItem(res.body, made.house);
+    assert.equal(item.patientEmail, "asha@example.com");
+    const internal = (await User.findOne({ _id: (await Appointment.findById(made.house).lean()).patientId }).lean()).email;
+    assert.notEqual(internal, "asha@example.com", "the user's own email is the internal address");
+    assert.ok(!JSON.stringify(res.body).includes(internal), "the internal login address is not in the response");
+    assert.equal(item.linkedAppointment.patientId, undefined);
+    // A case with no appointment still answers, with an empty email.
+    const none = res.body.items.find((c) => !c.linkedAppointment);
+    if (none) assert.equal(none.patientEmail, "");
+  });
+
+  test("the detail response has no patient email field", async () => {
+    const list = await admins("");
+    const res = await admins(`/${findItem(list.body, made.house)._id}`);
+    assert.equal(res.body.patientEmail, undefined);
+    assert.equal(res.body.linkedAppointment.patientId, undefined);
+  });
+
+  test("originalDoctorName comes back once an admin swapped the doctor, empty before", async () => {
+    assert.equal(findItem((await admins("")).body, made.video).linkedAppointment.originalDoctorName || "", "");
+    await Appointment.updateOne({ _id: made.video }, { $set: { originalDoctorName: "Dr. Previous" } });
+    assert.equal(findItem((await admins("")).body, made.video).linkedAppointment.originalDoctorName, "Dr. Previous");
+  });
+
+  test("the single-booking row names the partner case id and number (admin only)", async () => {
+    const res = await kit.call(env.base, "GET", `/api/admin/bookings/${made.house}`, { token: admin });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    const item = findItem((await admins("")).body, made.house);
+    assert.equal(res.body.booking.covered.partnerCaseId, String(item._id));
+    assert.equal(res.body.booking.covered.caseNumber, item.caseNumber);
+    const anon = await kit.call(env.base, "GET", `/api/admin/bookings/${made.house}`, {});
+    assert.ok([401, 403].includes(anon.status));
   });
 });

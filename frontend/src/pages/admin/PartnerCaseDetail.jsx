@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams, useNavigate } from "react-router-dom";
 import { appointmentStatusLabel, assignAction, clinicOf, doctorOf, houseAddressOf, isWhiteLabel, specialtyOf, visitLabel } from "./partnerCaseRows";
+import { caseListOf } from "./caseListKinds";
+import { useNavActive } from "./adminNavActive";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import adminPartnerApi from "../../api/adminPartnerApi";
 import {
@@ -63,6 +65,10 @@ export default function AdminPartnerCaseDetail() {
   });
   const doctorsQ = useQuery({ queryKey: ["admin", "approved-doctors"], queryFn: adminPartnerApi.listDoctors });
  
+  // One detail page for both lists: Back and the lit menu entry follow the case's own list.
+  const list = caseListOf(caseQ.data);
+  useNavActive(caseQ.data ? list.path : "");
+
   const messageCount = chatMessages(caseQ.data?.messages).length;
   useEffect(() => {
     if (!chatOpen) return;
@@ -134,9 +140,9 @@ export default function AdminPartnerCaseDetail() {
           <button
             className="pt-btn pt-btn-ghost"
             style={{ marginBottom: 10 }}
-            onClick={() => navigate("/admin-dashboard/partner-cases")}
+            onClick={() => navigate(list.path)}
           >
-            ← Partner Cases
+            ← {list.name}
           </button>
           <h1 className="pt-page-title">
             {c.caseNumber}{" "}

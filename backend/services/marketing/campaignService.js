@@ -9,6 +9,7 @@ const { renderMail, unknownPlaceholders, usesPlaceholder } = require("./render")
 const { suppressedSet } = require("./suppression");
 const { countsFor, countsOrEmpty } = require("./report");
 const { textToHtml, MAX_SOURCE_CHARS } = require("./textToHtml");
+const { richToEmailHtml, strictClean, isRichEmpty, MAX_SOURCE_HTML_CHARS } = require("./richHtml");
 const sig = require("./signature");
 
 // The rules of Email Marketing in one place; routes/adminEmailMarketing.js only calls these.
@@ -138,7 +139,7 @@ async function updateDraft({ campaign, actor, body, cfg = marketingConfig() }) {
     campaign.addSignature = body.addSignature;
   }
   if (body.contentMode !== undefined) {
-    if (!["paste", "file", "text"].includes(body.contentMode)) throw new MarketingHttpError(400, "Unknown design type.");
+    if (!["paste", "file", "text", "rich"].includes(body.contentMode)) throw new MarketingHttpError(400, "Unknown design type.");
     campaign.contentMode = body.contentMode;
   }
   if (body.sourceText !== undefined) {
@@ -146,10 +147,21 @@ async function updateDraft({ campaign, actor, body, cfg = marketingConfig() }) {
     if (body.sourceText.length > MAX_SOURCE_CHARS) throw new MarketingHttpError(413, "The text is too long.");
     campaign.sourceText = body.sourceText;
   }
-  // "Write text": the HTML is always made from the typed text here on the server, whatever html the browser sent.
-  const fromText = campaign.contentMode === "text" && (body.sourceText !== undefined || body.contentMode !== undefined);
+  if (body.sourceHtml !== undefined) {
+    if (typeof body.sourceHtml !== "string") throw new MarketingHttpError(400, "The email must be text.");
+    if (body.sourceHtml.length > MAX_SOURCE_HTML_CHARS) throw new MarketingHttpError(413, "The email is too long.");
+    // Nothing but empty paragraphs, spaces or line breaks counts as empty: stored empty, so Next / Send stay blocked.
+    // What is stored is already cleaned (allowlist), so the editor never loads anything but its own tags.
+    campaign.sourceHtml = isRichEmpty(body.sourceHtml) ? "" : strictClean(body.sourceHtml);
+  }
+  // "Write email" and the legacy "Write text": the HTML is always made from the editor's HTML / the typed text here on
+  // the server, whatever html the browser sent.
+  const touched = body.contentMode !== undefined;
+  const fromRich = campaign.contentMode === "rich" && (body.sourceHtml !== undefined || touched);
+  const fromText = campaign.contentMode === "text" && (body.sourceText !== undefined || touched);
   if (campaign.contentMode !== "text" && campaign.sourceText) campaign.sourceText = "";
-  const incomingHtml = fromText ? textToHtml(campaign.sourceText) : body.html;
+  if (campaign.contentMode !== "rich" && campaign.sourceHtml) campaign.sourceHtml = "";
+  const incomingHtml = fromRich ? richToEmailHtml(campaign.sourceHtml) : fromText ? textToHtml(campaign.sourceText) : body.html;
   if (incomingHtml !== undefined) {
     if (typeof incomingHtml !== "string") throw new MarketingHttpError(400, "The email design must be text.");
     if (Buffer.byteLength(incomingHtml, "utf8") > MAX_HTML_BYTES) throw new MarketingHttpError(413, "The email design is too large (limit 1 MB).");
@@ -241,6 +253,7 @@ async function draftView(campaign, cfg = marketingConfig(), actorId = null) {
     html: campaign.html,
     contentMode: campaign.contentMode || "paste",
     sourceText: campaign.sourceText || "",
+    sourceHtml: campaign.sourceHtml || "",
     addSignature: campaign.addSignature,
     // Does the person looking at the draft (who will be the sender) have a signature image?
     hasSignatureImage: actorId ? Boolean((await sig.loadOwnSignature(actorId)).image) : null,
