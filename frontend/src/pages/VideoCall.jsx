@@ -22,6 +22,7 @@ import { isTerminalDenyReason, nextJoinRetryDelay } from "../utils/roomDenyRetry
 import { iceRecoveryBudgetRefilled } from "../utils/iceRecoveryBudget";
 import { createRestartRequestBackoff } from "../utils/retryBackoff";
 import { createRecoveryCap, reconnectCapEnabled, PEER_PRESENT_PROBE_MS, PEER_ABSENT_MEDIA_WAIT_MS } from "../utils/recoveryCap";
+import { createOfferLedger, skipOrphanRebuild, staleSignalGuardEnabled } from "../utils/staleSignal";
 import { flagEnabled } from "../utils/featureFlags";
 import { createRetryRejoin, retryRejoinEnabled } from "../utils/retryRejoin";
 import { mediaHealthEnabled, cameraNotice, watchMediaRequest } from "../utils/mediaHealth";
@@ -681,6 +682,10 @@ const WAKE_LOCK_ENABLED = wakeLockEnabled(import.meta.env.VITE_RTC_WAKE_LOCK);
 // peer that is not in the room after our join is treated as gone (utils/recoveryCap.js).
 // OFF unless VITE_RTC_RECONNECT_CAP=1.
 const RECONNECT_CAP_ENABLED = reconnectCapEnabled(import.meta.env.VITE_RTC_RECONNECT_CAP);
+// Late answers from a replaced connection are dropped, and the orphaned-answer
+// recheck leaves young / never-negotiated connections alone (utils/staleSignal.js).
+// OFF unless VITE_RTC_STALE_SIGNAL_GUARD=1.
+const STALE_SIGNAL_GUARD_ENABLED = staleSignalGuardEnabled(import.meta.env.VITE_RTC_STALE_SIGNAL_GUARD);
 // No inbound audio packets for this long = their microphone is off or blocked.
 const PEER_AUDIO_SILENT_MS = 4500;
 // Doctor-side downgrade for a peer that lacks peerRebuild (an older mobile
@@ -1166,6 +1171,8 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
   // why handlePeerJoined needs this to protect the freshly-rebuilt instance a
   // self "peer-joined" echo lands in next.
   const pcCreatedAtRef = useRef(0);
+  // STALE_SIGNAL_GUARD: which peer connection sent each offer id.
+  const offerLedgerRef = useRef(createOfferLedger());
   // The DTLS fingerprint (see extractDtlsFingerprint, utils/webrtcSdp.js) of
   // the last remote offer OR answer this side successfully applied. Real
   // reconnect-logic state, not diagnostic — deliberately outside RETRY_DEBUG:
@@ -3233,6 +3240,7 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
         await pc.setLocalDescription(offer);
         const offerId = makeOfferId();
         pendingOfferIdRef.current = offerId;
+        offerLedgerRef.current.note(offerId, pc);
         // 0 while it waits for the join: not "unanswered" until it is sent.
         pendingOfferSentAtRef.current = 0;
         // TEMPORARY (RETRY_DEBUG)
@@ -4393,6 +4401,21 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
           iceConnectionState: pc.iceConnectionState,
           isHealthy,
         });
+        const skip =
+          !isHealthy && STALE_SIGNAL_GUARD_ENABLED
+            ? skipOrphanRebuild({
+                now: Date.now(),
+                pcCreatedAt: pcCreatedAtRef.current,
+                hasRemoteDescription: Boolean(pc.remoteDescription),
+                graceMs: REBUILD_GRACE_MS,
+                recheckMs: ORPHANED_ANSWER_RECHECK_MS,
+              })
+            : "";
+        if (skip) {
+          // The first-offer watch and the media watchdog cover these.
+          retryDebugLog(role, appointmentId, "scheduleOrphanedAnswerRecheck:skipped", { reason, skip });
+          return;
+        }
         if (!isHealthy) {
           void requestPcRebuild(`orphaned_answer:${reason}`, {
             handshakeFirst: true,
@@ -4411,6 +4434,16 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
         signalingState: pc.signalingState,
         isManualReconnect: manualReconnectRef.current,
       });
+      // An answer to an offer that a connection we have since replaced sent:
+      // nothing to apply it to, and no reason to rebuild the new connection.
+      if (STALE_SIGNAL_GUARD_ENABLED && offerLedgerRef.current.isRetired(receivedOfferId, pc)) {
+        retryDebugLog(isDoctor ? "doctor" : "patient", appointmentId, "handleAnswer:STALE_retired_offer_dropped", {
+          offerId: receivedOfferId,
+          signalingState: pc.signalingState,
+        });
+        logVideoEvent("answer_dropped_retired_offer", { signalingState: pc.signalingState });
+        return;
+      }
       try {
         if (pc.signalingState !== "have-local-offer") {
           logger.info(
