@@ -1258,3 +1258,28 @@ test("W3: no token for now (429): 'Translation paused, retrying…', the real vo
   assert.ok(diagOf(lines, "translation resumed").length >= 1);
   await t.engine.stop();
 });
+
+test("W4: a translated sentence whose synthesis never answers is skipped after 10 s and the next one is spoken; a suspended audio output is resumed", async () => {
+  const lines = [];
+  const t = await running({ config: { features: { voiceTimeout: true } }, log: (what, data) => lines.push([what, data]) });
+  t.engine.setReadLanguage("en");
+  await settle();
+  const cap = (id) => t.socket.receive("caption", { appointmentId: APPT, from: "doctor", id, final: true, text: "Take one tablet", srcLang: "hi-IN", conf: 0.95, tr: { en: "Take one tablet" }, at: 1 });
+  cap("d1-0");
+  await t.clock.advance(3000);
+  const synth = t.sdk.log.synths.at(-1);
+  synth.hang = true;
+  cap("d1-1");
+  await t.clock.advance(1000);
+  synth.hang = false;
+  cap("d1-2");
+  await t.clock.advance(12000);
+  assert.equal(diagOf(lines, "voice item timed out, skipped").length, 1);
+  assert.equal(t.sdk.log.synths.flatMap((s) => s.requests).length, 3, "the sentence after the stuck one was still spoken");
+  t.audio.state = "suspended";
+  t.audio.resumed = 0;
+  await t.clock.advance(6000);
+  assert.ok(t.audio.resumed >= 1, "asked to resume");
+  assert.ok(diagOf(lines, "audio output suspended: asked to resume").length >= 1);
+  await t.engine.stop();
+});

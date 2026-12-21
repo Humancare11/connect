@@ -75,6 +75,7 @@ export function createFakeSdk() {
     constructor(cfg, audioConfig) { this.cfg = cfg; this.audioConfig = audioConfig; this.requests = []; this.fail = false; this.closed = false; log.synths.push(this); }
     speakSsmlAsync(ssml, ok, fail) {
       this.requests.push(ssml);
+      if (this.hang) return; // never answers (a stuck synthesis)
       // log.synthPieces() = the pieces of audio the service "streams" for one sentence (default: one tiny piece)
       const pieces = log.synthPieces ? log.synthPieces() : [new ArrayBuffer(4)];
       if (this.synthesizing && !this.fail) for (const piece of pieces) this.synthesizing(this, { result: { audioData: piece } });

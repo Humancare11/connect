@@ -130,7 +130,7 @@ test("voice queue stats(): queued, finished, failed, dropped, waiting, and how l
   const clock = createClock(0);
   const pending = [];
   const q = createVoiceQueue({ speak: (item) => new Promise((res, rej) => pending.push({ item, res, rej })), now: clock.now });
-  assert.deepEqual(q.stats(), { queued: 0, played: 0, failed: 0, dropped: 0, waiting: 0, oldestWaitingMs: -1, currentMs: -1 });
+  assert.deepEqual(q.stats(), { queued: 0, played: 0, failed: 0, dropped: 0, timedOut: 0, waiting: 0, oldestWaitingMs: -1, currentMs: -1 });
   q.enqueue({ id: 1 });
   await clock.advance(1000);
   q.enqueue({ id: 2 });

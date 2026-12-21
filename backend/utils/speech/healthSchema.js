@@ -21,7 +21,7 @@ const HEALTH_FIELDS = {
   capSF: int, capSP: int, capRF: int, capRP: int, capOff: int, capPreJoin: int, capSAgo: int, capRAgo: int,
   capResent: int, capAcked: int, capGaveUp: int, capDup: int, capBack: int,
   upOk: int, upFail: int, upWait: int, upDrop: int,
-  vQ: int, vDone: int, vFail: int, vDrop: int, vWait: int, vOldMs: int, vCurMs: int, vSlow: int,
+  vQ: int, vDone: int, vFail: int, vDrop: int, vWait: int, vOldMs: int, vCurMs: int, vSlow: int, vTimeout: int,
   audio: oneOf("running", "suspended", "closed", "interrupted", "none"),
   tokAge: int, tokLeft: int, tokRef: int, tokFail: int, tokSt: int, tokCode: oneOf(...TOKEN_CODES), tokPerm: bool,
   tokWhy: oneOf(...TOKEN_CODES, "server_errors", "status_400", "status_403", "status_404", "status_429"), tokApR: int, tokApS: int,

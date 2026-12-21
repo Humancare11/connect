@@ -68,6 +68,10 @@ const MAX_TIMING_IDS = 50;
 const HEALTH_EVERY_MS = 60 * 1000;
 const HEALTH_SEND_GAP_MS = 20 * 1000; // at most one post per 20 s (the server allows 3 a minute)
 const VOICE_SLOW_MS = 10 * 1000;
+const VOICE_ITEM_TIMEOUT_MS = 10 * 1000; // TRANSCRIPT_VOICE_TIMEOUT: a sentence with no sound by then is skipped
+const VOICE_STREAM_ALLOW_MS = 30 * 1000; // ...once a streamed sentence sounds, it may run this long (its length is not known yet)
+const AUDIO_RESUME_WAIT_MS = 1500; // a resume() of the audio output that does not answer is not waited for longer
+const AUDIO_RESUME_EVERY_MS = 5000; // a suspended audio output (visible page) is asked to resume at most this often
 const BACKFILL_LOOKBACK_MS = 30 * 1000; // missed lines are fetched from 30 s before the socket dropped (device clocks differ; duplicates are dropped by id)
 const BACKFILL_AGAIN_MS = 10 * 1000; // ...and once more a little later, for lines the other side had not saved yet // a voice sentence still going after this long is logged at once
 // The build (short commit) this page came from, set by vite.config.js; "unknown" in tests.
@@ -248,7 +252,13 @@ export function createTranscriptionEngine({
     onStart: () => { voiceSlowLogged = false; waitingUntil = 0; refreshGuard(); },
     onEnd: () => { ducker.restore(); refreshGuard(); },
     onError: () => { ducker.restore(); voiceFailedUntil = now() + VOICE_FAIL_HOLD_MS; refreshGuard(); }, // the real voice comes back
-    now,
+    // TRANSCRIPT_VOICE_TIMEOUT: a sentence still not finished after 10 s (plus its length once it sounds) is stopped and skipped
+    onTimeout: () => {
+      ducker.restore(); voiceFailedUntil = now() + VOICE_FAIL_HOLD_MS; refreshGuard();
+      diag("voice item timed out, skipped", { audio: ctx ? ctx.state : "none", visibility: doc ? doc.visibilityState : "unknown", waiting: voiceQueue.waitingCount() });
+    },
+    itemTimeoutMs: features.voiceTimeout === true ? VOICE_ITEM_TIMEOUT_MS : 0,
+    now, setTimer, clearTimer,
   });
 
   const receiver = createCaptionReceiver({
@@ -437,6 +447,7 @@ export function createTranscriptionEngine({
       }
     } catch { /* never into the call */ }
     checkSlowVoice();
+    keepAudioRunning();
     refreshMyStatus();
     refreshGuard();
     guardTimer = setTimer(guardTick, TICK_MS);
@@ -705,6 +716,23 @@ export function createTranscriptionEngine({
     refreshMyStatus();
   }
 
+  // The audio output must run before a sentence plays. With TRANSCRIPT_VOICE_TIMEOUT a resume() that never answers (a phone that has not
+  // given the page its audio back) is not waited for: the sentence's own timeout then skips it.
+  let lastResumeAskAt = -Infinity;
+  function resumeAudio() {
+    if (!ctx || ctx.state === "running" || !ctx.resume) return Promise.resolve();
+    const asked = Promise.resolve().then(() => ctx.resume()).catch(() => {});
+    if (features.voiceTimeout !== true) return asked;
+    return Promise.race([asked, new Promise((resolve) => { setTimer(resolve, AUDIO_RESUME_WAIT_MS); })]);
+  }
+  function keepAudioRunning() {
+    if (features.voiceTimeout !== true || !ctx || ctx.state !== "suspended" || (doc && doc.visibilityState === "hidden")) return;
+    if (now() - lastResumeAskAt < AUDIO_RESUME_EVERY_MS) return;
+    lastResumeAskAt = now();
+    diag("audio output suspended: asked to resume", {});
+    resumeAudio();
+  }
+
   function dropSynth(why) {
     const old = synth;
     synth = null;
@@ -788,7 +816,7 @@ export function createTranscriptionEngine({
     const turnPerf = nowPerf();
     const flight = item.flight;
     if (stopped || !voiceQueue.isEnabled()) return true;
-    if (ctx.state !== "running" && ctx.resume) await ctx.resume().catch(() => {});
+    await resumeAudio();
     if (stopped) return true;
     let handle = null;
     let firstSoundPerf = null;
@@ -798,6 +826,7 @@ export function createTranscriptionEngine({
       leadMs: STREAM_LEAD_MS,
       onFirstSound: () => {
         firstSoundPerf = nowPerf();
+        voiceQueue.keepAlive(VOICE_STREAM_ALLOW_MS);
         currentSource = handleOut;
         handle = echo.voiceStarted(item.text);
         ducker.duck();
@@ -838,12 +867,13 @@ export function createTranscriptionEngine({
     const made = await (item.pending || synthesize(item));
     if (!made) return;
     if (stopped || !voiceQueue.isEnabled()) return;
-    if (ctx.state !== "running" && ctx.resume) await ctx.resume().catch(() => {});
+    await resumeAudio();
     if (stopped) return;
     const decodeStart = nowPerf();
     const buffer = await ctx.decodeAudioData(made.audioData.slice(0));
     if (stopped) return; // the call ended while the sentence was being prepared: never start a sound after stop()
     const decodeMs = Math.round(nowPerf() - decodeStart);
+    voiceQueue.keepAlive(Math.round((Number(buffer.duration) || 0) * 1000) + 3000); // the sentence may play its whole length
     await new Promise((resolve) => {
       const source = ctx.createBufferSource();
       source.buffer = buffer;

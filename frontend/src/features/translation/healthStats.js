@@ -37,7 +37,7 @@ export const HEALTH_FIELDS = {
   // saved transcript lines (HTTP): accepted, failed attempts, waiting, dropped (refused or overflow)
   upOk: int, upFail: int, upWait: int, upDrop: int,
   // translated voice: queued, finished, failed, dropped, waiting now, age of the oldest waiting and of the current item, items over 10 s
-  vQ: int, vDone: int, vFail: int, vDrop: int, vWait: int, vOldMs: int, vCurMs: int, vSlow: int,
+  vQ: int, vDone: int, vFail: int, vDrop: int, vWait: int, vOldMs: int, vCurMs: int, vSlow: int, vTimeout: int,
   audio: oneOf("running", "suspended", "closed", "interrupted", "none"),
   // Azure token: since received, left, refreshes, failures, last HTTP status and code, stopped for good (and why), applied to recognizer / voice
   tokAge: int, tokLeft: int, tokRef: int, tokFail: int, tokSt: int, tokCode: oneOf(...TOKEN_CODES), tokPerm: bool,
@@ -161,7 +161,7 @@ export function createHealthMonitor({ now = () => Date.now() } = {}) {
         upOk: clampInt(up.accepted ?? 0), upFail: clampInt(up.failedAttempts ?? 0), upWait: clampInt(up.queued ?? 0),
         upDrop: clampInt((up.rejected ?? 0) + (up.overflowDropped ?? 0)),
         vQ: clampInt(v.queued ?? 0), vDone: clampInt(v.played ?? 0), vFail: clampInt(v.failed ?? 0), vDrop: clampInt(v.dropped ?? 0),
-        vWait: clampInt(v.waiting ?? 0), vOldMs: clampInt(v.oldestWaitingMs ?? -1), vCurMs: clampInt(v.currentMs ?? -1), vSlow: c.vSlow,
+        vWait: clampInt(v.waiting ?? 0), vOldMs: clampInt(v.oldestWaitingMs ?? -1), vCurMs: clampInt(v.currentMs ?? -1), vSlow: c.vSlow, vTimeout: clampInt(v.timedOut ?? 0),
         audio: pick(parts.audio, ["running", "suspended", "closed", "interrupted"], "none"),
         tokAge: clampInt(tok.ageMs ?? -1), tokLeft: clampInt(tok.expiresInMs ?? -1), tokRef: clampInt(tok.refreshes ?? 0), tokFail: clampInt(tok.failures ?? 0),
         tokSt: Math.min(999, Math.max(0, clampInt(tok.lastStatus ?? 0))), tokCode: tok.lastCode ? pick(tok.lastCode, TOKEN_CODES) : "none",
