@@ -21,6 +21,9 @@ import { MEDIA_ACQUIRE_TIMEOUT_MS, mediaAcquireTimedOut } from "../utils/mediaTi
 import { isTerminalDenyReason, nextJoinRetryDelay } from "../utils/roomDenyRetry";
 import { iceRecoveryBudgetRefilled } from "../utils/iceRecoveryBudget";
 import { createRestartRequestBackoff } from "../utils/retryBackoff";
+import { createRecoveryCap, reconnectCapEnabled, PEER_PRESENT_PROBE_MS, PEER_ABSENT_MEDIA_WAIT_MS } from "../utils/recoveryCap";
+import { createOfferLedger, skipOrphanRebuild, staleSignalGuardEnabled } from "../utils/staleSignal";
+import { STUN_ONLY_CONFIG } from "../utils/rtcIceConfig";
 import { flagEnabled } from "../utils/featureFlags";
 import { createRetryRejoin, retryRejoinEnabled } from "../utils/retryRejoin";
 import { mediaHealthEnabled, cameraNotice, watchMediaRequest } from "../utils/mediaHealth";
@@ -98,6 +101,11 @@ import SignDocumentOption from "../components/SignDocumentOption";
 import useDoctorSignature from "../hooks/useDoctorSignature";
 import { useConsultationRecording, useRecordingNotice } from "../features/consultationRecording/useConsultationRecording";
 import RecordingNotice from "../features/consultationRecording/RecordingNotice";
+import { peerAwayText, peerLeftStatesEnabled, mayAutoEnd } from "../utils/peerLeftState";
+import { useAloneTimer } from "../utils/useAloneTimer";
+import { wakeLockEnabled } from "../utils/screenWakeLock";
+import { useScreenWakeLock } from "../utils/useScreenWakeLock";
+import { AlonePrompt, ConsultationEndedScreen } from "../components/ConsultationEnded";
 import {
   FiAlertTriangle,
   FiCheckCircle,
@@ -510,15 +518,9 @@ const describeIceCandidate = (candidate = "") => {
 
 // STUN-only config used when /api/rtc/ice-servers is unreachable or unusable:
 // a call that may fail on strict NATs beats a dead "not configured" screen.
-const FALLBACK_ICE_CONFIG = {
-  iceServers: [
-    { urls: "stun:stun.l.google.com:19302" },
-    { urls: "stun:stun1.l.google.com:19302" },
-  ],
-  iceCandidatePoolSize: 10,
-  bundlePolicy: "max-bundle",
-  rtcpMuxPolicy: "require",
-};
+// Same list as the direct call (utils/rtcIceConfig.js): VITE_RTC_STUN_URLS,
+// or Google's two STUN servers when it is empty.
+const FALLBACK_ICE_CONFIG = STUN_ONLY_CONFIG;
 
 const MEDIA_CONSTRAINTS = {
   audio: {
@@ -666,6 +668,25 @@ const PRECALL_BLOCK_ENABLED = precallBlockEnabled(import.meta.env.VITE_RTC_PRECA
 // notice when the other person's audio is silent (off or blocked). OFF unless
 // VITE_RTC_INCALL_PERMISSION_HELP=1.
 const INCALL_PERMISSION_HELP_ENABLED = permissionHelpEnabled(import.meta.env.VITE_RTC_INCALL_PERMISSION_HELP);
+// Meet-style "left / waiting to rejoin" and a final "Consultation ended" for the
+// patient (utils/peerLeftState.js). OFF unless VITE_RTC_PEER_LEFT_STATES=1.
+const PEER_LEFT_STATES_ENABLED = peerLeftStatesEnabled(import.meta.env.VITE_RTC_PEER_LEFT_STATES);
+// Keep the screen on during the call (Screen Wake Lock). OFF unless VITE_RTC_WAKE_LOCK=1.
+const WAKE_LOCK_ENABLED = wakeLockEnabled(import.meta.env.VITE_RTC_WAKE_LOCK);
+// The reconnect loop stops after 5 min / 8 peer requests and shows Retry, and a
+// peer that is not in the room after our join is treated as gone (utils/recoveryCap.js).
+// OFF unless VITE_RTC_RECONNECT_CAP=1.
+const RECONNECT_CAP_ENABLED = reconnectCapEnabled(import.meta.env.VITE_RTC_RECONNECT_CAP);
+// Blocked mic/camera badges (with VITE_RTC_INCALL_PERMISSION_HELP): shown while
+// the other person is in the call, not only while media is connected, and our
+// blocked state is sent again every few seconds until it is fixed, so a lost or
+// reset message cannot hide it. OFF unless VITE_RTC_BLOCKED_BADGE=1.
+const BLOCKED_BADGE_ENABLED = /^(1|true|on|yes)$/i.test(String(import.meta.env.VITE_RTC_BLOCKED_BADGE ?? "").trim());
+const BLOCKED_STATE_RESEND_MS = 5000;
+// Late answers from a replaced connection are dropped, and the orphaned-answer
+// recheck leaves young / never-negotiated connections alone (utils/staleSignal.js).
+// OFF unless VITE_RTC_STALE_SIGNAL_GUARD=1.
+const STALE_SIGNAL_GUARD_ENABLED = staleSignalGuardEnabled(import.meta.env.VITE_RTC_STALE_SIGNAL_GUARD);
 // No inbound audio packets for this long = their microphone is off or blocked.
 const PEER_AUDIO_SILENT_MS = 4500;
 // Doctor-side downgrade for a peer that lacks peerRebuild (an older mobile
@@ -1151,6 +1172,8 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
   // why handlePeerJoined needs this to protect the freshly-rebuilt instance a
   // self "peer-joined" echo lands in next.
   const pcCreatedAtRef = useRef(0);
+  // STALE_SIGNAL_GUARD: which peer connection sent each offer id.
+  const offerLedgerRef = useRef(createOfferLedger());
   // The DTLS fingerprint (see extractDtlsFingerprint, utils/webrtcSdp.js) of
   // the last remote offer OR answer this side successfully applied. Real
   // reconnect-logic state, not diagnostic — deliberately outside RETRY_DEBUG:
@@ -1291,7 +1314,15 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
   // OFFER_ANSWER_TIMEOUT_MS — see createAndSendOffer for why this exists.
   const offerAnswerTimeoutRef = useRef(null);
   // Paces "restart ICE" requests to the peer — see utils/retryBackoff.js.
-  const restartBackoffRef = useRef(createRestartRequestBackoff());
+  const restartBackoffRef = useRef(RECONNECT_CAP_ENABLED ? createRecoveryCap() : createRestartRequestBackoff());
+  // RECONNECT_CAP: counts "peer-joined" events; the after-join presence probe;
+  // the socket effect's participant-left teardown, for that probe.
+  const peerJoinedSeqRef = useRef(0);
+  // peer-joined count when our latest join was sent: the server can say
+  // "peer-joined" before it acknowledges our join, so compare against this.
+  const joinSentSeqRef = useRef(0);
+  const peerProbeTimerRef = useRef(null);
+  const peerGoneRef = useRef(null);
   const callEventQueueRef = useRef([]);
   const roomJoinAcceptedRef = useRef(false);
   const iceRecoveryAttemptsRef = useRef(0);
@@ -1424,6 +1455,7 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
     labelsAvailable: false,
   });
   const [retryingMedia, setRetryingMedia] = useState(false);
+  const pendingProvidedStreamRef = useRef(null);
   // The failed devices while joining is held: [{ device, reason, message }].
   const [gateProblems, setGateProblems] = useState([]);
   const gateProblemsRef = useRef([]);
@@ -1453,6 +1485,18 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
   }));
   const [completing, setCompleting] = useState(false);
   const [peerLeft, setPeerLeft] = useState(false);
+  // The doctor was in this call at least once: only then can the patient be
+  // ended automatically for being alone (PEER_LEFT_STATES).
+  const peerEverJoinedRef = useRef(false);
+  const [aloneEnded, setAloneEnded] = useState(false);
+  const { timer: aloneTimer, secondsLeft: aloneSecondsLeft } = useAloneTimer({
+    enabled: PEER_LEFT_STATES_ENABLED,
+    onEnd: () => endAloneHandler(),
+  });
+  useScreenWakeLock(inCall && !sessionEnded && !aloneEnded, {
+    enabled: WAKE_LOCK_ENABLED,
+    log: (event, details) => console.info(`[call] ${event}`, details || ""),
+  });
   const [apptClosedByOther, setApptClosedByOther] = useState("");
   const [endCallConfirm, setEndCallConfirm] = useState(false);
   const [leaveConfirm, setLeaveConfirm] = useState(false);
@@ -2219,10 +2263,42 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
       if (!signalGate.confirm(socketId, epoch)) return;
       clearTimeout(joinConfirmTimerRef.current);
       flushCallEvents();
+      // RECONNECT_CAP: we still think the peer is here but our connection is
+      // down. If the server does not say "peer-joined" right after our join,
+      // the peer left while we were away (we missed "participant-left"): stand
+      // recovery down and show the waiting state instead of asking an empty room.
+      if (
+        RECONNECT_CAP_ENABLED &&
+        hasConnectedOnceRef.current &&
+        peerPresentRef.current &&
+        peerJoinedSeqRef.current === joinSentSeqRef.current
+      ) {
+        // The server answers our join with "peer joined" when they are in the
+        // room. No answer: they are gone. Our media can take a few seconds to
+        // notice, so wait for it to drop before standing down (up to 30 s;
+        // a connection that stays up is left alone).
+        const seq = joinSentSeqRef.current;
+        const startedAt = Date.now();
+        const check = () => {
+          peerProbeTimerRef.current = null;
+          if (completedRef.current || peerJoinedSeqRef.current !== seq) return;
+          if (!peerPresentRef.current) return;
+          if (isPcConnected(pcRef.current)) {
+            if (Date.now() - startedAt < PEER_ABSENT_MEDIA_WAIT_MS) {
+              peerProbeTimerRef.current = window.setTimeout(check, 1000);
+            }
+            return;
+          }
+          logVideoEvent("peer_absent_after_join", {});
+          peerGoneRef.current?.();
+        };
+        window.clearTimeout(peerProbeTimerRef.current);
+        peerProbeTimerRef.current = window.setTimeout(check, PEER_PRESENT_PROBE_MS);
+      }
       // A Retry that had to join first: rebuild now that the join is confirmed.
       if (retryRejoin.confirmed()) window.setTimeout(() => forceReconnectRef.current(), 0);
     },
-    [signalGate, flushCallEvents, retryRejoin],
+    [signalGate, flushCallEvents, retryRejoin, logVideoEvent],
   );
 
   // Call-level requests (restart, rebuild, camera state) stay valid across a
@@ -2291,6 +2367,7 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
     };
     const socketId = socket.id;
     const epoch = signalGate.epochNow();
+    joinSentSeqRef.current = peerJoinedSeqRef.current;
     const requestJoin = () =>
       socket.emit("join-appointment-room", joinPayload, (result) => {
         if (result?.ok) confirmJoin(socketId, epoch);
@@ -3165,6 +3242,7 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
         await pc.setLocalDescription(offer);
         const offerId = makeOfferId();
         pendingOfferIdRef.current = offerId;
+        offerLedgerRef.current.note(offerId, pc);
         // 0 while it waits for the join: not "unanswered" until it is sent.
         pendingOfferSentAtRef.current = 0;
         // TEMPORARY (RETRY_DEBUG)
@@ -3338,6 +3416,19 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
           pc.iceConnectionState === "completed"
         )
           return;
+
+        if (RECONNECT_CAP_ENABLED) {
+          // Stop asking an empty room forever: after 5 min / 8 requests the
+          // loop ends and Retry shows. A connect, the peer joining, the network
+          // coming back or Retry resets the cap and starts it again.
+          const cap = restartBackoffRef.current;
+          cap.begin();
+          if (cap.exhausted()) {
+            logVideoEvent("ice_recovery_capped", { sent: cap.sent });
+            setReconnectStalled(true);
+            return;
+          }
+        }
 
         // A fully offline device can't gather real ICE candidates or have an
         // offer delivered — taking the action now would just burn a
@@ -4312,6 +4403,21 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
           iceConnectionState: pc.iceConnectionState,
           isHealthy,
         });
+        const skip =
+          !isHealthy && STALE_SIGNAL_GUARD_ENABLED
+            ? skipOrphanRebuild({
+                now: Date.now(),
+                pcCreatedAt: pcCreatedAtRef.current,
+                hasRemoteDescription: Boolean(pc.remoteDescription),
+                graceMs: REBUILD_GRACE_MS,
+                recheckMs: ORPHANED_ANSWER_RECHECK_MS,
+              })
+            : "";
+        if (skip) {
+          // The first-offer watch and the media watchdog cover these.
+          retryDebugLog(role, appointmentId, "scheduleOrphanedAnswerRecheck:skipped", { reason, skip });
+          return;
+        }
         if (!isHealthy) {
           void requestPcRebuild(`orphaned_answer:${reason}`, {
             handshakeFirst: true,
@@ -4330,6 +4436,16 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
         signalingState: pc.signalingState,
         isManualReconnect: manualReconnectRef.current,
       });
+      // An answer to an offer that a connection we have since replaced sent:
+      // nothing to apply it to, and no reason to rebuild the new connection.
+      if (STALE_SIGNAL_GUARD_ENABLED && offerLedgerRef.current.isRetired(receivedOfferId, pc)) {
+        retryDebugLog(isDoctor ? "doctor" : "patient", appointmentId, "handleAnswer:STALE_retired_offer_dropped", {
+          offerId: receivedOfferId,
+          signalingState: pc.signalingState,
+        });
+        logVideoEvent("answer_dropped_retired_offer", { signalingState: pc.signalingState });
+        return;
+      }
       try {
         if (pc.signalingState !== "have-local-offer") {
           logger.info(
@@ -4752,6 +4868,7 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
     };
 
     const handlePeerJoined = (payload = {}) => {
+      peerJoinedSeqRef.current += 1;
       restartBackoffRef.current.reset();
       flushCallEvents();
       if (heldCallTimerRef.current) {
@@ -4794,6 +4911,8 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
       if (mounted && !completedRef.current) {
         peerJoinedRef.current = true;
         peerPresentRef.current = true;
+        peerEverJoinedRef.current = true;
+        aloneTimer.cancel();
         setPeerJoined(true);
         setPeerLeft(false);
 
@@ -4966,6 +5085,7 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
 
     const handleParticipantLeft = (payload) => {
       if (!mounted) return;
+      window.clearTimeout(peerProbeTimerRef.current);
       if (shouldHoldCall({ enabled: KEEP_LIVE_CALL_ENABLED, reason: payload?.reason, connected: isPcConnected(pc) })) {
         holdCall();
         return;
@@ -4988,6 +5108,7 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
       setConnectionState("disconnected");
       setPeerJoined(false);
       setPeerLeft(true);
+      if (mayAutoEnd({ role: isDoctor ? "doctor" : "patient", peerHadJoined: peerEverJoinedRef.current })) aloneTimer.start();
       clearReconnectStallWatch();
 
       clearTimeout(iceRestartTimerRef.current);
@@ -5197,6 +5318,7 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
     // Denied" screen for the exact same event.
     const handleAccessRevoked = ({ msg, reason } = {}) => {
       if (!mounted) return;
+      aloneTimer.cancel();
       roomClosedRef.current = true;
       if (reason === "completed" || reason === "cancelled") return;
       performCleanup();
@@ -5210,6 +5332,7 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
     socket.on("ice-restart-request", handleIceRestartRequest);
     socket.on("peer-joined", handlePeerJoined);
     socket.on("participant-left", handleParticipantLeft);
+    peerGoneRef.current = () => handleParticipantLeft();
     socket.on("peer-socket-down", handlePeerSocketDown);
     socket.on("peer-socket-up", handlePeerSocketUp);
     socket.on("appointment-message", handleChatMessage);
@@ -5729,6 +5852,7 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
       stopStatsCollection();
     };
   }, [
+    aloneTimer,
     appt,
     canJoinConsultation,
     confirmJoin,
@@ -6214,9 +6338,18 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
   const leaveCall = useCallback(() => {
     if (completing) return;
     setEndCallConfirm(false);
+    aloneTimer.cancel();
     performCleanup();
     navigate(resolveHomePath(), { replace: true });
-  }, [completing, resolveHomePath, performCleanup, navigate]);
+  }, [completing, resolveHomePath, performCleanup, navigate, aloneTimer]);
+
+  // Alone too long after the doctor left: the final "Consultation ended".
+  const endAloneHandler = () => {
+    setEndCallConfirm(false);
+    setLeaveConfirm(false);
+    performCleanup();
+    setAloneEnded(true);
+  };
 
   const completeAppointment = useCallback(async () => {
     if (!isDoctor || completing) return;
@@ -6314,7 +6447,14 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
   );
 
   const retryMediaPermissions = useCallback(async (providedStream) => {
-    if (retryingMedia) return;
+    if (retryingMedia) {
+      // The browser's Allow button handed over a stream while an automatic
+      // retry was running: keep it and publish it as soon as that retry ends.
+      if (providedStream && typeof providedStream.getTracks === "function") {
+        pendingProvidedStreamRef.current = providedStream;
+      }
+      return;
+    }
     const pc = pcRef.current;
     if (!pc || pc.signalingState === "closed") {
       setCamError(true);
@@ -6520,6 +6660,13 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
 
   retryMediaPermissionsRef.current = retryMediaPermissions;
 
+  useEffect(() => {
+    if (retryingMedia || !pendingProvidedStreamRef.current) return;
+    const stream = pendingProvidedStreamRef.current;
+    pendingProvidedStreamRef.current = null;
+    void retryMediaPermissions(stream);
+  }, [retryingMedia, retryMediaPermissions]);
+
   const mediaHealth = useMediaHealth({
     enabled: MEDIA_HEALTH_ENABLED,
     active: Boolean(canJoinConsultation),
@@ -6554,6 +6701,26 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
     localVideoMissingRef.current = localMissing.video;
     if (peerJoined) sendCameraState();
   }, [localMissing.video, peerJoined, sendCameraState]);
+
+  // BLOCKED_BADGE: while our mic or camera is blocked, tell the peer again every
+  // few seconds, so a message lost in a reconnect (or reset by their rejoin)
+  // cannot leave them without the badge.
+  useEffect(() => {
+    if (!BLOCKED_BADGE_ENABLED || !INCALL_PERMISSION_HELP_ENABLED || !peerJoined) return undefined;
+    if (!localMissing.audio && !localMissing.video) return undefined;
+    const send = () =>
+      sendRequest(
+        "media-state",
+        mediaStatePayload({
+          micMissing: localMissing.audio,
+          camMissing: localMissing.video,
+          micOn: !isMutedRef.current,
+          camOn: !isCamOffRef.current,
+        }),
+      );
+    const timer = window.setInterval(send, BLOCKED_STATE_RESEND_MS);
+    return () => window.clearInterval(timer);
+  }, [localMissing.audio, localMissing.video, peerJoined, sendRequest]);
 
   // Mic + camera, with why (off by choice vs blocked), whenever it changes and
   // when the other person (re)joins. A server without the relay just ignores it.
@@ -6730,6 +6897,9 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
   const peerMedia = peerMediaMsg
     ? peerMediaState(peerMediaMsg)
     : { ...peerMediaState(null, { silentGuess: peerAudioSilent }), cam: peerCamOff ? "off" : "on" };
+  // Where the other person's badges show: while connected, or (BLOCKED_BADGE)
+  // whenever they are in the call - a blocked device often means no media yet.
+  const peerTileShown = isRemoteConnected || (BLOCKED_BADGE_ENABLED && peerJoined);
 
   const otherParty = useMemo(() => {
     if (!appt) return null;
@@ -6745,6 +6915,17 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
   }, [appt, isDoctor]);
 
   // ── Gate screens ──────────────────────────────────────────────────
+  if (PEER_LEFT_STATES_ENABLED && aloneEnded) {
+    return (
+      <ConsultationEndedScreen
+        reason="alone"
+        onRejoin={() => window.location.reload()}
+        onHome={() => navigate(resolveHomePath(), { replace: true })}
+        homeLabel="Go to dashboard"
+      />
+    );
+  }
+
   if (apptLoading) {
     return (
       <div className="hc-vc__gate">
@@ -7280,13 +7461,13 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
               </div>
             )}
 
-            {INCALL_PERMISSION_HELP_ENABLED && isRemoteConnected && camHidden(peerMedia.cam) && !isSwapped && (
+            {INCALL_PERMISSION_HELP_ENABLED && peerTileShown && camHidden(peerMedia.cam) && !isSwapped && (
               <TileCover variant="peer" name={otherParty.name} />
             )}
             {INCALL_PERMISSION_HELP_ENABLED && camHidden(selfMedia.cam) && isSwapped && (
               <TileCover variant={selfMedia.cam === "blocked" ? "self-blocked" : "self-off"} name={currentUser.name} />
             )}
-            {INCALL_PERMISSION_HELP_ENABLED && isRemoteConnected && (
+            {INCALL_PERMISSION_HELP_ENABLED && peerTileShown && (
               <PeerMediaStatus mic={peerMedia.mic} cam={peerMedia.cam} peerRole={isDoctor ? "patient" : "doctor"} />
             )}
 
@@ -7361,7 +7542,9 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
                   {manualReconnecting
                     ? "Reconnecting to the call…"
                     : waitingForOldPeer
-                      ? "Waiting for the other person to reconnect…"
+                      ? PEER_LEFT_STATES_ENABLED
+                        ? peerAwayText({ peerRole: isDoctor ? "patient" : "doctor", how: "dropped" })
+                        : "Waiting for the other person to reconnect…"
                       : reconnectStallCountRef.current >= MAX_RECONNECT_STALL_RETRIES
                         ? "Still unable to reconnect. You can keep trying or end the call."
                         : "Reconnection is taking longer than expected."}
@@ -7420,9 +7603,14 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
                   <FiPhoneOff />
                 </span>
                 <span>
-                  {isDoctor ? "Patient" : "Doctor"} has left the call.
+                  {PEER_LEFT_STATES_ENABLED
+                    ? peerAwayText({ peerRole: isDoctor ? "patient" : "doctor", how: "left" })
+                    : `${isDoctor ? "Patient" : "Doctor"} has left the call.`}
                 </span>
               </div>
+            )}
+            {PEER_LEFT_STATES_ENABLED && (
+              <AlonePrompt secondsLeft={aloneSecondsLeft} onStay={aloneTimer.stillHere} onLeave={leaveCall} />
             )}
           </div>
 
@@ -7444,7 +7632,7 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
                 className={`hc-vc__pip-video${!isSwapped ? " hc-vc__video--local" : ""}${isPipVideoPortrait ? " hc-vc__pip-video--portrait" : ""}`}
               />
 
-              {INCALL_PERMISSION_HELP_ENABLED && isRemoteConnected && camHidden(peerMedia.cam) && isSwapped && (
+              {INCALL_PERMISSION_HELP_ENABLED && peerTileShown && camHidden(peerMedia.cam) && isSwapped && (
                 <TileCover variant="peer" name={otherParty.name} />
               )}
               {INCALL_PERMISSION_HELP_ENABLED && camHidden(selfMedia.cam) && !isSwapped && (

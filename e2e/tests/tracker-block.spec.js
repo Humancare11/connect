@@ -7,6 +7,9 @@ const TRACKER = /^https?:\/\/([a-z0-9-]+\.)*(googletagmanager|livechatinc)\.com\
 
 // Everything the context's pages (popups included) try to load from the tracker.
 function watchTracker(context) {
+  // GTM loads only after cookie consent (frontend/src/analytics/gtm.js,
+  // CONSENT_KEY): accept it first, or no page ever asks for it.
+  context.addInitScript(() => window.localStorage.setItem("cookieConsent", "accepted"));
   const seen = { attempted: [], failed: [], answered: [] };
   context.on("request", (r) => TRACKER.test(r.url()) && seen.attempted.push(r.url()));
   context.on("requestfailed", (r) => TRACKER.test(r.url()) && seen.failed.push(r.failure()?.errorText || ""));
