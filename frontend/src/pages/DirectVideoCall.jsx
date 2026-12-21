@@ -87,6 +87,9 @@ import { createMicLevelMeter } from "../utils/micLevelMeter";
 import { apiBaseOf } from "../features/livechat/apiBase";
 import { useConsultationRecording, useRecordingNotice } from "../features/consultationRecording/useConsultationRecording";
 import RecordingNotice from "../features/consultationRecording/RecordingNotice";
+import { peerAwayText, peerLeftStatesEnabled, mayAutoEnd } from "../utils/peerLeftState";
+import { useAloneTimer } from "../utils/useAloneTimer";
+import { AlonePrompt, ConsultationEndedScreen } from "../components/ConsultationEnded";
 import {
   FiMic,
   FiMicOff,
@@ -434,6 +437,9 @@ const MEDIA_HEALTH_ENABLED = mediaHealthEnabled(import.meta.env.VITE_RTC_MEDIA_H
 const RESTART_NOTICE_ENABLED = restartNoticeEnabled(import.meta.env.VITE_RTC_RESTART_NOTICE);
 const ADAPTIVE_VIDEO_ENABLED = isAdaptiveVideoEnabled(import.meta.env.VITE_RTC_ADAPTIVE_VIDEO);
 const VIDEO_PAUSE_ENABLED = ADAPTIVE_VIDEO_ENABLED && isVideoPauseEnabled(import.meta.env.VITE_RTC_VIDEO_PAUSE);
+// Meet-style "left / waiting to rejoin" and a final "Consultation ended" for the
+// patient (utils/peerLeftState.js). OFF unless VITE_RTC_PEER_LEFT_STATES=1.
+const PEER_LEFT_STATES_ENABLED = peerLeftStatesEnabled(import.meta.env.VITE_RTC_PEER_LEFT_STATES);
 // This page sets no sender limits of its own: the browser's defaults come back.
 const FULL_CAMERA_TUNING = {};
 const isPcConnected = (peer) =>
@@ -649,7 +655,7 @@ export default function DirectVideoCall() {
   // another device — the user has to explicitly confirm before we evict it.
   const [pinConflictRole, setPinConflictRole] = useState("");
   const [takingOver, setTakingOver] = useState(false);
-  const [endedReason, setEndedReason] = useState("left"); // "left" | "closed"
+  const [endedReason, setEndedReason] = useState("left"); // "left" | "closed" | "alone"
   // Server-provided reason text for the "closed" case (e.g. "The admin
   // ended this call, please rejoin." for a Force End, vs. the pre-existing
   // "This consultation has been ended by an administrator." for the
@@ -715,6 +721,13 @@ export default function DirectVideoCall() {
   // participant-facing "being watched" indicator.
   const beingMonitoredRef = useRef(false);
   const [peerLeftNotice, setPeerLeftNotice] = useState(false);
+  // The doctor (or patient) was in this call at least once: only then can the
+  // patient be ended automatically for being alone (PEER_LEFT_STATES).
+  const peerEverJoinedRef = useRef(false);
+  const { timer: aloneTimer, secondsLeft: aloneSecondsLeft } = useAloneTimer({
+    enabled: PEER_LEFT_STATES_ENABLED,
+    onEnd: () => endAloneHandler(),
+  });
   const [peerName, setPeerName] = useState("");
   // Whether the other person is in the room. Display only (see directCallStatus.js):
   // nothing but the waiting text and the peer's label reads it.
@@ -2830,6 +2843,8 @@ export default function DirectVideoCall() {
         clearWaitingForOldPeer();
       }
       peerPresentRef.current = true;
+      peerEverJoinedRef.current = true;
+      aloneTimer.cancel();
       setPeerPresent(true);
       setPeerLeftNotice(false);
       setPeerName(name || "");
@@ -3031,6 +3046,7 @@ export default function DirectVideoCall() {
       peerPresentRef.current = false;
       setPeerPresent(false);
       setPeerLeftNotice(true);
+      if (mayAutoEnd({ role: roleRef.current, peerHadJoined: peerEverJoinedRef.current })) aloneTimer.start();
       setPeerName("");
       setCallStatus("waiting");
 
@@ -3092,6 +3108,7 @@ export default function DirectVideoCall() {
 
     const handleRoomClosed = ({ msg } = {}) => {
       if (!mountedRef.current) return;
+      aloneTimer.cancel();
       stopSignaling();
       setEndedReason("closed");
       setClosedMsg(msg || "");
@@ -4781,9 +4798,18 @@ export default function DirectVideoCall() {
 
   const leaveCall = useCallback(() => {
     setLeaveConfirmOpen(false);
+    aloneTimer.cancel();
     cleanupCall();
     setStage("ended");
-  }, [cleanupCall]);
+  }, [cleanupCall, aloneTimer]);
+
+  // Alone too long after the doctor left: the final "Consultation ended".
+  const endAloneHandler = () => {
+    setLeaveConfirmOpen(false);
+    cleanupCall();
+    setEndedReason("alone");
+    setStage("ended");
+  };
 
   // "Still trying" notice (observational only - never touches recovery).
   // Held back only while a join retry / manual Retry is in progress (those have
@@ -4998,6 +5024,16 @@ export default function DirectVideoCall() {
           Return Home
         </Link>
       </div>
+    );
+  }
+
+  if (stage === "ended" && PEER_LEFT_STATES_ENABLED && endedReason !== "left") {
+    return (
+      <ConsultationEndedScreen
+        reason={endedReason === "closed" ? "admin" : "alone"}
+        onRejoin={endedReason === "alone" ? () => window.location.reload() : null}
+        onHome={() => window.location.assign("/")}
+      />
     );
   }
 
@@ -5522,7 +5558,9 @@ export default function DirectVideoCall() {
                   {manualReconnecting
                     ? "Reconnecting to the call…"
                     : waitingForOldPeer
-                      ? "Waiting for the other person to reconnect…"
+                      ? PEER_LEFT_STATES_ENABLED
+                        ? peerAwayText({ peerRole: peerRoleName, how: "dropped" })
+                        : "Waiting for the other person to reconnect…"
                       : reconnectStallCountRef.current >= MAX_RECONNECT_STALL_RETRIES
                         ? "Still unable to reconnect. You can keep trying or end the call."
                         : "Reconnection is taking longer than expected."}
@@ -5575,8 +5613,19 @@ export default function DirectVideoCall() {
                 <span>
                   <FiPhoneOff />
                 </span>
-                <span>The other participant left the meeting.</span>
+                <span>
+                  {PEER_LEFT_STATES_ENABLED
+                    ? peerAwayText({ peerRole: peerRoleName, how: "left" })
+                    : "The other participant left the meeting."}
+                </span>
               </div>
+            )}
+            {PEER_LEFT_STATES_ENABLED && (
+              <AlonePrompt
+                secondsLeft={aloneSecondsLeft}
+                onStay={aloneTimer.stillHere}
+                onLeave={leaveCall}
+              />
             )}
           </div>
 

@@ -98,6 +98,9 @@ import SignDocumentOption from "../components/SignDocumentOption";
 import useDoctorSignature from "../hooks/useDoctorSignature";
 import { useConsultationRecording, useRecordingNotice } from "../features/consultationRecording/useConsultationRecording";
 import RecordingNotice from "../features/consultationRecording/RecordingNotice";
+import { peerAwayText, peerLeftStatesEnabled, mayAutoEnd } from "../utils/peerLeftState";
+import { useAloneTimer } from "../utils/useAloneTimer";
+import { AlonePrompt, ConsultationEndedScreen } from "../components/ConsultationEnded";
 import {
   FiAlertTriangle,
   FiCheckCircle,
@@ -666,6 +669,9 @@ const PRECALL_BLOCK_ENABLED = precallBlockEnabled(import.meta.env.VITE_RTC_PRECA
 // notice when the other person's audio is silent (off or blocked). OFF unless
 // VITE_RTC_INCALL_PERMISSION_HELP=1.
 const INCALL_PERMISSION_HELP_ENABLED = permissionHelpEnabled(import.meta.env.VITE_RTC_INCALL_PERMISSION_HELP);
+// Meet-style "left / waiting to rejoin" and a final "Consultation ended" for the
+// patient (utils/peerLeftState.js). OFF unless VITE_RTC_PEER_LEFT_STATES=1.
+const PEER_LEFT_STATES_ENABLED = peerLeftStatesEnabled(import.meta.env.VITE_RTC_PEER_LEFT_STATES);
 // No inbound audio packets for this long = their microphone is off or blocked.
 const PEER_AUDIO_SILENT_MS = 4500;
 // Doctor-side downgrade for a peer that lacks peerRebuild (an older mobile
@@ -1453,6 +1459,14 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
   }));
   const [completing, setCompleting] = useState(false);
   const [peerLeft, setPeerLeft] = useState(false);
+  // The doctor was in this call at least once: only then can the patient be
+  // ended automatically for being alone (PEER_LEFT_STATES).
+  const peerEverJoinedRef = useRef(false);
+  const [aloneEnded, setAloneEnded] = useState(false);
+  const { timer: aloneTimer, secondsLeft: aloneSecondsLeft } = useAloneTimer({
+    enabled: PEER_LEFT_STATES_ENABLED,
+    onEnd: () => endAloneHandler(),
+  });
   const [apptClosedByOther, setApptClosedByOther] = useState("");
   const [endCallConfirm, setEndCallConfirm] = useState(false);
   const [leaveConfirm, setLeaveConfirm] = useState(false);
@@ -4794,6 +4808,8 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
       if (mounted && !completedRef.current) {
         peerJoinedRef.current = true;
         peerPresentRef.current = true;
+        peerEverJoinedRef.current = true;
+        aloneTimer.cancel();
         setPeerJoined(true);
         setPeerLeft(false);
 
@@ -4988,6 +5004,7 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
       setConnectionState("disconnected");
       setPeerJoined(false);
       setPeerLeft(true);
+      if (mayAutoEnd({ role: isDoctor ? "doctor" : "patient", peerHadJoined: peerEverJoinedRef.current })) aloneTimer.start();
       clearReconnectStallWatch();
 
       clearTimeout(iceRestartTimerRef.current);
@@ -5197,6 +5214,7 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
     // Denied" screen for the exact same event.
     const handleAccessRevoked = ({ msg, reason } = {}) => {
       if (!mounted) return;
+      aloneTimer.cancel();
       roomClosedRef.current = true;
       if (reason === "completed" || reason === "cancelled") return;
       performCleanup();
@@ -5729,6 +5747,7 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
       stopStatsCollection();
     };
   }, [
+    aloneTimer,
     appt,
     canJoinConsultation,
     confirmJoin,
@@ -6214,9 +6233,18 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
   const leaveCall = useCallback(() => {
     if (completing) return;
     setEndCallConfirm(false);
+    aloneTimer.cancel();
     performCleanup();
     navigate(resolveHomePath(), { replace: true });
-  }, [completing, resolveHomePath, performCleanup, navigate]);
+  }, [completing, resolveHomePath, performCleanup, navigate, aloneTimer]);
+
+  // Alone too long after the doctor left: the final "Consultation ended".
+  const endAloneHandler = () => {
+    setEndCallConfirm(false);
+    setLeaveConfirm(false);
+    performCleanup();
+    setAloneEnded(true);
+  };
 
   const completeAppointment = useCallback(async () => {
     if (!isDoctor || completing) return;
@@ -6745,6 +6773,17 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
   }, [appt, isDoctor]);
 
   // ── Gate screens ──────────────────────────────────────────────────
+  if (PEER_LEFT_STATES_ENABLED && aloneEnded) {
+    return (
+      <ConsultationEndedScreen
+        reason="alone"
+        onRejoin={() => window.location.reload()}
+        onHome={() => navigate(resolveHomePath(), { replace: true })}
+        homeLabel="Go to dashboard"
+      />
+    );
+  }
+
   if (apptLoading) {
     return (
       <div className="hc-vc__gate">
@@ -7361,7 +7400,9 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
                   {manualReconnecting
                     ? "Reconnecting to the call…"
                     : waitingForOldPeer
-                      ? "Waiting for the other person to reconnect…"
+                      ? PEER_LEFT_STATES_ENABLED
+                        ? peerAwayText({ peerRole: isDoctor ? "patient" : "doctor", how: "dropped" })
+                        : "Waiting for the other person to reconnect…"
                       : reconnectStallCountRef.current >= MAX_RECONNECT_STALL_RETRIES
                         ? "Still unable to reconnect. You can keep trying or end the call."
                         : "Reconnection is taking longer than expected."}
@@ -7420,9 +7461,14 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
                   <FiPhoneOff />
                 </span>
                 <span>
-                  {isDoctor ? "Patient" : "Doctor"} has left the call.
+                  {PEER_LEFT_STATES_ENABLED
+                    ? peerAwayText({ peerRole: isDoctor ? "patient" : "doctor", how: "left" })
+                    : `${isDoctor ? "Patient" : "Doctor"} has left the call.`}
                 </span>
               </div>
+            )}
+            {PEER_LEFT_STATES_ENABLED && (
+              <AlonePrompt secondsLeft={aloneSecondsLeft} onStay={aloneTimer.stillHere} onLeave={leaveCall} />
             )}
           </div>
 
