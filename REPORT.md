@@ -129,6 +129,9 @@ All new switches are **on by default**. Only `off`, `false`, `0` or `no` turns o
 | `TRANSCRIPT_TTS_KEEPWARM` | on | the translated voice connection is re-opened as soon as it closes (nothing is synthesized) |
 | `TRANSCRIPT_HINGLISH` | on | Hindi in Latin letters counts as Hindi; shown with ⚠ check, not spoken |
 | `TRANSCRIPT_STEADY_REAL_VOICE` (added 22 Dec) | on | the real voice comes back less often: not for my own recognizer reconnecting, only after 3 s of trouble (at once for audio blocked or the other person in the background), and after a failed voice item only until the next translated voice starts (5 s at most). Unmutes are counted by reason in `[tr-health]` (`rvUnmute`, `rvSec`, `rvGrace`, `rvLast`, `rvEcho` … `rvPSilent`) |
+| `TRANSCRIPT_DESKTOP_BACKGROUND` (added 22 Dec night) | on | on a desktop, a hidden tab keeps translating and keeps the real voice muted while the microphone still sends audio; it pauses ("backgrounded") only when audio chunks stop for 2 s. Timers are also run off the audio chunks so a hidden tab's heartbeat, ack and keep-warm are not held back. Phones and unknown devices keep the old behaviour. Counted as `tabHid`, `bgPause` |
+| `TRANSCRIPT_TARGET_CHECK` (added 22 Dec night) | on | a final missing a language the listener asked for: the recognizer session is swapped for one with the right languages (at most 2 per minute) and that sentence is translated again from the kept audio (8 s limit), then sent as a replacement caption with the dose check re-run. Requested and received languages are always logged (codes only). Counted as `trMiss`, `trSwap`, `trRetrOk`, `trRetrFail` |
+| `TRANSCRIPT_PEER_GONE_STOP` (added 22 Dec night) | on | the recognizer and the voice connection are stopped when the other person has been gone 2 minutes (or never joined), and restarted when they come back; the gap is saved as `peer_absent`. Counted as `goneStop`, `goneSec` |
 | `SPEECH_TOKEN_CACHE_SECONDS` | 60 (range 0–240) | how long the server shares one minted token; 240 = the old behaviour |
 | `SPEECH_TOKEN_BUDGET_PER_HOUR` | 60 (range 0–1000) | tokens per person per appointment per rolling hour; 0 = the old fixed cap (`SPEECH_TOKEN_MAX_PER_APPOINTMENT`, 40) |
 | `TRANSCRIPT_HEALTH_LOG` (Phase A) | off | `[tr-health]` and `[tr-call-report]` lines; unchanged |
@@ -231,6 +234,9 @@ TRANSCRIPT_PHRASE_LIST=on
 TRANSCRIPT_DOSE_SAFETY=on
 TRANSCRIPT_HINGLISH=on
 TRANSCRIPT_STEADY_REAL_VOICE=on
+TRANSCRIPT_DESKTOP_BACKGROUND=on
+TRANSCRIPT_TARGET_CHECK=on
+TRANSCRIPT_PEER_GONE_STOP=on
 SPEECH_TOKEN_CACHE_SECONDS=60
 SPEECH_TOKEN_BUDGET_PER_HOUR=60
 ```
@@ -333,3 +339,46 @@ Browser console lines (your own devices, `[tr-diag]`, codes only, no text): `dos
 - Retention rules for the backfill audit rows.
 - An iOS Safari test matrix.
 - A rollback plan, which can use the switches above.
+
+## 8. Added 22 Dec night (from the 12-minute call on 39634f90)
+
+Base `df1b6326`. Commits, one per item:
+- `f6678876` item 1, hidden desktop tab (`TRANSCRIPT_DESKTOP_BACKGROUND`).
+- `069e09cb` item 2, missing listener language (`TRANSCRIPT_TARGET_CHECK`).
+- `2da5f345` item 3, measurements only, no switch, no behaviour change.
+- `b3921e18` item 4, other person gone 2 minutes (`TRANSCRIPT_PEER_GONE_STOP`).
+
+**New `[tr-health]` fields** (numbers only, no text, names or tokens)
+- Tab: `tabHid` (times hidden), `bgPause` (real pauses because audio stopped).
+- Languages: `trMiss`, `trSwap`, `trRetrOk`, `trRetrFail`.
+- Not spoken, by reason: `nsFinal` (finals received for my language), `nsUnclear`, `nsDose`, `nsHinglish`, `nsNoTr`, `nsEcho`, `nsVoiceOff`, `nsOther` (voice failed, dropped or timed out).
+- Time per stage in ms, median and worst: `stEndMed/Max` (speech end to final), `stRelMed/Max` (final to received, half the ack round trip, first sends only), `stWaitMed/Max` (waiting behind earlier sentences), `stSynMed/Max` (received to first voice, without the wait). `vC2VMed/Max` stays as the whole caption-to-voice time.
+- Confidence: `cfEn`, `cfHi`, `cfEs`, `cfOther` (median %) with counts `cnEn`, `cnHi`, `cnEs`, `cnOther`.
+- Gone: `goneStop`, `goneSec`.
+- The largest line is about 2.7 KB, inside the 3 KB server limit.
+
+**Decisions (safer option each time)**
+1. A device we cannot identify counts as a phone, so it keeps today's behaviour.
+2. On desktop, a hidden tab pauses only after the microphone sends nothing for 2 s; the real voice then returns after the 3 s grace.
+3. Timers are driven by audio only when the switch is on.
+4. Missing languages are always logged; the session swap is limited to 2 per minute.
+5. A sentence translated again is dropped if it takes more than 8 s. The saved transcript line keeps the translations it had.
+6. The dose check is run again on the new translation; a doubtful line is still not spoken.
+7. A replacement caption is not counted twice in `nsFinal`.
+8. The send-to-receive time uses only captions acknowledged on the first send.
+9. "Gone" includes "never joined", and is measured by the call page's media connection. Back within 2 minutes changes nothing.
+10. The `peer_absent` gap needs the new backend; an older server rejects it. Deploy frontend and backend together.
+11. No confidence or dose threshold was changed.
+
+**What makes the voice late (from the code)**
+- The voice starts only after a final: the end of the sentence, then 600 ms of silence, then Azure's final. Continuous language detection can add to this.
+- `TRANSCRIPT_VOICE_STREAM` is off by default, so playback waits for the whole synthesis; longer sentences wait longer.
+- The voice queue plays one sentence at a time, in full. Translated speech is often longer than the original, so a backlog builds; above 3 waiting, the oldest is dropped.
+- Waking a suspended audio output can take up to 1.5 s; decoding runs on the whole clip.
+- In 39634f90 every hidden-tab event cleared the voice queue and paused translation, which likely explains many of the 17 not spoken.
+- Hidden tabs slow timers. The new `st*` fields show which stage takes the time.
+
+**Not verified here**
+- Real Azure: whether adding a language to a running recognizer on universal v2 works, how accurate result offsets are, and one-shot translation with a token.
+- Real hidden-tab timer throttling in Chrome, Edge, Firefox and Safari, and phones.
+- DB-backed backend tests (MongoDB download blocked here).
