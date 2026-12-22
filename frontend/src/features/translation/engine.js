@@ -28,6 +28,8 @@ import { createHealthMonitor } from "./healthStats.js";
 import { createCaptionOutbox, createSeenIds } from "./captionOutbox.js";
 import { medicalPhraseList } from "./medicalPhrases.js";
 import { checkDoseTranslation } from "./medicalTerms.js";
+import { isMobileDevice } from "./deviceKind.js";
+import { createPulsedTimers } from "./pulsedTimers.js";
 import { hinglishScore } from "./hinglish.js";
 
 const MAX_TRANSCRIPT_ROWS = 500;
@@ -127,6 +129,13 @@ export function createTranscriptionEngine({
   // Phase B / D switches from the server (each can be turned off there); missing = off, the old behaviour.
   const features = config.features && typeof config.features === "object" ? config.features : {};
   const reliable = features.reliableCaptions === true;
+  // TRANSCRIPT_DESKTOP_BACKGROUND: on a desktop browser a hidden TAB keeps its microphone, recognizer and sound, so it is not paused (and
+  // the other person is not told "backgrounded") unless the audio really stops. Phones and tablets keep today's behaviour. Every timer is
+  // also driven by the arriving audio, so a hidden tab's slowed-down timers (heartbeat, acks, keep-warm, checks) keep their time.
+  const desktopTab = features.desktopBackground === true && !isMobileDevice(nav);
+  const pulsed = features.desktopBackground === true ? createPulsedTimers({ setTimer, clearTimer, now: nowPerf }) : null;
+  if (pulsed) { setTimer = pulsed.setTimer; clearTimer = pulsed.clearTimer; }
+  let pausedByStall = false; // desktop: the hidden tab was paused because its audio really stopped
   const diag = (what, data) => { try { log(`[tr-diag] ${what}`, data); } catch { /* never into the call */ } };
   // Counts for the health line. It only counts and logs: nothing in the call reads it.
   const health = createHealthMonitor({ now });
@@ -847,6 +856,20 @@ export function createTranscriptionEngine({
   }
 
   // "Translation paused": shown to this person, the real voice stays on (realVoiceGuard), it ends by itself.
+  // Desktop hidden tab (TRANSCRIPT_DESKTOP_BACKGROUND): paused only when the audio really stopped while hidden, resumed when it flows again.
+  function onMicStall(reason) {
+    if (!desktopTab || features.backgroundPause !== true || reason !== "backgrounded") return;
+    pausedByStall = true;
+    health.bump("bgPause");
+    voiceQueue.clear();
+    setPaused("background", "hidden tab: the audio stopped");
+  }
+  function onMicFlowing() {
+    if (!pausedByStall) return;
+    pausedByStall = false;
+    if (state.translationPaused === "background") setPaused(null, "the audio flows again");
+  }
+
   function setPaused(paused, why) {
     if (state.translationPaused === paused) return;
     diag(paused ? "translation paused" : "translation resumed", { why, paused: paused || state.translationPaused });
@@ -899,9 +922,14 @@ export function createTranscriptionEngine({
   function onVisibilityChange() {
     if (stopped || !doc) return;
     const hidden = doc.visibilityState === "hidden";
-    if (features.backgroundPause === true) {
+    if (hidden) health.bump("tabHid");
+    if (features.backgroundPause === true && desktopTab) {
+      // desktop: hiding the tab changes nothing while the audio flows; the microphone pipeline reports a real stop (onStall)
+      diag(hidden ? "tab hidden (desktop): translation goes on while the audio flows" : "tab visible again (desktop)", {});
+    } else if (features.backgroundPause === true) {
       if (hidden) {
         voiceQueue.clear(); // a sentence must not be spoken minutes late when the app comes back
+        health.bump("bgPause");
         setPaused("background", "app in background");
       } else if (state.translationPaused === "background") {
         setPaused(null, "app visible again");
@@ -1383,7 +1411,7 @@ export function createTranscriptionEngine({
           now, setTimer, clearTimer, random,
         });
 
-        pipeline = createMicPipeline({ ctx, stream: getLocalStream(), sink: (ab) => { if (sinkFn) sinkFn(ab); }, nowPerf, setTimer, clearTimer, doc, flushOnMute: features.muteFlush === true, onGap: (g) => { addGap(g); if (g.reason !== "muted") { myStall = null; refreshMyStatus(); } }, onStall: ({ reason }) => { myStall = reason; refreshMyStatus(); } });
+        pipeline = createMicPipeline({ ctx, stream: getLocalStream(), sink: (ab) => { if (sinkFn) sinkFn(ab); }, nowPerf, setTimer, clearTimer, doc, flushOnMute: features.muteFlush === true, onGap: (g) => { addGap(g); if (g.reason !== "muted") { myStall = null; onMicFlowing(); refreshMyStatus(); } }, onStall: ({ reason }) => { myStall = reason; onMicStall(reason); refreshMyStatus(); }, onAudio: () => { if (pulsed) pulsed.pulse(); } });
         recognizer = createRecognizerController({
           sdk,
           getToken: async (force) => { if (force) await tokens.refresh().catch(() => {}); return tokens.getToken(); },

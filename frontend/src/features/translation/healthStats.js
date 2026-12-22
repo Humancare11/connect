@@ -64,6 +64,8 @@ export const HEALTH_FIELDS = {
   // that was held back (TRANSCRIPT_STEADY_REAL_VOICE), the last reason
   rvUnmute: int, rvSec: int, rvGrace: int, rvLast: oneOf(...REAL_VOICE_LAST),
   ...Object.fromEntries(REAL_VOICE_KEYS.map((k) => [k, int])),
+  // TRANSCRIPT_DESKTOP_BACKGROUND: times this page was hidden; pauses because the audio really stopped while hidden
+  tabHid: int, bgPause: int,
 };
 
 export const clampInt = (value) => {
@@ -82,6 +84,7 @@ export function createHealthMonitor({ now = () => Date.now() } = {}) {
     rej: { rejRoom: 0, rejRate: 0, rejBad: 0, rejRole: 0, rejOther: 0 },
     recStart: 0, recEnd: 0, recCan: 0, can: { canAuth: 0, canConn: 0, canTimeout: 0, canTooMany: 0, canForbidden: 0, canBad: 0, canSvc: 0, canOther: 0 },
     capDup: 0, capBack: 0, wdRestart: 0, wdResync: 0,
+    extra: {}, // counters bumped by name (bump()), and numbers handed over in snapshot(parts.extra), for the newer int fields
     recLastCan: "none", az: { azROpen: 0, azRClose: 0, azRTokAge: -1, azSOpen: 0, azSClose: 0, azSTokAge: -1, azSReopen: 0 }, vSlow: 0, c2v: [],
   };
   let room = "unknown"; // joined | waiting (the socket dropped, the re-join is not confirmed yet) | unknown (not seen yet)
@@ -153,6 +156,7 @@ export function createHealthMonitor({ now = () => Date.now() } = {}) {
     voiceReopened() { c.az.azSReopen += 1; },
     duplicateDropped() { c.capDup += 1; },
     watchdog(kind) { if (kind === "restart") c.wdRestart += 1; else if (kind === "resync") c.wdResync += 1; },
+    bump(key, n = 1) { if (HEALTH_FIELDS[key] && HEALTH_FIELDS[key].type === "int") c.extra[key] = (c.extra[key] || 0) + n; },
     backfilled(n) { c.capBack += Math.max(0, Math.round(Number(n) || 0)); },
     roomState: () => room,
 
@@ -194,6 +198,8 @@ export function createHealthMonitor({ now = () => Date.now() } = {}) {
         rvLast: pick((parts.realVoice || {}).last, REAL_VOICE_LAST, "other"),
         ...Object.fromEntries(REAL_VOICE_KEYS.map((k) => [k, clampInt(((parts.realVoice || {}).counts || {})[k] ?? 0)])),
       };
+      // the newer int fields: from snapshot(parts.extra) or bump(), 0 when never counted
+      for (const k of Object.keys(HEALTH_FIELDS)) if (!(k in out) && HEALTH_FIELDS[k].type === "int") out[k] = clampInt((parts.extra || {})[k] ?? c.extra[k] ?? 0);
       const ordered = {};
       for (const k of Object.keys(HEALTH_FIELDS)) ordered[k] = out[k];
       return ordered;

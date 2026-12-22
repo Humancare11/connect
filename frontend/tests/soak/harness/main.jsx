@@ -16,7 +16,7 @@ const params = new URLSearchParams(location.search);
 const role = params.get("role") === "doctor" ? "doctor" : "patient";
 const appointmentId = params.get("appt");
 const readLang = params.get("read") || (role === "doctor" ? "en" : "hi");
-const ALL_ON = { reliableCaptions: true, backfill: true, tokenEarlyRefresh: true, tokenRetry: true, voiceTimeout: true, wakeLock: true, backgroundPause: true, watchdog: true, stickyLanguage: true, phraseList: true, doseSafety: true, hinglish: true, muteFlush: true, ttsKeepWarm: true, steadyRealVoice: true };
+const ALL_ON = { reliableCaptions: true, backfill: true, tokenEarlyRefresh: true, tokenRetry: true, voiceTimeout: true, wakeLock: true, backgroundPause: true, watchdog: true, stickyLanguage: true, phraseList: true, doseSafety: true, hinglish: true, muteFlush: true, ttsKeepWarm: true, steadyRealVoice: true, desktopBackground: true };
 
 const soak = (window.__soak = { role, sentFinals: {}, gotFinals: {}, peerSeen: {}, voiceStarts: 0, health: null, errors: [], hidden: false });
 window.addEventListener("error", (e) => soak.errors.push(String(e.message).slice(0, 200)));

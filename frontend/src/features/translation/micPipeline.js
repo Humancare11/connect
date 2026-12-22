@@ -59,6 +59,7 @@ export function createMicPipeline({
   doc = typeof document !== "undefined" ? document : null,
   onGap = () => {}, // ({ reason, startedPerf, durationMs }) when a gap ends
   onStall = () => {}, // ({ reason }) when a stall starts (so the UI / engine can react)
+  onAudio = null, // () => void: every chunk that arrives, muted or not (TRANSCRIPT_DESKTOP_BACKGROUND drives the engine's timers with it)
   flushOnMute = false, // TRANSCRIPT_MUTE_FLUSH: hand over the last words and end the sentence with digital silence when MUTE is pressed
 } = {}) {
   let src = null;
@@ -146,6 +147,7 @@ export function createMicPipeline({
   function onChunk(event) {
     lastChunkAt = nowPerf();
     heardAudio = true;
+    if (onAudio) { try { onAudio(); } catch { /* the timers must never stop the audio */ } }
     const input = event.inputBuffer.getChannelData(0);
     if (muted) { stats.gated += 1; if (flushOnMute) muteTail(input); return; }
     if (gap && gap.reason !== "muted") endGap(); // audio is flowing again: the stall is over

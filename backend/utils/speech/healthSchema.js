@@ -42,6 +42,7 @@ const HEALTH_FIELDS = {
     "audio_blocked", "voice_failed", "peer_down", "peer_stalled", "peer_backgrounded", "peer_interrupted", "peer_silent", "other"),
   rvEcho: int, rvNoVoice: int, rvEngine: int, rvToken: int, rvBg: int, rvRec: int, rvAudio: int, rvVoice: int, rvPDown: int, rvPStall: int,
   rvPBg: int, rvPInt: int, rvPSilent: int, rvOther: int,
+  tabHid: int, bgPause: int,
 };
 const REQUIRED = ["v", "build", "role", "why", "callSec"];
 
