@@ -25,6 +25,7 @@ export function createCaptionOutbox({
 } = {}) {
   const pending = new Map(); // id -> { msg, tries, nextAt }  (a Map keeps the order they were spoken in)
   const counts = { sent: 0, resent: 0, acked: 0, gaveUp: 0, overflow: 0 };
+  const rtts = []; // first send -> ack (ms), the last 200: half of it is about how long a caption takes to reach the other side
   let pausedSince = null; // the room re-join is awaited since
   let timer = null;
   let stopped = false;
@@ -47,6 +48,7 @@ export function createCaptionOutbox({
     for (const [id, p] of pending) {
       if (p.nextAt > t) { next = Math.min(next, p.nextAt); continue; }
       if (p.tries >= MAX_TRIES) { pending.delete(id); counts.gaveUp += 1; continue; }
+      if (p.tries === 0) p.firstAt = t;
       try { emit(p.msg); } catch { /* the socket refused it: the next try will tell */ }
       if (p.tries === 0) counts.sent += 1; else counts.resent += 1;
       p.tries += 1;
@@ -66,7 +68,12 @@ export function createCaptionOutbox({
       pump();
     },
     ack(ids) {
-      for (const id of Array.isArray(ids) ? ids : []) if (pending.delete(id)) counts.acked += 1;
+      for (const id of Array.isArray(ids) ? ids : []) {
+        const p = pending.get(id);
+        if (!p) continue;
+        pending.delete(id); counts.acked += 1;
+        if (Number.isFinite(p.firstAt) && p.tries === 1) { rtts.push(now() - p.firstAt); if (rtts.length > 200) rtts.shift(); } // a resent caption's time says little
+      }
       if (pending.size === 0) schedule(0);
     },
     // The socket dropped: hold everything until the room is confirmed again.
@@ -80,6 +87,7 @@ export function createCaptionOutbox({
     canSend,
     isPaused: () => pausedSince !== null,
     stats: () => ({ ...counts, pending: pending.size }),
+    ackTimes: () => [...rtts],
     stop() { stopped = true; clearTimer(timer); timer = null; },
   };
 }

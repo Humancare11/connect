@@ -68,6 +68,14 @@ export const HEALTH_FIELDS = {
   tabHid: int, bgPause: int,
   // TRANSCRIPT_TARGET_CHECK: my finals that lacked a requested translation, session swaps, sentences translated again (sent / not)
   trMiss: int, trSwap: int, trRetrOk: int, trRetrFail: int,
+  // finished sentences of the other person meant to be spoken here, and the ones NOT spoken by reason (other = queued but failed, dropped
+  // or timed out)
+  nsFinal: int, nsUnclear: int, nsDose: int, nsHinglish: int, nsNoTr: int, nsEcho: int, nsVoiceOff: int, nsOther: int,
+  // time per stage, median and worst of the last 200 (ms): my speech end -> my final; my final -> the other side has it (half the ack
+  // round trip); waiting behind earlier sentences here; my voice turn -> first sound (synthesis, decoding)
+  stEndMed: int, stEndMax: int, stRelMed: int, stRelMax: int, stWaitMed: int, stWaitMax: int, stSynMed: int, stSynMax: int,
+  // median confidence (%) of MY sentences per detected language, and how many
+  cfEn: int, cfHi: int, cfEs: int, cfOther: int, cnEn: int, cnHi: int, cnEs: int, cnOther: int,
 };
 
 export const clampInt = (value) => {

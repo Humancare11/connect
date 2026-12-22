@@ -30,7 +30,7 @@ import { medicalPhraseList } from "./medicalPhrases.js";
 import { checkDoseTranslation } from "./medicalTerms.js";
 import { isMobileDevice } from "./deviceKind.js";
 import { createPulsedTimers } from "./pulsedTimers.js";
-import { hinglishScore } from "./hinglish.js";
+import { hinglishScore, isHinglish } from "./hinglish.js";
 
 const MAX_TRANSCRIPT_ROWS = 500;
 const SUBTITLE_HOLD_MS = 6000;
@@ -237,6 +237,13 @@ export function createTranscriptionEngine({
   let troubleReleased = false; // the 3 s passed and the real voice was given back for this trouble
   // [tr-health] rv...: how often the real voice came back, why, and for how long (counted with the switch on or off)
   const rv = { counts: {}, total: 0, grace: 0, last: "none", ms: 0, unmutedAt: null };
+  // [tr-health] measurements (numbers only): how long each stage of a sentence takes (the last 200 of each), and the confidence per
+  // detected language of MY sentences
+  const stage = { end: [], wait: [], syn: [] };
+  const confBy = { en: [], hi: [], es: [], other: [] };
+  const keep = (list, v) => { if (Number.isFinite(v) && v >= 0) { list.push(v); if (list.length > 200) list.shift(); } };
+  const medianOf = (list) => { if (!list.length) return -1; const s = [...list].sort((a, b) => a - b); return s[Math.floor((s.length - 1) / 2)]; };
+  const maxOf = (list) => (list.length ? Math.max(...list) : -1);
   let lastLevelAvailable = false;
   let peerStatus = "ok"; // the other person's recognizer health, as they reported it
   let callConnected = false; // the call itself is connected (the other person's media is flowing), told by the call screen
@@ -350,6 +357,12 @@ export function createTranscriptionEngine({
     onHint: (h) => set({ hint: h }),
     // A finished sentence that will not be spoken (unclear, or no translation): only the message, the real voice is NOT given back.
     onUnspoken: () => { didntCatchUntil = now() + UNCLEAR_HOLD_MS; refreshGuard(); },
+    // why a finished sentence of the other person was not spoken here ([tr-health] ns...)
+    onNotSpoken: (why, entry) => {
+      const key = why === "unclear" ? "nsUnclear" : why === "no_translation" ? "nsNoTr" : why === "check" ? (isHinglish(entry && entry.text) ? "nsHinglish" : "nsDose")
+        : why === "voice_off" ? (state.voiceBreakerTripped ? "nsEcho" : "nsVoiceOff") : "nsOther";
+      health.bump(key);
+    },
   });
 
   // ---- one voice at a time -----------------------------------------------------------------------------------------------
@@ -425,6 +438,19 @@ export function createTranscriptionEngine({
       rv.ms += t - rv.unmutedAt;
       rv.unmutedAt = null;
     }
+  }
+  // the numbers handed to the health line (rounded ms; confidence as a percentage, -1 = none yet)
+  function measurements() {
+    const v = voiceQueue.stats();
+    const acks = outbox.ackTimes().map((ms) => ms / 2);
+    const pct = (list) => (list.length ? Math.round(medianOf(list) * 100) : -1);
+    return {
+      nsOther: (v.failed || 0) + (v.dropped || 0) + (v.timedOut || 0),
+      stEndMed: medianOf(stage.end), stEndMax: maxOf(stage.end), stRelMed: Math.round(medianOf(acks)), stRelMax: Math.round(maxOf(acks)),
+      stWaitMed: Math.round(medianOf(stage.wait)), stWaitMax: Math.round(maxOf(stage.wait)), stSynMed: Math.round(medianOf(stage.syn)), stSynMax: Math.round(maxOf(stage.syn)),
+      cfEn: pct(confBy.en), cfHi: pct(confBy.hi), cfEs: pct(confBy.es), cfOther: pct(confBy.other),
+      cnEn: confBy.en.length, cnHi: confBy.hi.length, cnEs: confBy.es.length, cnOther: confBy.other.length,
+    };
   }
   const realVoiceStats = () => ({ counts: { ...rv.counts }, total: rv.total, grace: rv.grace, last: rv.last, ms: rv.ms + (rv.unmutedAt === null ? 0 : now() - rv.unmutedAt) });
   // The next translated voice started: a failed item no longer keeps the real voice on (TRANSCRIPT_STEADY_REAL_VOICE).
@@ -623,6 +649,7 @@ export function createTranscriptionEngine({
       uploader: uploader.stats(),
       outbox: outbox.stats(),
       realVoice: realVoiceStats(),
+      extra: measurements(),
       socketConnected: socket.connected === true, transport,
       recStatus: recognizer ? recognizer.status() : state.recognizerStatus,
       resultAgoMs: finite(lastResultPerf) ? nowPerf() - lastResultPerf : -1,
@@ -1117,6 +1144,7 @@ export function createTranscriptionEngine({
         ducker.duck();
         voiceStartedAgain();
         try { health.voiceLatency(firstSoundPerf - item.captionPerf); } catch { /* counting only */ }
+        keep(stage.wait, turnPerf - item.enqueuedPerf); keep(stage.syn, firstSoundPerf - turnPerf);
         diag("timing: voice started", {
           id: item.id, mode: "stream",
           captionToVoiceMs: Math.round(firstSoundPerf - item.captionPerf),
@@ -1172,6 +1200,7 @@ export function createTranscriptionEngine({
       source.start();
       voiceStartedAgain();
       try { health.voiceLatency(nowPerf() - item.captionPerf); } catch { /* counting only */ }
+      keep(stage.wait, turnPerf - item.enqueuedPerf); keep(stage.syn, nowPerf() - turnPerf);
       diag("timing: voice started", {
         id: item.id, mode: "full",
         captionToVoiceMs: Math.round(nowPerf() - item.captionPerf), // the finished sentence reached this device -> the voice began
@@ -1208,6 +1237,7 @@ export function createTranscriptionEngine({
     const firstPartialAgo = sentenceFirstPartialPerf === null ? null : Math.round(lastResultPerf - sentenceFirstPartialPerf);
     sentenceFirstPartialPerf = null;
     const tier = confidenceTier(f.confidence, thresholds);
+    if (typeof f.confidence === "number") { const b = languageBase(f.srcLang); keep(confBy[b === "en" || b === "hi" || b === "es" ? b : "other"], f.confidence); }
     if (tier === "unclear" && f.durationMs > 0 && f.durationMs < NOISE_MAX_MS) {
       noiseGated += 1;
       uploader.addLine({ original: f.text, translations: f.tr, sourceLang: f.srcLang, languageSource: "auto", confidence: f.confidence, flags: { suspectedEcho: false, languageNotInList: state.unsupportedSpeech }, durationMs: f.durationMs });
@@ -1260,6 +1290,7 @@ export function createTranscriptionEngine({
     if (Array.isArray(f.missing) && f.missing.length) handleMissingTargets(f, captionId, doseCheck || hinglishCheck);
     // the other device speaks my translations (never the entry in the language I spoke: that is just my own words)
     if (f.tr && typeof f.tr === "object") for (const [lang, v] of Object.entries(f.tr)) if (languageBase(lang) !== languageBase(f.srcLang)) echo.noteReference(v);
+    if (pipeline) { const ms = pipeline.msSinceLoud(MIC_SPEECH_PEAK); if (ms !== null) keep(stage.end, ms); } // I stopped speaking -> the final
     diag("timing: my sentence", {
       stoppedToFinalMs: pipeline ? pipeline.msSinceLoud(MIC_SPEECH_PEAK) : null, // I stopped speaking -> the finished sentence was sent (null = more than 5 s)
       firstPartialToFinalMs: firstPartialAgo,
@@ -1357,6 +1388,7 @@ export function createTranscriptionEngine({
       } else if (seenFinals.has(msg.id)) return; // a late partial of a sentence that is already finished
     }
     try { health.captionReceived({ final: msg.final === true }); } catch { /* counting only */ }
+    if (msg.final === true && !msg.re && state.readLang !== NONE) health.bump("nsFinal"); // finished sentences meant to be spoken here
     lastCaptionAt = now();
     lastPeerSignalAt = lastCaptionAt;
     // Per sentence: what language did they just speak? Same as mine = real voice, different = muted and translated (see realVoiceGuard).

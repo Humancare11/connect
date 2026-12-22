@@ -119,6 +119,9 @@ export function createCaptionReceiver({
   // TRANSCRIPT_DOSE_SAFETY: (entry, textForMe, myLang) => true when this finished sentence about medicine is doubtful here. A doubtful
   // sentence (or one the speaker's side already marked chk) is shown with "check" and never spoken.
   checkLine = () => false,
+  // A finished sentence of the other person that is NOT spoken here although I read a language, and why (counted in the health line):
+  // "unclear" (too unsure), "no_translation" (none for my language), "check" (dose / Hinglish check), "voice_off" (my voice is off)
+  onNotSpoken = () => {},
   now = () => Date.now(),
 } = {}) {
   const hintShownAt = new Map(); // language base -> time
@@ -155,7 +158,7 @@ export function createCaptionReceiver({
       const sameLanguage = Boolean(entry.srcLang) && languageBase(entry.srcLang) === languageBase(myLang);
       const text = translationFor(entry.tr, myLang) || (sameLanguage ? entry.text : "");
       if (!text || !showLive(tier)) { // unclear (or no translation): never spoken. The text, if any, is shown lightly marked "unclear".
-        if (entry.final) onUnspoken(entry);
+        if (entry.final) { onUnspoken(entry); onNotSpoken(!showLive(tier) ? "unclear" : "no_translation", entry); }
         const shown = text || entry.text;
         if (entry.final && !showLive(tier) && shown) onSubtitle({ id: entry.id, text: shown, original: entry.text, translated: Boolean(text) && !sameLanguage, final: true, lighter: true, unclear: true, from: entry.from });
         trace(!text ? "no_translation_for_my_language" : "unclear_shown_marked_not_spoken");
@@ -163,6 +166,7 @@ export function createCaptionReceiver({
       }
       if (check && entry.final) { // a doubtful sentence about medicine: shown with "check", never spoken
         onUnspoken(entry);
+        onNotSpoken("check", entry);
         onSubtitle({ id: entry.id, text, original: entry.text, translated: !sameLanguage, final: true, lighter: false, check: true, from: entry.from });
         trace("check_shown_not_spoken");
         return;
@@ -172,7 +176,7 @@ export function createCaptionReceiver({
       onSubtitle({ id: entry.id, text, original: entry.text, translated: !sameLanguage, final: entry.final, lighter: showLighter(tier), from: entry.from });
       if (entry.final && speakAloud(tier) && isVoiceOn()) { // also a sentence already in my language: the AI voice speaks the original text, so there is ONE voice
         onVoice({ id: entry.id, text, lang: myLang });
-      }
+      } else if (entry.final) onNotSpoken(!speakAloud(tier) ? "unclear" : "voice_off", entry);
     },
   };
 }
