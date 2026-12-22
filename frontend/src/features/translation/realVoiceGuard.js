@@ -20,6 +20,20 @@ export const QUIET_GAP_MS = 1500; // this much quiet ends "a stretch of speech"
 export const WAITING_HOLD_MS = 4000; // "Translating…" stays this long after the last speech, until the translated voice starts
 export const UNCLEAR_HOLD_MS = 6000; // real voice stays on this long after a sentence that could not be spoken
 export const VOICE_FAIL_HOLD_MS = 15000; // after the translated voice failed to play
+// TRANSCRIPT_STEADY_REAL_VOICE: the real voice comes back less often, never later than it must.
+export const REAL_VOICE_GRACE_MS = 3000; // short trouble: the real voice comes back only if the trouble lasts this long
+export const VOICE_FAIL_REAL_MS = 5000; // after one failed voice item: the real voice until the next translated voice starts, at most this long
+// Reasons that give the real voice back AT ONCE (no 3 s wait): the sound itself cannot play, the other person is in the background (their
+// device says so: nothing will be translated), or a voice item failed (that sentence is already lost; hear what follows).
+export const NO_GRACE_REASONS = new Set(["audio_blocked", "peer_backgrounded", "voice_failed"]);
+// Every reason the real voice can come back for -> its counter in the health line ([tr-health] rv...).
+export const REAL_VOICE_REASON_KEYS = {
+  echo_breaker: "rvEcho", no_voice_for_my_language: "rvNoVoice", engine_unavailable: "rvEngine", paused_retrying: "rvToken", token_failed: "rvToken",
+  paused_background: "rvBg", reconnecting: "rvRec", audio_blocked: "rvAudio", voice_failed: "rvVoice", peer_down: "rvPDown", peer_stalled: "rvPStall",
+  peer_backgrounded: "rvPBg", peer_interrupted: "rvPInt", peer_silent: "rvPSilent",
+};
+export const REAL_VOICE_KEYS = [...new Set(Object.values(REAL_VOICE_REASON_KEYS)), "rvOther"];
+export const REAL_VOICE_LAST = ["none", ...Object.keys(REAL_VOICE_REASON_KEYS), "other"];
 
 export const TRANSLATION_UNAVAILABLE = "Translation unavailable - you are hearing the original voice";
 export const TRANSLATING_TEXT = "Translating…";
@@ -33,7 +47,9 @@ export const SPEAKING_TEXT = "Speaking the translation";
 // moment that is over.
 //
 // peerStatus: what the other person's recognizer reported (ok | stalled | backgrounded | interrupted | down).
-// i: { readLang, voiceEnabled, breakerTripped, phase, recognizerStatus, reconnecting, tokenFailed, paused, audioState, voiceFailed, peerStatus, peerSilent }
+// i: { readLang, voiceEnabled, breakerTripped, phase, recognizerStatus, reconnecting, tokenFailed, paused, audioState, voiceFailed, peerStatus, peerSilent,
+//      ignoreOwnRecognizer }
+//   ignoreOwnRecognizer (TRANSCRIPT_STEADY_REAL_VOICE): MY recognizer reconnecting is not a reason: it handles my speech, not what I hear
 //   paused: "retrying" (no token for now, trying again) | "background" (this app is in the background) | null
 //   peerSilent  the call is connected but nothing at all (no heartbeat, no caption, no status) came from the other person for PEER_SILENCE_MS
 // -> { expected, mute, reason, showMessage }
@@ -53,7 +69,7 @@ export function evaluateGuard(i) {
   if (!voiceForLanguage(mine)) return fail("no_voice_for_my_language");
   if (i.phase !== "running") return fail("engine_unavailable");
   if (i.paused) return fail("paused_" + i.paused); // said first: it is the reason the recognizer is reconnecting, and the message shown
-  if (i.reconnecting || i.recognizerStatus === "unavailable" || i.recognizerStatus === "reconnecting") return fail("reconnecting");
+  if (!i.ignoreOwnRecognizer && (i.reconnecting || i.recognizerStatus === "unavailable" || i.recognizerStatus === "reconnecting")) return fail("reconnecting");
   if (i.tokenFailed) return fail("token_failed");
   if (i.audioState !== "running") return fail("audio_blocked");
   if (i.voiceFailed) return fail("voice_failed");

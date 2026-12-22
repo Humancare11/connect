@@ -8,6 +8,8 @@
 //     list (backend/utils/speech/healthSchema.js) and refuses anything else.
 //   • Times are "how long ago" in ms; -1 means never / not known.
 
+import { REAL_VOICE_KEYS, REAL_VOICE_LAST } from "./realVoiceGuard.js";
+
 export const HEALTH_VERSION = 1;
 export const MAX_INT = 1e9; // about 11 days in ms: nothing in a call is longer
 const int = { type: "int" };
@@ -58,6 +60,10 @@ export const HEALTH_FIELDS = {
   // my microphone and the other person
   micAgo: int, micStall: oneOf("none", "mic_stalled", "backgrounded", "interrupted", "muted", "other"),
   peerAgo: int, peerSt: oneOf("ok", "no_match", "stalled", "backgrounded", "interrupted", "down", "other"), peerSilent: bool,
+  // the other person's REAL voice given back while translation was expected: how often (total and by reason), total seconds, short trouble
+  // that was held back (TRANSCRIPT_STEADY_REAL_VOICE), the last reason
+  rvUnmute: int, rvSec: int, rvGrace: int, rvLast: oneOf(...REAL_VOICE_LAST),
+  ...Object.fromEntries(REAL_VOICE_KEYS.map((k) => [k, int])),
 };
 
 export const clampInt = (value) => {
@@ -184,6 +190,9 @@ export function createHealthMonitor({ now = () => Date.now() } = {}) {
         micAgo: clampInt(parts.micLoudAgoMs ?? -1), micStall: parts.micStall ? pick(parts.micStall, ["mic_stalled", "backgrounded", "interrupted", "muted"]) : "none",
         peerAgo: clampInt(parts.peerAgoMs ?? -1), peerSt: pick(parts.peerStatus, ["ok", "no_match", "stalled", "backgrounded", "interrupted", "down"]),
         peerSilent: Boolean(parts.peerSilent),
+        rvUnmute: clampInt((parts.realVoice || {}).total ?? 0), rvSec: clampInt(((parts.realVoice || {}).ms ?? 0) / 1000), rvGrace: clampInt((parts.realVoice || {}).grace ?? 0),
+        rvLast: pick((parts.realVoice || {}).last, REAL_VOICE_LAST, "other"),
+        ...Object.fromEntries(REAL_VOICE_KEYS.map((k) => [k, clampInt(((parts.realVoice || {}).counts || {})[k] ?? 0)])),
       };
       const ordered = {};
       for (const k of Object.keys(HEALTH_FIELDS)) ordered[k] = out[k];

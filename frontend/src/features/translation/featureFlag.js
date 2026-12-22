@@ -17,7 +17,7 @@ const DEFAULT_NOTICE_VERSION = "v1";
 
 // The reliability (Phase B) and accuracy (Phase D) switches. The server sends each as true / false (each on by default there, each can be
 // turned off with its env setting); anything missing or not exactly true is OFF here, so an older server keeps the old behaviour.
-export const FEATURE_KEYS = ["reliableCaptions", "backfill", "tokenEarlyRefresh", "tokenRetry", "voiceTimeout", "wakeLock", "backgroundPause", "watchdog", "stickyLanguage", "phraseList", "doseSafety", "hinglish", "muteFlush", "ttsKeepWarm"];
+export const FEATURE_KEYS = ["reliableCaptions", "backfill", "tokenEarlyRefresh", "tokenRetry", "voiceTimeout", "wakeLock", "backgroundPause", "watchdog", "stickyLanguage", "phraseList", "doseSafety", "hinglish", "muteFlush", "ttsKeepWarm", "steadyRealVoice"];
 export const FEATURES_OFF = Object.freeze(Object.fromEntries(FEATURE_KEYS.map((k) => [k, false])));
 export function normalizeFeatures(raw) {
   const src = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};

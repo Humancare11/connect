@@ -20,7 +20,7 @@ import { createMicPipeline } from "./micPipeline.js";
 import { createPcmStreamPlayer } from "./pcmStream.js";
 import { createNoticeSender } from "./noticeSender.js";
 import { createRecognizerController } from "./recognizerController.js";
-import { HEARTBEAT_MS, PEER_SILENCE_MS, QUIET_GAP_MS, SPEECH_LEVEL, STALL_MS, TICK_MS, UNCLEAR_HOLD_MS, VOICE_FAIL_HOLD_MS, WAITING_HOLD_MS, createElementMuter, createLevelMeter, evaluateGuard } from "./realVoiceGuard.js";
+import { HEARTBEAT_MS, NO_GRACE_REASONS, PEER_SILENCE_MS, QUIET_GAP_MS, REAL_VOICE_GRACE_MS, REAL_VOICE_REASON_KEYS, SPEECH_LEVEL, STALL_MS, TICK_MS, UNCLEAR_HOLD_MS, VOICE_FAIL_HOLD_MS, VOICE_FAIL_REAL_MS, WAITING_HOLD_MS, createElementMuter, createLevelMeter, evaluateGuard } from "./realVoiceGuard.js";
 import { createTokenManager } from "./tokenManager.js";
 import { createTranscriptUploader } from "./transcriptUploader.js";
 import { createVoiceQueue } from "./voiceQueue.js";
@@ -216,6 +216,14 @@ export function createTranscriptionEngine({
   let lastLoudAt = -Infinity;
   let waitingUntil = 0;
   let voiceFailedUntil = 0;
+  // TRANSCRIPT_STEADY_REAL_VOICE: the real voice comes back less often (see realVoiceGuard.js)
+  const steadyRealVoice = features.steadyRealVoice === true;
+  const voiceFailHoldMs = () => (steadyRealVoice ? VOICE_FAIL_REAL_MS : VOICE_FAIL_HOLD_MS);
+  let troubleSince = null; // when the current trouble began (the real voice is still muted, waiting REAL_VOICE_GRACE_MS)
+  let troubleReason = null;
+  let troubleReleased = false; // the 3 s passed and the real voice was given back for this trouble
+  // [tr-health] rv...: how often the real voice came back, why, and for how long (counted with the switch on or off)
+  const rv = { counts: {}, total: 0, grace: 0, last: "none", ms: 0, unmutedAt: null };
   let lastLevelAvailable = false;
   let peerStatus = "ok"; // the other person's recognizer health, as they reported it
   let callConnected = false; // the call itself is connected (the other person's media is flowing), told by the call screen
@@ -277,10 +285,10 @@ export function createTranscriptionEngine({
     stop: () => { try { if (currentSource) currentSource.stop(); } catch { /* already stopped */ } },
     onStart: () => { voiceSlowLogged = false; waitingUntil = 0; refreshGuard(); },
     onEnd: () => { ducker.restore(); refreshGuard(); },
-    onError: () => { ducker.restore(); voiceFailedUntil = now() + VOICE_FAIL_HOLD_MS; refreshGuard(); }, // the real voice comes back
+    onError: () => { ducker.restore(); voiceFailedUntil = now() + voiceFailHoldMs(); refreshGuard(); }, // the real voice comes back
     // TRANSCRIPT_VOICE_TIMEOUT: a sentence still not finished after 10 s (plus its length once it sounds) is stopped and skipped
     onTimeout: () => {
-      ducker.restore(); voiceFailedUntil = now() + VOICE_FAIL_HOLD_MS; refreshGuard();
+      ducker.restore(); voiceFailedUntil = now() + voiceFailHoldMs(); refreshGuard();
       diag("voice item timed out, skipped", { audio: ctx ? ctx.state : "none", visibility: doc ? doc.visibilityState : "unknown", waiting: voiceQueue.waitingCount() });
     },
     itemTimeoutMs: features.voiceTimeout === true ? VOICE_ITEM_TIMEOUT_MS : 0,
@@ -340,6 +348,7 @@ export function createTranscriptionEngine({
       paused: state.translationPaused,
       audioState: ctx ? ctx.state : "none",
       peerStatus, peerSilent, voiceFailed: now() < voiceFailedUntil,
+      ignoreOwnRecognizer: steadyRealVoice,
     };
   }
 
@@ -348,7 +357,9 @@ export function createTranscriptionEngine({
     if (guarding) return;
     guarding = true;
     try {
-      const verdict = stopped ? { expected: false, mute: false, reason: null, showMessage: false } : evaluateGuard(guardInputs());
+      let verdict = stopped ? { expected: false, mute: false, reason: null, showMessage: false } : evaluateGuard(guardInputs());
+      if (steadyRealVoice && !stopped) verdict = holdShortTrouble(verdict);
+      countRealVoice(verdict);
       muter.apply(verdict.mute); // element.muted, every time: a re-created element or a new stream is covered too
       let status = "off";
       if (verdict.showMessage) status = "unavailable";
@@ -362,6 +373,50 @@ export function createTranscriptionEngine({
         emit();
       }
     } catch { /* never into the call */ } finally { guarding = false; }
+  }
+
+  // TRANSCRIPT_STEADY_REAL_VOICE: short trouble is not heard. While the real voice is muted, a reason to give it back must last
+  // REAL_VOICE_GRACE_MS before it is given back (a blip of a second or two passes unnoticed). Never longer: the listener is never left in
+  // silence for more than 3 s of trouble. Not for the reasons in NO_GRACE_REASONS (audio blocked, the other person in the background, a
+  // failed voice item): those give the real voice back at once.
+  function holdShortTrouble(v) {
+    const t = now();
+    if (!(v.expected && !v.mute)) {
+      if (troubleSince !== null && !troubleReleased && v.mute) {
+        rv.grace += 1;
+        diag("real voice kept muted: the trouble was over within 3 s", { why: troubleReason, ms: Math.round(t - troubleSince) });
+      }
+      troubleSince = null; troubleReason = null; troubleReleased = false;
+      return v;
+    }
+    if (NO_GRACE_REASONS.has(v.reason)) { troubleSince = null; troubleReason = null; troubleReleased = true; return v; }
+    if (troubleSince === null) {
+      if (!state.realVoiceMuted) return v; // the real voice is not muted now: nothing to hold back
+      troubleSince = t; troubleReason = v.reason; troubleReleased = false;
+    }
+    if (troubleReleased) return v;
+    if (t - troubleSince < REAL_VOICE_GRACE_MS) return { expected: true, mute: true, reason: null, showMessage: false };
+    troubleReleased = true;
+    return v;
+  }
+  // Counts every time the real voice comes back while translation was expected (by reason) and how long it stays back.
+  function countRealVoice(v) {
+    const t = now();
+    if (state.realVoiceMuted && !v.mute && v.expected) {
+      const key = REAL_VOICE_REASON_KEYS[v.reason] || "rvOther";
+      rv.counts[key] = (rv.counts[key] || 0) + 1;
+      rv.total += 1;
+      rv.last = REAL_VOICE_REASON_KEYS[v.reason] ? v.reason : "other";
+      rv.unmutedAt = t;
+    } else if (rv.unmutedAt !== null && (v.mute || !v.expected)) {
+      rv.ms += t - rv.unmutedAt;
+      rv.unmutedAt = null;
+    }
+  }
+  const realVoiceStats = () => ({ counts: { ...rv.counts }, total: rv.total, grace: rv.grace, last: rv.last, ms: rv.ms + (rv.unmutedAt === null ? 0 : now() - rv.unmutedAt) });
+  // The next translated voice started: a failed item no longer keeps the real voice on (TRANSCRIPT_STEADY_REAL_VOICE).
+  function voiceStartedAgain() {
+    if (steadyRealVoice && voiceFailedUntil) { voiceFailedUntil = 0; refreshGuard(); }
   }
 
   // ---- telling the other person how MY recognizer is doing -----------------------------------------------------------------
@@ -554,6 +609,7 @@ export function createTranscriptionEngine({
       voice: voiceQueue.stats(),
       uploader: uploader.stats(),
       outbox: outbox.stats(),
+      realVoice: realVoiceStats(),
       socketConnected: socket.connected === true, transport,
       recStatus: recognizer ? recognizer.status() : state.recognizerStatus,
       resultAgoMs: finite(lastResultPerf) ? nowPerf() - lastResultPerf : -1,
@@ -992,6 +1048,7 @@ export function createTranscriptionEngine({
         currentSource = handleOut;
         handle = echo.voiceStarted(item.text);
         ducker.duck();
+        voiceStartedAgain();
         try { health.voiceLatency(firstSoundPerf - item.captionPerf); } catch { /* counting only */ }
         diag("timing: voice started", {
           id: item.id, mode: "stream",
@@ -1046,6 +1103,7 @@ export function createTranscriptionEngine({
       ducker.duck();
       source.onended = () => { voiceFailedUntil = 0; echo.voiceEnded(handle); if (currentSource === source) currentSource = null; resolve(); };
       source.start();
+      voiceStartedAgain();
       try { health.voiceLatency(nowPerf() - item.captionPerf); } catch { /* counting only */ }
       diag("timing: voice started", {
         id: item.id, mode: "full",

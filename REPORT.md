@@ -128,6 +128,7 @@ All new switches are **on by default**. Only `off`, `false`, `0` or `no` turns o
 | `TRANSCRIPT_MUTE_FLUSH` | on | MUTE: the last words are handed over and 1.5 s of digital silence ends the sentence; never audio captured after the press |
 | `TRANSCRIPT_TTS_KEEPWARM` | on | the translated voice connection is re-opened as soon as it closes (nothing is synthesized) |
 | `TRANSCRIPT_HINGLISH` | on | Hindi in Latin letters counts as Hindi; shown with ⚠ check, not spoken |
+| `TRANSCRIPT_STEADY_REAL_VOICE` (added 22 Dec) | on | the real voice comes back less often: not for my own recognizer reconnecting, only after 3 s of trouble (at once for audio blocked or the other person in the background), and after a failed voice item only until the next translated voice starts (5 s at most). Unmutes are counted by reason in `[tr-health]` (`rvUnmute`, `rvSec`, `rvGrace`, `rvLast`, `rvEcho` … `rvPSilent`) |
 | `SPEECH_TOKEN_CACHE_SECONDS` | 60 (range 0–240) | how long the server shares one minted token; 240 = the old behaviour |
 | `SPEECH_TOKEN_BUDGET_PER_HOUR` | 60 (range 0–1000) | tokens per person per appointment per rolling hour; 0 = the old fixed cap (`SPEECH_TOKEN_MAX_PER_APPOINTMENT`, 40) |
 | `TRANSCRIPT_HEALTH_LOG` (Phase A) | off | `[tr-health]` and `[tr-call-report]` lines; unchanged |
@@ -229,6 +230,7 @@ TRANSCRIPT_STICKY_LANGUAGE=on
 TRANSCRIPT_PHRASE_LIST=on
 TRANSCRIPT_DOSE_SAFETY=on
 TRANSCRIPT_HINGLISH=on
+TRANSCRIPT_STEADY_REAL_VOICE=on
 SPEECH_TOKEN_CACHE_SECONDS=60
 SPEECH_TOKEN_BUDGET_PER_HOUR=60
 ```

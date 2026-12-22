@@ -1,10 +1,10 @@
 // The live translation health line a browser posts to POST /api/appointments/:id/translation-health (TRANSCRIPT_HEALTH_LOG on).
 //
 // It must be numbers and codes only, never words: every field is listed here and is an integer (-1..MAX_INT), true/false, the build id,
-// or one of a fixed list of codes. Anything else (an unknown key, a string outside its list, a number out of range, more than 2 KB) is
+// or one of a fixed list of codes. Anything else (an unknown key, a string outside its list, a number out of range, more than 3 KB) is
 // refused whole, so a caption, a name or a token can never reach the log through it. The list is the same as HEALTH_FIELDS in
 // frontend/src/features/translation/healthStats.js (a test compares them).
-const MAX_BYTES = 2048;
+const MAX_BYTES = 3072; // 3 KB: the line grew with the real-voice counters (rv...); a real line is about half of it
 const MAX_INT = 1e9;
 const int = { type: "int" };
 const bool = { type: "bool" };
@@ -36,6 +36,12 @@ const HEALTH_FIELDS = {
   azROpen: int, azRClose: int, azRTokAge: int, azSOpen: int, azSClose: int, azSTokAge: int, azSReopen: int,
   micAgo: int, micStall: oneOf("none", "mic_stalled", "backgrounded", "interrupted", "muted", "other"),
   peerAgo: int, peerSt: oneOf("ok", "no_match", "stalled", "backgrounded", "interrupted", "down", "other"), peerSilent: bool,
+  // the other person's real voice given back while translation was expected (TRANSCRIPT_STEADY_REAL_VOICE counts it with the switch on or off)
+  rvUnmute: int, rvSec: int, rvGrace: int,
+  rvLast: oneOf("none", "echo_breaker", "no_voice_for_my_language", "engine_unavailable", "paused_retrying", "token_failed", "paused_background", "reconnecting",
+    "audio_blocked", "voice_failed", "peer_down", "peer_stalled", "peer_backgrounded", "peer_interrupted", "peer_silent", "other"),
+  rvEcho: int, rvNoVoice: int, rvEngine: int, rvToken: int, rvBg: int, rvRec: int, rvAudio: int, rvVoice: int, rvPDown: int, rvPStall: int,
+  rvPBg: int, rvPInt: int, rvPSilent: int, rvOther: int,
 };
 const REQUIRED = ["v", "build", "role", "why", "callSec"];
 
