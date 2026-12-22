@@ -53,6 +53,14 @@ export function createCaptionSender({ send, nowPerf = () => (typeof performance 
       lastPartialAt = -Infinity;
       return id;
     },
+    // TRANSCRIPT_TARGET_CHECK: the same finished sentence again, with the translation it lacked. Its own id (the first copy's + "-r"),
+    // `re` = the first copy's id; the sentence ids of what is being said now are left alone.
+    retranslated(f, originalId) {
+      if (!f || !f.text || typeof originalId !== "string") return null;
+      const id = `${originalId}-r`.slice(0, 64);
+      send({ id, final: true, text: f.text, srcLang: f.srcLang || "", conf: typeof f.confidence === "number" ? f.confidence : null, tr: f.tr || {}, ...(f.chk === true ? { chk: true } : {}), re: originalId });
+      return id;
+    },
     // The id the NEXT final will carry (the saved line uses it too, so the other side can match a backfilled line).
     nextId: () => idFor(),
     // A new sentence started without a final (the recognizer was restarted): move on to a fresh id.
@@ -124,7 +132,7 @@ export function createCaptionReceiver({
       const textForMe = !myLangNow || myLangNow === "none" ? "" : translationFor(caption.tr, myLangNow) || (sameLangNow ? caption.text : "");
       let check = caption.chk === true;
       if (!check && caption.final) { try { check = Boolean(checkLine({ text: caption.text, conf: typeof caption.conf === "number" ? caption.conf : null, srcLang: caption.srcLang || "" }, textForMe, myLangNow)); } catch { check = true; } }
-      const entry = { id: caption.id, from: caption.from, final: Boolean(caption.final), text: caption.text, tr: caption.tr || {}, srcLang: caption.srcLang || "", conf: typeof caption.conf === "number" ? caption.conf : null, tier, check, at: caption.at };
+      const entry = { id: caption.id, from: caption.from, final: Boolean(caption.final), text: caption.text, tr: caption.tr || {}, srcLang: caption.srcLang || "", conf: typeof caption.conf === "number" ? caption.conf : null, tier, check, at: caption.at, ...(typeof caption.re === "string" && caption.re ? { re: caption.re } : {}) };
       onTranscript(entry);
 
       const myLang = getMyLang();

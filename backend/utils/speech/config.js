@@ -117,6 +117,7 @@ const FEATURE_FLAGS = {
   ttsKeepWarm: "TRANSCRIPT_TTS_KEEPWARM", // the translated voice's connection is re-opened as soon as it closes, so the next sentence is not cold (no text is synthesized)
   steadyRealVoice: "TRANSCRIPT_STEADY_REAL_VOICE", // the real voice comes back less often: not for my own recognizer, not for a blip under 3 s, 5 s at most after a failed voice item
   desktopBackground: "TRANSCRIPT_DESKTOP_BACKGROUND", // a hidden desktop TAB keeps translating while its audio flows (phones unchanged); timers driven by the audio
+  targetCheck: "TRANSCRIPT_TARGET_CHECK", // a final without a requested translation: a new recognizer session with the right targets, and that sentence translated again
 };
 function featureOn(name, env = process.env) {
   const raw = String(env[name] ?? "").trim().toLowerCase();

@@ -96,6 +96,10 @@ const BACKFILL_AGAIN_MS = 10 * 1000; // ...and once more a little later, for lin
 // The build (short commit) this page came from, set by vite.config.js; "unknown" in tests.
 /* global __TR_BUILD__ */
 const BUILD = typeof __TR_BUILD__ === "string" ? __TR_BUILD__ : "unknown";
+// TRANSCRIPT_TARGET_CHECK
+const TARGET_SWAP_WINDOW_MS = 60 * 1000; // at most TARGET_SWAP_MAX session swaps for a missing target per minute (no restart loop)
+const TARGET_SWAP_MAX = 2;
+const RETRANSLATE_MAX_MS = 8000; // a sentence translated again later than this is not sent (it would be spoken too late)
 const LANG_SYNC_MIN_MS = 400; // two "peer-joined" in a row (the engine's own and the call page's) are one sync: the server allows few language messages
 
 export function createTranscriptionEngine({
@@ -650,6 +654,10 @@ export function createTranscriptionEngine({
   // ---- helpers ----------------------------------------------------------------------------------------------------------
   function addTranscript(entry) {
     if (!entry.final) return; // the transcript panel lists finished sentences; partials live in the subtitle
+    if (entry.re) { // TRANSCRIPT_TARGET_CHECK: the same sentence again, now translated: it takes the first copy's place
+      const at = state.transcript.findIndex((e) => e.id === entry.re && e.who === entry.who);
+      if (at >= 0) { const next = [...state.transcript]; next[at] = { ...entry, at: state.transcript[at].at, retranslated: true }; set({ transcript: next }); return; }
+    }
     const next = [...state.transcript, entry];
     if (entry.backfilled) next.sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0)); // a missed line goes where it was said
     set({ transcript: next.length > MAX_TRANSCRIPT_ROWS ? next.slice(next.length - MAX_TRANSCRIPT_ROWS) : next });
@@ -791,6 +799,37 @@ export function createTranscriptionEngine({
   }
 
   const addGap = ({ reason, startedPerf, durationMs }) => { uploader.addGap({ reason, startedPerf, durationMs }); };
+
+  // ---- TRANSCRIPT_TARGET_CHECK: a final without a translation that was asked for ----------------------------------------------------
+  // Seen in a real call: after the listener changed language, finals came without it (adding a target to a RUNNING recognizer did not take
+  // effect). The final is logged (requested vs received codes), a new session with the right targets is swapped in at this pause (no speech
+  // lost), and the sentence itself is translated again from its own audio and sent once more, so the listener still gets it.
+  const swapTimes = [];
+  function handleMissingTargets(f, captionId, chk) {
+    health.bump("trMiss");
+    diag("translation target missing", { requested: f.requested || [], received: Object.keys(f.tr || {}), missing: f.missing });
+    if (features.targetCheck !== true || !recognizer || stopped) return;
+    const t = now();
+    while (swapTimes.length && t - swapTimes[0] > TARGET_SWAP_WINDOW_MS) swapTimes.shift();
+    if (swapTimes.length < TARGET_SWAP_MAX && recognizer.swapSession()) { swapTimes.push(t); health.bump("trSwap"); diag("recognizer session swapped for the missing target", { missing: f.missing }); }
+    else diag("recognizer session not swapped again (swapped twice in the last minute)", { missing: f.missing });
+    const srcLang = f.srcLang || (recognizer.current() && recognizer.current().locale) || "";
+    if (!f.clip || !captionId || !srcLang) { health.bump("trRetrFail"); diag("sentence not translated again", { why: !f.clip ? "no_audio" : !srcLang ? "no_language" : "not_sent" }); return; }
+    const startedPerf = nowPerf();
+    recognizer.retranslate({ clip: f.clip, srcLang, targets: f.missing }).then((res) => {
+      if (stopped) return;
+      const tookMs = Math.round(nowPerf() - startedPerf);
+      if (!res || tookMs > RETRANSLATE_MAX_MS) { health.bump("trRetrFail"); diag("sentence not translated again", { why: res ? "too_late" : "no_result", tookMs }); return; }
+      const tr = { ...(f.tr || {}), ...res.tr };
+      let check = chk;
+      if (features.doseSafety === true && !check) {
+        for (const [lang, v] of Object.entries(res.tr)) { if (languageBase(lang) === languageBase(srcLang)) continue; const r = checkDoseTranslation({ source: f.text, translation: v, confidence: f.confidence }); if (r.relevant && !r.ok) check = true; }
+      }
+      captionSender.retranslated({ text: f.text, tr, srcLang: f.srcLang, confidence: f.confidence, chk: check }, captionId);
+      health.bump("trRetrOk");
+      diag("sentence translated again and sent", { added: Object.keys(res.tr), tookMs });
+    });
+  }
 
   // ---- the translated voice ---------------------------------------------------------------------------------------------
   // The speech synthesizer is created once per call and its connection is opened ahead of time (see warmVoice), so a sentence does not
@@ -1217,7 +1256,8 @@ export function createTranscriptionEngine({
     if (verdict.echo) { breaker.record(); noteEchoLine(verdict); return; }
     // Always sent (echo excepted). An unclear sentence is not shown or spoken on the other side, but its arrival tells that device that a
     // sentence was not translated, so the real voice is not left muted.
-    captionSender.final({ text: f.text, tr: f.tr, srcLang: f.srcLang, confidence: f.confidence, chk: doseCheck || hinglishCheck });
+    const captionId = captionSender.final({ text: f.text, tr: f.tr, srcLang: f.srcLang, confidence: f.confidence, chk: doseCheck || hinglishCheck });
+    if (Array.isArray(f.missing) && f.missing.length) handleMissingTargets(f, captionId, doseCheck || hinglishCheck);
     // the other device speaks my translations (never the entry in the language I spoke: that is just my own words)
     if (f.tr && typeof f.tr === "object") for (const [lang, v] of Object.entries(f.tr)) if (languageBase(lang) !== languageBase(f.srcLang)) echo.noteReference(v);
     diag("timing: my sentence", {
@@ -1298,7 +1338,13 @@ export function createTranscriptionEngine({
       const next = recognitionConfig(), cur = recognizer.current();
       if (cur && JSON.stringify([next.mode, next.locale, next.candidates]) !== JSON.stringify([cur.mode, cur.locale, cur.candidates])) recognizer.requestRestart(next);
     }
-    if (recognizer) { const targetsNow = recognizer.setTargets(targetsFor(msg.lang)); diag("listener language received", { listenerHears: msg.lang, targetsNow }); } // on the RUNNING recognizer: no restart
+    if (recognizer) {
+      const before = recognizer.targets();
+      const targetsNow = recognizer.setTargets(targetsFor(msg.lang)); // on the RUNNING recognizer: no restart
+      diag("listener language received", { listenerHears: msg.lang, targetsNow });
+      // TRANSCRIPT_TARGET_CHECK: a target added to a running session may not take effect: a new session with it starts at the next pause
+      if (features.targetCheck === true && targetsNow.some((x) => !before.includes(x)) && recognizer.swapSession()) diag("recognizer session swapped for the new target", { targetsNow });
+    }
     else diag("listener language received before the recognizer was up", { listenerHears: msg.lang });
   }
   function handleIncomingCaption(msg) {
@@ -1435,6 +1481,8 @@ export function createTranscriptionEngine({
           freshTokenOnAuthError: features.tokenEarlyRefresh === true,
           phrases: features.phraseList === true ? medicalPhraseList() : null,
           reuseTokenOnRetry: features.tokenRetry === true,
+          checkTargets: true, // always checked and logged; the swap and the second translation only with TRANSCRIPT_TARGET_CHECK
+          keepClips: features.targetCheck === true,
           segmentationSilenceMs: Number.isInteger(config.segmentationSilenceMs) ? config.segmentationSilenceMs : null,
         });
 

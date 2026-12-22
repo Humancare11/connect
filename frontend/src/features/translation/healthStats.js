@@ -66,6 +66,8 @@ export const HEALTH_FIELDS = {
   ...Object.fromEntries(REAL_VOICE_KEYS.map((k) => [k, int])),
   // TRANSCRIPT_DESKTOP_BACKGROUND: times this page was hidden; pauses because the audio really stopped while hidden
   tabHid: int, bgPause: int,
+  // TRANSCRIPT_TARGET_CHECK: my finals that lacked a requested translation, session swaps, sentences translated again (sent / not)
+  trMiss: int, trSwap: int, trRetrOk: int, trRetrFail: int,
 };
 
 export const clampInt = (value) => {

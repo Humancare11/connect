@@ -43,6 +43,7 @@ const HEALTH_FIELDS = {
   rvEcho: int, rvNoVoice: int, rvEngine: int, rvToken: int, rvBg: int, rvRec: int, rvAudio: int, rvVoice: int, rvPDown: int, rvPStall: int,
   rvPBg: int, rvPInt: int, rvPSilent: int, rvOther: int,
   tabHid: int, bgPause: int,
+  trMiss: int, trSwap: int, trRetrOk: int, trRetrFail: int,
 };
 const REQUIRED = ["v", "build", "role", "why", "callSec"];
 

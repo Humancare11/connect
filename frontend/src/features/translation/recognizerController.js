@@ -40,6 +40,11 @@ export function createRecognizerController({
   isUnavailable = () => false, // true once the token manager has been refused for good (no point retrying)
   freshTokenOnAuthError = false, // TRANSCRIPT_TOKEN_EARLY_REFRESH: Azure refused the token (auth error) -> the next try fetches a fresh one at once
   reuseTokenOnRetry = false, // TRANSCRIPT_TOKEN_RETRY: a reconnect uses the still-valid token (no fetch each time); only an auth error forces one
+  // TRANSCRIPT_TARGET_CHECK: every final is checked for the translation targets that were asked for. A final that lacks one carries
+  // `missing` (the targets it lacks) and `clip` (its own audio, 16 kHz PCM, from the last 30 s kept per session), so the engine can swap in
+  // a new session with the right targets and have that sentence translated again (retranslate()).
+  checkTargets = false,
+  keepClips = false, // keep the last 30 s of audio per session so a sentence can be translated again (TRANSCRIPT_TARGET_CHECK on)
 } = {}) {
   let status = "idle";
   let session = null; // { rec, push }
@@ -75,8 +80,35 @@ export function createRecognizerController({
       const c = JSON.parse(result.properties.getProperty(sdk.PropertyId.SpeechServiceResponse_JsonResult)).NBest[0].Confidence;
       if (typeof c === "number" && Number.isFinite(c)) confidence = c;
     } catch { /* no confidence on this result */ }
-    return { text: String(result.text || ""), tr, srcLang, confidence, durationMs: Math.round((Number(result.duration) || 0) / 10000) };
+    return { text: String(result.text || ""), tr, srcLang, confidence, durationMs: Math.round((Number(result.duration) || 0) / 10000), ...(result.offset !== undefined && Number.isFinite(Number(result.offset)) ? { offsetMs: Math.round(Number(result.offset) / 10000) } : {}) };
   }
+
+  // ---- the audio of one sentence (TRANSCRIPT_TARGET_CHECK) ------------------------------------------------------------------------
+  const RING_SAMPLES = 30 * 16000; // the last 30 s of this session's audio
+  const CLIP_MARGIN_MS = 300;
+  function keepAudio(s, ab) {
+    const n = Math.floor((ab && ab.byteLength ? ab.byteLength : 0) / 2);
+    if (!n) return;
+    s.ring.push({ start: s.samples, pcm: new Int16Array(ab.slice(0)) });
+    s.samples += n;
+    while (s.ring.length && s.samples - (s.ring[0].start + s.ring[0].pcm.length) > RING_SAMPLES) s.ring.shift();
+  }
+  function clipOf(s, offsetMs, durationMs) {
+    if (!s.ring || !Number.isFinite(offsetMs) || !(durationMs > 0)) return null;
+    const from = Math.max(0, Math.floor(((offsetMs - CLIP_MARGIN_MS) * 16000) / 1000));
+    const to = Math.ceil(((offsetMs + durationMs + CLIP_MARGIN_MS) * 16000) / 1000);
+    if (!s.ring.length || s.ring[0].start > from) return null; // that audio is no longer kept
+    const out = new Int16Array(Math.max(0, Math.min(to, s.samples) - from));
+    for (const c of s.ring) {
+      const a = Math.max(from, c.start), b = Math.min(to, c.start + c.pcm.length);
+      if (b > a) out.set(c.pcm.subarray(a - c.start, b - c.start), a - from);
+    }
+    return out.length ? out : null;
+  }
+  const missingTargets = (tr) => {
+    const got = new Set(Object.keys(tr || {}).map((k) => k.toLowerCase()));
+    return [...targets].filter((t) => !got.has(String(t).toLowerCase()));
+  };
 
   // ---- building a session -----------------------------------------------------------------------------------------------------
   async function buildSession(cfg, { forceToken = false } = {}) {
@@ -95,7 +127,7 @@ export function createRecognizerController({
       sc.speechRecognitionLanguage = cfg.locale;
       rec = new sdk.TranslationRecognizer(sc, audio);
     }
-    const mine = { rec, push, cfg, closed: false, reported: false, stats: { partials: 0, finals: 0, noMatches: 0, startedPerf: nowPerf() } };
+    const mine = { rec, push, cfg, closed: false, reported: false, stats: { partials: 0, finals: 0, noMatches: 0, startedPerf: nowPerf() }, ring: keepClips ? [] : null, samples: 0 };
     if (Array.isArray(phrases) && phrases.length && sdk.PhraseListGrammar && typeof sdk.PhraseListGrammar.fromRecognizer === "function") {
       try { sdk.PhraseListGrammar.fromRecognizer(rec).addPhrases(phrases); } catch { /* no phrase list in this SDK: recognition works without it */ }
     }
@@ -124,6 +156,12 @@ export function createRecognizerController({
       const r = extract(e.result, cfg);
       if (!r.text.replace(/[\s.,!?]/g, "")) { onNoMatch({ durationMs: r.durationMs, empty: true }); return; } // "" or "." is not a sentence: speech that was not understood
       mine.stats.finals += 1;
+      const offsetMs = r.offsetMs;
+      delete r.offsetMs; // only used to find the sentence's own audio
+      if (checkTargets) {
+        const missing = missingTargets(r.tr);
+        if (missing.length) { r.missing = missing; r.requested = [...targets]; r.clip = clipOf(mine, offsetMs, r.durationMs); }
+      }
       onFinal(r);
       if (session === mine) maybeApplyPending();
     };
@@ -162,7 +200,7 @@ export function createRecognizerController({
   function adoptSession(s) {
     session = s;
     try { onSessionConfig({ mode: s.cfg.mode, locale: s.cfg.locale || null, candidates: [...(s.cfg.candidates || [])], targets: [...(s.cfg.targets || [])] }); } catch { /* diagnostics must never break the call */ }
-    attachSink((ab) => { try { s.push.write(ab); } catch { /* the stream was closed under us */ } });
+    attachSink((ab) => { if (s.ring) keepAudio(s, ab); try { s.push.write(ab); } catch { /* the stream was closed under us */ } });
   }
 
   // ---- failure and reconnect --------------------------------------------------------------------------------------------------
@@ -258,6 +296,43 @@ export function createRecognizerController({
       for (const t of [...targets]) if (!want.has(t)) { targets.delete(t); try { if (rec) rec.removeTargetLanguage(t); } catch { /* applied at the next session */ } }
       if (config) config.targets = new Set(targets);
       return [...targets];
+    },
+
+    // TRANSCRIPT_TARGET_CHECK: start a new session with the same settings and the current targets at the next pause (the new session
+    // gets the audio before the old one is let go, so no speech is lost). Used when a final lacked a target that was asked for.
+    swapSession() {
+      if (stopped || !config) return false;
+      pendingConfig = { mode: config.mode, locale: config.locale, candidates: config.candidates };
+      resetIdle();
+      return true;
+    },
+
+    // TRANSCRIPT_TARGET_CHECK: translate ONE sentence again from its own audio, into the targets it lacked. A one-shot recognizer for the
+    // language it was spoken in. -> { tr } or null (no audio, no language, Azure said nothing in time). Costs one short Azure request.
+    async retranslate({ clip, srcLang, targets: want, timeoutMs = 8000 } = {}) {
+      if (stopped || !clip || !clip.length || !srcLang || !Array.isArray(want) || !want.length) return null;
+      let rec = null;
+      try {
+        const { token, region } = await getToken(false);
+        const sc = sdk.SpeechTranslationConfig.fromAuthorizationToken(token, region);
+        sc.outputFormat = sdk.OutputFormat.Detailed;
+        sc.speechRecognitionLanguage = srcLang;
+        for (const t of want) sc.addTargetLanguage(t);
+        const push = sdk.AudioInputStream.createPushStream(sdk.AudioStreamFormat.getWaveFormatPCM(16000, 16, 1));
+        rec = new sdk.TranslationRecognizer(sc, sdk.AudioConfig.fromStreamInput(push));
+        if (Array.isArray(phrases) && phrases.length && sdk.PhraseListGrammar) { try { sdk.PhraseListGrammar.fromRecognizer(rec).addPhrases(phrases); } catch { /* without it */ } }
+        push.write(clip.slice().buffer);
+        push.write(new Int16Array(16000).buffer); // 1 s of silence ends the sentence
+        push.close();
+        const result = await new Promise((resolve) => {
+          const timer = setTimer(() => resolve(null), timeoutMs);
+          try { rec.recognizeOnceAsync((r) => { clearTimer(timer); resolve(r); }, () => { clearTimer(timer); resolve(null); }); } catch { clearTimer(timer); resolve(null); }
+        });
+        if (!result || (result.reason !== sdk.ResultReason.TranslatedSpeech)) return null;
+        const tr = {};
+        for (const t of want) { try { const v = result.translations.get(t); if (v) tr[String(t).toLowerCase()] = String(v); } catch { /* not this one */ } }
+        return Object.keys(tr).length ? { tr } : null;
+      } catch { return null; } finally { try { if (rec) rec.close(); } catch { /* closed */ } }
     },
 
     // This person's own language changed (or the safety net fired): applied at the next pause, never mid-sentence.

@@ -112,7 +112,9 @@ function parseCaption(payload, allowed = null) {
   }
 
   // chk: the speaker's side marked this sentence about medicine as doubtful (TRANSCRIPT_DOSE_SAFETY): shown with "check", never spoken
-  const caption = { id: payload.id, final: payload.final, text, srcLang, conf, tr, ...(payload.chk === true ? { chk: true } : {}) };
+  // re: this final is the same sentence again, now with the translation it lacked (TRANSCRIPT_TARGET_CHECK): the id of the first copy
+  const re = payload.final === true && typeof payload.re === "string" && CAPTION_ID.test(payload.re) ? payload.re : null;
+  const caption = { id: payload.id, final: payload.final, text, srcLang, conf, tr, ...(payload.chk === true ? { chk: true } : {}), ...(re ? { re } : {}) };
   if (Buffer.byteLength(JSON.stringify(caption), "utf8") > MAX_MESSAGE_BYTES) return { ok: false, reason: "too_big" };
   return { ok: true, appointmentId, caption };
 }

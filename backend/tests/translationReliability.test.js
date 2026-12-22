@@ -170,3 +170,13 @@ test("dose safety: the relay keeps chk only when it is exactly true; a saved lin
   const noFlag = prepareOne({ type: "line", clientId: "cap-pabcdefgh-2", ageMs: 0, sourceLang: "en-IN", original: "Hello", translations: {}, confidence: 0.9 }, { receivedAt: new Date(), thresholds: { unclearBelow: 0.4, lowBelow: 0.7 } });
   assert.equal((noFlag.doc || noFlag.segment || noFlag).flags.doseCheck, false);
 });
+
+// ---------------------------------------------------------------------------------------------------------------- TRANSCRIPT_TARGET_CHECK
+test("target check: the relay keeps re (the first copy's caption id) on a final only, and only a valid id", () => {
+  const { parseCaption } = require("../utils/speech/captionRelay");
+  const base = { appointmentId: "64b7f0c2a1b2c3d4e5f60718", id: "dabcdefgh-3-r", final: true, text: "How are you", srcLang: "en-IN", conf: 0.9, tr: { hi: "आप कैसे हैं" } };
+  assert.equal(parseCaption({ ...base, re: "dabcdefgh-3" }).caption.re, "dabcdefgh-3");
+  assert.equal("re" in parseCaption({ ...base, re: "bad id!" }).caption, false);
+  assert.equal("re" in parseCaption({ ...base, final: false, re: "dabcdefgh-3" }).caption, false);
+  assert.equal("re" in parseCaption(base).caption, false);
+});
