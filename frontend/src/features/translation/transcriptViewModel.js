@@ -15,6 +15,7 @@ export const GAP_LABELS = Object.freeze({
   backgrounded: "App was in the background",
   interrupted: "Interrupted (for example by a phone call)",
   not_recognised: "Speech not recognised",
+  peer_absent: "The other person had left the call (not transcribed)",
   other: "Not recorded",
 });
 

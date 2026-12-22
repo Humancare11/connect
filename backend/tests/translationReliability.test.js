@@ -180,3 +180,12 @@ test("target check: the relay keeps re (the first copy's caption id) on a final 
   assert.equal("re" in parseCaption({ ...base, final: false, re: "dabcdefgh-3" }).caption, false);
   assert.equal("re" in parseCaption(base).caption, false);
 });
+
+// ---------------------------------------------------------------------------------------------------------------- TRANSCRIPT_PEER_GONE_STOP
+test("peer gone: a 'peer_absent' gap is accepted and stored (the model's list matches)", () => {
+  const { prepareOne, GAP_REASONS } = require("../utils/speech/transcriptSegments");
+  assert.ok(GAP_REASONS.has("peer_absent"));
+  assert.ok(require("../models/TranscriptSegment").GAP_REASONS.includes("peer_absent"));
+  const r = prepareOne({ type: "gap", clientId: "g-peer-1", ageMs: 1000, reason: "peer_absent", durationMs: 120000 }, { receivedAt: new Date(), thresholds: { unclearBelow: 0.4, lowBelow: 0.7 } });
+  assert.equal(r.doc.gapReason, "peer_absent");
+});

@@ -100,6 +100,8 @@ const BUILD = typeof __TR_BUILD__ === "string" ? __TR_BUILD__ : "unknown";
 const TARGET_SWAP_WINDOW_MS = 60 * 1000; // at most TARGET_SWAP_MAX session swaps for a missing target per minute (no restart loop)
 const TARGET_SWAP_MAX = 2;
 const RETRANSLATE_MAX_MS = 8000; // a sentence translated again later than this is not sent (it would be spoken too late)
+// TRANSCRIPT_PEER_GONE_STOP
+const PEER_GONE_STOP_MS = 2 * 60 * 1000; // the other person has been gone this long: my recognizer (and the voice connection) is stopped
 const LANG_SYNC_MIN_MS = 400; // two "peer-joined" in a row (the engine's own and the call page's) are one sync: the server allows few language messages
 
 export function createTranscriptionEngine({
@@ -139,6 +141,10 @@ export function createTranscriptionEngine({
   const desktopTab = features.desktopBackground === true && !isMobileDevice(nav);
   const pulsed = features.desktopBackground === true ? createPulsedTimers({ setTimer, clearTimer, now: nowPerf }) : null;
   if (pulsed) { setTimer = pulsed.setTimer; clearTimer = pulsed.clearTimer; }
+  // TRANSCRIPT_PEER_GONE_STOP: nobody to talk to: Azure is not kept busy (and paid) for minutes after the other person left
+  let goneSince = null; // the call is not connected (the other person left, or has not come yet) since
+  let goneStoppedPerf = null; // my recognizer was stopped for that at
+  let goneMs = 0;
   let pausedByStall = false; // desktop: the hidden tab was paused because its audio really stopped
   const diag = (what, data) => { try { log(`[tr-diag] ${what}`, data); } catch { /* never into the call */ } };
   // Counts for the health line. It only counts and logs: nothing in the call reads it.
@@ -450,6 +456,7 @@ export function createTranscriptionEngine({
       stWaitMed: Math.round(medianOf(stage.wait)), stWaitMax: Math.round(maxOf(stage.wait)), stSynMed: Math.round(medianOf(stage.syn)), stSynMax: Math.round(maxOf(stage.syn)),
       cfEn: pct(confBy.en), cfHi: pct(confBy.hi), cfEs: pct(confBy.es), cfOther: pct(confBy.other),
       cnEn: confBy.en.length, cnHi: confBy.hi.length, cnEs: confBy.es.length, cnOther: confBy.other.length,
+      goneSec: Math.round((goneMs + (goneStoppedPerf === null ? 0 : nowPerf() - goneStoppedPerf)) / 1000),
     };
   }
   const realVoiceStats = () => ({ counts: { ...rv.counts }, total: rv.total, grace: rv.grace, last: rv.last, ms: rv.ms + (rv.unmutedAt === null ? 0 : now() - rv.unmutedAt) });
@@ -583,6 +590,7 @@ export function createTranscriptionEngine({
     checkSlowVoice();
     keepAudioRunning();
     runWatchdog();
+    checkPeerGone();
     refreshMyStatus();
     refreshGuard();
     guardTimer = setTimer(guardTick, TICK_MS);
@@ -923,6 +931,29 @@ export function createTranscriptionEngine({
 
   // "Translation paused": shown to this person, the real voice stays on (realVoiceGuard), it ends by itself.
   // Desktop hidden tab (TRANSCRIPT_DESKTOP_BACKGROUND): paused only when the audio really stopped while hidden, resumed when it flows again.
+  function checkPeerGone() {
+    if (features.peerGoneStop !== true || stopped || !recognizer || goneStoppedPerf !== null) return;
+    if (callConnected || goneSince === null || now() - goneSince < PEER_GONE_STOP_MS) return;
+    const st = recognizer.status();
+    if (st !== "running" && st !== "reconnecting" && st !== "starting") return;
+    goneStoppedPerf = nowPerf();
+    health.bump("goneStop");
+    diag("recognizer stopped: the other person has been gone 2 minutes", { goneMs: Math.round(now() - goneSince) });
+    recognizer.stop();
+    clearTimer(keepWarmTimer); keepWarmTimer = null;
+    dropSynth("the other person is gone"); // the voice connection is closed too; the next sentence opens it again
+  }
+  function restartAfterPeerGone() {
+    if (goneStoppedPerf === null || stopped || !recognizer) return;
+    const startedPerf = goneStoppedPerf;
+    goneStoppedPerf = null;
+    goneMs += nowPerf() - startedPerf;
+    addGap({ reason: "peer_absent", startedPerf, durationMs: Math.max(1, Math.round(nowPerf() - startedPerf)) });
+    diag("recognizer started again: the other person is back", { stoppedMs: Math.round(nowPerf() - startedPerf) });
+    recognizer.start(recognitionConfig()).catch(() => {});
+    warmVoice("the other person is back");
+  }
+
   function onMicStall(reason) {
     if (!desktopTab || features.backgroundPause !== true || reason !== "backgrounded") return;
     pausedByStall = true;
@@ -1018,7 +1049,7 @@ export function createTranscriptionEngine({
   // ---- keep the voice connection warm (TRANSCRIPT_TTS_KEEPWARM) -----------------------------------------------------------------
   function wantVoiceWarm() {
     return features.ttsKeepWarm === true && !stopped && Boolean(sdk && tokens) && state.readLang !== NONE && state.voiceEnabled && !state.voiceBreakerTripped
-      && Boolean(voiceForLanguage(state.readLang)) && state.translationPaused !== "background";
+      && Boolean(voiceForLanguage(state.readLang)) && state.translationPaused !== "background" && goneStoppedPerf === null;
   }
   function onVoiceConnection(open) {
     if (open) { synthConnOpen = true; synthOpenedPerf = nowPerf(); return; }
@@ -1519,6 +1550,7 @@ export function createTranscriptionEngine({
         });
 
         statusReady = true;
+        if (!callConnected && goneSince === null) goneSince = now(); // the other person has not come yet
         if (guardTimer === null) guardTimer = setTimer(guardTick, TICK_MS);
         pipeline.start();
         pipeline.setMuted(state.muted);
@@ -1586,6 +1618,8 @@ export function createTranscriptionEngine({
       const value = Boolean(on);
       if (value === callConnected) return;
       callConnected = value;
+      goneSince = value ? null : now();
+      if (value) restartAfterPeerGone();
       silenceBase = null; peerSilent = false; lastHeartbeatAt = -Infinity;
       refreshGuard();
     },

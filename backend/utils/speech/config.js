@@ -118,6 +118,7 @@ const FEATURE_FLAGS = {
   steadyRealVoice: "TRANSCRIPT_STEADY_REAL_VOICE", // the real voice comes back less often: not for my own recognizer, not for a blip under 3 s, 5 s at most after a failed voice item
   desktopBackground: "TRANSCRIPT_DESKTOP_BACKGROUND", // a hidden desktop TAB keeps translating while its audio flows (phones unchanged); timers driven by the audio
   targetCheck: "TRANSCRIPT_TARGET_CHECK", // a final without a requested translation: a new recognizer session with the right targets, and that sentence translated again
+  peerGoneStop: "TRANSCRIPT_PEER_GONE_STOP", // the other person gone 2 min: my recognizer and voice connection are stopped; started again when they return
 };
 function featureOn(name, env = process.env) {
   const raw = String(env[name] ?? "").trim().toLowerCase();

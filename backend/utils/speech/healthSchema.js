@@ -47,6 +47,7 @@ const HEALTH_FIELDS = {
   nsFinal: int, nsUnclear: int, nsDose: int, nsHinglish: int, nsNoTr: int, nsEcho: int, nsVoiceOff: int, nsOther: int,
   stEndMed: int, stEndMax: int, stRelMed: int, stRelMax: int, stWaitMed: int, stWaitMax: int, stSynMed: int, stSynMax: int,
   cfEn: int, cfHi: int, cfEs: int, cfOther: int, cnEn: int, cnHi: int, cnEs: int, cnOther: int,
+  goneStop: int, goneSec: int,
 };
 const REQUIRED = ["v", "build", "role", "why", "callSec"];
 

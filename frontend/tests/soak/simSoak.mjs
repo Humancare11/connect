@@ -14,7 +14,7 @@ import { scriptLine, LINE_EVERY_MS, schedule, judgeSide } from "./soakCore.mjs";
 
 const arg = (name, fallback) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : fallback; };
 const APPT = "64b7f0c2a1b2c3d4e5f60718";
-const ALL_ON = { reliableCaptions: true, backfill: true, tokenEarlyRefresh: true, tokenRetry: true, voiceTimeout: true, wakeLock: true, backgroundPause: true, watchdog: true, stickyLanguage: true, phraseList: true, doseSafety: true, hinglish: true, muteFlush: true, ttsKeepWarm: true, steadyRealVoice: true, desktopBackground: true, targetCheck: true };
+const ALL_ON = { reliableCaptions: true, backfill: true, tokenEarlyRefresh: true, tokenRetry: true, voiceTimeout: true, wakeLock: true, backgroundPause: true, watchdog: true, stickyLanguage: true, phraseList: true, doseSafety: true, hinglish: true, muteFlush: true, ttsKeepWarm: true, steadyRealVoice: true, desktopBackground: true, targetCheck: true, peerGoneStop: true };
 
 export async function runSimSoak({ minutes = 10, flagsOff = false, quiet = false, debug = false } = {}) {
   const clock = createClock(Date.parse("2026-12-21T17:00:00Z"));
@@ -114,7 +114,7 @@ export async function runSimSoak({ minutes = 10, flagsOff = false, quiet = false
   sides.patient = makeSide("patient");
   const liveRec = (side) => side.sdk.log.recognizers.filter((r) => r.started && !r.closed).at(-1);
 
-  for (const side of Object.values(sides)) { side.engine.unlockAudio(); await side.engine.start(); }
+  for (const side of Object.values(sides)) { side.engine.unlockAudio(); await side.engine.start(); side.engine.setCallConnected(true); } // both are in the call (media connected)
   await settle();
   sides.doctor.engine.setReadLanguage("en");
   sides.patient.engine.setReadLanguage("hi");

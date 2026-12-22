@@ -76,6 +76,8 @@ export const HEALTH_FIELDS = {
   stEndMed: int, stEndMax: int, stRelMed: int, stRelMax: int, stWaitMed: int, stWaitMax: int, stSynMed: int, stSynMax: int,
   // median confidence (%) of MY sentences per detected language, and how many
   cfEn: int, cfHi: int, cfEs: int, cfOther: int, cnEn: int, cnHi: int, cnEs: int, cnOther: int,
+  // TRANSCRIPT_PEER_GONE_STOP: times my recognizer was stopped because the other person was gone 2 min, and the seconds it was stopped
+  goneStop: int, goneSec: int,
 };
 
 export const clampInt = (value) => {
