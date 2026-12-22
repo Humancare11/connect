@@ -27,6 +27,7 @@
     "test:e2e:booking-source": "node --test tests/e2e/bookingSource/bookingSource.e2e.test.mjs",
     "test:e2e:video-call": "node --test tests/e2e/videoCall/videoCall.e2e.test.mjs",
     "test:e2e:transcription": "node --test tests/e2e/transcription/transcription.e2e.test.mjs",
+    "test:e2e:sdk-csp": "node --test tests/e2e/speechSdkCsp/speechSdkCsp.e2e.test.mjs",
     "test:e2e:notes-panel": "node --test tests/e2e/visitNotePanel/visitNotePanel.e2e.test.mjs",
     "test:e2e:document-signatures": "node --test tests/e2e/documentSignatures/documentSignatures.e2e.test.mjs",
     "test:e2e:reschedule": "node --test tests/e2e/adminReschedule/adminReschedule.e2e.test.mjs",
