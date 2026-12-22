@@ -135,7 +135,13 @@ describe("in Chromium on dist/ served like Render: the real bundled SDK's timers
       try { if ((await fetch(`${base}/video-call`)).ok) break; } catch { /* not up yet */ }
       await sleep(100);
     }
-    browser = await chromium.launch({ executablePath: browserPath, headless: true });
+    // Recent Chrome's Local Network Access check blocks the page's ws://127.0.0.1 connection to the fake speech service in the control
+    // case (the page rewritten by context.route). Test-only switch, so the control can reach the service; nothing in the app changes.
+    browser = await chromium.launch({
+      executablePath: browserPath,
+      headless: true,
+      args: ["--disable-features=LocalNetworkAccessChecks,LocalNetworkAccessChecksWebSockets"],
+    });
   });
 
   after(async () => {
