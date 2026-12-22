@@ -85,6 +85,11 @@ export function createFakeSdk() {
     close() { this.closed = true; }
   };
   sdk.PhraseListGrammar = { fromRecognizer: (rec) => ({ addPhrases(list) { rec.phrases = [...(rec.phrases || []), ...list]; } }) };
-  sdk.Connection = { fromSynthesizer: (synth) => ({ openConnection() { synth.connectionOpened = (synth.connectionOpened || 0) + 1; } }) };
+  // One connection object per synthesizer (like the real SDK), with the connected / disconnected events the engine listens to.
+  sdk.Connection = { fromSynthesizer: (synth) => (synth.conn ||= {
+    openConnection() { synth.connectionOpened = (synth.connectionOpened || 0) + 1; synth.connOpen = true; if (this.connected) this.connected({}); },
+  }) };
+  // test helper: the service closed the idle connection
+  sdk.simulateVoiceClose = (synth) => { synth.connOpen = false; if (synth.conn && synth.conn.disconnected) synth.conn.disconnected({}); };
   return sdk;
 }

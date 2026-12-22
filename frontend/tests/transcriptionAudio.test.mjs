@@ -46,7 +46,7 @@ function micSetup(over = {}) {
   const written = [];
   const gaps = [];
   const stalls = [];
-  const pipe = createMicPipeline({ ctx: audio, stream, sink: (ab) => written.push(ab), nowPerf: clock.perf, setTimer: clock.setTimer, clearTimer: clock.clearTimer, doc, onGap: (g) => gaps.push(g), onStall: (s) => stalls.push(s.reason) });
+  const pipe = createMicPipeline({ ctx: audio, stream, sink: (ab) => written.push(ab), nowPerf: clock.perf, setTimer: clock.setTimer, clearTimer: clock.clearTimer, doc, onGap: (g) => gaps.push(g), onStall: (s) => stalls.push(s.reason), ...(over.pipe || {}) });
   return { clock, audio, stream, doc, written, gaps, stalls, pipe, feed: (e = chunk()) => audio.proc.onaudioprocess(e) };
 }
 
@@ -640,4 +640,108 @@ test("no hint when it would be wrong or pointless: the patient speaks my languag
   s = receiverSetup({ role: "doctor", myLang: "none", baseLang: "" });
   s.rx.handle(caption({ from: "patient", srcLang: "de-DE" }));
   assert.equal(s.out.hints.length, 0, "unknown own language: no guess");
+});
+
+// ------------------------------------------------------------------------------------------------------ MUTE flush (TRANSCRIPT_MUTE_FLUSH)
+// 48 kHz, 4096-sample chunks = 85.33 ms each. A chunk of constant level: REAL = 0.25 (before the press), AFTER = 0.9 (captured after it).
+const CHUNK_MS = (CHUNK_SAMPLES / 48000) * 1000;
+const flat = (level) => ({ inputBuffer: { getChannelData: () => new Float32Array(CHUNK_SAMPLES).fill(level) } });
+const REAL = Math.round(0.25 * 32767), AFTER = Math.round(0.9 * 32767);
+const samples = (buffers) => buffers.flatMap((b) => Array.from(new Int16Array(b)));
+const flushSetup = () => micSetup({ pipe: { flushOnMute: true } });
+const tailMs = (written) => (samples(written).filter((v) => v === 0).length / 16000) * 1000;
+
+test("MUTE FLUSH: mute right after speaking: about 1.5 s of digital silence follows, nothing real is sent after the press, and it stops by itself", async () => {
+  const { clock, written, pipe, feed } = flushSetup();
+  pipe.start();
+  await clock.advance(CHUNK_MS); feed(flat(0.25)); // the last chunk of speech, delivered
+  const before = written.length;
+  await clock.advance(2); pipe.setMuted(true); // pressed 2 ms after the delivery
+  for (let i = 0; i < 40; i++) { await clock.advance(CHUNK_MS); feed(flat(0.9)); } // 3.4 s of "speech" captured after the press
+  const after = samples(written.slice(before));
+  assert.equal(after.includes(AFTER), false, "no audio captured after the press is ever sent");
+  const ms = (after.length / 16000) * 1000;
+  assert.ok(ms >= 1450 && ms <= 1600, `about 1.5 s of silence was sent (${ms} ms)`);
+  assert.ok(after.filter((v) => v !== 0).length < 0.03 * CHUNK_SAMPLES / 3, "at most the sliver of the chunk that was captured before the press");
+  assert.ok(written.length < before + 25, "the silence stops: later chunks send nothing");
+  pipe.stop();
+});
+
+test("MUTE FLUSH: mute mid-sentence: the part of the pending chunk captured before the press is handed over, the rest is silence", async () => {
+  const { clock, written, pipe, feed } = flushSetup();
+  pipe.start();
+  await clock.advance(CHUNK_MS); feed(flat(0.25));
+  const before = written.length;
+  await clock.advance(CHUNK_MS * 0.4); pipe.setMuted(true); // pressed 40% into the next chunk
+  await clock.advance(CHUNK_MS * 0.6);
+  // that chunk is delivered at the end of its window: its first 40% was captured before the press (0.25), the rest after it (0.9)
+  feed({ inputBuffer: { getChannelData: () => Float32Array.from({ length: CHUNK_SAMPLES }, (_, i) => (i < 0.4 * CHUNK_SAMPLES ? 0.25 : 0.9)) } });
+  const first = Array.from(new Int16Array(written[before]));
+  const total = first.length;
+  assert.equal(total, Math.floor(CHUNK_SAMPLES / 3));
+  const realCount = first.filter((v) => v !== 0).length;
+  assert.ok(realCount > 0.3 * total && realCount < 0.5 * total, `about 40% real (${realCount} of ${total})`);
+  assert.ok(first.slice(0, realCount).every((v) => Math.abs(v - REAL) <= 1), "the real part is the pre-press level, then zeros");
+  assert.equal(first.slice(realCount).every((v) => v === 0), true);
+  assert.equal(samples(written).includes(AFTER), false);
+  pipe.stop();
+});
+
+test("MUTE FLUSH: mute then unmute within 300 ms: the silence stops at once and the next chunk is real audio again", async () => {
+  const { clock, written, pipe, feed } = flushSetup();
+  pipe.start();
+  await clock.advance(CHUNK_MS); feed(flat(0.25));
+  pipe.setMuted(true);
+  for (let i = 0; i < 3; i++) { await clock.advance(CHUNK_MS); feed(flat(0.9)); } // 256 ms muted
+  const silent = tailMs(written);
+  pipe.setMuted(false);
+  assert.equal(clock.pending(), 1, "only the stall watchdog is left: the silence timer was cancelled");
+  const n = written.length;
+  await clock.advance(CHUNK_MS); feed(flat(0.25));
+  assert.equal(written.length, n + 1);
+  assert.equal(Array.from(new Int16Array(written[n])).every((v) => v === REAL || Math.abs(v - REAL) <= 1), true, "real audio flows after the unmute");
+  assert.ok(silent < 300 + CHUNK_MS && silent > 150, `only the muted stretch was silent (${silent} ms)`);
+  await clock.advance(5000); feed(flat(0.25)); // nothing leftover from the cancelled tail
+  assert.equal(tailMs(written), silent + 0, "no more silence was added");
+  pipe.stop();
+});
+
+test("MUTE FLUSH: if the browser stops delivering chunks while muted, a timer sends the silence", async () => {
+  const { clock, written, pipe, feed } = flushSetup();
+  pipe.start();
+  await clock.advance(CHUNK_MS); feed(flat(0.25));
+  const n = written.length;
+  pipe.setMuted(true);
+  await clock.advance(4000); // no chunk at all
+  const ms = (samples(written.slice(n)).length / 16000) * 1000;
+  assert.ok(ms >= 1450 && ms <= 1600, `${ms} ms of silence from the timer`);
+  assert.equal(samples(written.slice(n)).every((v) => v === 0), true);
+  pipe.stop();
+});
+
+test("MUTE FLUSH: muting again starts a new tail; stop() while the tail is owed leaves nothing running", async () => {
+  const { clock, written, pipe, feed } = flushSetup();
+  pipe.start();
+  for (let r = 0; r < 2; r++) {
+    pipe.setMuted(true);
+    for (let i = 0; i < 25; i++) { await clock.advance(CHUNK_MS); feed(flat(0.9)); }
+    pipe.setMuted(false);
+  }
+  assert.ok(tailMs(written) >= 2900, "each press got its own 1.5 s");
+  pipe.setMuted(true);
+  pipe.stop();
+  assert.equal(clock.pending(), 0);
+  assert.equal(samples(written).includes(AFTER), false);
+});
+
+test("MUTE FLUSH is off unless asked for: muted chunks send nothing (the old behaviour)", async () => {
+  const { clock, written, pipe, feed } = micSetup();
+  pipe.start();
+  await clock.advance(CHUNK_MS); feed(flat(0.25));
+  const n = written.length;
+  pipe.setMuted(true);
+  for (let i = 0; i < 25; i++) { await clock.advance(CHUNK_MS); feed(flat(0.9)); }
+  await clock.advance(3000);
+  assert.equal(written.length, n);
+  pipe.stop();
 });

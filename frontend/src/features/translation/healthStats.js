@@ -37,7 +37,7 @@ export const HEALTH_FIELDS = {
   // saved transcript lines (HTTP): accepted, failed attempts, waiting, dropped (refused or overflow)
   upOk: int, upFail: int, upWait: int, upDrop: int,
   // translated voice: queued, finished, failed, dropped, waiting now, age of the oldest waiting and of the current item, items over 10 s
-  vQ: int, vDone: int, vFail: int, vDrop: int, vWait: int, vOldMs: int, vCurMs: int, vSlow: int, vTimeout: int,
+  vQ: int, vDone: int, vFail: int, vDrop: int, vWait: int, vOldMs: int, vCurMs: int, vSlow: int, vTimeout: int, vC2VMed: int, vC2VMax: int,
   audio: oneOf("running", "suspended", "closed", "interrupted", "none"),
   // Azure token: since received, left, refreshes, failures, last HTTP status and code, stopped for good (and why), applied to recognizer / voice
   tokAge: int, tokLeft: int, tokRef: int, tokFail: int, tokSt: int, tokCode: oneOf(...TOKEN_CODES), tokPerm: bool,
@@ -54,7 +54,7 @@ export const HEALTH_FIELDS = {
   canAuth: int, canConn: int, canTimeout: int, canTooMany: int, canForbidden: int, canBad: int, canSvc: int, canOther: int,
   recLastCan: oneOf(...CANCEL_NAMES), recResAgo: int,
   // Azure connections (recognizer / voice): opened, closed, token age when the last one opened
-  azROpen: int, azRClose: int, azRTokAge: int, azSOpen: int, azSClose: int, azSTokAge: int,
+  azROpen: int, azRClose: int, azRTokAge: int, azSOpen: int, azSClose: int, azSTokAge: int, azSReopen: int,
   // my microphone and the other person
   micAgo: int, micStall: oneOf("none", "mic_stalled", "backgrounded", "interrupted", "muted", "other"),
   peerAgo: int, peerSt: oneOf("ok", "no_match", "stalled", "backgrounded", "interrupted", "down", "other"), peerSilent: bool,
@@ -76,7 +76,7 @@ export function createHealthMonitor({ now = () => Date.now() } = {}) {
     rej: { rejRoom: 0, rejRate: 0, rejBad: 0, rejRole: 0, rejOther: 0 },
     recStart: 0, recEnd: 0, recCan: 0, can: { canAuth: 0, canConn: 0, canTimeout: 0, canTooMany: 0, canForbidden: 0, canBad: 0, canSvc: 0, canOther: 0 },
     capDup: 0, capBack: 0, wdRestart: 0, wdResync: 0,
-    recLastCan: "none", az: { azROpen: 0, azRClose: 0, azRTokAge: -1, azSOpen: 0, azSClose: 0, azSTokAge: -1 }, vSlow: 0,
+    recLastCan: "none", az: { azROpen: 0, azRClose: 0, azRTokAge: -1, azSOpen: 0, azSClose: 0, azSTokAge: -1, azSReopen: 0 }, vSlow: 0, c2v: [],
   };
   let room = "unknown"; // joined | waiting (the socket dropped, the re-join is not confirmed yet) | unknown (not seen yet)
   let socketUp = null; // last known socket state (null = not seen)
@@ -142,6 +142,9 @@ export function createHealthMonitor({ now = () => Date.now() } = {}) {
       if (open) { c.az[`${p}Open`] += 1; c.az[`${p}TokAge`] = clampInt(tokenAgeMs); } else c.az[`${p}Close`] += 1;
     },
     voiceSlow() { c.vSlow += 1; },
+    // The finished sentence reached this device -> the translated voice began (ms). Median and worst of the last 200 go in the health line.
+    voiceLatency(ms) { const n = Math.round(Number(ms)); if (Number.isFinite(n) && n >= 0) { c.c2v.push(Math.min(n, MAX_INT)); if (c.c2v.length > 200) c.c2v.shift(); } },
+    voiceReopened() { c.az.azSReopen += 1; },
     duplicateDropped() { c.capDup += 1; },
     watchdog(kind) { if (kind === "restart") c.wdRestart += 1; else if (kind === "resync") c.wdResync += 1; },
     backfilled(n) { c.capBack += Math.max(0, Math.round(Number(n) || 0)); },
@@ -165,6 +168,7 @@ export function createHealthMonitor({ now = () => Date.now() } = {}) {
         upDrop: clampInt((up.rejected ?? 0) + (up.overflowDropped ?? 0)),
         vQ: clampInt(v.queued ?? 0), vDone: clampInt(v.played ?? 0), vFail: clampInt(v.failed ?? 0), vDrop: clampInt(v.dropped ?? 0),
         vWait: clampInt(v.waiting ?? 0), vOldMs: clampInt(v.oldestWaitingMs ?? -1), vCurMs: clampInt(v.currentMs ?? -1), vSlow: c.vSlow, vTimeout: clampInt(v.timedOut ?? 0),
+        vC2VMed: c.c2v.length ? [...c.c2v].sort((a, b) => a - b)[Math.floor((c.c2v.length - 1) / 2)] : -1, vC2VMax: c.c2v.length ? Math.max(...c.c2v) : -1,
         audio: pick(parts.audio, ["running", "suspended", "closed", "interrupted"], "none"),
         tokAge: clampInt(tok.ageMs ?? -1), tokLeft: clampInt(tok.expiresInMs ?? -1), tokRef: clampInt(tok.refreshes ?? 0), tokFail: clampInt(tok.failures ?? 0),
         tokSt: Math.min(999, Math.max(0, clampInt(tok.lastStatus ?? 0))), tokCode: tok.lastCode ? pick(tok.lastCode, TOKEN_CODES) : "none",

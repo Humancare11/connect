@@ -125,6 +125,8 @@ All new switches are **on by default**. Only `off`, `false`, `0` or `no` turns o
 | `TRANSCRIPT_STICKY_LANGUAGE` | on | lock after 2 confident sentences; short sentences keep the lock; unlock on 2 in a row |
 | `TRANSCRIPT_PHRASE_LIST` | on | medical phrase list sent to Azure |
 | `TRANSCRIPT_DOSE_SAFETY` | on | doubtful drug/dose line not spoken, ⚠ check, flagged in the transcript |
+| `TRANSCRIPT_MUTE_FLUSH` | on | MUTE: the last words are handed over and 1.5 s of digital silence ends the sentence; never audio captured after the press |
+| `TRANSCRIPT_TTS_KEEPWARM` | on | the translated voice connection is re-opened as soon as it closes (nothing is synthesized) |
 | `TRANSCRIPT_HINGLISH` | on | Hindi in Latin letters counts as Hindi; shown with ⚠ check, not spoken |
 | `SPEECH_TOKEN_CACHE_SECONDS` | 60 (range 0–240) | how long the server shares one minted token; 240 = the old behaviour |
 | `SPEECH_TOKEN_BUDGET_PER_HOUR` | 60 (range 0–1000) | tokens per person per appointment per rolling hour; 0 = the old fixed cap (`SPEECH_TOKEN_MAX_PER_APPOINTMENT`, 40) |

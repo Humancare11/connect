@@ -113,6 +113,8 @@ const FEATURE_FLAGS = {
   phraseList: "TRANSCRIPT_PHRASE_LIST", // medical phrase list (drugs, doses, units, frequencies) sent to the recognizer
   doseSafety: "TRANSCRIPT_DOSE_SAFETY", // a doubtful drug / dose line is not spoken: shown with a check mark and flagged in the transcript
   hinglish: "TRANSCRIPT_HINGLISH", // Hindi in Latin letters is not taken as English
+  muteFlush: "TRANSCRIPT_MUTE_FLUSH", // MUTE: the last words are handed over, then 1.5 s of digital silence ends the sentence (no real audio after the press)
+  ttsKeepWarm: "TRANSCRIPT_TTS_KEEPWARM", // the translated voice's connection is re-opened as soon as it closes, so the next sentence is not cold (no text is synthesized)
 };
 function featureOn(name, env = process.env) {
   const raw = String(env[name] ?? "").trim().toLowerCase();

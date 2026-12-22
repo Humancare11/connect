@@ -16,6 +16,12 @@ export const STALL_MS = 2000;
 // pipeline waits this long before calling a silent start a stalled microphone. After the first chunk the 2 s rule applies as before.
 export const FIRST_AUDIO_GRACE_MS = 8000;
 export const CLIP_LEVEL = 0.99;
+// TRANSCRIPT_MUTE_FLUSH: after MUTE the recognizer is given this much digital silence (zeros), so it can close the sentence the person just
+// finished. Azure ends a sentence after ~400 ms of silence in the AUDIO it receives; a muted pipeline that sends nothing never gets there.
+export const MUTE_SILENCE_MS = 1500;
+const MUTE_TAIL_EXPIRES_MS = 5000; // a chunk that arrives this long after the press (a stalled device) no longer carries the tail
+const TAIL_TIMER_MS = 100;
+const TAIL_STALE_MS = 250; // no chunk for this long while the tail is owed: the timer sends the silence itself
 const WATCHDOG_MS = 1000;
 
 // AudioWorklet processor (runs on the audio thread): public/mic-capture-worklet.js, collects the 128-frame blocks into CHUNK_SAMPLES and
@@ -53,6 +59,7 @@ export function createMicPipeline({
   doc = typeof document !== "undefined" ? document : null,
   onGap = () => {}, // ({ reason, startedPerf, durationMs }) when a gap ends
   onStall = () => {}, // ({ reason }) when a stall starts (so the UI / engine can react)
+  flushOnMute = false, // TRANSCRIPT_MUTE_FLUSH: hand over the last words and end the sentence with digital silence when MUTE is pressed
 } = {}) {
   let src = null;
   let proc = null;
@@ -67,7 +74,14 @@ export function createMicPipeline({
   let offCtx = null;
   let offDoc = null;
   const peaks = []; // [time, peak] of the last few seconds: how loud this person has been just now
-  const stats = { chunks: 0, gated: 0, peak: 0, clippedChunks: 0, stalls: 0, resumes: 0 };
+  const stats = { chunks: 0, gated: 0, peak: 0, clippedChunks: 0, stalls: 0, resumes: 0, silenceMs: 0, leadMs: 0 };
+  // MUTE tail: how much digital silence is still owed to the recognizer (samples at 16 kHz), when MUTE was pressed, and whether the first
+  // chunk delivered after the press (which still holds audio captured BEFORE it) has been handled.
+  let tailLeft = 0;
+  let pressAt = 0;
+  let tailExpires = 0;
+  let leadPending = false;
+  let tailTimer = null;
 
   const ratio = () => (ctx.sampleRate || TARGET_RATE) / TARGET_RATE;
 
@@ -97,11 +111,43 @@ export function createMicPipeline({
     }
   }
 
+  // While muted: send the last real words (only the part of this chunk captured before the press), then zeros until the tail is used up.
+  // Nothing captured after the press ever leaves this function. Chunks keep arriving in real time while muted, so the silence is paced by them.
+  function muteTail(input) {
+    if (tailLeft <= 0 || nowPerf() > tailExpires) { tailLeft = 0; leadPending = false; return; }
+    const total = Math.floor(input.length / ratio());
+    let real = new Int16Array(0);
+    if (leadPending) {
+      leadPending = false;
+      const chunkMs = (input.length / (ctx.sampleRate || TARGET_RATE)) * 1000;
+      const frac = Math.max(0, Math.min(1, (pressAt - (nowPerf() - chunkMs)) / chunkMs)); // the share of this chunk captured before the press
+      if (frac > 0) { real = downsampleToInt16(input.subarray(0, Math.floor(input.length * frac)), ratio()); stats.leadMs += Math.round(frac * chunkMs); }
+    }
+    const zeros = Math.min(tailLeft, Math.max(0, total - real.length));
+    const out = new Int16Array(real.length + zeros); // zeros after the real part: the rest of the array is digital silence
+    out.set(real, 0);
+    tailLeft -= zeros; stats.silenceMs += Math.round((zeros / TARGET_RATE) * 1000);
+    if (out.length) sink(out.buffer);
+  }
+  // Fallback: the browser stopped delivering chunks while muted (the track was switched off): the timer sends the silence itself.
+  function tailTick() {
+    tailTimer = null;
+    if (!muted || !started || tailLeft <= 0 || nowPerf() > tailExpires) return;
+    if (nowPerf() - lastChunkAt >= TAIL_STALE_MS) {
+      leadPending = false; // no chunk will bring the pre-press audio any more
+      const n = Math.min(tailLeft, Math.round((TARGET_RATE * TAIL_TIMER_MS) / 1000) * 2);
+      tailLeft -= n; stats.silenceMs += Math.round((n / TARGET_RATE) * 1000);
+      sink(new Int16Array(n).buffer);
+    }
+    tailTimer = setTimer(tailTick, TAIL_TIMER_MS);
+  }
+  function cancelTail() { tailLeft = 0; leadPending = false; clearTimer(tailTimer); tailTimer = null; }
+
   function onChunk(event) {
     lastChunkAt = nowPerf();
     heardAudio = true;
     const input = event.inputBuffer.getChannelData(0);
-    if (muted) { stats.gated += 1; return; }
+    if (muted) { stats.gated += 1; if (flushOnMute) muteTail(input); return; }
     if (gap && gap.reason !== "muted") endGap(); // audio is flowing again: the stall is over
     let peak = 0;
     for (let k = 0; k < input.length; k += 64) { const a = Math.abs(input[k]); if (a > peak) peak = a; }
@@ -206,8 +252,13 @@ export function createMicPipeline({
       const next = Boolean(value);
       if (next === muted) return;
       muted = next;
-      if (muted) { endGap(); beginGap("muted"); }
-      else { endGap(); lastChunkAt = nowPerf(); }
+      if (muted) {
+        endGap(); beginGap("muted");
+        if (flushOnMute && started) {
+          pressAt = nowPerf(); tailExpires = pressAt + MUTE_TAIL_EXPIRES_MS; tailLeft = Math.round((TARGET_RATE * MUTE_SILENCE_MS) / 1000); leadPending = true;
+          clearTimer(tailTimer); tailTimer = setTimer(tailTick, TAIL_TIMER_MS);
+        }
+      } else { cancelTail(); endGap(); lastChunkAt = nowPerf(); } // a quick unmute stops the silence at once; the next chunk is real audio
     },
     // The person's mic track was replaced: read the new one behind the same sink. No restart.
     swapStream(newStream) {
@@ -221,6 +272,7 @@ export function createMicPipeline({
       if (!started) return;
       started = false;
       clearTimer(watchdog); watchdog = null;
+      cancelTail();
       offTrack.forEach((off) => off()); offTrack = [];
       if (offCtx) offCtx(); if (offDoc) offDoc();
       endGap();

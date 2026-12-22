@@ -68,6 +68,13 @@ const SPEAK_NOTE_MS = 5000;
 const NOISE_MAX_MS = 400;
 const ECHO_HINT_AFTER = 3;
 const STREAM_LEAD_MS = 120; // the streamed voice starts when about this much sound is ready
+// TRANSCRIPT_TTS_KEEPWARM: the voice service closes an idle connection, and the next sentence then pays for a new one (first sound 2-3 s late).
+// The connection is re-opened as soon as it closes (a short wait that grows if it keeps closing at once) and checked every KEEPWARM_CHECK_MS.
+// Only the connection is opened: no text is synthesized, so nothing billable is sent.
+const KEEPWARM_DELAYS_MS = [250, 1000, 4000, 15000];
+const KEEPWARM_MAX_QUICK_CLOSES = 6; // closes within KEEPWARM_QUICK_MS of opening, in a row: stop re-opening until the next sentence warms it
+const KEEPWARM_QUICK_MS = 10000;
+const KEEPWARM_CHECK_MS = 15000;
 const WARM_VOICE_EVERY_MS = 4000; // the connection to the voice service is touched at most this often (while the other person speaks)
 const MAX_TIMING_IDS = 50;
 // The health line (healthStats.js): logged every minute, on leaving and at the end; posted to the server only with TRANSCRIPT_HEALTH_LOG on.
@@ -185,6 +192,8 @@ export function createTranscriptionEngine({
   let recognizer = null;
   let synth = null;
   let voiceWarmAt = -Infinity;
+  let synthConnOpen = false; // the voice connection is open right now (from its connected / disconnected events)
+  let synthOpenedPerf = 0; let quickCloses = 0; let keepWarmTimer = null; let keepWarmCheck = null;
   let sentenceFirstPartialPerf = null; // my current sentence: when its first partial words arrived
   const finalRecvPerf = new Map(); // caption id -> when the finished sentence reached this device (for the timing lines)
   let currentSource = null;
@@ -516,7 +525,7 @@ export function createTranscriptionEngine({
       diag("voice item slow", { ageMs: v.currentMs, waiting: v.waiting, audio: ctx ? ctx.state : "none", visibility: doc ? doc.visibilityState : "unknown" });
     } catch { /* never into the call */ }
   }
-  function watchAzureConnection(kind, getConnection) {
+  function watchAzureConnection(kind, getConnection, onChange = null) {
     try {
       const conn = getConnection();
       if (!conn) return;
@@ -526,6 +535,7 @@ export function createTranscriptionEngine({
           health.azureConnection(kind, open, t ? t.ageMs : -1);
           diag(`azure connection ${open ? "opened" : "closed"}`, { kind, tokenAgeMs: t ? t.ageMs : -1, tokenLeftMs: t ? t.expiresInMs : -1, tokenRefreshes: t ? t.refreshes : 0 });
         } catch { /* diagnostics only */ }
+        if (onChange) { try { onChange(open); } catch { /* never into the call */ } }
       };
       conn.connected = () => report(true);
       conn.disconnected = () => report(false);
@@ -727,7 +737,9 @@ export function createTranscriptionEngine({
       const sc = sdk.SpeechConfig.fromAuthorizationToken(token, region);
       sc.speechSynthesisOutputFormat = sdk.SpeechSynthesisOutputFormat.Riff24Khz16BitMonoPcm;
       synth = new sdk.SpeechSynthesizer(sc, null); // audio is returned to us and played through OUR unlocked audio context
-      watchAzureConnection("synth", () => (sdk.Connection && typeof sdk.Connection.fromSynthesizer === "function" ? sdk.Connection.fromSynthesizer(synth) : null));
+      const mine = synth;
+      synthConnOpen = false;
+      watchAzureConnection("synth", () => (sdk.Connection && typeof sdk.Connection.fromSynthesizer === "function" ? sdk.Connection.fromSynthesizer(synth) : null), (open) => { if (synth === mine) onVoiceConnection(open); });
       // Measurement only (nothing is played from it): when did the FIRST chunk of the sentence's audio arrive, against the whole of it?
       // The difference is what streaming the voice would save. Requests run one after another, so a chunk belongs to the oldest unfinished one.
       synth.synthesizing = (_s, e) => {
@@ -853,6 +865,41 @@ export function createTranscriptionEngine({
     diag("voice synthesizer replaced", { why });
   }
 
+  // ---- keep the voice connection warm (TRANSCRIPT_TTS_KEEPWARM) -----------------------------------------------------------------
+  function wantVoiceWarm() {
+    return features.ttsKeepWarm === true && !stopped && Boolean(sdk && tokens) && state.readLang !== NONE && state.voiceEnabled && !state.voiceBreakerTripped
+      && Boolean(voiceForLanguage(state.readLang)) && state.translationPaused !== "background";
+  }
+  function onVoiceConnection(open) {
+    if (open) { synthConnOpen = true; synthOpenedPerf = nowPerf(); return; }
+    const was = synthConnOpen; synthConnOpen = false;
+    if (!was || !wantVoiceWarm()) return;
+    quickCloses = nowPerf() - synthOpenedPerf < KEEPWARM_QUICK_MS ? quickCloses + 1 : 0;
+    if (quickCloses >= KEEPWARM_MAX_QUICK_CLOSES) { diag("voice keep-warm paused: the connection keeps closing at once", { closes: quickCloses }); return; } // the next sentence's warm-up starts it again
+    scheduleVoiceReopen("closed", KEEPWARM_DELAYS_MS[Math.min(Math.max(0, quickCloses - 1), KEEPWARM_DELAYS_MS.length - 1)]);
+  }
+  function scheduleVoiceReopen(why, delayMs) {
+    if (keepWarmTimer !== null || stopped) return;
+    keepWarmTimer = setTimer(() => { keepWarmTimer = null; reopenVoice(why); }, delayMs);
+  }
+  function reopenVoice(why) {
+    try {
+      if (!wantVoiceWarm()) return;
+      if (synthFlight.length) { scheduleVoiceReopen(why, 500); return; } // a sentence is being made: the SDK is using the connection
+      ensureSynth().then((s) => {
+        if (stopped) return;
+        const connection = sdk.Connection && sdk.Connection.fromSynthesizer ? sdk.Connection.fromSynthesizer(s) : null;
+        if (!connection || !connection.openConnection) return;
+        if (!synthConnOpen) { connection.openConnection(); health.voiceReopened(); diag("voice connection re-opened (keep-warm)", { why }); }
+      }).catch(() => {});
+    } catch { /* keeping warm is only an optimisation */ }
+  }
+  function startVoiceKeepWarm() {
+    if (features.ttsKeepWarm !== true || keepWarmCheck !== null || stopped) return;
+    const tick = () => { keepWarmCheck = null; if (stopped) return; if (!synthConnOpen) { quickCloses = Math.min(quickCloses, KEEPWARM_MAX_QUICK_CLOSES - 1); reopenVoice("check"); } keepWarmCheck = setTimer(tick, KEEPWARM_CHECK_MS); };
+    keepWarmCheck = setTimer(tick, KEEPWARM_CHECK_MS);
+  }
+
   // Opens the connection to the voice service in advance: when I pick a language, and again whenever the other person starts a sentence.
   // Throttled, never throws, and costs nothing when the connection is already open.
   function warmVoice(why) {
@@ -867,6 +914,7 @@ export function createTranscriptionEngine({
         const connection = sdk.Connection && sdk.Connection.fromSynthesizer ? sdk.Connection.fromSynthesizer(s) : null;
         if (connection && connection.openConnection) connection.openConnection();
         diag("voice warmed", { why });
+        startVoiceKeepWarm();
       }).catch(() => {});
     } catch { /* warming is only an optimisation */ }
   }
@@ -879,6 +927,7 @@ export function createTranscriptionEngine({
     if (!language || !voice || !ctx || !sdk) return Promise.resolve(null);
     const t0 = nowPerf();
     const cold = !synth;
+    const connOpen = synthConnOpen; // was the voice connection already open when this sentence was asked for?
     const text = String(item.text).replace(/&/g, "&amp;").replace(/</g, "&lt;");
     const ssml = `<speak version='1.0' xml:lang='${language.locale}'><voice name='${voice}'>${text}</voice></speak>`;
     // the flight exists at once (the streamed voice attaches to it), and joins the queue of requests when it is really handed over
@@ -894,7 +943,7 @@ export function createTranscriptionEngine({
         done();
         if (r && r.reason === sdk.ResultReason.SynthesizingAudioCompleted) {
           const synthMs = Math.round(nowPerf() - t0);
-          diag("timing: voice synthesis", { id: item.id, synthMs, firstChunkMs: flight.firstChunkMs, couldSaveMs: flight.firstChunkMs === null ? null : Math.max(0, Math.round(nowPerf() - flight.t0) - flight.firstChunkMs), bytes: r.audioData ? r.audioData.byteLength : 0, chunkBytes: flight.chunkBytes, chunks: flight.chunkCount, chars: String(item.text).length, coldStart: cold });
+          diag("timing: voice synthesis", { id: item.id, synthMs, firstChunkMs: flight.firstChunkMs, couldSaveMs: flight.firstChunkMs === null ? null : Math.max(0, Math.round(nowPerf() - flight.t0) - flight.firstChunkMs), bytes: r.audioData ? r.audioData.byteLength : 0, chunkBytes: flight.chunkBytes, chunks: flight.chunkCount, chars: String(item.text).length, coldStart: cold, connOpen });
           flight.complete = true;
           flight.settleOk({ finalBytes: r.audioData ? r.audioData.byteLength : 0, synthMs });
           resolve({ audioData: r.audioData, synthMs, cold });
@@ -943,6 +992,7 @@ export function createTranscriptionEngine({
         currentSource = handleOut;
         handle = echo.voiceStarted(item.text);
         ducker.duck();
+        try { health.voiceLatency(firstSoundPerf - item.captionPerf); } catch { /* counting only */ }
         diag("timing: voice started", {
           id: item.id, mode: "stream",
           captionToVoiceMs: Math.round(firstSoundPerf - item.captionPerf),
@@ -996,6 +1046,7 @@ export function createTranscriptionEngine({
       ducker.duck();
       source.onended = () => { voiceFailedUntil = 0; echo.voiceEnded(handle); if (currentSource === source) currentSource = null; resolve(); };
       source.start();
+      try { health.voiceLatency(nowPerf() - item.captionPerf); } catch { /* counting only */ }
       diag("timing: voice started", {
         id: item.id, mode: "full",
         captionToVoiceMs: Math.round(nowPerf() - item.captionPerf), // the finished sentence reached this device -> the voice began
@@ -1274,7 +1325,7 @@ export function createTranscriptionEngine({
           now, setTimer, clearTimer, random,
         });
 
-        pipeline = createMicPipeline({ ctx, stream: getLocalStream(), sink: (ab) => { if (sinkFn) sinkFn(ab); }, nowPerf, setTimer, clearTimer, doc, onGap: (g) => { addGap(g); if (g.reason !== "muted") { myStall = null; refreshMyStatus(); } }, onStall: ({ reason }) => { myStall = reason; refreshMyStatus(); } });
+        pipeline = createMicPipeline({ ctx, stream: getLocalStream(), sink: (ab) => { if (sinkFn) sinkFn(ab); }, nowPerf, setTimer, clearTimer, doc, flushOnMute: features.muteFlush === true, onGap: (g) => { addGap(g); if (g.reason !== "muted") { myStall = null; refreshMyStatus(); } }, onStall: ({ reason }) => { myStall = reason; refreshMyStatus(); } });
         recognizer = createRecognizerController({
           sdk,
           getToken: async (force) => { if (force) await tokens.refresh().catch(() => {}); return tokens.getToken(); },
@@ -1408,6 +1459,7 @@ export function createTranscriptionEngine({
       emitHealth("stop");
       clearTimer(healthTimer); healthTimer = null;
       stopped = true;
+      clearTimer(keepWarmTimer); keepWarmTimer = null; clearTimer(keepWarmCheck); keepWarmCheck = null;
       releaseWakeLock();
       clearTimer(subtitleTimer);
       clearTimer(guardTimer); guardTimer = null;

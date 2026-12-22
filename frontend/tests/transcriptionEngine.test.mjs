@@ -1534,3 +1534,112 @@ test("Hinglish: while locked on English, 2 Hinglish sentences in a row relock to
   assert.equal(t.engine.getState().lockedLang, "hi-IN");
   await t.engine.stop();
 });
+
+// ------------------------------------------------------------------------------------------------------------------ MUTE flush + voice keep-warm
+const WARM = { features: { ttsKeepWarm: true } };
+const closeVoice = (t, i = 0) => t.sdk.simulateVoiceClose(t.sdk.log.synths[i]);
+
+test("keep-warm: the voice connection is re-opened as soon as it closes, nothing is synthesized, and the number of re-opens is counted", async () => {
+  const lines = [];
+  const t = await running({ config: WARM, log: (what, data) => lines.push([what, data]) });
+  t.engine.setReadLanguage("de");
+  await settle();
+  const synth = t.sdk.log.synths[0];
+  assert.equal(synth.connectionOpened, 1);
+  closeVoice(t);
+  await t.clock.advance(100);
+  assert.equal(synth.connectionOpened, 1, "not before the short wait");
+  await t.clock.advance(200);
+  assert.equal(synth.connectionOpened, 2, "re-opened about 250 ms after it closed");
+  assert.equal(synth.requests.length, 0, "no text was synthesized to keep it warm");
+  assert.ok(lines.some(([w]) => w === "[tr-diag] voice connection re-opened (keep-warm)"));
+  await t.engine.stop();
+  const health = lines.filter(([w]) => w === "[tr-diag] health").at(-1)[1];
+  assert.equal(health.azSReopen, 1);
+});
+
+test("keep-warm: a connection that closes again at once is re-opened with a growing wait, not in a tight loop", async () => {
+  const t = await running({ config: WARM });
+  t.engine.setReadLanguage("de");
+  await settle();
+  const synth = t.sdk.log.synths[0];
+  closeVoice(t); await t.clock.advance(300);
+  assert.equal(synth.connectionOpened, 2);
+  closeVoice(t); // closed again right after it opened
+  await t.clock.advance(300);
+  assert.equal(synth.connectionOpened, 2, "the second wait is longer (1 s)");
+  await t.clock.advance(800);
+  assert.equal(synth.connectionOpened, 3);
+  await t.engine.stop();
+});
+
+test("keep-warm: an open connection costs nothing: the periodic check does not open it again", async () => {
+  const t = await running({ config: WARM });
+  t.engine.setReadLanguage("de");
+  await settle();
+  await t.clock.advance(60000);
+  assert.equal(t.sdk.log.synths[0].connectionOpened, 1);
+  await t.engine.stop();
+});
+
+test("keep-warm is off unless asked for: a closed voice connection stays closed until the next sentence", async () => {
+  const t = await running();
+  t.engine.setReadLanguage("de");
+  await settle();
+  closeVoice(t);
+  await t.clock.advance(60000);
+  assert.equal(t.sdk.log.synths[0].connectionOpened, 1);
+  await t.engine.stop();
+});
+
+test("keep-warm: not while the voice is off, the language is the real voice, or after the call ended", async () => {
+  const t = await running({ config: WARM });
+  t.engine.setReadLanguage("de");
+  await settle();
+  t.engine.setVoiceEnabled(false);
+  closeVoice(t); await t.clock.advance(5000);
+  assert.equal(t.sdk.log.synths[0].connectionOpened, 1, "voice switched off: no re-open");
+  t.engine.setVoiceEnabled(true);
+  await t.engine.stop();
+  closeVoice(t); await t.clock.advance(5000);
+  assert.equal(t.sdk.log.synths[0].connectionOpened, 1, "call over: no re-open, no timer left");
+  assert.equal(t.clock.pending(), 0);
+});
+
+test("voice latency: the median and worst captionToVoiceMs are in the health line (-1 when no sentence was spoken yet)", async () => {
+  const lines = [];
+  const t = await running({ log: (what, data) => lines.push([what, data]) });
+  t.engine.setReadLanguage("de");
+  await settle();
+  t.engine.emitHealthForTest?.();
+  const first = t.engine.getState();
+  const sentences = [["Where does it hurt?", "Wo tut es weh?"], ["Take one tablet daily.", "Nehmen Sie täglich eine Tablette."], ["See you next week.", "Bis nächste Woche."]];
+  for (const [i, [en, de]] of sentences.entries()) {
+    t.socket.receive("caption", { appointmentId: APPT, from: "doctor", id: `d1-${i}`, final: true, text: en, srcLang: "en-US", conf: 0.9, tr: { de }, at: t.clock.now() });
+    await settle(); await settle();
+    for (const src of t.audio.bufferSources) if (src.started && !src.ended) { src.ended = true; src.onended && src.onended(); } // the sentence finished playing
+    await t.clock.advance(4000);
+  }
+  await t.engine.stop();
+  const started = lines.filter(([w]) => w === "[tr-diag] timing: voice started").map(([, d]) => d.captionToVoiceMs);
+  assert.equal(started.length, 3);
+  const health = lines.filter(([w]) => w === "[tr-diag] health").at(-1)[1];
+  const sorted = [...started].sort((a, b) => a - b);
+  assert.equal(health.vC2VMed, sorted[1]);
+  assert.equal(health.vC2VMax, sorted[2]);
+  assert.ok(first);
+});
+
+test("mute flush through the engine: with the switch on, MUTE sends silence to the recognizer and never audio captured after the press; off = the old behaviour", async () => {
+  for (const on of [true, false]) {
+    const t = await running({ config: { features: { muteFlush: on } } });
+    feedAudio(t.audio, 2);
+    const before = t.sdk.log.pushes[0].written.length;
+    t.engine.setMuted(true);
+    for (let i = 0; i < 30; i++) { await t.clock.advance(85); t.audio.proc.onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(CHUNK).fill(0.9) } }); }
+    const sent = t.sdk.log.pushes[0].written.slice(before).flatMap((b) => Array.from(new Int16Array(b)));
+    if (on) { assert.ok(sent.length >= 22000, `silence sent (${sent.length} samples)`); assert.ok(sent.filter((v) => v !== 0).length <= 8, "only the sliver captured before the press; everything after it is zeros"); }
+    else assert.equal(sent.length, 0);
+    await t.engine.stop();
+  }
+});

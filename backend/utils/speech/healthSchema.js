@@ -21,7 +21,7 @@ const HEALTH_FIELDS = {
   capSF: int, capSP: int, capRF: int, capRP: int, capOff: int, capPreJoin: int, capSAgo: int, capRAgo: int,
   capResent: int, capAcked: int, capGaveUp: int, capDup: int, capBack: int,
   upOk: int, upFail: int, upWait: int, upDrop: int,
-  vQ: int, vDone: int, vFail: int, vDrop: int, vWait: int, vOldMs: int, vCurMs: int, vSlow: int, vTimeout: int,
+  vQ: int, vDone: int, vFail: int, vDrop: int, vWait: int, vOldMs: int, vCurMs: int, vSlow: int, vTimeout: int, vC2VMed: int, vC2VMax: int,
   audio: oneOf("running", "suspended", "closed", "interrupted", "none"),
   tokAge: int, tokLeft: int, tokRef: int, tokFail: int, tokSt: int, tokCode: oneOf(...TOKEN_CODES), tokPerm: bool,
   tokWhy: oneOf(...TOKEN_CODES, "server_errors", "status_400", "status_403", "status_404", "status_429"), tokApR: int, tokApS: int,
@@ -33,7 +33,7 @@ const HEALTH_FIELDS = {
   wdRestart: int, wdResync: int,
   canAuth: int, canConn: int, canTimeout: int, canTooMany: int, canForbidden: int, canBad: int, canSvc: int, canOther: int,
   recLastCan: oneOf(...CANCEL_NAMES), recResAgo: int,
-  azROpen: int, azRClose: int, azRTokAge: int, azSOpen: int, azSClose: int, azSTokAge: int,
+  azROpen: int, azRClose: int, azRTokAge: int, azSOpen: int, azSClose: int, azSTokAge: int, azSReopen: int,
   micAgo: int, micStall: oneOf("none", "mic_stalled", "backgrounded", "interrupted", "muted", "other"),
   peerAgo: int, peerSt: oneOf("ok", "no_match", "stalled", "backgrounded", "interrupted", "down", "other"), peerSilent: bool,
 };
