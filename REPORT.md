@@ -132,6 +132,10 @@ All new switches are **on by default**. Only `off`, `false`, `0` or `no` turns o
 | `TRANSCRIPT_DESKTOP_BACKGROUND` (added 22 Dec night) | on | on a desktop, a hidden tab keeps translating and keeps the real voice muted while the microphone still sends audio; it pauses ("backgrounded") only when audio chunks stop for 2 s. Timers are also run off the audio chunks so a hidden tab's heartbeat, ack and keep-warm are not held back. Phones and unknown devices keep the old behaviour. Counted as `tabHid`, `bgPause` |
 | `TRANSCRIPT_TARGET_CHECK` (added 22 Dec night) | on | a final missing a language the listener asked for: the recognizer session is swapped for one with the right languages (at most 2 per minute) and that sentence is translated again from the kept audio (8 s limit), then sent as a replacement caption with the dose check re-run. Requested and received languages are always logged (codes only). Counted as `trMiss`, `trSwap`, `trRetrOk`, `trRetrFail` |
 | `TRANSCRIPT_PEER_GONE_STOP` (added 22 Dec night) | on | the recognizer and the voice connection are stopped when the other person has been gone 2 minutes (or never joined), and restarted when they come back; the gap is saved as `peer_absent`. Counted as `goneStop`, `goneSec` |
+| `TRANSCRIPT_EXPECTED_LANGUAGE` (added 23 Dec) | on | terms mode: once a person picks a language to hear, their recognizer listens for that one language (fixed): hi-IN, English as en-IN for an Indian profile. Nothing picked: detection among English and the languages picked in this call only (never Spanish unless picked). `[tr-health]` `expLang` |
+| `TRANSCRIPT_SECOND_OPINION` (added 23 Dec) | on | an unsure, Hinglish or not-understood sentence is recognized once more from its own audio in the other language of the call; the clearly better result is kept (3 s extra at most, order kept); 2 confident sentences in a row in the other language switch the main language. `soTry`, `soWon`, `soLate`, `langSw` |
+| `TRANSCRIPT_WRONG_LANGUAGE_CHECK` (added 23 Dec) | on | a sentence heard as the listener's own language but unsure, or one the second opinion disagrees on, is shown with check and never spoken (both sides). `soDis`, `chkLang`, `nsWrongLang` |
+| `TRANSCRIPT_LINE_MATCH` (added 23 Dec) | on | a sentence translated again is saved with the new translation (the line waits 9 s at most), so subtitle, voice and transcript match. `lmSaved`, `lmLate` |
 | `SPEECH_TOKEN_CACHE_SECONDS` | 60 (range 0–240) | how long the server shares one minted token; 240 = the old behaviour |
 | `SPEECH_TOKEN_BUDGET_PER_HOUR` | 60 (range 0–1000) | tokens per person per appointment per rolling hour; 0 = the old fixed cap (`SPEECH_TOKEN_MAX_PER_APPOINTMENT`, 40) |
 | `TRANSCRIPT_HEALTH_LOG` (Phase A) | off | `[tr-health]` and `[tr-call-report]` lines; unchanged |
@@ -237,6 +241,10 @@ TRANSCRIPT_STEADY_REAL_VOICE=on
 TRANSCRIPT_DESKTOP_BACKGROUND=on
 TRANSCRIPT_TARGET_CHECK=on
 TRANSCRIPT_PEER_GONE_STOP=on
+TRANSCRIPT_EXPECTED_LANGUAGE=on
+TRANSCRIPT_SECOND_OPINION=on
+TRANSCRIPT_WRONG_LANGUAGE_CHECK=on
+TRANSCRIPT_LINE_MATCH=on
 SPEECH_TOKEN_CACHE_SECONDS=60
 SPEECH_TOKEN_BUDGET_PER_HOUR=60
 ```
@@ -382,3 +390,46 @@ Base `df1b6326`. Commits, one per item:
 - Real Azure: whether adding a language to a running recognizer on universal v2 works, how accurate result offsets are, and one-shot translation with a token.
 - Real hidden-tab timer throttling in Chrome, Edge, Firefox and Safari, and phones.
 - DB-backed backend tests (MongoDB download blocked here).
+
+## 9. Added 23 Dec (language detection, from the real call on 88dc57d8)
+
+The call: no unmutes, no stalls, 13/13 delivered each way, but only 16 of 26 spoken. The English doctor was detected as Hindi 7 of 15 times
+(median confidence 39); the Hindi patient as English 9 and Spanish 1 of 15 times.
+
+Base `88dc57d8`. Commits:
+- `2e19ee74` item 1, expected language (`TRANSCRIPT_EXPECTED_LANGUAGE`).
+- `3a7258f7` item 2, second opinion (`TRANSCRIPT_SECOND_OPINION`).
+- `f4b09a82` item 3, never read out the wrong language (`TRANSCRIPT_WRONG_LANGUAGE_CHECK`).
+- `24625d43` item 4, saved line matches (`TRANSCRIPT_LINE_MATCH`).
+- `23cf60fe` simulated soak in terms mode (`simSoak.mjs --terms`).
+
+**New `[tr-health]` fields:** `expLang` (none/en/hi/es/other), `soTry`, `soWon`, `soLate`, `soDis`, `langSw`, `chkLang`, `nsWrongLang`,
+`lmSaved`, `lmLate`.
+
+**Decisions (safer option each time)**
+1. The expected language applies in terms mode only (notice mode already uses the picked speaking language).
+2. While listening for the expected language, low confidence or not-understood speech never falls back to detection; only the second
+   opinion can change the language. With `TRANSCRIPT_SECOND_OPINION` off, the language never switches (Hinglish is still shown with check).
+3. Nothing picked: detection among English and the languages picked in this call; with only English known, Hindi is added (detection
+   needs two); with Hindi switched off, English alone.
+4. The "other language" for a second opinion is only a language of this call: mine, the other person's, ones picked earlier, English.
+   Never a detected one (a wrong detection must not add Spanish).
+5. A second opinion wins only when it is confident (normal tier), carries every requested translation, and is 0.15 surer than the first.
+   For Hinglish and for no result at all, confident is enough. New constants, no threshold changed.
+6. A sentence waits at most 3 s; a sentence said meanwhile waits its turn, so the order never changes. At most 12 second opinions a
+   minute. Leaving saves a waiting sentence as first heard.
+7. Only sentences that count for the language lock (4+ words or 1.5 s) count towards the 2-in-a-row switch; a confident sentence in the
+   main language resets the run.
+8. Short unclear fragments (under 0.4 s, the noise gate) get no second opinion.
+9. Same language as the listener + low confidence = check, also on the listener's side (protects against a speaker without the switch).
+   A real Hindi sentence from the doctor at normal confidence is still spoken.
+10. The saved line is held back (never edited on the server) until the new translation comes; no translation = saved as it was.
+11. Saved lines keep `languageSource: "auto"`: the language was assumed from the listening choice, not declared.
+12. A caption field `cw: "lang"` says why a line has check; an older server drops it (the listener then counts it as a dose check).
+13. Keep dose checks; no confidence or dose threshold changed.
+
+**Not verified here**
+- Real Azure: whether one-shot recognition (`recognizeOnceAsync`) on 2 to 6 s of audio answers within 3 s, with a token; its confidence
+  compared with the continuous recognizer's; offsets for clips after a session restart.
+- Real speech: how often an English model gives low/unclear for Hindi (the trigger), and how often the Hindi model is confident on it.
+- Real calls, phones, browsers; the DB-backed tests (MongoDB download blocked here).
