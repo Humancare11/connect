@@ -286,7 +286,7 @@ test("6. fractions: half -> one and 'aadhi' -> 'one and a half' are caught; 'a t
   assert.ok(check("आधी गोली लीजिए", "Take one and a half tablets.").reasons.includes("count_mismatch"));
   assert.equal(check("Take a tablet", "एक गोली लें").ok, true);
   const counts = (t) => doseFacts(t).counts.join();
-  for (const t of ["half a tablet", "half tablet", "half of a tablet", "1/2 tablet", "½ tablet", "0.5 tablet", "आधी गोली", "aadhi goli"]) assert.equal(counts(t), "0.5 tablet", t);
+  for (const t of ["half a tablet", "half tablet", "half of a tablet", "1/2 tablet", "½ tablet", "0.5 tablet", ".5 tablet", "आधी गोली", "aadhi goli"]) assert.equal(counts(t), "0.5 tablet", t);
   for (const t of ["one and a half tablets", "1 1/2 tablets", "1½ tablets", "a tablet and a half", "1.5 tablets", "one point five tablets", "डेढ़ गोली", "dedh goli"]) assert.equal(counts(t), "1.5 tablet", t);
   for (const t of ["two and a half tablets", "2.5 tablets", "ढाई गोली", "dhai goli"]) assert.equal(counts(t), "2.5 tablet", t);
   for (const t of ["a quarter tablet", "quarter of a tablet", "1/4 tablet", "चौथाई गोली"]) assert.equal(counts(t), "0.25 tablet", t);

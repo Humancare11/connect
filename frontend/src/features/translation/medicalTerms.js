@@ -40,7 +40,7 @@ const HI_UNIT_PATTERNS = [
   [/^म[िी]ल[िी]ग्रा?म(्स|स)?$/u, "mg"], [/^मा?इक्रोग्रा?म(्स|स)?$/u, "mcg"], [/^म[िी]ल[िी]ल[िी]टर(्स|स)?$/u, "ml"], [/^ग्राम(्स|स)$/u, "g"],
 ];
 // written as two words (letters read one by one, or an abbreviation with dots): "एम जी", "मि.ग्रा."
-const HI_UNIT_PAIRS = [[/(^| )एम जी(?= |$)/g, "$1mg"], [/(^| )एम एल(?= |$)/g, "$1ml"], [/(^| )एम सी जी(?= |$)/g, "$1mcg"], [/(^| )मि ग्रा(?= |$)/g, "$1mg"], [/(^| )मि ली(?= |$)/g, "$1ml"]];
+const HI_UNIT_PAIRS = [[/(^| )एम जी(?= |$)/g, (_, a) => `${a}mg`], [/(^| )एम एल(?= |$)/g, (_, a) => `${a}ml`], [/(^| )एम सी जी(?= |$)/g, (_, a) => `${a}mcg`], [/(^| )मि ग्रा(?= |$)/g, (_, a) => `${a}mg`], [/(^| )मि ली(?= |$)/g, (_, a) => `${a}ml`]];
 // "मिली" is also the ordinary word "got" ("दवा मिली"): ml only straight after a number
 const ML_AFTER_NUMBER = new Set(["मिली", "मिलि"]);
 const STRENGTH_UNIT = new Set(["mg", "ml", "mcg", "g"]);
@@ -61,13 +61,13 @@ const plus = (add) => (_, n, rest = "") => ` ${tidy(Number(n) + add)}${typeof re
 const FRACTIONS = [
   [/(?:^| )(\d+) (?:point|दशमलव|पॉइंट) (\d+(?: \d(?= |$))*)(?= |$)/g, (_, a, b) => ` ${tidy(`${a}.${b.replace(/ /g, "")}`)}`], // "one point five"
   [new RegExp(`(?:^| )(?:point|दशमलव) (\\d+) ${FRACTION_UNIT}`, "g"), (_, b, u) => ` ${tidy(`0.${b}`)} ${u}`],
-  [/(^|(?:^| )(?!और |aur )\S+) ½ (रात|raat|rat)(?= |$)/g, "$1 $2"], // "आधी रात" is midnight; "... और आधी रात को" is "and half at night"
+  [/(^|(?:^| )(?!और |aur )\S+) ½ (रात|raat|rat)(?= |$)/g, (_, a, b) => `${a} ${b}`], // "आधी रात" is midnight; "... और आधी रात को" is "and half at night"
   [/(?:^| )½ past (\d+)(?= |$)/g, plus(0.5)], [/(?:^| )quarter past (\d+)(?= |$)/g, plus(0.25)], [/(?:^| )quarter to (\d+)(?= |$)/g, plus(-0.25)],
   [new RegExp(`(?:^| )(\\d+|an?) ${FRACTION_UNIT} (?:and|और|aur) (?:an? )?½(?! ${FRACTION_UNIT})(?= |$)`, "g"), (_, n, u) => ` ${tidy((Number(n) || 1) + 0.5)} ${u}`], // "a tablet and a half"
   [/(?:^| )(\d+) (?:and|और|aur) (?:an? )?½(?= |$)/g, plus(0.5)], [/(?:^| )(\d+) and (?:an?|1) quarter(?= |$)/g, plus(0.25)], [/(?:^| )(\d+) and 3 quarters?(?= |$)/g, plus(0.75)],
-  [new RegExp(`(?:^| )3 (?:quarters?|चौथाई|chauthai) (?:of )?(?:an? |the |1 )?${FRACTION_UNIT}`, "g"), " 0.75 $1"],
-  [new RegExp(`(?:^| )(?:an? |1 |एक )?(?:quarter|चौथाई|chauthai|पाव) (?:of )?(?:an? |the |1 )?${FRACTION_UNIT}`, "g"), " 0.25 $1"],
-  [new RegExp(`(?:^| )(?:an? |1 |ek )?½ (?:of )?(?:an? |the |1 )?${FRACTION_UNIT}`, "g"), " 0.5 $1"],
+  [new RegExp(`(?:^| )3 (?:quarters?|चौथाई|chauthai) (?:of )?(?:an? |the |1 )?${FRACTION_UNIT}`, "g"), (_, a) => ` 0.75 ${a}`],
+  [new RegExp(`(?:^| )(?:an? |1 |एक )?(?:quarter|चौथाई|chauthai|पाव) (?:of )?(?:an? |the |1 )?${FRACTION_UNIT}`, "g"), (_, a) => ` 0.25 ${a}`],
+  [new RegExp(`(?:^| )(?:an? |1 |ek )?½ (?:of )?(?:an? |the |1 )?${FRACTION_UNIT}`, "g"), (_, a) => ` 0.5 ${a}`],
   [/(?:^| )½(?= |$)/g, " 0.5"],
 ];
 // "every 8 hours" = 3 times a day, "every 2 days" = 0.5 times a day; "every 4 to 6 hours" = both ends
@@ -89,19 +89,19 @@ const FREQ = [
   [/\b(?:once|1 times?) (?:a|per|each) day\b|\bonce daily\b/g, "1xday"],
   [/\b(?:twice|2 times?) (?:a|per|each) day\b|\btwice daily\b|\b2 times daily\b/g, "2xday"],
   [/\b(?:thrice|3 times?) (?:a|per|each) day\b|\b3 times daily\b/g, "3xday"],
-  [/\b(\d+) times? (?:a|per|each) day\b/g, "$1xday"],
-  [/\b(?:once|1 times?) (?:a|per|each) week\b|\bonce weekly\b/g, "1xweek"], [/\b(?:twice|2 times?) (?:a|per|each) week\b/g, "2xweek"], [/\b(\d+) times? (?:a|per|each) week\b/g, "$1xweek"],
-  [/(?:^| )week (?:में|mein|me|main) (\d+(?:\.\d+)?) (?:बार|baar|bar)(?= |$)/g, " $1xweek"],
-  [/(?:^| )day में (\d+(?:\.\d+)?) बार(?= |$)/g, " $1xday"],
+  [/\b(\d+) times? (?:a|per|each) day\b/g, (_, a) => `${a}xday`],
+  [/\b(?:once|1 times?) (?:a|per|each) week\b|\bonce weekly\b/g, "1xweek"], [/\b(?:twice|2 times?) (?:a|per|each) week\b/g, "2xweek"], [/\b(\d+) times? (?:a|per|each) week\b/g, (_, a) => `${a}xweek`],
+  [/(?:^| )week (?:में|mein|me|main) (\d+(?:\.\d+)?) (?:बार|baar|bar)(?= |$)/g, (_, a) => ` ${a}xweek`],
+  [/(?:^| )day में (\d+(?:\.\d+)?) बार(?= |$)/g, (_, a) => ` ${a}xday`],
   // "रोज़ दो बार", "रोजाना 2 बार", "प्रतिदिन दो बार", "हर day दो बार", "दो बार रोज़" = twice a day (nukta already removed)
-  [/(?:^| )(?:रोज|रोजाना|रोज़ाना|प्रतिदिन|हर day) (\d+(?:\.\d+)?) बार(?= |$)/g, " $1xday"], [/(?:^| )(\d+(?:\.\d+)?) बार (?:रोज|रोजाना|प्रतिदिन)(?= |$)/g, " $1xday"],
-  [/\b(?:din|day|roz) (?:mein|me|main) (\d+) (?:baar|bar)\b/g, "$1xday"],
+  [/(?:^| )(?:रोज|रोजाना|रोज़ाना|प्रतिदिन|हर day) (\d+(?:\.\d+)?) बार(?= |$)/g, (_, a) => ` ${a}xday`], [/(?:^| )(\d+(?:\.\d+)?) बार (?:रोज|रोजाना|प्रतिदिन)(?= |$)/g, (_, a) => ` ${a}xday`],
+  [/\b(?:din|day|roz) (?:mein|me|main) (\d+) (?:baar|bar)\b/g, (_, a) => `${a}xday`],
   // Hinglish (Hindi in Latin letters): "din mein do baar" = twice a day ("do", "ek" are not read as numbers elsewhere: they are English words too)
   [/\b(?:din|day|roz) (?:mein|me|main) (?:ek|1) (?:baar|bar)\b/g, "1xday"], [/\b(?:din|day|roz) (?:mein|me|main) (?:do|2) (?:baar|bar)\b/g, "2xday"],
   [/\b(?:din|day|roz) (?:mein|me|main) (?:teen|tin|3) (?:baar|bar)\b/g, "3xday"], [/\b(?:din|day|roz) (?:mein|me|main) (?:char|chaar|4) (?:baar|bar)\b/g, "4xday"],
   [/(?:^| )(?:od|qd)(?= |$)/g, " 1xday"], [/(?:^| )(?:bd|bid)(?= |$)/g, " 2xday"], [/(?:^| )(?:tds|tid)(?= |$)/g, " 3xday"], [/(?:^| )qid(?= |$)/g, " 4xday"],
   // how many times, with no "a day" ("twice", "दो बार", "do baar"): "2x"
-  [/(?:^| )twice(?= |$)/g, " 2x"], [/(?:^| )thrice(?= |$)/g, " 3x"], [/(?:^| )once(?= |$)/g, " 1x"], [/(?:^| )(\d+(?:\.\d+)?) (?:times?|बार|baar|bar)(?= |$)/g, " $1x"],
+  [/(?:^| )twice(?= |$)/g, " 2x"], [/(?:^| )thrice(?= |$)/g, " 3x"], [/(?:^| )once(?= |$)/g, " 1x"], [/(?:^| )(\d+(?:\.\d+)?) (?:times?|बार|baar|bar)(?= |$)/g, (_, a) => ` ${a}x`],
 ];
 
 function wordsToNumbers(tokens, { joinDigits = true } = {}) {
