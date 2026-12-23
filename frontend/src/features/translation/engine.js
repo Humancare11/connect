@@ -898,7 +898,7 @@ export function createTranscriptionEngine({
   // effect). The final is logged (requested vs received codes), a new session with the right targets is swapped in at this pause (no speech
   // lost), and the sentence itself is translated again from its own audio and sent once more, so the listener still gets it.
   const swapTimes = [];
-  function handleMissingTargets(f, captionId, chk) {
+  function handleMissingTargets(f, captionId, { chk = false, cw = null, lineId = null, lineFlags = {}, entryId = null } = {}) {
     health.bump("trMiss");
     diag("translation target missing", { requested: f.requested || [], received: Object.keys(f.tr || {}), missing: f.missing });
     if (features.targetCheck !== true || !recognizer || stopped) return;
@@ -909,16 +909,26 @@ export function createTranscriptionEngine({
     const srcLang = f.srcLang || (recognizer.current() && recognizer.current().locale) || "";
     if (!f.clip || !captionId || !srcLang) { health.bump("trRetrFail"); diag("sentence not translated again", { why: !f.clip ? "no_audio" : !srcLang ? "no_language" : "not_sent" }); return; }
     const startedPerf = nowPerf();
+    // TRANSCRIPT_LINE_MATCH: the saved line waits for the new translation (it is saved as it is if none comes), so the transcript has what
+    // was shown and spoken
+    const match = features.lineMatch === true && lineId ? uploader.hold(lineId, RETRANSLATE_MAX_MS + 1000) : false;
     recognizer.retranslate({ clip: f.clip, srcLang, targets: f.missing }).then((res) => {
-      if (stopped) return;
+      if (stopped) { if (match) uploader.release(lineId); return; }
       const tookMs = Math.round(nowPerf() - startedPerf);
-      if (!res || tookMs > RETRANSLATE_MAX_MS) { health.bump("trRetrFail"); diag("sentence not translated again", { why: res ? "too_late" : "no_result", tookMs }); return; }
+      if (!res || tookMs > RETRANSLATE_MAX_MS) { if (match) uploader.release(lineId); health.bump("trRetrFail"); diag("sentence not translated again", { why: res ? "too_late" : "no_result", tookMs }); return; }
       const tr = { ...(f.tr || {}), ...res.tr };
       let check = chk;
       if (features.doseSafety === true && !check) {
         for (const [lang, v] of Object.entries(res.tr)) { if (languageBase(lang) === languageBase(srcLang)) continue; const r = checkDoseTranslation({ source: f.text, translation: v, confidence: f.confidence }); if (r.relevant && !r.ok) check = true; }
       }
-      captionSender.retranslated({ text: f.text, tr, srcLang: f.srcLang, confidence: f.confidence, chk: check }, captionId);
+      const newDose = check && !chk; // the dose check found something in the NEW translation
+      captionSender.retranslated({ text: f.text, tr, srcLang: f.srcLang, confidence: f.confidence, chk: check, ...(cw && !newDose ? { cw } : {}) }, captionId);
+      if (match) {
+        const updated = uploader.update(lineId, { translations: tr, flags: { ...lineFlags, ...(newDose ? { doseCheck: true } : {}) } });
+        uploader.release(lineId);
+        health.bump(updated ? "lmSaved" : "lmLate");
+      }
+      if (features.lineMatch === true && entryId) addTranscript({ ...(state.transcript.find((e) => e.id === entryId && e.who === "me") || {}), tr, re: entryId, id: entryId, who: "me", final: true, check });
       health.bump("trRetrOk");
       diag("sentence translated again and sent", { added: Object.keys(res.tr), tookMs });
     });
@@ -1483,7 +1493,8 @@ export function createTranscriptionEngine({
     const langCheck = features.wrongLanguageCheck === true && ((sameAsListener && tier === "low") || disagrees);
     if (langCheck) { health.bump("chkLang"); diag("wrong-language check: marked, not spoken on the other side", { why: disagrees ? "second_opinion_disagrees" : "listener_language_low", srcLang: f.srcLang, confidence: f.confidence }); }
     // Always saved, flags and all (the transcript is our proof). Echo and unclear lines are saved but never shown live or sent on.
-    uploader.addLine({
+    const lineFlags = { suspectedEcho: verdict.echo, languageNotInList: unsupported, ...(doseCheck ? { doseCheck: true } : {}), ...(hinglishCheck ? { hinglish: true } : {}) };
+    const lineId = uploader.addLine({
       // reliable mode: the saved line carries the caption's id, so the other side can tell a backfilled line it already has
       ...(reliable && !verdict.echo ? { clientId: `cap-${id || captionSender.nextId()}` } : {}),
       original: f.text,
@@ -1491,16 +1502,17 @@ export function createTranscriptionEngine({
       sourceLang: f.srcLang,
       languageSource,
       confidence: f.confidence,
-      flags: { suspectedEcho: verdict.echo, languageNotInList: unsupported, ...(doseCheck ? { doseCheck: true } : {}), ...(hinglishCheck ? { hinglish: true } : {}) },
+      flags: lineFlags,
       durationMs: f.durationMs,
     });
-    addTranscript({ who: "me", from: role === "doctor" ? "doctor" : "patient", id: `me-${nowPerf()}`, final: true, text: f.text, tr: f.tr, srcLang: f.srcLang, conf: f.confidence, tier, at: now(), flags: { echo: verdict.echo }, check: doseCheck || hinglishCheck || langCheck });
+    const entryId = `me-${nowPerf()}`;
+    addTranscript({ who: "me", from: role === "doctor" ? "doctor" : "patient", id: entryId, final: true, text: f.text, tr: f.tr, srcLang: f.srcLang, conf: f.confidence, tier, at: now(), flags: { echo: verdict.echo }, check: doseCheck || hinglishCheck || langCheck });
 
     if (verdict.echo) { breaker.record(); noteEchoLine(verdict); return; }
     // Always sent (echo excepted). An unclear sentence is not shown or spoken on the other side, but its arrival tells that device that a
     // sentence was not translated, so the real voice is not left muted.
     const captionId = captionSender.final({ text: f.text, tr: f.tr, srcLang: f.srcLang, confidence: f.confidence, chk: doseCheck || hinglishCheck || langCheck, ...(langCheck && !doseCheck && !hinglishCheck ? { cw: "lang" } : {}) }, id);
-    if (Array.isArray(f.missing) && f.missing.length) handleMissingTargets(f, captionId, doseCheck || hinglishCheck);
+    if (Array.isArray(f.missing) && f.missing.length) handleMissingTargets(f, captionId, { chk: doseCheck || hinglishCheck || langCheck, cw: langCheck && !doseCheck && !hinglishCheck ? "lang" : null, lineId, lineFlags, entryId });
     // the other device speaks my translations (never the entry in the language I spoke: that is just my own words)
     if (f.tr && typeof f.tr === "object") for (const [lang, v] of Object.entries(f.tr)) if (languageBase(lang) !== languageBase(f.srcLang)) echo.noteReference(v);
     if (pipeline) { const ms = pipeline.msSinceLoud(MIC_SPEECH_PEAK); if (ms !== null) keep(stage.end, ms); } // I stopped speaking -> the final

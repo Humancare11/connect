@@ -73,13 +73,17 @@ export function createTranscriptUploader({
     return { type: "line", clientId: row.clientId, ...row.fields, original: clip(row.fields.original), translations: clipAll(row.fields.translations), ageMs: Math.max(0, Math.round(nowPerf() - row.createdPerf)) };
   }
 
+  // TRANSCRIPT_LINE_MATCH: a row on hold (its sentence is being translated again) waits until released or until its hold runs out; leaving
+  // (a final flush) sends it as it is, so nothing is ever lost.
+  const sendable = (final) => (final ? queue : queue.filter((r) => !(r.holdUntil > nowPerf())));
+
   function settle(batch) {
     for (const row of batch) { const i = queue.indexOf(row); if (i >= 0) queue.splice(i, 1); }
   }
 
   // Sends one batch from the front of the queue. Returns true if it went through (or was settled for good), false if it must be retried.
   async function sendOne(final, leaving) {
-    const batch = queue.slice(0, batchSize);
+    const batch = sendable(final).slice(0, batchSize);
     let res;
     try {
       res = await post(batch.map(toItem), { final: Boolean(final), leaving: Boolean(leaving) });
@@ -118,7 +122,7 @@ export function createTranscriptUploader({
     if ((sending && !leaving) || stopped) return;
     sending = true;
     try {
-      while (queue.length > 0 && !stopped) {
+      while (sendable(final).length > 0 && !stopped) {
         const outcome = await sendOne(final, leaving);
         if (outcome === "ok" || outcome === "retry-now") continue;
         if (outcome === "stopped") return;
@@ -137,6 +141,26 @@ export function createTranscriptUploader({
     // clientId: optional, the caption's id (reliable captions) so the other side can match a backfilled line; else a new one.
     addLine({ original, translations, sourceLang, languageSource, confidence, flags, durationMs, clientId }) {
       return enqueue({ clientId: typeof clientId === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(clientId) ? clientId : makeId(), kind: "line", createdPerf: nowPerf(), fields: { original, translations, sourceLang, languageSource, confidence, flags, durationMs } });
+    },
+    // TRANSCRIPT_LINE_MATCH: keep a line back (at most holdMs) while its sentence is translated again; update() puts the new words in,
+    // release() lets it go. A line already sent cannot be changed (rows are never edited): -> false.
+    hold(clientId, holdMs) {
+      const row = queue.find((r) => r.clientId === clientId && r.kind === "line");
+      if (!row) return false;
+      row.holdUntil = nowPerf() + Math.max(0, holdMs || 0);
+      return true;
+    },
+    update(clientId, fields) {
+      const row = queue.find((r) => r.clientId === clientId && r.kind === "line");
+      if (!row || !fields || typeof fields !== "object") return false;
+      for (const k of ["original", "translations", "sourceLang", "confidence", "flags"]) if (k in fields) row.fields[k] = fields[k];
+      return true;
+    },
+    release(clientId) {
+      const row = queue.find((r) => r.clientId === clientId);
+      if (row) row.holdUntil = 0;
+      if (failures === 0 && !sending) { clearTimer(timer); timer = null; } // sent at once (never cutting short a back-off after a failure)
+      schedule(0);
     },
     // startedPerf: the stopwatch reading when the gap began.
     addGap({ reason, startedPerf, durationMs }) {

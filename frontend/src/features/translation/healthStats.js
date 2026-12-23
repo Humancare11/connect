@@ -85,6 +85,8 @@ export const HEALTH_FIELDS = {
   // TRANSCRIPT_WRONG_LANGUAGE_CHECK: second opinions that disagreed (shown with check); my sentences marked check for the language; the
   // other person's sentences not spoken here for that
   soDis: int, chkLang: int, nsWrongLang: int,
+  // TRANSCRIPT_LINE_MATCH: lines saved with the translation they got again; lines already gone when it came (saved as first heard)
+  lmSaved: int, lmLate: int,
 };
 
 export const clampInt = (value) => {

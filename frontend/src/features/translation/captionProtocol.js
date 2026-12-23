@@ -74,7 +74,7 @@ export function createCaptionSender({ send, nowPerf = () => (typeof performance 
     retranslated(f, originalId) {
       if (!f || !f.text || typeof originalId !== "string") return null;
       const id = `${originalId}-r`.slice(0, 64);
-      send({ id, final: true, text: f.text, srcLang: f.srcLang || "", conf: typeof f.confidence === "number" ? f.confidence : null, tr: f.tr || {}, ...(f.chk === true ? { chk: true } : {}), re: originalId });
+      send({ id, final: true, text: f.text, srcLang: f.srcLang || "", conf: typeof f.confidence === "number" ? f.confidence : null, tr: f.tr || {}, ...(f.chk === true ? { chk: true, ...(f.cw === "lang" ? { cw: "lang" } : {}) } : {}), re: originalId });
       return id;
     },
     // The id the NEXT final will carry (the saved line uses it too, so the other side can match a backfilled line).
