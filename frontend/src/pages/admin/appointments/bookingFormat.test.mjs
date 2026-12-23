@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   DEFAULT_TAB, PAGE_SIZE, STATUS_META, TAB_LABELS, TAB_ORDER,
-  formatBookedOn, formatConsultation, formatFee, isClosed, originalDoctorHint, pageFromParam, pageWindow,
+  formatBookedOn, formatConsultation, formatFee, rowConsultation, isClosed, originalDoctorHint, pageFromParam, pageWindow,
   rangeText, rowNumber, shortBookingId, tabFromParam, CARD_BELOW, rowActions,
   CANCEL_REASONS, refundWarning, canAlternate, assignedByHint, canAssign, canAutoComplete, canCancel, canReactivate,
   explainActionError, toTime12, toTime24,
@@ -67,6 +67,24 @@ test("no consultation date is 'Not scheduled' (null), a date is shown as a calen
   assert.deepEqual(formatConsultation({ date: "2026-10-16", time: "05:30 PM" }), { day: "16 Oct 2026", time: "05:30 PM" });
   assert.deepEqual(formatConsultation({ date: "2026-01-05" }), { day: "5 Jan 2026", time: "" });
   assert.deepEqual(formatConsultation({ date: "tomorrow", time: "" }), { day: "tomorrow", time: "" });
+});
+
+test("a next-available booking with no time shows the patient's day, whatever the admin's timezone", () => {
+  const waiting = { consultation: null, nextAvailableDate: "2026-12-22" };
+  const saved = process.env.TZ;
+  try {
+    for (const tz of ["Pacific/Honolulu", "UTC", "Asia/Kolkata", "Pacific/Auckland"]) {
+      process.env.TZ = tz;
+      assert.deepEqual(rowConsultation(waiting), { day: "22 Dec 2026", time: "Next availability" }, tz);
+    }
+  } finally {
+    if (saved === undefined) delete process.env.TZ;
+    else process.env.TZ = saved;
+  }
+  // A real time wins; nothing to show is still "Not scheduled".
+  assert.deepEqual(rowConsultation({ consultation: { date: "2026-12-22", time: "04:00 PM" }, nextAvailableDate: null }), { day: "22 Dec 2026", time: "04:00 PM" });
+  assert.equal(rowConsultation({ consultation: null, nextAvailableDate: null }), null);
+  assert.equal(rowConsultation({ consultation: null }), null);
 });
 
 test("booking date and fee", () => {

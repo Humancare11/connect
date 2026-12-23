@@ -66,11 +66,14 @@ test("a category consultation is shown from its detail; a Next Available one wit
   assert.equal(view.needsTime, true);
   assert.equal(view.hasDoctor, false);
   assert.equal(view.initialTime, "");
+  assert.equal(view.date, "", "no date stored");
+  assert.equal(buildView(row({ kind: "category", doctorName: null }), null, { ...detail, date: "2026-12-22" }).date, "2026-12-22");
   assert.deepEqual(view.fit, { specialty: "Dermatology", category: "Skin", condition: undefined, country: "US" });
 
-  const flexible = buildView(row({ kind: "category", doctorName: null }), null, { ...detail, appointmentType: "FLEXIBLE_TIME", slot: "05:30 PM" });
+  const flexible = buildView(row({ kind: "category", doctorName: null }), null, { ...detail, appointmentType: "FLEXIBLE_TIME", slot: "05:30 PM", date: "2026-12-22" });
   assert.equal(flexible.needsTime, false);
   assert.equal(flexible.slotText, "05:30 PM");
+  assert.equal(flexible.date, "2026-12-22");
 
   const withDoctor = buildView(row({ kind: "category" }), null, { ...detail, assignedDoctorId: "e2", assignedSlot: "04:00 PM" });
   assert.equal(withDoctor.needsTime, false, "no time is asked when changing the doctor");

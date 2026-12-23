@@ -116,6 +116,12 @@ export function formatConsultation(consultation) {
   return { day: d.toLocaleDateString("en-GB", DAY_FORMAT), time: consultation.time || "" };
 }
 
+// What a list row shows as its consultation: the date and time; for a next-available booking with no time yet, the day the
+// patient chose with "Next availability"; null for "Not scheduled".
+const NEXT_AVAILABILITY = "Next availability";
+export const rowConsultation = (row) =>
+  formatConsultation(row?.consultation) || formatConsultation({ date: row?.nextAvailableDate, time: NEXT_AVAILABILITY });
+
 // A booking's currency for display: "USD", "EUR", "GBP" or "INR" (anything else, or none, is USD like bookings made before EUR / GBP).
 export const currencyCode = (currency) => {
   const code = String(currency || "usd").toUpperCase();

@@ -58,7 +58,7 @@ function create({ guard = [verifyAdminToken, adminOnly], superGuard = [verifyAdm
       if (!booking) return res.status(404).json({ msg: "Appointment not found." });
       const detail = booking.kind === "category"
         ? await CategoryConsultation.findById(booking.id)
-            .select("concern severity supportType urgency timeWindow slot assignedSlot appointmentType categoryName specialtyName conditionName serviceName assignedDoctorId")
+            .select("concern severity supportType urgency timeWindow date slot assignedSlot appointmentType categoryName specialtyName conditionName serviceName assignedDoctorId")
             .lean()
         : null;
       // A white label booking also names its partner case number (one extra read, this endpoint only).
