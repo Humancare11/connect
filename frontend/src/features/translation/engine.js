@@ -102,6 +102,9 @@ const TARGET_SWAP_MAX = 2;
 const RETRANSLATE_MAX_MS = 8000; // a sentence translated again later than this is not sent (it would be spoken too late)
 // TRANSCRIPT_PEER_GONE_STOP
 const PEER_GONE_STOP_MS = 2 * 60 * 1000; // the other person has been gone this long: my recognizer (and the voice connection) is stopped
+// TRANSCRIPT_EXPECTED_LANGUAGE (terms mode): the language a person picked to HEAR is the language their own recognizer listens for (one fixed
+// locale, no detection). Seen in a real call on 88dc57d8: an English doctor detected as Hindi 7 of 15 times (median confidence 0.39), a Hindi
+// patient detected as English 9 and Spanish 1 of 15 times.
 const LANG_SYNC_MIN_MS = 400; // two "peer-joined" in a row (the engine's own and the call page's) are one sync: the server allows few language messages
 
 export function createTranscriptionEngine({
@@ -145,6 +148,11 @@ export function createTranscriptionEngine({
   let goneSince = null; // the call is not connected (the other person left, or has not come yet) since
   let goneStoppedPerf = null; // my recognizer was stopped for that at
   let goneMs = 0;
+  // TRANSCRIPT_EXPECTED_LANGUAGE: the languages picked in this call (mine and the other person's, to HEAR), and the main language when it
+  // was switched away from the expected one (2 confident second opinions in a row in the other language, TRANSCRIPT_SECOND_OPINION).
+  const expectedOn = terms && features.expectedLanguage === true;
+  const pickedBases = new Set();
+  let mainOverride = ""; // a locale, or "" = the expected language itself
   let pausedByStall = false; // desktop: the hidden tab was paused because its audio really stopped
   const diag = (what, data) => { try { log(`[tr-diag] ${what}`, data); } catch { /* never into the call */ } };
   // Counts for the health line. It only counts and logs: nothing in the call reads it.
@@ -446,6 +454,7 @@ export function createTranscriptionEngine({
     }
   }
   // the numbers handed to the health line (rounded ms; confidence as a percentage, -1 = none yet)
+  const langCode = (locale) => { const b = locale ? languageBase(locale) : "none"; return ["none", "en", "hi", "es"].includes(b) ? b : "other"; };
   function measurements() {
     const v = voiceQueue.stats();
     const acks = outbox.ackTimes().map((ms) => ms / 2);
@@ -456,6 +465,7 @@ export function createTranscriptionEngine({
       stWaitMed: Math.round(medianOf(stage.wait)), stWaitMax: Math.round(maxOf(stage.wait)), stSynMed: Math.round(medianOf(stage.syn)), stSynMax: Math.round(maxOf(stage.syn)),
       cfEn: pct(confBy.en), cfHi: pct(confBy.hi), cfEs: pct(confBy.es), cfOther: pct(confBy.other),
       cnEn: confBy.en.length, cnHi: confBy.hi.length, cnEs: confBy.es.length, cnOther: confBy.other.length,
+      expLang: langCode(mainLocale()),
       goneSec: Math.round((goneMs + (goneStoppedPerf === null ? 0 : nowPerf() - goneStoppedPerf)) / 1000),
     };
   }
@@ -497,7 +507,9 @@ export function createTranscriptionEngine({
     while (noMatchTimes.length && t - noMatchTimes[0] > NO_MATCH_WINDOW_MS) noMatchTimes.shift();
     lastResultPerf = t;
     // Locked on a language but nothing is understood: the lock is probably wrong, so go back to detection at once.
-    if (recognizer && state.lockedLang) {
+    // (TRANSCRIPT_EXPECTED_LANGUAGE: listening for the expected language is not a guess, so it is not given up here.)
+    if (mainLocale()) { noMatchTimes.length = 0; }
+    else if (recognizer && state.lockedLang) {
       badRun += 1;
       if (r && r.silent) {
         // TRANSCRIPT_STICKY_LANGUAGE: one silent stretch is not strong evidence: two within a minute are
@@ -508,7 +520,7 @@ export function createTranscriptionEngine({
       }
       else if (badRun >= UNLOCK_BAD_RUN) unlockLanguage("2 results in a row not understood");
     }
-    if (recognizer && noMatchTimes.length >= NO_MATCH_TRIGGER) {
+    if (recognizer && !mainLocale() && noMatchTimes.length >= NO_MATCH_TRIGGER) {
       noMatchTimes.length = 0;
       if (state.lockedLang) unlockLanguage("nothing understood");
       else if (recognizer.mode() === "fixed" || pairInUse) fallBackToDetection();
@@ -527,7 +539,7 @@ export function createTranscriptionEngine({
   }
 
   const candidatesNow = () => (terms
-    ? termsCandidates({ browserLanguages, profileCountry, timeZone, excludeBases: detectExcluded }) // every language that is switched on
+    ? (expectedOn ? callCandidates(detectExcluded) : termsCandidates({ browserLanguages, profileCountry, timeZone, excludeBases: detectExcluded })) // every language that is switched on
     : buildCandidateLocales({ browserLanguages, profileCountry, timeZone, excludeBases: detectExcluded }));
 
   // Detection keeps hearing the wrong language (Hindi heard as English at low confidence, or nothing understood at all): ask again.
@@ -755,6 +767,33 @@ export function createTranscriptionEngine({
     return languageBase(code) === "en" ? englishChoice({ browserLanguages, profileCountry, timeZone }).locale : localeForLanguage(code);
   }
 
+  // TRANSCRIPT_EXPECTED_LANGUAGE ---------------------------------------------------------------------------------------------------
+  // The expected language: the one I picked to HEAR (English as englishChoice gives it, Hindi as hi-IN), in terms mode. null = nothing picked
+  // (or the switch is off): detection, but only among the languages of this call.
+  const expectedLocale = () => (expectedOn && state.readLang !== NONE && canTranscribeLanguage(state.readLang) ? speakLocale(state.readLang) : null);
+  // What my recognizer listens for alone now: the expected language, or the one it was switched to (TRANSCRIPT_SECOND_OPINION).
+  const mainLocale = () => (expectedLocale() ? mainOverride || expectedLocale() : null);
+  // Nothing picked by me: detection among English and the languages picked in this call (mine earlier, the other person's), never one that
+  // nobody picked (Spanish). Only English known: Hindi is added (detection needs two); Hindi not switched on: English alone (fixed).
+  function callCandidates(excludeBases = []) {
+    const seen = new Set();
+    const one = (l) => { if (!l || !isTranscribableLocale(l) || seen.has(languageBase(l))) return false; seen.add(languageBase(l)); return true; };
+    const english = englishChoice({ browserLanguages, profileCountry, timeZone }).locale;
+    const list = [english, ...[...pickedBases].filter((b) => canTranscribeLanguage(b)).map((b) => speakLocale(b))].filter(one);
+    if (list.length < 2 && canTranscribeLanguage(languageBase(HINGLISH_LOCALE)) && one(HINGLISH_LOCALE)) list.push(HINGLISH_LOCALE);
+    const excluded = new Set((excludeBases || []).map((b) => String(b).toLowerCase()));
+    const kept = list.filter((l) => !excluded.has(languageBase(l)));
+    return kept.length >= 2 ? kept : list;
+  }
+  // Listen again with the current settings (applied at the next pause), only when they changed.
+  function relisten(why) {
+    if (!recognizer || stopped || goneStoppedPerf !== null) return;
+    const next = recognitionConfig(), cur = recognizer.current();
+    if (cur && JSON.stringify([next.mode, next.locale, next.candidates]) === JSON.stringify([cur.mode, cur.locale, cur.candidates])) return;
+    recognizer.requestRestart(next);
+    diag("recognizer listens for", { mode: next.mode, locale: next.locale, candidates: next.candidates, why });
+  }
+
   // What my own recognizer listens for: the language I said I speak; else the language detection locked on; else automatic detection.
   let pairInUse = false; // listening for the picked language + English together (not plain detection, not one fixed language)
   const listenerLocale = () => (state.peerReadLang !== NONE && canTranscribeLanguage(state.peerReadLang) ? localeForLanguage(state.peerReadLang) : null);
@@ -765,12 +804,19 @@ export function createTranscriptionEngine({
       // Nobody picks a speaking language: continuous language identification among the languages that are switched on. Once one language is
       // locked (see maybeLockLanguage) it is still listened for TOGETHER with one more, so the other language is never forced into it.
       pairInUse = false;
+      // TRANSCRIPT_EXPECTED_LANGUAGE: the language I picked to hear is the language I am expected to speak: listened for alone (fixed)
+      const main = mainLocale();
+      if (main) return { mode: "fixed", locale: main, candidates: [], targets };
       if (state.lockedLang) {
-        const second = termsSecond({ lockedLocale: state.lockedLang, peerSpeechLang: state.peerSpeechLang, browserLanguages, profileCountry, timeZone });
+        const second = expectedOn
+          ? (callCandidates().find((l) => languageBase(l) !== languageBase(state.lockedLang)) || null) // only a language of this call
+          : termsSecond({ lockedLocale: state.lockedLang, peerSpeechLang: state.peerSpeechLang, browserLanguages, profileCountry, timeZone });
         if (second) { pairInUse = true; return { mode: "detect", locale: null, candidates: [state.lockedLang, second], targets }; }
         return { mode: "fixed", locale: state.lockedLang, candidates: [], targets };
       }
-      return { mode: "detect", locale: null, candidates: candidatesNow(), targets };
+      const list = candidatesNow();
+      if (expectedOn && list.length < 2) return { mode: "fixed", locale: list[0], candidates: [], targets };
+      return { mode: "detect", locale: null, candidates: list, targets };
     }
     if (lang !== NONE && canTranscribeLanguage(lang) && !state.fellBackToDetection) {
       // TRANSCRIPT_LANGUAGE_ID=pair: the picked language AND English (English second), so a whole English sentence is heard as English.
@@ -802,6 +848,7 @@ export function createTranscriptionEngine({
   let hinglishRun = 0; // TRANSCRIPT_HINGLISH: while locked on English, Hinglish sentences in a row
   const silentUnlockTimes = []; // while locked (sticky): loud microphone with no result at all
   function maybeLockLanguage(f) {
+    if (mainLocale()) return false;
     if (state.lockedLang || (state.speakLang !== NONE && !state.fellBackToDetection) || typeof f.confidence !== "number" || !f.srcLang) return false;
     if (!isTranscribableLocale(f.srcLang)) return false;
     // Short utterances and greetings never decide the language (staging: "Hello" x3 locked the speaker to Hindi).
@@ -1333,13 +1380,18 @@ export function createTranscriptionEngine({
     // The wrong-language safety net (only when a language was picked): nonsense with low confidence means the pick does not match
     // what is spoken, so listen with detection instead, at the next pause.
     let relocked = false;
-    if (features.hinglish === true && state.lockedLang && languageBase(state.lockedLang) === "en" && lockWeight(f.text, f.durationMs).qualifies) {
+    // TRANSCRIPT_EXPECTED_LANGUAGE: listening for the expected language by choice: no lock, unlock or fall-back to detection here (a
+    // sentence in the other language is found by the second opinion, which also switches the main language)
+    const expectedListening = Boolean(mainLocale());
+    if (expectedListening) {
+      // nothing here
+    } else if (features.hinglish === true && state.lockedLang && languageBase(state.lockedLang) === "en" && lockWeight(f.text, f.durationMs).qualifies) {
       // TRANSCRIPT_HINGLISH: locked on English but the person speaks Hindi: 2 Hinglish sentences in a row relock to Hindi
       hinglishRun = hinglishLine ? hinglishRun + 1 : 0;
       if (hinglishRun >= HINGLISH_RELOCK) { hinglishRun = 0; lockLanguage(HINGLISH_LOCALE, "2 Hinglish sentences heard as English"); relocked = true; }
     }
-    if (relocked) {
-      // locked on Hindi now: nothing else to check
+    if (relocked || expectedListening) {
+      // locked on Hindi now, or listening for the expected language: nothing else to check
     } else if (state.lockedLang && features.stickyLanguage === true) {
       // TRANSCRIPT_STICKY_LANGUAGE: short sentences (fewer than 4 words: "haan", "ok", "theek hai") keep the locked language and never count;
       // only 2 qualifying sentences IN A ROW that are low, unclear or empty unlock it (strong evidence, not 2 of 3).
@@ -1395,6 +1447,10 @@ export function createTranscriptionEngine({
   function handleIncomingLang(msg) {
     if (!mine(msg) || typeof msg.lang !== "string") return;
     set({ peerReadLang: msg.lang });
+    if (expectedOn && msg.lang !== NONE && canTranscribeLanguage(msg.lang) && !pickedBases.has(languageBase(msg.lang))) {
+      pickedBases.add(languageBase(msg.lang)); // a language of this call: detection (nothing picked by me) may now listen for it
+      if (!mainLocale()) relisten("the other person picked a language");
+    }
     // an English speaker's second language is the one the listener reads: when that changes, listen for the new pair (at the next pause)
     if (recognizer && config.languageId === "pair" && state.speakLang !== NONE && languageBase(state.speakLang) === "en" && !state.fellBackToDetection) {
       const next = recognitionConfig(), cur = recognizer.current();
@@ -1577,7 +1633,14 @@ export function createTranscriptionEngine({
       diag("I hear", { language: lang, source });
       if (lang !== NONE) warmVoice("language picked");
       if (lang !== NONE && tokens && tokens.resetServerFailures()) { tokens.refresh().catch(() => {}); set({}); } // picking a language again = try once more
-      // What I HEAR does not change what I speak: my own recognizer is left alone.
+      if (expectedOn) {
+        // TRANSCRIPT_EXPECTED_LANGUAGE: what I hear is what I am expected to speak: my recognizer listens for it (at the next pause)
+        if (lang !== NONE) pickedBases.add(languageBase(lang));
+        mainOverride = "";
+        diag("expected language", { locale: expectedLocale(), why: "language picked to hear" });
+        relisten("my language picked");
+      }
+      // (without TRANSCRIPT_EXPECTED_LANGUAGE what I HEAR does not change what I speak: my own recognizer is left alone)
     },
 
     // The one-tap question at the start ("Which language will you speak?") or the panel: what I SPEAK. "none" = not said (detected automatically).

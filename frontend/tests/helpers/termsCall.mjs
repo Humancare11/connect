@@ -89,14 +89,16 @@ export function createTermsCall({ config = {}, browserLanguages = {}, profileCou
       },
     };
     const elements = [element()];
+    const logs = []; // [tr-diag] lines (codes and numbers only)
     const engine = createTranscriptionEngine({
       role, appointmentId: APPT,
       config: { mode: "terms", noticeVersion: "v1", thresholds: { unclearBelow: 0.4, lowBelow: 0.7 }, ...config, ...(over.config || {}) },
       http, socket, loadSdk: async () => sdk, createAudioContext: () => audio, getLocalStream: () => fakeStream(), getRemoteElements: () => elements,
       browserLanguages: browserLanguages[role] || ["en-IN", "hi"], profileCountry: profileCountry[role] ?? "IN",
       now: clock.now, nowPerf: clock.perf, setTimer: clock.setTimer, clearTimer: clock.clearTimer, random: () => 0.5, doc: over.doc || null,
+      log: (what, data) => logs.push([what, data]),
     });
-    const side = { role, engine, sdk, socket, audio, calls, elements, rec: () => sdk.log.recognizers.at(-1), state: () => engine.getState() };
+    const side = { role, engine, sdk, socket, audio, calls, elements, logs, rec: () => sdk.log.recognizers.at(-1), state: () => engine.getState() };
     sides[role] = side;
     return side;
   }

@@ -48,6 +48,8 @@ const HEALTH_FIELDS = {
   stEndMed: int, stEndMax: int, stRelMed: int, stRelMax: int, stWaitMed: int, stWaitMax: int, stSynMed: int, stSynMax: int,
   cfEn: int, cfHi: int, cfEs: int, cfOther: int, cnEn: int, cnHi: int, cnEs: int, cnOther: int,
   goneStop: int, goneSec: int,
+  // TRANSCRIPT_EXPECTED_LANGUAGE: the language my recognizer listens for alone now ("none" = detection)
+  expLang: oneOf("none", "en", "hi", "es", "other"),
 };
 const REQUIRED = ["v", "build", "role", "why", "callSec"];
 

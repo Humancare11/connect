@@ -78,6 +78,8 @@ export const HEALTH_FIELDS = {
   cfEn: int, cfHi: int, cfEs: int, cfOther: int, cnEn: int, cnHi: int, cnEs: int, cnOther: int,
   // TRANSCRIPT_PEER_GONE_STOP: times my recognizer was stopped because the other person was gone 2 min, and the seconds it was stopped
   goneStop: int, goneSec: int,
+  // TRANSCRIPT_EXPECTED_LANGUAGE: the language my recognizer listens for alone now ("none" = detection)
+  expLang: oneOf("none", "en", "hi", "es", "other"),
 };
 
 export const clampInt = (value) => {
@@ -212,6 +214,8 @@ export function createHealthMonitor({ now = () => Date.now() } = {}) {
       };
       // the newer int fields: from snapshot(parts.extra) or bump(), 0 when never counted
       for (const k of Object.keys(HEALTH_FIELDS)) if (!(k in out) && HEALTH_FIELDS[k].type === "int") out[k] = clampInt((parts.extra || {})[k] ?? c.extra[k] ?? 0);
+      // ...and the newer enum fields: from snapshot(parts.extra), else the first value ("none")
+      for (const k of Object.keys(HEALTH_FIELDS)) if (!(k in out) && HEALTH_FIELDS[k].type === "enum") out[k] = pick((parts.extra || {})[k], HEALTH_FIELDS[k].values, HEALTH_FIELDS[k].values[0]);
       const ordered = {};
       for (const k of Object.keys(HEALTH_FIELDS)) ordered[k] = out[k];
       return ordered;
