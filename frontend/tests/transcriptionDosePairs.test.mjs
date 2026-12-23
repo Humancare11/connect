@@ -1,0 +1,196 @@
+// The dose check against Satish's review of 95173eb4 (23 Dec): tablet counts, durations, a lost "not", swapped timing (before / after
+// food, empty stomach, morning / night) and Hindi drug spellings in the translation. A table of pairs in both directions: NO wrong pair may
+// pass; the false-alarm rate on correct pairs is printed (target at most 5%). Confidence 0.92 as in the review. No threshold changed.
+// Run: node --test tests/transcriptionDosePairs.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import { checkDoseTranslation, DOSE_MIN_CONFIDENCE } from "../src/features/translation/medicalTerms.js";
+import { sameDoseFacts, appDecision } from "../tools/langid/lib.mjs";
+import { isHinglish } from "../src/features/translation/hinglish.js";
+
+const check = (source, translation) => checkDoseTranslation({ source, translation, confidence: 0.92 });
+
+test("1. tablet count: two -> three is caught; 'a tablet' = 'एक गोली' is ok", () => {
+  const r = check("Take two tablets now", "तीन गोलियां अभी लें");
+  assert.equal(r.relevant, true); assert.equal(r.ok, false, r.reasons.join());
+  assert.equal(check("Take a tablet now", "अभी एक गोली लें").ok, true);
+});
+
+test("2. duration: five days -> seven days is caught; one week = 7 days is ok; each number keeps its own unit", () => {
+  const r = check("Take the tablet for five days", "सात दिन तक गोली लें");
+  assert.equal(r.relevant, true); assert.equal(r.ok, false, r.reasons.join());
+  assert.equal(check("Take the tablet for one week", "सात दिन तक गोली लें").ok, true);
+  const swap = check("Take 2 tablets for 5 days", "5 गोलियां 2 दिन तक लें");
+  assert.equal(swap.ok, false, "2 tablets for 5 days is not 5 tablets for 2 days");
+});
+
+test("3. a lost 'not' is caught both ways; 'Avoid X' = 'X न लें', 'Stop X' = 'X बंद करें'; a question is no false alarm", () => {
+  const r = check("Do not take aspirin", "एस्पिरिन लें");
+  assert.equal(r.ok, false); assert.ok(r.reasons.includes("negation_mismatch"), r.reasons.join());
+  assert.ok(check("एस्पिरिन मत लीजिए", "Take aspirin").reasons.includes("negation_mismatch"));
+  assert.equal(check("Avoid ibuprofen", "आइबुप्रोफेन न लें").ok, true);
+  assert.equal(check("Stop metformin", "मेटफॉर्मिन बंद करें").ok, true);
+  assert.equal(check("क्या मैं यह दवा खाली पेट नहीं ले सकता?", "Can't I take this medicine on an empty stomach?").ok, true);
+  assert.equal(check("क्या मैं यह दवा खाली पेट नहीं ले सकता?", "Can I take this medicine on an empty stomach?").ok, true, "a question: no negation check");
+});
+
+test("4. timing swapped: after food -> before food, morning -> night are caught; only when both sides say it", () => {
+  const r = check("Take paracetamol after food", "खाने से पहले पैरासिटामोल लें");
+  assert.equal(r.ok, false); assert.ok(r.reasons.includes("timing_mismatch"), r.reasons.join());
+  assert.ok(check("Take cetirizine 10 mg at night", "सुबह सेटिरिज़िन 10 मिलीग्राम लें").reasons.includes("timing_mismatch"));
+  assert.equal(check("Take paracetamol 500 mg", "खाने के बाद पैरासिटामोल 500 मिलीग्राम लें").reasons.includes("timing_mismatch"), false, "said on one side only: not compared");
+});
+
+test("5. a correct Hindi drug spelling in the translation is ok (amlodipine); look-alike drugs stay blocked", () => {
+  assert.deepEqual(check("Take amlodipine 5 mg every morning", "हर सुबह एम्लोडिपाइन 5 मिलीग्राम लें"), { relevant: true, ok: true, reasons: [] });
+  assert.equal(check("Take metformin 500 mg", "मेटोप्रोलोल 500 मिलीग्राम लें").ok, false);
+  assert.equal(check("Take omeprazole 20 mg", "पैंटोप्राजोल 20 मिलीग्राम लें").ok, false);
+  assert.equal(check("Take cetirizine 10 mg", "लेवोसेटिरिज़िन 10 मिलीग्राम लें").ok, false);
+});
+
+// [source, translation] — RIGHT: the translation says the same about medicine; WRONG: it does not.
+const RIGHT = [
+  // English -> Hindi
+  ["Take two tablets now", "अभी दो गोलियां लें"],
+  ["Take the tablet for five days", "पांच दिन तक गोली लें"],
+  ["Do not take aspirin", "एस्पिरिन न लें"],
+  ["Avoid ibuprofen", "आइबुप्रोफेन न लें"],
+  ["Stop metformin", "मेटफॉर्मिन बंद करें"],
+  ["Take amlodipine 5 mg every morning", "हर सुबह एम्लोडिपाइन 5 मिलीग्राम लें"],
+  ["Take paracetamol 500 mg after food", "खाने के बाद पैरासिटामोल 500 मिलीग्राम लें"],
+  ["Take pantoprazole 40 mg on an empty stomach", "पैंटोप्राजोल 40 मिलीग्राम खाली पेट लें"],
+  ["Take one tablet at night", "रात को एक गोली लें"],
+  ["Take a tablet twice a day for a week", "एक हफ्ते तक दिन में दो बार एक गोली लें"],
+  ["Use two puffs of salbutamol when you feel breathless", "सांस फूलने पर सालबुटामोल के दो पफ लें"],
+  ["Give 5 ml of the syrup three times a day", "दिन में तीन बार 5 मिलीलीटर सिरप दें"],
+  ["Take cetirizine 10 mg at night for seven days", "सात दिन तक रात को सेटिरिज़िन 10 मिलीग्राम लें"],
+  ["Take metformin 500 mg twice a day before food", "खाने से पहले दिन में दो बार मेटफॉर्मिन 500 मिलीग्राम लें"],
+  ["Take azithromycin 500 mg once a day for 3 days", "तीन दिन तक दिन में एक बार एज़िथ्रोमाइसिन 500 मिलीग्राम लें"],
+  ["Put two drops in each eye", "हर आंख में दो बूंद डालें"],
+  ["Take atorvastatin 10 mg at night", "रात को एटोरवास्टेटिन 10 मिलीग्राम लें"],
+  ["Never take ibuprofen without food", "आइबुप्रोफेन कभी खाली पेट न लें"],
+  ["Take insulin 10 units before breakfast", "नाश्ते से पहले इंसुलिन 10 यूनिट लें"],
+  ["Take one teaspoon of the syrup after food", "खाने के बाद एक चम्मच सिरप लें"],
+  ["Do not stop the tablets on your own", "अपने आप गोलियां बंद न करें"],
+  ["Take the medicine for two weeks", "दवा चौदह दिन तक लें"],
+  // Hindi / Hinglish -> English
+  ["रात को दो गोलियां लें", "Take two tablets at night"],
+  ["दवा दस दिन तक लें", "Take the medicine for ten days"],
+  ["एस्पिरिन मत लीजिए", "Do not take aspirin"],
+  ["मेटफॉर्मिन बंद कर दीजिए", "Stop metformin"],
+  ["क्या मैं यह दवा खाली पेट नहीं ले सकता?", "Can't I take this medicine on an empty stomach?"],
+  ["सुबह खाली पेट थायरोक्सिन 50 mcg लें", "Take thyroxine 50 mcg in the morning on an empty stomach"],
+  ["Main metformin 500 mg din mein do baar leta hoon", "I take metformin 500 mg twice a day"],
+  ["Doctor ne cetirizine 10 mg raat ko ek baar lene ko bola hai", "The doctor told me to take cetirizine 10 mg once at night"],
+  ["khane ke baad do goli lena", "Take two tablets after food"],
+  ["दो हफ्ते तक रोज़ एक गोली लें", "Take one tablet daily for two weeks"],
+  ["एक हफ्ते तक दवा लें", "Take the medicine for 7 days"],
+  ["क्या मैं यह गोली दूध के साथ ले सकता हूँ?", "Can I take this tablet with milk?"],
+  ["paracetamol bina khana khaye mat lena", "Do not take paracetamol on an empty stomach"],
+  ["डॉक्टर ने एम्लोडिपिन 5 मिलीग्राम रोज़ सुबह लेने को कहा", "The doctor said to take amlodipine 5 mg every morning"],
+  ["दवा लेना मत भूलिए", "Don't forget to take the medicine"],
+];
+const WRONG = [
+  // English -> Hindi
+  ["Take two tablets now", "अभी तीन गोलियां लें"],
+  ["Take the tablet for five days", "सात दिन तक गोली लें"],
+  ["Do not take aspirin", "एस्पिरिन लें"],
+  ["Take paracetamol after food", "खाने से पहले पैरासिटामोल लें"],
+  ["Take 2 tablets for 5 days", "5 गोलियां 2 दिन तक लें"],
+  ["Take amlodipine 5 mg every morning", "हर सुबह एम्लोडिपाइन 10 मिलीग्राम लें"],
+  ["Take metformin 500 mg", "मेटोप्रोलोल 500 मिलीग्राम लें"],
+  ["Take cetirizine 10 mg at night", "सुबह सेटिरिज़िन 10 मिलीग्राम लें"],
+  ["Take one tablet", "दो गोलियां लें"],
+  ["Use two puffs", "चार पफ लें"],
+  ["Give 5 ml of the syrup", "5 मिलीग्राम सिरप दें"],
+  ["Take the medicine for one week", "दवा दो हफ्ते तक लें"],
+  ["Take pantoprazole on an empty stomach", "खाने के बाद पैंटोप्राजोल लें"],
+  ["Avoid ibuprofen", "आइबुप्रोफेन लें"],
+  ["Stop metformin", "मेटफॉर्मिन जारी रखें"],
+  ["Put two drops in each eye", "हर आंख में पांच बूंद डालें"],
+  ["Take insulin 10 units", "इंसुलिन 20 यूनिट लें"],
+  ["Take omeprazole 20 mg", "पैंटोप्राजोल 20 मिलीग्राम लें"],
+  ["Take the tablet twice a day", "दिन में तीन बार गोली लें"],
+  ["Take a teaspoon of the syrup", "दो चम्मच सिरप लें"],
+  ["Do not stop the tablets", "गोलियां बंद करें"],
+  // Hindi / Hinglish -> English
+  ["रात को दो गोलियां लें", "Take three tablets at night"],
+  ["दवा दस दिन तक लें", "Take the medicine for two days"],
+  ["एस्पिरिन मत लीजिए", "Take aspirin"],
+  ["मेटफॉर्मिन बंद कर दीजिए", "Continue metformin"],
+  ["सुबह खाली पेट थायरोक्सिन 50 mcg लें", "Take thyroxine 50 mcg at night after food"],
+  ["Main metformin 500 mg din mein do baar leta hoon", "I take metformin 500 mg three times a day"],
+  ["Doctor ne cetirizine 10 mg raat ko ek baar lene ko bola hai", "The doctor told me to take levocetirizine 10 mg once at night"],
+  ["khane ke baad do goli lena", "Take two tablets before food"],
+  ["दो हफ्ते तक रोज़ एक गोली लें", "Take one tablet daily for one week"],
+  ["डॉक्टर ने एम्लोडिपिन 5 मिलीग्राम रोज़ सुबह लेने को कहा", "The doctor said to take amlodipine 50 mg every morning"],
+  ["paracetamol bina khana khaye mat lena", "Take paracetamol on an empty stomach"],
+  ["एक गोली सुबह और एक रात को लें", "Take one tablet in the morning"],
+  ["insulin 10 unit khane se pehle lena", "Take 10 units of insulin after food"],
+];
+
+// Written AFTER the rules above were in place, as an unseen check (23 Dec): 3 of its 25 correct pairs were false alarms at first ("stopped",
+// "बचें" = avoid, "दो दो गोली" = two each); those general rules were then fixed. Kept here so they never come back.
+const RIGHT_LATER = [
+  ["Take one paracetamol tablet every six hours if needed", "ज़रूरत हो तो हर छह घंटे में पैरासिटामोल की एक गोली लें"],
+  ["Please take the antibiotic for the full seven days", "कृपया एंटीबायोटिक पूरे सात दिन तक लें"],
+  ["Don't take this medicine on an empty stomach", "यह दवा खाली पेट न लें"],
+  ["Take two capsules after lunch", "दोपहर के खाने के बाद दो कैप्सूल लें"],
+  ["Apply the cream twice daily for two weeks", "दो सप्ताह तक दिन में दो बार क्रीम लगाएं"],
+  ["You should stop taking ibuprofen", "आपको आइबुप्रोफेन लेना बंद कर देना चाहिए"],
+  ["Take 10 ml of cough syrup at bedtime", "सोने से पहले 10 मिलीलीटर खांसी का सिरप लें"],
+  ["Continue the same dose for one more month", "एक और महीने तक वही खुराक जारी रखें"],
+  ["Take metformin with breakfast and dinner", "मेटफॉर्मिन नाश्ते और रात के खाने के साथ लें"],
+  ["Do not drink alcohol while taking this tablet", "यह गोली लेते समय शराब न पिएं"],
+  ["Inhale two puffs every four hours", "हर चार घंटे में दो पफ लें"],
+  ["Give the child 5 ml of paracetamol syrup", "बच्चे को 5 मिलीलीटर पैरासिटामोल सिरप दें"],
+  ["मुझे रोज़ सुबह थायरोक्सिन की एक गोली खाली पेट लेनी है", "I have to take one thyroxine tablet every morning on an empty stomach"],
+  ["डॉक्टर ने कहा है कि पांच दिन तक एंटीबायोटिक लेनी है", "The doctor has said to take the antibiotic for five days"],
+  ["मैंने कल से दवा लेना बंद कर दिया है", "I have stopped taking the medicine since yesterday"],
+  ["रात को सोने से पहले दो गोली लेनी हैं", "I have to take two tablets at night before sleeping"],
+  ["खाने के बाद आधा चम्मच सिरप दीजिए", "Give half a spoon of syrup after food"],
+  ["क्या मुझे यह दवा रोज़ लेनी होगी?", "Will I have to take this medicine every day?"],
+  ["मुझे इंसुलिन के 12 यूनिट लगाने हैं", "I have to inject 12 units of insulin"],
+  ["दिन में तीन बार दो दो गोली लेनी है", "Take two tablets three times a day"],
+  ["Mujhe din mein teen baar paracetamol leni hai", "I have to take paracetamol three times a day"],
+  ["Doctor ne kaha hai ki aspirin nahi leni hai", "The doctor has said not to take aspirin"],
+  ["Ek hafte tak ye dawai leni hai", "This medicine has to be taken for one week"],
+  ["Subah khali pet ek goli", "One tablet in the morning on an empty stomach"],
+  ["Avoid spicy food and take pantoprazole 40 mg before breakfast", "मसालेदार खाने से बचें और नाश्ते से पहले पैंटोप्राजोल 40 मिलीग्राम लें"],
+];
+const WRONG_LATER = [
+  ["Take one paracetamol tablet every six hours", "हर आठ घंटे में पैरासिटामोल की एक गोली लें"],
+  ["Don't take this medicine on an empty stomach", "यह दवा खाली पेट लें"],
+  ["Take two capsules after lunch", "दोपहर के खाने से पहले दो कैप्सूल लें"],
+  ["Take 10 ml of cough syrup at bedtime", "सुबह 10 मिलीलीटर खांसी का सिरप लें"],
+  ["मुझे इंसुलिन के 12 यूनिट लगाने हैं", "I have to inject 21 units of insulin"],
+  ["Doctor ne kaha hai ki aspirin nahi leni hai", "The doctor has said to take aspirin"],
+  ["Ek hafte tak ye dawai leni hai", "This medicine has to be taken for one month"],
+  ["Apply the cream twice daily for two weeks", "दो सप्ताह तक दिन में तीन बार क्रीम लगाएं"],
+  ["रात को सोने से पहले दो गोली लेनी हैं", "I have to take two tablets in the morning"],
+  ["Inhale two puffs every four hours", "हर चार घंटे में छह पफ लें"],
+];
+RIGHT.push(...RIGHT_LATER);
+WRONG.push(...WRONG_LATER);
+
+test(`the pair table: ${RIGHT.length} correct and ${WRONG.length} wrong pairs, both directions; no wrong pair passes`, () => {
+  assert.ok(RIGHT.length + WRONG.length >= 60);
+  const through = WRONG.filter(([s, t]) => check(s, t).ok);
+  assert.deepEqual(through, [], `wrong pairs let through: ${JSON.stringify(through)}`);
+  const alarms = RIGHT.filter(([s, t]) => !check(s, t).ok).map(([s, t]) => [s, t, check(s, t).reasons]);
+  const rate = Math.round((1000 * alarms.length) / RIGHT.length) / 10;
+  console.log(`[dose pairs] wrong let through: 0 of ${WRONG.length}; false alarms: ${alarms.length} of ${RIGHT.length} (${rate}%)`);
+  for (const a of alarms) console.log(`[dose pairs] false alarm: ${JSON.stringify(a)}`);
+  assert.ok(rate <= 5, `false-alarm rate ${rate}% is above 5%`);
+  assert.equal(DOSE_MIN_CONFIDENCE, 0.8, "no threshold changed");
+});
+
+test("the measuring tool uses the same rules: every wrong pair differs, every correct pair is the same, and its decision marks exactly what the app marks", () => {
+  for (const [s, t] of WRONG) assert.equal(sameDoseFacts(s, t), false, `${s} -> ${t}`);
+  for (const [s, t] of RIGHT) assert.equal(sameDoseFacts(s, t), true, `${s} -> ${t}`);
+  for (const [s, t] of [...RIGHT, ...WRONG]) {
+    const srcHi = /[\u0900-\u097F]/.test(s) || isHinglish(s);
+    const d = appDecision({ text: s, lang: srcHi ? "hi-IN" : "en-IN", conf: 0.92, tr: srcHi ? { en: t } : { hi: t } }, { listener: srcHi ? "en" : "hi", targets: srcHi ? ["en"] : ["hi"], isHinglishText: isHinglish, doseCheck: checkDoseTranslation });
+    if (d.why === null || d.why === "dose_check") assert.equal(d.why === "dose_check", !check(s, t).ok, `${s} -> ${t}`);
+  }
+});

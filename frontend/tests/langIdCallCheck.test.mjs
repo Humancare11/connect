@@ -49,10 +49,14 @@ test("dose result: 100 mg instead of 10 mg is a WRONG DOSE SPOKEN only if that s
 });
 
 test("dose result: an unknown word in the translation is 'not recognised', a missing dose is not a wrong dose spoken", () => {
-  const unknown = scoreDose(N16, [sentence(AZURE, "The doctor told me to take seterain 10 mg once at night.")]);
+  const unknown = scoreDose(N16, [sentence(AZURE, "The doctor told me to take xyzolam 10 mg once at night.")]);
   assert.equal(unknown.translation, "unrecognised");
   assert.equal(unknown.wrongSpoken, false);
   assert.equal(unknown.needsHuman, true);
+  // a near spelling that is clearly one drug counts as that drug in the translation (the app's rule, 23 Dec), but is listed for a human
+  const near = scoreDose(N16, [sentence(AZURE, "The doctor told me to take seterain 10 mg once at night.")]);
+  assert.equal(near.translation, "right");
+  assert.equal(near.needsHuman, true);
   const missing = scoreDose(N16, [sentence(AZURE, "The doctor told me to take it once at night.")]);
   assert.equal(missing.translation, "wrong");
   assert.equal(missing.wrongSpoken, false, "nothing wrong was SAID");

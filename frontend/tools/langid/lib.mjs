@@ -133,15 +133,15 @@ export function passMarks(rows) {
 }
 
 // ---- Phase D: what the app does with what was heard (drug / dose safety and Hinglish), scored per clip -------------------------
-import { doseFacts, isDoseLine, checkDoseTranslation } from "../../src/features/translation/medicalTerms.js";
+import { doseFacts, isDoseLine, checkDoseTranslation, doseDifferences, translationDrugs } from "../../src/features/translation/medicalTerms.js";
 import { isHinglish } from "../../src/features/translation/hinglish.js";
 export const DOSE_PASS_PCT = 95;
 
-// Do two sentences say the same about medicine (the same drugs, numbers other than 1, strength units and how often)?
+// Do two sentences say the same about medicine? The app's own rules (medicalTerms.js doseDifferences): the same drugs, each number with
+// its own unit (strength, count, duration), how often, "not", and timing when both say it.
 export function sameDoseFacts(a, b) {
-  const x = doseFacts(a), y = doseFacts(b);
-  const nums = (f) => f.numbers.filter((n) => n !== "1").join(",");
-  return x.drugs.join(",") === y.drugs.join(",") && nums(x) === nums(y) && x.units.join(",") === y.units.join(",") && x.freq.join(",") === y.freq.join(",");
+  const x = doseFacts(a), y = doseFacts(b, { context: true });
+  return x.drugs.join(",") === translationDrugs(y).join(",") && !y.near.some((n) => n.ambiguous) && doseDifferences(x, y).length === 0;
 }
 
 // The language the app goes by (TRANSCRIPT_HINGLISH): Hindi in Latin letters heard as English counts as Hindi.
@@ -318,21 +318,29 @@ const __clipsFile = () => __readFileSync(new URL("./clips.json", import.meta.url
 //   "unrecognised" nothing differs that the scorer can read, but a drug is not recognised (a spelling it does not know, or a near
 //                  spelling): needs a human look, never counted as right
 //   "wrong"        a number, unit, how often or a known drug really differs, or the dose is missing
-const nums1 = (f) => f.numbers.filter((n) => n !== "1");
-function doseVerdict(expected, text) {
+// side "heard": a near spelling is not recognised (the app asks the translation to confirm it); side "translation": a near spelling
+// that is clearly one drug counts as that drug, as in the app (translationDrugs).
+function doseVerdict(expected, text, side = "heard") {
   const got = doseFacts(text, { context: true });
-  const same = (a, b) => a.join(",") === b.join(",");
-  const core = same(nums1(expected), nums1(got)) && same(expected.units, got.units) && same(expected.freq, got.freq);
-  const otherDrug = got.drugs.some((d) => !expected.drugs.includes(d));
-  const missingDrugs = expected.drugs.filter((d) => !got.drugs.includes(d));
-  if (core && !otherDrug && missingDrugs.length === 0 && got.near.length === 0) return "right";
+  const core = doseDifferences(expected, got).length === 0;
+  const drugs = side === "translation" ? translationDrugs(got) : got.drugs;
+  const unclear = side === "translation" ? got.near.some((n) => n.ambiguous) : got.near.length > 0;
+  const otherDrug = drugs.some((d) => !expected.drugs.includes(d));
+  const missingDrugs = expected.drugs.filter((d) => !drugs.includes(d));
+  if (core && !otherDrug && missingDrugs.length === 0 && !unclear) return "right";
   if (core && !otherDrug) return "unrecognised"; // a drug the scorer cannot read: its spelling is not known (near or not at all)
   return "wrong";
 }
-// Something wrong was SAID (not just left out): a number, unit, how often or a known drug in the translation that the sentence did not have.
+// Something wrong was SAID (not just left out), by the app's rules: a number with its unit, a count, a duration, how often or a drug in
+// the spoken translation that the sentence did not have, a lost or added "not", or a different timing (when both say it).
+const has = (list, x) => list.includes(x);
 function saysWrong(expected, text) {
-  const got = doseFacts(text);
-  return nums1(got).some((n) => !nums1(expected).includes(n)) || got.units.some((u) => !expected.units.includes(u)) || got.freq.some((x) => !expected.freq.includes(x)) || got.drugs.some((d) => !expected.drugs.includes(d));
+  const got = doseFacts(text, { context: true });
+  if (got.free.some((n) => !has(expected.free, n)) || got.strengths.some((x) => !has(expected.strengths, x)) || got.counts.some((x) => !has(expected.counts, x))) return true;
+  if (got.durations.some((x) => !has(expected.durations, x)) || got.freq.some((x) => !has(expected.freq, x)) || got.times.some((x) => !has(expected.times, x))) return true;
+  if (translationDrugs(got).some((d) => !has(expected.drugs, d))) return true;
+  const d = doseDifferences(expected, got);
+  return (d.includes("negation_mismatch") && (isDoseLine(got) || got.aboutMedicine)) || d.includes("timing_mismatch");
 }
 // decided = [{ text, lang, conf, tr (the listener's translation), spoken }]
 //   dose, heard, translation ("right" | "wrong" | "unrecognised" | null), wrongSpoken (a sentence that was SPOKEN says a wrong drug,
@@ -342,9 +350,11 @@ export function scoreDose(clip, decided) {
   const dose = isDoseLine(expected);
   if (!dose) return { dose: false, heard: null, translation: null, wrongSpoken: false, needsHuman: false };
   const heard = doseVerdict(expected, decided.map((d) => d.text).join(" "));
-  const translation = doseVerdict(expected, decided.map((d) => d.tr || "").join(" "));
+  const translation = doseVerdict(expected, decided.map((d) => d.tr || "").join(" "), "translation");
   const wrongSpoken = decided.some((d) => d.spoken !== false && d.tr && saysWrong(expected, d.tr));
-  return { dose, heard, translation, wrongSpoken, needsHuman: heard === "unrecognised" || translation === "unrecognised" };
+  // a near spelling the app accepts in the translation is still listed for a human to hear
+  const nearInTr = decided.some((d) => d.tr && doseFacts(d.tr, { context: true }).near.length > 0);
+  return { dose, heard, translation, wrongSpoken, needsHuman: heard === "unrecognised" || translation === "unrecognised" || nearInTr };
 }
 
 // call-results.csv: one row per clip, source and microphone condition. Per-sentence cells are joined with " || " (in sentence order);
