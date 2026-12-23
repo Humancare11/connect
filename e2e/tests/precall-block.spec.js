@@ -26,11 +26,15 @@ async function failDevices(page, { video, audio }) {
 
 let adminApi = null;
 async function createPinRoom(baseURL) {
-  adminApi ||= await request.newContext({ baseURL });
-  const login = await adminApi.post("/api/auth/admin-login", {
-    data: { email: process.env.TEST_ADMIN_EMAIL, password: process.env.TEST_ADMIN_PASSWORD },
-  });
-  expect(login.ok(), `admin login failed: ${login.status()}`).toBeTruthy();
+  // One admin login per worker: logging in for every test runs into the login rate limit.
+  if (!adminApi) {
+    const api = await request.newContext({ baseURL });
+    const login = await api.post("/api/auth/admin-login", {
+      data: { email: process.env.TEST_ADMIN_EMAIL, password: process.env.TEST_ADMIN_PASSWORD },
+    });
+    expect(login.ok(), `admin login failed: ${login.status()}`).toBeTruthy();
+    adminApi = api;
+  }
   const res = await adminApi.post("/api/direct-video-room", { data: { note: "precall block", expiresInHours: 24 } });
   expect(res.ok()).toBeTruthy();
   const body = await res.json();

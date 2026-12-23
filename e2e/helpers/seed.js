@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const BACKEND_DIR = path.resolve(here, "../../backend");
 
-export async function seedLocal({ mongoUri, doctor, patient, admin }) {
+export async function seedLocal({ mongoUri, doctor, patient, admin, loginAccounts }) {
   const host = new URL(mongoUri).hostname;
   if (!["127.0.0.1", "localhost", "::1"].includes(host)) {
     throw new Error(
@@ -59,6 +59,14 @@ export async function seedLocal({ mongoUri, doctor, patient, admin }) {
           role: "admin",
         })
       : null;
+
+    // Accounts used only by the sign-in tests (login-landing.spec.js).
+    if (loginAccounts) {
+      await Doctor.create({ name: "E2E Login Doctor", ...loginAccounts.doctor, isEnrolled: true });
+      for (const [role, account] of [["user", loginAccounts.patient], ["admin", loginAccounts.admin]]) {
+        await User.create({ name: `E2E Login ${role}`, email: account.email, password: await bcrypt.hash(account.password, 10), role });
+      }
+    }
 
     const now = new Date();
     const appointment = await Appointment.create({

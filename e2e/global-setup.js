@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { request } from "@playwright/test";
-import { LOCAL_MONGO_URI, credentials, resolveEnv } from "./helpers/env.js";
+import { LOCAL_MONGO_URI, credentials, loginAccounts, resolveEnv } from "./helpers/env.js";
 import { seedLocal } from "./helpers/seed.js";
 
 export const AUTH_DIR = path.resolve("test-results", ".auth");
@@ -37,6 +37,7 @@ export default async function globalSetup() {
       doctor: creds.doctor,
       patient: creds.patient,
       admin: creds.admin,
+      loginAccounts: loginAccounts(),
     });
     process.env.TEST_APPOINTMENT_ID = ids.appointmentId;
     process.env.TEST_DIRECT_ROOM_ID = ids.directRoomId;

@@ -9,10 +9,13 @@ const LOGINS = {
   admin: { page: "/adminauth", env: "ADMIN", form: ".login-form-box form", email: '.login-form-box input[name="email"]', password: '.login-form-box input[name="password"]', home: /\/admin-dashboard/ },
 };
 
+// The sign-in tests' own seeded account when there is one (see helpers/env.js), so they never use up the shared account's login limit.
+const credential = (env, field) => process.env[`TEST_LOGIN_${env}_${field}`] || process.env[`TEST_${env}_${field}`];
+
 async function signIn(page, who) {
   const login = LOGINS[who];
-  await page.locator(login.email).fill(process.env[`TEST_${login.env}_EMAIL`]);
-  await page.locator(login.password).fill(process.env[`TEST_${login.env}_PASSWORD`]);
+  await page.locator(login.email).fill(credential(login.env, "EMAIL"));
+  await page.locator(login.password).fill(credential(login.env, "PASSWORD"));
   // `has` matches inside the form, so a selector that starts above the form
   // (the admin's .login-form-box) needs the form named directly.
   const form = login.form ? page.locator(login.form) : page.locator("form", { has: page.locator(login.email) });

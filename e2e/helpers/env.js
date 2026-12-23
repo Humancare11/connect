@@ -22,6 +22,8 @@ const CRED_KEYS = [
   "TEST_PATIENT_PASSWORD",
 ];
 
+const LOGIN_ROLES = ["PATIENT", "DOCTOR", "ADMIN"];
+
 const rand = (n = 6) => crypto.randomBytes(n).toString("hex");
 
 export function resolveEnv() {
@@ -49,9 +51,23 @@ export function resolveEnv() {
     // always generated here so they run by default.
     process.env.TEST_ADMIN_EMAIL ||= `e2e-admin-${rand()}@e2e.invalid`;
     process.env.TEST_ADMIN_PASSWORD ||= `${rand(10)}Aa1!`;
+    // A second set of accounts for login-landing.spec.js, which signs in through the form in every test: on the shared
+    // accounts those sign-ins, added to the other specs' own, pass the backend's limit (10 per email per 15 minutes).
+    for (const who of LOGIN_ROLES) {
+      process.env[`TEST_LOGIN_${who}_EMAIL`] ||= `e2e-login-${who.toLowerCase()}-${rand()}@e2e.invalid`;
+      process.env[`TEST_LOGIN_${who}_PASSWORD`] ||= `${rand(10)}Aa1!`;
+    }
   }
 
   return { staging, baseURL };
+}
+
+// The sign-in tests' own accounts (local mode only; elsewhere those tests use the TEST_* accounts).
+export function loginAccounts() {
+  return Object.fromEntries(LOGIN_ROLES.map((who) => [
+    who.toLowerCase(),
+    { email: process.env[`TEST_LOGIN_${who}_EMAIL`], password: process.env[`TEST_LOGIN_${who}_PASSWORD`] },
+  ]));
 }
 
 export function credentials() {
