@@ -105,7 +105,12 @@ const PEER_GONE_STOP_MS = 2 * 60 * 1000; // the other person has been gone this 
 // TRANSCRIPT_EXPECTED_LANGUAGE (terms mode): the language a person picked to HEAR is the language their own recognizer listens for (one fixed
 // locale, no detection). Seen in a real call on 88dc57d8: an English doctor detected as Hindi 7 of 15 times (median confidence 0.39), a Hindi
 // patient detected as English 9 and Spanish 1 of 15 times.
-const LANG_SYNC_MIN_MS = 400; // two "peer-joined" in a row (the engine's own and the call page's) are one sync: the server allows few language messages
+const LANG_SYNC_MIN_MS = 400;
+// TRANSCRIPT_SECOND_OPINION
+const SO_WAIT_MS = 3000; // a sentence waits at most this long for its second opinion (then the first result is kept)
+const SO_MARGIN = 0.15; // the second opinion wins only when it is confident (normal) AND this much surer than the first
+const SO_SWITCH_RUN = 2; // this many confident second opinions in a row in the other language switch the main language
+const SO_MAX_PER_MIN = 12; // at most this many second opinions a minute (each is one short Azure request) // two "peer-joined" in a row (the engine's own and the call page's) are one sync: the server allows few language messages
 
 export function createTranscriptionEngine({
   role, // "doctor" | "patient"
@@ -527,6 +532,11 @@ export function createTranscriptionEngine({
       else rotateDetection("nothing understood", languageBase((Array.isArray(browserLanguages) && browserLanguages[0]) || "") || "en");
     }
     diag("speech not recognised", { empty: Boolean(r && r.empty), silent: Boolean(r && r.silent), mode: recognizer ? recognizer.mode() : null });
+    // TRANSCRIPT_SECOND_OPINION: loud speech that gave no result in the one language listened for: tried once in the other language
+    if (features.secondOpinion === true && r && r.clip) {
+      const so = secondOpinionFor({ clip: r.clip, durationMs: r.durationMs || 0 }, null, { noMatch: true });
+      if (so) { const item = { f: { clip: r.clip, durationMs: r.durationMs || 0 }, noMatch: true, id: captionSender.reserve(), done: false }; held.push(item); askSecondOpinion(item, so); }
+    }
     refreshGuard();
   }
 
@@ -1322,6 +1332,124 @@ export function createTranscriptionEngine({
       diag("noise gate: short unsure fragment saved, not sent or shown", { spokenMs: f.durationMs, confidence: f.confidence, chars: String(f.text || "").length, total: noiseGated });
       return;
     }
+    if (features.secondOpinion !== true) { deliverFinal(f, { firstPartialAgo }); return; }
+    // TRANSCRIPT_SECOND_OPINION: an unsure or Hinglish sentence waits (at most SO_WAIT_MS) for the same audio recognized in the other language
+    // of the call; a sentence behind it waits its turn, so the order never changes.
+    closeNoMatchStretch();
+    const so = secondOpinionFor(f, tier);
+    if (!so && tier === "normal" && lockWeight(f.text, f.durationMs).qualifies) soRun = { locale: "", n: 0 }; // a confident sentence in the main language
+    if (!so && !held.length) { deliverFinal(f, { firstPartialAgo }); return; }
+    const item = { f, id: captionSender.reserve(), firstPartialAgo, done: !so };
+    held.push(item);
+    if (so) askSecondOpinion(item, so);
+    else releaseHeld();
+  }
+
+  // ---- TRANSCRIPT_SECOND_OPINION ------------------------------------------------------------------------------------------------------
+  // The sentence's own audio (kept 30 s) recognized ONCE more, in the other language of this call: an English doctor's Hindi sentence that
+  // the English model heard as unsure English (or Hinglish), a Hindi patient's English sentence, or loud speech that gave no result at all.
+  // The clearly better result is kept (at most SO_WAIT_MS extra); 2 confident sentences in a row in the other language switch the main one.
+  const held = []; // finished sentences waiting, in order: { f, id, firstPartialAgo, done, noMatch?, extraCheck? }
+  const soTimes = [];
+  let soRun = { locale: "", n: 0 }; // confident second opinions in a row, in this language
+  // The other language of this call (never one nobody picked): what I hear, what the other person hears, the languages picked in this
+  // call, English, the first that is not the one heard.
+  function otherCallLocale(heardLocale) {
+    const heard = languageBase(heardLocale);
+    const bases = [];
+    const add = (b) => { if (b && b !== NONE && !bases.includes(b) && canTranscribeLanguage(b)) bases.push(b); };
+    if (state.readLang !== NONE) add(languageBase(state.readLang));
+    if (state.peerReadLang && state.peerReadLang !== NONE) add(languageBase(state.peerReadLang));
+    for (const b of pickedBases) add(b);
+    add("en");
+    const b = bases.find((x) => x !== heard);
+    const locale = b ? speakLocale(b) : null;
+    return locale && isTranscribableLocale(locale) ? locale : null;
+  }
+  // -> { reason, locale } when this finished sentence (or this not-understood speech) should get a second opinion; null otherwise.
+  function secondOpinionFor(f, tier, { noMatch = false } = {}) {
+    if (stopped || !recognizer || !f.clip || !f.clip.length) return null;
+    let reason = null;
+    if (noMatch) reason = recognizer.mode() === "fixed" ? "no_result" : null; // (detection already listens for every language of the call)
+    else if (tier === "unclear" || tier === "low") reason = tier;
+    else if (features.hinglish === true && languageBase(f.srcLang) === "en" && hinglishScore(f.text).hinglish) reason = "hinglish";
+    if (!reason) return null;
+    if (!noMatch && echo.check({ text: f.text, confidence: f.confidence, durationMs: f.durationMs }).echo) return null; // our own voice
+    const heard = noMatch ? (recognizer.current() || {}).locale : f.srcLang;
+    const locale = otherCallLocale(heard);
+    if (!locale) return null;
+    const t = nowPerf();
+    while (soTimes.length && t - soTimes[0] > 60000) soTimes.shift();
+    if (soTimes.length >= SO_MAX_PER_MIN) { diag("second opinion skipped (too many this minute)", { reason }); return null; }
+    soTimes.push(t);
+    return { reason, locale };
+  }
+  const targetsCovered = (r) => recognizer.targets().every((t) => languageBase(t) === languageBase(r.srcLang) || (r.tr && typeof r.tr[String(t).toLowerCase()] === "string" && r.tr[String(t).toLowerCase()].trim()));
+  function askSecondOpinion(item, so) {
+    health.bump("soTry");
+    const startedPerf = nowPerf();
+    let finished = false;
+    const finish = (res, late) => {
+      if (finished) return;
+      finished = true;
+      clearTimer(timer);
+      try { decideSecondOpinion(item, so, res, late, Math.round(nowPerf() - startedPerf)); } catch { /* the first result stands */ }
+      item.done = true;
+      releaseHeld();
+    };
+    const timer = setTimer(() => finish(null, true), SO_WAIT_MS);
+    Promise.resolve(recognizer.recognizeClip({ clip: item.f.clip, locale: so.locale, targets: recognizer.targets(), timeoutMs: SO_WAIT_MS }))
+      .then((res) => finish(res, false), () => finish(null, false));
+  }
+  function decideSecondOpinion(item, so, res, late, tookMs) {
+    const o = item.f;
+    if (late) { health.bump("soLate"); diag("second opinion too late: the first result is kept", { reason: so.reason, tryLocale: so.locale, tookMs }); if (item.noMatch) item.drop = true; return; }
+    const complete = Boolean(res && res.text && targetsCovered(res));
+    const sTier = complete ? confidenceTier(res.confidence, thresholds) : "none";
+    const better = complete && sTier === "normal" && (item.noMatch || so.reason === "hinglish" || typeof o.confidence !== "number" || res.confidence >= o.confidence + SO_MARGIN);
+    diag("second opinion", { reason: so.reason, heard: item.noMatch ? null : o.srcLang, heardConf: item.noMatch ? null : o.confidence, tryLocale: so.locale, tryConf: res ? res.confidence : null, outcome: better ? "won" : complete && sTier !== "unclear" ? "disagrees" : "kept", tookMs });
+    if (better) {
+      health.bump("soWon");
+      item.f = { text: res.text, tr: res.tr, srcLang: res.srcLang, confidence: res.confidence, durationMs: o.durationMs || res.durationMs };
+      item.secondOpinion = true;
+      if (lockWeight(res.text, item.f.durationMs).qualifies) {
+        soRun = soRun.locale === res.srcLang ? { locale: res.srcLang, n: soRun.n + 1 } : { locale: res.srcLang, n: 1 };
+        if (soRun.n >= SO_SWITCH_RUN) switchMainLanguage(res.srcLang);
+      }
+      return;
+    }
+    if (item.noMatch) { item.drop = true; return; }
+    if (complete && sTier !== "unclear") item.disagrees = true; // both readings are plausible: TRANSCRIPT_WRONG_LANGUAGE_CHECK shows it with "check"
+  }
+  // 2 confident sentences in a row in the other language: that is the language this person speaks now.
+  function switchMainLanguage(locale) {
+    soRun = { locale: "", n: 0 };
+    health.bump("langSw");
+    const from = recognizer ? (recognizer.current() || {}).locale || null : null;
+    diag("main language switched", { from, to: locale, why: "2 confident sentences in a row in the other language" });
+    if (expectedLocale()) {
+      mainOverride = languageBase(locale) === languageBase(expectedLocale()) ? "" : locale;
+      relisten("2 confident sentences in the other language");
+    } else if (!(state.speakLang !== NONE && !state.fellBackToDetection)) lockLanguage(locale, "2 confident second opinions in this language");
+  }
+  // The sentences at the front that are decided go out, in order.
+  function releaseHeld() {
+    while (held.length && held[0].done) {
+      const it = held.shift();
+      if (it.drop) continue;
+      if (it.noMatch) { deliverFinal(it.f, { id: it.id, firstPartialAgo: null }); continue; }
+      deliverFinal(it.f, { id: it.id, firstPartialAgo: it.firstPartialAgo });
+    }
+  }
+  // Leaving: whatever still waits is delivered as it is (the first result), so nothing is lost.
+  function releaseAllHeld() {
+    for (const it of held) { if (!it.done && it.noMatch) it.drop = true; it.done = true; }
+    releaseHeld();
+  }
+
+  // A finished sentence of mine, decided: saved, shown, sent.
+  function deliverFinal(f, { id = null, firstPartialAgo = null } = {}) {
+    const tier = confidenceTier(f.confidence, thresholds);
     closeNoMatchStretch(); // words came out again
     noMatchStatusUntil = 0;
     if (tier === "unclear") speakNoteUntil = now() + SPEAK_NOTE_MS; // "Not understood - please repeat"
@@ -1350,7 +1478,7 @@ export function createTranscriptionEngine({
     // Always saved, flags and all (the transcript is our proof). Echo and unclear lines are saved but never shown live or sent on.
     uploader.addLine({
       // reliable mode: the saved line carries the caption's id, so the other side can tell a backfilled line it already has
-      ...(reliable && !verdict.echo ? { clientId: `cap-${captionSender.nextId()}` } : {}),
+      ...(reliable && !verdict.echo ? { clientId: `cap-${id || captionSender.nextId()}` } : {}),
       original: f.text,
       translations: f.tr,
       sourceLang: f.srcLang,
@@ -1364,7 +1492,7 @@ export function createTranscriptionEngine({
     if (verdict.echo) { breaker.record(); noteEchoLine(verdict); return; }
     // Always sent (echo excepted). An unclear sentence is not shown or spoken on the other side, but its arrival tells that device that a
     // sentence was not translated, so the real voice is not left muted.
-    const captionId = captionSender.final({ text: f.text, tr: f.tr, srcLang: f.srcLang, confidence: f.confidence, chk: doseCheck || hinglishCheck });
+    const captionId = captionSender.final({ text: f.text, tr: f.tr, srcLang: f.srcLang, confidence: f.confidence, chk: doseCheck || hinglishCheck }, id);
     if (Array.isArray(f.missing) && f.missing.length) handleMissingTargets(f, captionId, doseCheck || hinglishCheck);
     // the other device speaks my translations (never the entry in the language I spoke: that is just my own words)
     if (f.tr && typeof f.tr === "object") for (const [lang, v] of Object.entries(f.tr)) if (languageBase(lang) !== languageBase(f.srcLang)) echo.noteReference(v);
@@ -1447,9 +1575,9 @@ export function createTranscriptionEngine({
   function handleIncomingLang(msg) {
     if (!mine(msg) || typeof msg.lang !== "string") return;
     set({ peerReadLang: msg.lang });
-    if (expectedOn && msg.lang !== NONE && canTranscribeLanguage(msg.lang) && !pickedBases.has(languageBase(msg.lang))) {
+    if (msg.lang !== NONE && canTranscribeLanguage(msg.lang) && !pickedBases.has(languageBase(msg.lang))) {
       pickedBases.add(languageBase(msg.lang)); // a language of this call: detection (nothing picked by me) may now listen for it
-      if (!mainLocale()) relisten("the other person picked a language");
+      if (expectedOn && !mainLocale()) relisten("the other person picked a language");
     }
     // an English speaker's second language is the one the listener reads: when that changes, listen for the new pair (at the next pause)
     if (recognizer && config.languageId === "pair" && state.speakLang !== NONE && languageBase(state.speakLang) === "en" && !state.fellBackToDetection) {
@@ -1601,7 +1729,8 @@ export function createTranscriptionEngine({
           phrases: features.phraseList === true ? medicalPhraseList() : null,
           reuseTokenOnRetry: features.tokenRetry === true,
           checkTargets: true, // always checked and logged; the swap and the second translation only with TRANSCRIPT_TARGET_CHECK
-          keepClips: features.targetCheck === true,
+          keepClips: features.targetCheck === true || features.secondOpinion === true,
+          clipFinals: features.secondOpinion === true, // TRANSCRIPT_SECOND_OPINION: every final carries its own audio
           segmentationSilenceMs: Number.isInteger(config.segmentationSilenceMs) ? config.segmentationSilenceMs : null,
         });
 
@@ -1633,9 +1762,9 @@ export function createTranscriptionEngine({
       diag("I hear", { language: lang, source });
       if (lang !== NONE) warmVoice("language picked");
       if (lang !== NONE && tokens && tokens.resetServerFailures()) { tokens.refresh().catch(() => {}); set({}); } // picking a language again = try once more
+      if (lang !== NONE) pickedBases.add(languageBase(lang)); // a language of this call
       if (expectedOn) {
         // TRANSCRIPT_EXPECTED_LANGUAGE: what I hear is what I am expected to speak: my recognizer listens for it (at the next pause)
-        if (lang !== NONE) pickedBases.add(languageBase(lang));
         mainOverride = "";
         diag("expected language", { locale: expectedLocale(), why: "language picked to hear" });
         relisten("my language picked");
@@ -1714,11 +1843,13 @@ export function createTranscriptionEngine({
     flushOnLeave() {
       if (!started || stopped) return Promise.resolve(null);
       emitHealth("leave"); // one last health line from a phone that is going to the background
+      releaseAllHeld();
       return uploader.flush({ leaving: true }).catch(() => null);
     },
 
     async stop() {
       if (!started || stopped) return; // never started (React's development double-mount): nothing to stop, and it can still be started
+      releaseAllHeld(); // a sentence still waiting for its second opinion is saved as it was first heard
       emitHealth("stop");
       clearTimer(healthTimer); healthTimer = null;
       stopped = true;

@@ -45,6 +45,9 @@ export function createRecognizerController({
   // a new session with the right targets and have that sentence translated again (retranslate()).
   checkTargets = false,
   keepClips = false, // keep the last 30 s of audio per session so a sentence can be translated again (TRANSCRIPT_TARGET_CHECK on)
+  // TRANSCRIPT_SECOND_OPINION: every final (and every not-understood result) carries `clip`, its own audio, so the engine can have it
+  // recognized once more in another language (recognizeClip()). Needs keepClips.
+  clipFinals = false,
 } = {}) {
   let status = "idle";
   let session = null; // { rec, push }
@@ -150,11 +153,22 @@ export function createRecognizerController({
       // (its last final) before the stop answers. That final is real speech and must not be lost; anything else from it is ignored.
       if (session !== mine && !mine.draining) return;
       const reason = e.result && e.result.reason;
-      if (reason === sdk.ResultReason.NoMatch) { mine.stats.noMatches += 1; onNoMatch({ durationMs: Math.round((Number(e.result.duration) || 0) / 10000) }); return; }
+      const offsetOf = (res) => (res && res.offset !== undefined && Number.isFinite(Number(res.offset)) ? Math.round(Number(res.offset) / 10000) : NaN);
+      if (reason === sdk.ResultReason.NoMatch) {
+        mine.stats.noMatches += 1;
+        const durationMs = Math.round((Number(e.result.duration) || 0) / 10000);
+        const clip = clipFinals ? clipOf(mine, offsetOf(e.result), durationMs) : null;
+        onNoMatch({ durationMs, ...(clip ? { clip } : {}) });
+        return;
+      }
       // A recognized sentence with no translation (reason RecognizedSpeech) is still a sentence: saved and shown, never dropped silently.
       if (reason !== sdk.ResultReason.TranslatedSpeech && reason !== sdk.ResultReason.RecognizedSpeech) return;
       const r = extract(e.result, cfg);
-      if (!r.text.replace(/[\s.,!?]/g, "")) { onNoMatch({ durationMs: r.durationMs, empty: true }); return; } // "" or "." is not a sentence: speech that was not understood
+      if (!r.text.replace(/[\s.,!?]/g, "")) { // "" or "." is not a sentence: speech that was not understood
+        const clip = clipFinals ? clipOf(mine, r.offsetMs, r.durationMs) : null;
+        onNoMatch({ durationMs: r.durationMs, empty: true, ...(clip ? { clip } : {}) });
+        return;
+      }
       mine.stats.finals += 1;
       const offsetMs = r.offsetMs;
       delete r.offsetMs; // only used to find the sentence's own audio
@@ -162,6 +176,7 @@ export function createRecognizerController({
         const missing = missingTargets(r.tr);
         if (missing.length) { r.missing = missing; r.requested = [...targets]; r.clip = clipOf(mine, offsetMs, r.durationMs); }
       }
+      if (clipFinals && r.clip === undefined) r.clip = clipOf(mine, offsetMs, r.durationMs);
       onFinal(r);
       if (session === mine) maybeApplyPending();
     };
@@ -268,6 +283,29 @@ export function createRecognizerController({
     }
   }
 
+  // One sentence of audio, recognized once (a one-shot recognizer for one locale), 1 s of silence after it. -> the raw result or null.
+  async function oneShot({ clip, locale, targets: want, timeoutMs }) {
+    if (stopped || !clip || !clip.length || !locale) return null;
+    let rec = null;
+    try {
+      const { token, region } = await getToken(false);
+      const sc = sdk.SpeechTranslationConfig.fromAuthorizationToken(token, region);
+      sc.outputFormat = sdk.OutputFormat.Detailed;
+      sc.speechRecognitionLanguage = locale;
+      for (const t of want) sc.addTargetLanguage(t);
+      const push = sdk.AudioInputStream.createPushStream(sdk.AudioStreamFormat.getWaveFormatPCM(16000, 16, 1));
+      rec = new sdk.TranslationRecognizer(sc, sdk.AudioConfig.fromStreamInput(push));
+      if (Array.isArray(phrases) && phrases.length && sdk.PhraseListGrammar) { try { sdk.PhraseListGrammar.fromRecognizer(rec).addPhrases(phrases); } catch { /* without it */ } }
+      push.write(clip.slice().buffer);
+      push.write(new Int16Array(16000).buffer); // 1 s of silence ends the sentence
+      push.close();
+      return await new Promise((resolve) => {
+        const timer = setTimer(() => resolve(null), timeoutMs);
+        try { rec.recognizeOnceAsync((r) => { clearTimer(timer); resolve(r); }, () => { clearTimer(timer); resolve(null); }); } catch { clearTimer(timer); resolve(null); }
+      });
+    } catch { return null; } finally { try { if (rec) rec.close(); } catch { /* closed */ } }
+  }
+
   return {
     async start({ mode, locale = null, candidates = [], targets: initial = ["en"] } = {}) {
       stopped = false;
@@ -310,29 +348,23 @@ export function createRecognizerController({
     // TRANSCRIPT_TARGET_CHECK: translate ONE sentence again from its own audio, into the targets it lacked. A one-shot recognizer for the
     // language it was spoken in. -> { tr } or null (no audio, no language, Azure said nothing in time). Costs one short Azure request.
     async retranslate({ clip, srcLang, targets: want, timeoutMs = 8000 } = {}) {
-      if (stopped || !clip || !clip.length || !srcLang || !Array.isArray(want) || !want.length) return null;
-      let rec = null;
-      try {
-        const { token, region } = await getToken(false);
-        const sc = sdk.SpeechTranslationConfig.fromAuthorizationToken(token, region);
-        sc.outputFormat = sdk.OutputFormat.Detailed;
-        sc.speechRecognitionLanguage = srcLang;
-        for (const t of want) sc.addTargetLanguage(t);
-        const push = sdk.AudioInputStream.createPushStream(sdk.AudioStreamFormat.getWaveFormatPCM(16000, 16, 1));
-        rec = new sdk.TranslationRecognizer(sc, sdk.AudioConfig.fromStreamInput(push));
-        if (Array.isArray(phrases) && phrases.length && sdk.PhraseListGrammar) { try { sdk.PhraseListGrammar.fromRecognizer(rec).addPhrases(phrases); } catch { /* without it */ } }
-        push.write(clip.slice().buffer);
-        push.write(new Int16Array(16000).buffer); // 1 s of silence ends the sentence
-        push.close();
-        const result = await new Promise((resolve) => {
-          const timer = setTimer(() => resolve(null), timeoutMs);
-          try { rec.recognizeOnceAsync((r) => { clearTimer(timer); resolve(r); }, () => { clearTimer(timer); resolve(null); }); } catch { clearTimer(timer); resolve(null); }
-        });
-        if (!result || (result.reason !== sdk.ResultReason.TranslatedSpeech)) return null;
-        const tr = {};
-        for (const t of want) { try { const v = result.translations.get(t); if (v) tr[String(t).toLowerCase()] = String(v); } catch { /* not this one */ } }
-        return Object.keys(tr).length ? { tr } : null;
-      } catch { return null; } finally { try { if (rec) rec.close(); } catch { /* closed */ } }
+      if (!Array.isArray(want) || !want.length) return null;
+      const result = await oneShot({ clip, locale: srcLang, targets: want, timeoutMs });
+      if (!result || result.reason !== sdk.ResultReason.TranslatedSpeech) return null;
+      const tr = {};
+      for (const t of want) { try { const v = result.translations.get(t); if (v) tr[String(t).toLowerCase()] = String(v); } catch { /* not this one */ } }
+      return Object.keys(tr).length ? { tr } : null;
+    },
+
+    // TRANSCRIPT_SECOND_OPINION: recognize ONE sentence again from its own audio, in another language (one fixed locale), translated into
+    // the targets. -> { text, tr, srcLang, confidence, durationMs } or null (no audio, nothing understood, no answer in time). One short
+    // Azure request.
+    async recognizeClip({ clip, locale, targets: want = [], timeoutMs = 3000 } = {}) {
+      const result = await oneShot({ clip, locale, targets: Array.isArray(want) ? want : [], timeoutMs });
+      if (!result || (result.reason !== sdk.ResultReason.TranslatedSpeech && result.reason !== sdk.ResultReason.RecognizedSpeech)) return null;
+      const r = extract(result, { mode: "fixed", locale });
+      delete r.offsetMs;
+      return r.text.replace(/[\s.,!?]/g, "") ? r : null;
     },
 
     // This person's own language changed (or the safety net fired): applied at the next pause, never mid-sentence.

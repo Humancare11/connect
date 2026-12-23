@@ -50,6 +50,8 @@ const HEALTH_FIELDS = {
   goneStop: int, goneSec: int,
   // TRANSCRIPT_EXPECTED_LANGUAGE: the language my recognizer listens for alone now ("none" = detection)
   expLang: oneOf("none", "en", "hi", "es", "other"),
+  // TRANSCRIPT_SECOND_OPINION: second opinions asked, won (the other language was clearly better), too late (over 3 s); main language switches
+  soTry: int, soWon: int, soLate: int, langSw: int,
 };
 const REQUIRED = ["v", "build", "role", "why", "callSec"];
 

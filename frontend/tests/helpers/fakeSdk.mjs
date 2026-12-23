@@ -53,8 +53,14 @@ export function createFakeSdk() {
     }
     close() { this.closed = true; }
     // one sentence (TRANSCRIPT_TARGET_CHECK's retranslation): the test answers it with answerOnce(text, tr) or failOnce()
-    recognizeOnceAsync(ok, fail) { this.once = { ok, fail }; log.onceAsked = (log.onceAsked || 0) + 1; if (sdk.onceAnswer) { const a = sdk.onceAnswer; queueMicrotask(() => this.answerOnce(a.text, a.tr)); } }
-    answerOnce(text, tr) { if (this.once) { const o = this.once; this.once = null; o.ok(resultOf(text, tr, {})); } }
+    // sdk.onceAnswer: { text, tr, extra } for every one-shot, or (cfg) => { text, tr, extra } | null (null = no answer: it hangs)
+    recognizeOnceAsync(ok, fail) {
+      this.once = { ok, fail }; log.onceAsked = (log.onceAsked || 0) + 1;
+      (log.onceLocales ||= []).push(this.cfg.speechRecognitionLanguage);
+      const a = typeof sdk.onceAnswer === "function" ? sdk.onceAnswer(this.cfg) : sdk.onceAnswer;
+      if (a) queueMicrotask(() => this.answerOnce(a.text, a.tr, a.extra));
+    }
+    answerOnce(text, tr, extra = {}) { if (this.once) { const o = this.once; this.once = null; o.ok(resultOf(text, tr, { lang: this.cfg.speechRecognitionLanguage || "", ...extra })); } }
     failOnce() { if (this.once) { const o = this.once; this.once = null; o.fail("failed"); } }
     addTargetLanguage(l) { this.added.push(l); this.targetLanguages.push(l); }
     removeTargetLanguage(l) { this.removed.push(l); this.targetLanguages = this.targetLanguages.filter((x) => x !== l); }

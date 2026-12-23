@@ -120,6 +120,7 @@ const FEATURE_FLAGS = {
   targetCheck: "TRANSCRIPT_TARGET_CHECK", // a final without a requested translation: a new recognizer session with the right targets, and that sentence translated again
   peerGoneStop: "TRANSCRIPT_PEER_GONE_STOP", // the other person gone 2 min: my recognizer and voice connection are stopped; started again when they return
   expectedLanguage: "TRANSCRIPT_EXPECTED_LANGUAGE", // terms mode: the language a person picked to hear is the one their recognizer listens for (fixed); nothing picked: detection among this call's languages only
+  secondOpinion: "TRANSCRIPT_SECOND_OPINION", // an unsure, Hinglish or not-understood sentence is recognized once more in the other language of the call; the clearly better result is kept (3 s at most)
 };
 function featureOn(name, env = process.env) {
   const raw = String(env[name] ?? "").trim().toLowerCase();

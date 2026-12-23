@@ -43,11 +43,27 @@ export function createCaptionSender({ send, nowPerf = () => (typeof performance 
       if (timer === null) timer = setTimer(() => { timer = null; const next = pending; pending = null; if (next) emitPartial(next); }, Math.max(1, wait));
     },
     // The finished sentence: always sent, and it ends the sentence id.
-    final(f) {
+    // reservedId: the id reserve() gave this sentence (it waited for a second opinion, TRANSCRIPT_SECOND_OPINION); the sentence ids of what
+    // is being said now are then left alone.
+    final(f, reservedId = null) {
+      if (typeof reservedId === "string" && reservedId) {
+        if (!f || !f.text) return null;
+        send({ id: reservedId, final: true, text: f.text, srcLang: f.srcLang || "", conf: typeof f.confidence === "number" ? f.confidence : null, tr: f.tr || {}, ...(f.chk === true ? { chk: true } : {}) });
+        return reservedId;
+      }
       clearTimer(timer); timer = null; pending = null;
       if (!f || !f.text) return null;
       const id = idFor();
       send({ id, final: true, text: f.text, srcLang: f.srcLang || "", conf: typeof f.confidence === "number" ? f.confidence : null, tr: f.tr || {}, ...(f.chk === true ? { chk: true } : {}) });
+      seq += 1;
+      lastPartialKey = "";
+      lastPartialAt = -Infinity;
+      return id;
+    },
+    // TRANSCRIPT_SECOND_OPINION: this finished sentence will be sent a little later (final(f, id)); the next sentence gets a new id now.
+    reserve() {
+      clearTimer(timer); timer = null; pending = null;
+      const id = idFor();
       seq += 1;
       lastPartialKey = "";
       lastPartialAt = -Infinity;
