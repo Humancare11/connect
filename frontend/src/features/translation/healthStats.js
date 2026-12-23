@@ -87,6 +87,9 @@ export const HEALTH_FIELDS = {
   soDis: int, chkLang: int, nsWrongLang: int,
   // TRANSCRIPT_LINE_MATCH: lines saved with the translation they got again; lines already gone when it came (saved as first heard)
   lmSaved: int, lmLate: int,
+  // TRANSCRIPT_QUIET_SPEECH (numbers only): my speech level and the room's noise floor (dB below full scale, median), the gain on the
+  // recognizer's copy (dB, median while speaking), the share of speech at the full gain (%), times the speak-closer hint was shown
+  micSpDb: int, micNzDb: int, agcDb: int, agcMaxPct: int, micHint: int,
 };
 
 export const clampInt = (value) => {

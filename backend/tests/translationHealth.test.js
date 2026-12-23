@@ -203,3 +203,11 @@ test("every speech-token 429 is logged with its code and the count against the c
     assert.ok(!warned.join(" ").includes("SECRET"));
   } finally { await new Promise((r) => server.close(r)); }
 });
+
+test("the largest possible line (every number at its maximum, the longest value of every list) still fits the size limit", () => {
+  const body = {};
+  for (const [k, f] of Object.entries(HEALTH_FIELDS)) body[k] = k === "v" ? 1 : f.type === "int" ? MAX_INT : f.type === "bool" ? false : f.type === "enum" ? f.values.reduce((a, b) => (b.length > a.length ? b : a), "") : "0123456789abcdef0123456789abcdef01234567";
+  assert.ok(Buffer.byteLength(JSON.stringify(body)) > 3072, "the old 3 KB limit would refuse it");
+  const r = parseHealth(body);
+  assert.equal(r.reason, undefined, `refused: ${r.reason} at ${Buffer.byteLength(JSON.stringify(body))} bytes`);
+});

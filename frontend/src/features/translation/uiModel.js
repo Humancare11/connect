@@ -31,6 +31,7 @@ export const LANGUAGE_HELP_TERMS = "Choose the language you want to HEAR. The la
 export const DIDNT_CATCH_TEXT = "Didn't catch that - please ask them to repeat";
 export const NOT_UNDERSTOOD_TEXT = "Not understood - please repeat";
 export const WRONG_LANGUAGE_HINT = "You may be speaking a different language than selected";
+export const QUIET_MIC_HINT = "Please speak closer to the mic";
 export const HEADPHONES_HINT = "Your microphone is picking up sound from the call. Use headphones for clearer translation.";
 export const NO_VOICE_NOTE = "Subtitles only: no translated voice in this language.";
 

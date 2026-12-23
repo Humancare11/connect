@@ -4,7 +4,7 @@
 // or one of a fixed list of codes. Anything else (an unknown key, a string outside its list, a number out of range, more than 3 KB) is
 // refused whole, so a caption, a name or a token can never reach the log through it. The list is the same as HEALTH_FIELDS in
 // frontend/src/features/translation/healthStats.js (a test compares them).
-const MAX_BYTES = 3072; // 3 KB: the line grew with the real-voice counters (rv...); a real line is about half of it
+const MAX_BYTES = 4096; // 4 KB: the line grew with the real-voice, language and microphone counters; a real line is about half of it
 const MAX_INT = 1e9;
 const int = { type: "int" };
 const bool = { type: "bool" };
@@ -57,6 +57,9 @@ const HEALTH_FIELDS = {
   soDis: int, chkLang: int, nsWrongLang: int,
   // TRANSCRIPT_LINE_MATCH: lines saved with the translation they got again; lines already gone when it came (saved as first heard)
   lmSaved: int, lmLate: int,
+  // TRANSCRIPT_QUIET_SPEECH (numbers only): my speech level and the room's noise floor (dB below full scale, median), the gain on the
+  // recognizer's copy (dB, median while speaking), the share of speech at the full gain (%), times the speak-closer hint was shown
+  micSpDb: int, micNzDb: int, agcDb: int, agcMaxPct: int, micHint: int,
 };
 const REQUIRED = ["v", "build", "role", "why", "callSec"];
 

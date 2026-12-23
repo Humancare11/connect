@@ -61,6 +61,10 @@ export function createMicPipeline({
   onStall = () => {}, // ({ reason }) when a stall starts (so the UI / engine can react)
   onAudio = null, // () => void: every chunk that arrives, muted or not (TRANSCRIPT_DESKTOP_BACKGROUND drives the engine's timers with it)
   flushOnMute = false, // TRANSCRIPT_MUTE_FLUSH: hand over the last words and end the sentence with digital silence when MUTE is pressed
+  // TRANSCRIPT_QUIET_SPEECH: a createRecognizerGain() for the recognizer's copy (null = the audio goes as it is), and whether the other
+  // person's voice or ours is playing now (then nothing is raised: it may be their echo)
+  gain = null,
+  farEnd = () => false,
 } = {}) {
   let src = null;
   let proc = null;
@@ -151,14 +155,20 @@ export function createMicPipeline({
     const input = event.inputBuffer.getChannelData(0);
     if (muted) { stats.gated += 1; if (flushOnMute) muteTail(input); return; }
     if (gap && gap.reason !== "muted") endGap(); // audio is flowing again: the stall is over
+    let rawPeak = 0;
+    for (let k = 0; k < input.length; k += 64) { const a = Math.abs(input[k]); if (a > rawPeak) rawPeak = a; }
+    if (rawPeak >= CLIP_LEVEL) stats.clippedChunks += 1; // the microphone itself clipped
+    // TRANSCRIPT_QUIET_SPEECH: the recognizer gets the raised copy; the loudness checks look at what the recognizer gets
+    let signal = input;
+    if (gain) { let far = false; try { far = Boolean(farEnd()); } catch { /* not known: as if quiet */ } signal = gain.process(input, { farEnd: far }).out; }
     let peak = 0;
-    for (let k = 0; k < input.length; k += 64) { const a = Math.abs(input[k]); if (a > peak) peak = a; }
+    if (signal === input) peak = rawPeak;
+    else for (let k = 0; k < signal.length; k += 64) { const a = Math.abs(signal[k]); if (a > peak) peak = a; }
     stats.chunks += 1;
     peaks.push([nowPerf(), peak]);
     while (peaks.length && nowPerf() - peaks[0][0] > 5000) peaks.shift();
-    if (peak > stats.peak) stats.peak = peak;
-    if (peak >= CLIP_LEVEL) stats.clippedChunks += 1;
-    const pcm = downsampleToInt16(input, ratio());
+    if (rawPeak > stats.peak) stats.peak = rawPeak;
+    const pcm = downsampleToInt16(signal, ratio());
     sink(pcm.buffer);
   }
 
@@ -284,6 +294,11 @@ export function createMicPipeline({
     recentPeak(windowMs = 2000) { const from = nowPerf() - windowMs; let m = 0; for (const [t, p] of peaks) if (t >= from && p > m) m = p; return m; },
     // How long ago the most recent chunk at least this loud arrived (null = none in the last 5 s): "when did they stop speaking?"
     msSinceLoud(threshold) { for (let i = peaks.length - 1; i >= 0; i--) if (peaks[i][1] >= threshold) return Math.max(0, Math.round(nowPerf() - peaks[i][0])); return null; },
+    // TRANSCRIPT_QUIET_SPEECH: the "clearly speaking" level for recentPeak / msSinceLoud, following the room's noise (null = no gain: the
+    // caller's fixed level applies); the "speak closer to the mic" hint; the gain's numbers for the health line
+    speechLevel: () => (gain ? gain.speechLevel() : null),
+    quietHint: () => Boolean(gain && gain.quietHint()),
+    gainStats: () => (gain ? gain.stats() : null),
     isMuted: () => muted,
     isStalled: () => Boolean(gap && gap.reason !== "muted"),
     stats: () => ({ ...stats, clipRate: stats.chunks ? stats.clippedChunks / stats.chunks : 0 }),

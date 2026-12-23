@@ -30,6 +30,7 @@ import { medicalPhraseList } from "./medicalPhrases.js";
 import { checkDoseTranslation } from "./medicalTerms.js";
 import { isMobileDevice } from "./deviceKind.js";
 import { createPulsedTimers } from "./pulsedTimers.js";
+import { createRecognizerGain } from "./recognizerGain.js";
 import { hinglishScore, isHinglish } from "./hinglish.js";
 
 const MAX_TRANSCRIPT_ROWS = 500;
@@ -195,6 +196,7 @@ export function createTranscriptionEngine({
     voiceEnabled: true,
     voiceBreakerTripped: false,
     headphonesHint: false, // 3 lines were flagged as echo: suggest headphones
+    quietMicHint: false, // TRANSCRIPT_QUIET_SPEECH: my speech stays too quiet even with the full gain: "Please speak closer to the mic"
     peerReadLang: NONE,
     peerSpeechLang: "", // the language the other person's latest sentence was detected in (the real voice is muted per sentence from this)
     muted: false,
@@ -242,6 +244,10 @@ export function createTranscriptionEngine({
   const muter = createElementMuter({ getElements: getRemoteElements });
   const meter = createLevelMeter({ getContext: () => ctx, getElements: getRemoteElements });
   const readPeerLevel = () => (getPeerLevel ? getPeerLevel() : meter.level());
+  // "Am I clearly speaking?": a fixed level, or (TRANSCRIPT_QUIET_SPEECH) one that follows the room's noise, on the raised audio
+  const speakingLevel = () => { const l = pipeline && features.quietSpeech === true ? pipeline.speechLevel() : null; return typeof l === "number" ? l : MIC_SPEECH_PEAK; };
+  // the other person's voice (or our translated voice) is playing: what reaches my microphone may be their echo, never raised
+  const farEndNow = () => currentSource !== null || (() => { const l = readPeerLevel(); return typeof l === "number" && l >= SPEECH_LEVEL; })();
   let guardTimer = null;
   let lastCaptionAt = -Infinity; // any caption from the other person: proof their recognizer is alive
   let speechStart = null; // the other person has been speaking since (null = quiet)
@@ -472,6 +478,7 @@ export function createTranscriptionEngine({
       cfEn: pct(confBy.en), cfHi: pct(confBy.hi), cfEs: pct(confBy.es), cfOther: pct(confBy.other),
       cnEn: confBy.en.length, cnHi: confBy.hi.length, cnEs: confBy.es.length, cnOther: confBy.other.length,
       expLang: langCode(mainLocale()),
+      ...(() => { const g = pipeline && pipeline.gainStats(); return g ? { micSpDb: g.speechDb, micNzDb: g.noiseDb, agcDb: g.gainDb, agcMaxPct: g.atMaxPct, micHint: g.hints } : {}; })(),
       goneSec: Math.round((goneMs + (goneStoppedPerf === null ? 0 : nowPerf() - goneStoppedPerf)) / 1000),
     };
   }
@@ -502,7 +509,7 @@ export function createTranscriptionEngine({
   // Speech that Azure could not turn into words. Only counted when this person is clearly speaking (the microphone is loud).
   function onNoMatch(r) {
     if (!(r && r.silent)) lastRecognizerEventPerf = nowPerf();
-    if (state.muted || !pipeline || pipeline.recentPeak(2000) < MIC_SPEECH_PEAK) return;
+    if (state.muted || !pipeline || pipeline.recentPeak(2000) < speakingLevel()) return;
     const t = nowPerf();
     if (!noMatchStretch) noMatchStretch = { start: t - (r && r.durationMs ? r.durationMs : 0), last: t };
     else noMatchStretch.last = t;
@@ -578,6 +585,10 @@ export function createTranscriptionEngine({
   function guardTick() {
     guardTimer = null;
     if (stopped) return;
+    if (pipeline && features.quietSpeech === true) {
+      const q = !state.muted && pipeline.quietHint();
+      if (q !== state.quietMicHint) { set({ quietMicHint: q }); const g = pipeline.gainStats() || {}; diag(q ? "quiet speech: speak-closer hint shown" : "quiet speech: hint hidden", { speechDb: g.speechDb, gainDb: g.gainDb, noiseDb: g.noiseDb }); }
+    }
     try {
       const level = readPeerLevel();
       lastLevelAvailable = typeof level === "number";
@@ -593,7 +604,7 @@ export function createTranscriptionEngine({
       // My microphone is loud but the recognizer has said nothing at all (no sentence, no "no match"): count it as speech not recognised.
       if (pipeline && !state.muted && recognizer && recognizer.status() === "running") {
         const p = nowPerf();
-        if (pipeline.recentPeak(1000) >= MIC_SPEECH_PEAK) { lastMicLoudPerf = p; if (loudSince === null) loudSince = p; }
+        if (pipeline.recentPeak(1000) >= speakingLevel()) { lastMicLoudPerf = p; if (loudSince === null) loudSince = p; }
         else if (p - lastMicLoudPerf > QUIET_GAP_MS) loudSince = null;
         if (loudSince !== null && p - Math.max(loudSince, lastResultPerf) > (state.lockedLang ? LOCKED_SILENT_RESULT_MS : SILENT_RESULT_MS)) { loudSince = p; onNoMatch({ durationMs: SILENT_RESULT_MS, silent: true }); }
       } else loudSince = null;
@@ -972,7 +983,7 @@ export function createTranscriptionEngine({
       const p = nowPerf();
       const t = now();
       const keep = (list, at) => { while (list.length && at - list[0] > WATCHDOG_WINDOW_MS) list.shift(); };
-      if (pipeline && !state.muted && pipeline.recentPeak(TICK_MS) >= MIC_SPEECH_PEAK) myLoudTicks.push(p);
+      if (pipeline && !state.muted && pipeline.recentPeak(TICK_MS) >= speakingLevel()) myLoudTicks.push(p);
       keep(myLoudTicks, p);
       if (lastLevelAvailable && readPeerLevel() > SPEECH_LEVEL) peerLoudTicks.push(t);
       keep(peerLoudTicks, t);
@@ -1515,9 +1526,9 @@ export function createTranscriptionEngine({
     if (Array.isArray(f.missing) && f.missing.length) handleMissingTargets(f, captionId, { chk: doseCheck || hinglishCheck || langCheck, cw: langCheck && !doseCheck && !hinglishCheck ? "lang" : null, lineId, lineFlags, entryId });
     // the other device speaks my translations (never the entry in the language I spoke: that is just my own words)
     if (f.tr && typeof f.tr === "object") for (const [lang, v] of Object.entries(f.tr)) if (languageBase(lang) !== languageBase(f.srcLang)) echo.noteReference(v);
-    if (pipeline) { const ms = pipeline.msSinceLoud(MIC_SPEECH_PEAK); if (ms !== null) keep(stage.end, ms); } // I stopped speaking -> the final
+    if (pipeline) { const ms = pipeline.msSinceLoud(speakingLevel()); if (ms !== null) keep(stage.end, ms); } // I stopped speaking -> the final
     diag("timing: my sentence", {
-      stoppedToFinalMs: pipeline ? pipeline.msSinceLoud(MIC_SPEECH_PEAK) : null, // I stopped speaking -> the finished sentence was sent (null = more than 5 s)
+      stoppedToFinalMs: pipeline ? pipeline.msSinceLoud(speakingLevel()) : null, // I stopped speaking -> the finished sentence was sent (null = more than 5 s)
       firstPartialToFinalMs: firstPartialAgo,
       spokenMs: f.durationMs,
       silenceSettingMs: Number.isInteger(config.segmentationSilenceMs) ? config.segmentationSilenceMs : null,
@@ -1723,7 +1734,7 @@ export function createTranscriptionEngine({
           now, setTimer, clearTimer, random,
         });
 
-        pipeline = createMicPipeline({ ctx, stream: getLocalStream(), sink: (ab) => { if (sinkFn) sinkFn(ab); }, nowPerf, setTimer, clearTimer, doc, flushOnMute: features.muteFlush === true, onGap: (g) => { addGap(g); if (g.reason !== "muted") { myStall = null; onMicFlowing(); refreshMyStatus(); } }, onStall: ({ reason }) => { myStall = reason; onMicStall(reason); refreshMyStatus(); }, onAudio: () => { if (pulsed) pulsed.pulse(); } });
+        pipeline = createMicPipeline({ ctx, stream: getLocalStream(), sink: (ab) => { if (sinkFn) sinkFn(ab); }, nowPerf, setTimer, clearTimer, doc, flushOnMute: features.muteFlush === true, onGap: (g) => { addGap(g); if (g.reason !== "muted") { myStall = null; onMicFlowing(); refreshMyStatus(); } }, onStall: ({ reason }) => { myStall = reason; onMicStall(reason); refreshMyStatus(); }, onAudio: () => { if (pulsed) pulsed.pulse(); }, gain: features.quietSpeech === true ? createRecognizerGain({ nowPerf }) : null, farEnd: farEndNow });
         recognizer = createRecognizerController({
           sdk,
           getToken: async (force) => { if (force) await tokens.refresh().catch(() => {}); return tokens.getToken(); },
