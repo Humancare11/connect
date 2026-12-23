@@ -13,6 +13,7 @@ const hiKey = (w) => String(w).normalize("NFC").replace(/\u093C/g, "").replace(/
 const keyed = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [hiKey(k), v]));
 const HI_NUMBERS = keyed({
   "एक": 1, "दो": 2, "तीन": 3, "चार": 4, "पाँच": 5, "पांच": 5, "छह": 6, "छः": 6, "सात": 7, "आठ": 8, "नौ": 9, "दस": 10, "ग्यारह": 11, "बारह": 12,
+  "तेरह": 13, "चौदह": 14, "सोलह": 16, "सत्रह": 17, "अठारह": 18, "उन्नीस": 19, "इक्कीस": 21, "अट्ठाईस": 28,
   "पंद्रह": 15, "पन्द्रह": 15, "बीस": 20, "पच्चीस": 25, "तीस": 30, "चालीस": 40, "पचास": 50, "साठ": 60, "सत्तर": 70, "अस्सी": 80, "नब्बे": 90,
   "डेढ़": 1.5, "ढाई": 2.5, pandrah: 15, das: 10, // romanised Hinglish, only words that are not also English
 });
@@ -22,7 +23,13 @@ const UNIT_WORDS = keyed({
   ml: "ml", millilitre: "ml", millilitres: "ml", milliliter: "ml", milliliters: "ml", "मिलीलीटर": "ml", "एमएल": "ml",
   mcg: "mcg", microgram: "mcg", micrograms: "mcg", g: "g", gram: "g", grams: "g", "ग्राम": "g",
   tablet: "tablet", tablets: "tablet", tab: "tablet", "गोली": "tablet", "गोलियां": "tablet", "गोलियाँ": "tablet",
-  day: "day", days: "day", "दिन": "day", week: "week", weeks: "week", "हफ़्ते": "week", "हफ्ते": "week",
+  day: "day", days: "day", "दिन": "day", "दिनों": "day", din: "day", week: "week", weeks: "week", "हफ़्ते": "week", "हफ्ते": "week", "हफ्ता": "week", "हफ्तों": "week", "सप्ताह": "week", hafte: "week", hafta: "week",
+  month: "month", months: "month", "महीने": "month", "महीना": "month", "महीनों": "month", mahine: "month", mahina: "month",
+  // counted things: tablets, capsules, drops, puffs, spoons, units (a count is compared with its own unit)
+  goli: "tablet", goliyan: "tablet", goliyaan: "tablet", capsule: "capsule", capsules: "capsule", cap: "capsule", caps: "capsule", "कैप्सूल": "capsule", "कैप्सूलें": "capsule",
+  drop: "drop", drops: "drop", "बूंद": "drop", "बूंदें": "drop", "ड्रॉप": "drop", "ड्रॉप्स": "drop", boond: "drop", boonde: "drop",
+  puff: "puff", puffs: "puff", "पफ": "puff", "पफ्स": "puff", spoon: "spoon", spoons: "spoon", spoonful: "spoon", spoonfuls: "spoon", teaspoon: "spoon", teaspoons: "spoon", tsp: "spoon", "चम्मच": "spoon", chammach: "spoon", chamach: "spoon",
+  tablespoon: "tbsp", tablespoons: "tbsp", tbsp: "tbsp", unit: "unit", units: "unit", "यूनिट": "unit", "यूनिट्स": "unit",
   // spellings seen from Azure (measure run, 23 Dec) and their plural / short forms
   mgs: "mg", mls: "ml", mcgs: "mcg", gm: "g", gms: "g", "एमजी": "mg", "मिग्रा": "mg", "एमसीजी": "mcg", "ग्राम्स": "g",
 });
@@ -34,20 +41,30 @@ const HI_UNIT_PATTERNS = [
 const HI_UNIT_PAIRS = [[/(^| )एम जी(?= |$)/g, "$1mg"], [/(^| )एम एल(?= |$)/g, "$1ml"], [/(^| )एम सी जी(?= |$)/g, "$1mcg"], [/(^| )मि ग्रा(?= |$)/g, "$1mg"], [/(^| )मि ली(?= |$)/g, "$1ml"]];
 // "मिली" is also the ordinary word "got" ("दवा मिली"): ml only straight after a number
 const ML_AFTER_NUMBER = new Set(["मिली", "मिलि"]);
+const STRENGTH_UNIT = new Set(["mg", "ml", "mcg", "g"]);
+const COUNT_UNIT = new Set(["tablet", "capsule", "drop", "puff", "spoon", "tbsp", "unit"]);
+const DURATION_DAYS = { day: 1, week: 7, month: 30 };
+const isQuantityUnit = (t) => STRENGTH_UNIT.has(t) || COUNT_UNIT.has(t) || DURATION_DAYS[t] !== undefined;
+// Hinglish small numbers ("do goli", "teen din", "do baar"): only straight before a unit or "baar", because "do", "ek" are English words too
+const HINGLISH_NUM = { ek: 1, do: 2, teen: 3, tin: 3, char: 4, chaar: 4, paanch: 5, panch: 5, chhe: 6, chah: 6, saat: 7, aath: 8, nau: 9 };
 const unitOf = (t) => UNIT_WORDS[t] ?? (/\p{Script=Devanagari}/u.test(t) ? (HI_UNIT_PATTERNS.find(([re]) => re.test(t)) || [])[1] : undefined) ?? t;
 const FREQ = [
   [/\b(?:once|1 times?) (?:a|per|each) day\b|\bonce daily\b/g, "1xday"],
   [/\b(?:twice|2 times?) (?:a|per|each) day\b|\btwice daily\b|\b2 times daily\b/g, "2xday"],
   [/\b(?:thrice|3 times?) (?:a|per|each) day\b|\b3 times daily\b/g, "3xday"],
   [/\b(\d+) times? (?:a|per|each) day\b/g, "$1xday"],
+  [/\b(?:once|1 times?) (?:a|per|each) week\b|\bonce weekly\b/g, "1xweek"], [/\b(?:twice|2 times?) (?:a|per|each) week\b/g, "2xweek"], [/\b(\d+) times? (?:a|per|each) week\b/g, "$1xweek"],
+  [/(?:^| )week (?:में|mein|me|main) (\d+(?:\.\d+)?) (?:बार|baar|bar)(?= |$)/g, " $1xweek"],
   [/(?:^| )day में (\d+(?:\.\d+)?) बार(?= |$)/g, " $1xday"],
   // "रोज़ दो बार", "रोजाना 2 बार", "प्रतिदिन दो बार", "हर day दो बार", "दो बार रोज़" = twice a day (nukta already removed)
   [/(?:^| )(?:रोज|रोजाना|रोज़ाना|प्रतिदिन|हर day) (\d+(?:\.\d+)?) बार(?= |$)/g, " $1xday"], [/(?:^| )(\d+(?:\.\d+)?) बार (?:रोज|रोजाना|प्रतिदिन)(?= |$)/g, " $1xday"],
-  [/\bdin (?:mein|me|main) (\d+) (?:baar|bar)\b/g, "$1xday"],
+  [/\b(?:din|day|roz) (?:mein|me|main) (\d+) (?:baar|bar)\b/g, "$1xday"],
   // Hinglish (Hindi in Latin letters): "din mein do baar" = twice a day ("do", "ek" are not read as numbers elsewhere: they are English words too)
-  [/\b(?:din|roz) (?:mein|me|main) (?:ek|1) (?:baar|bar)\b/g, "1xday"], [/\b(?:din|roz) (?:mein|me|main) (?:do|2) (?:baar|bar)\b/g, "2xday"],
-  [/\b(?:din|roz) (?:mein|me|main) (?:teen|tin|3) (?:baar|bar)\b/g, "3xday"], [/\b(?:din|roz) (?:mein|me|main) (?:char|chaar|4) (?:baar|bar)\b/g, "4xday"],
+  [/\b(?:din|day|roz) (?:mein|me|main) (?:ek|1) (?:baar|bar)\b/g, "1xday"], [/\b(?:din|day|roz) (?:mein|me|main) (?:do|2) (?:baar|bar)\b/g, "2xday"],
+  [/\b(?:din|day|roz) (?:mein|me|main) (?:teen|tin|3) (?:baar|bar)\b/g, "3xday"], [/\b(?:din|day|roz) (?:mein|me|main) (?:char|chaar|4) (?:baar|bar)\b/g, "4xday"],
   [/(?:^| )(?:od|qd)(?= |$)/g, " 1xday"], [/(?:^| )(?:bd|bid)(?= |$)/g, " 2xday"], [/(?:^| )(?:tds|tid)(?= |$)/g, " 3xday"], [/(?:^| )qid(?= |$)/g, " 4xday"],
+  // how many times, with no "a day" ("twice", "दो बार", "do baar"): "2x"
+  [/(?:^| )twice(?= |$)/g, " 2x"], [/(?:^| )thrice(?= |$)/g, " 3x"], [/(?:^| )once(?= |$)/g, " 1x"], [/(?:^| )(\d+(?:\.\d+)?) (?:times?|बार|baar|bar)(?= |$)/g, " $1x"],
 ];
 
 function wordsToNumbers(tokens, { joinDigits = true } = {}) {
@@ -102,9 +119,13 @@ export function normalizeTerms(text) {
   s = s.replace(/[^\p{L}\p{N}\p{M}.\s]+/gu, " ").replace(/\.(?!\d)/g, " ").replace(/।/g, " ");
   const words = wordsToNumbers(s.split(/\s+/).filter(Boolean));
   let tokens = words.map((t, i) => (ML_AFTER_NUMBER.has(t) ? (i > 0 && /^\d+(\.\d+)?$/.test(words[i - 1]) ? "ml" : t) : unitOf(t)));
+  // "do goli" = 2 tablets
+  tokens = tokens.map((t, i) => (HINGLISH_NUM[t] !== undefined && (isQuantityUnit(tokens[i + 1]) || tokens[i + 1] === "baar" || tokens[i + 1] === "bar") ? String(HINGLISH_NUM[t]) : t));
   let joined = ` ${tokens.join(" ")} `;
   for (const [re, to] of HI_UNIT_PAIRS) joined = joined.replace(re, to);
   for (const [re, to] of FREQ) joined = joined.replace(re, to);
+  // "a week" = 1 week, "a tablet" = 1 tablet (after "twice a day" has become "2xday")
+  joined = joined.replace(/(?:^| )an? (?=(?:tablet|capsule|drop|puff|spoon|tbsp|unit|day|week|month)(?: |$))/g, " 1 ");
   return joined.split(/\s+/).filter(Boolean);
 }
 
@@ -205,22 +226,66 @@ const CONTEXT_WORDS = new Set(["दवा", "दवाई", "दवाइया�
   "dawa", "dawai", "davai", "goli", "lena", "lene", "leni", "lijiye", "leta", "leti", "lete", "khao"].map(hiKey));
 
 // ---- the drug / dose check -----------------------------------------------------------------------------------------------------
-const STRENGTH_UNITS = new Set(["mg", "ml", "mcg", "g"]);
 const DRUG_FORMS = DRUGS.map((d) => ({ name: d.name, forms: [d.name, ...d.also].map((x) => normalizeTerms(x)).filter((f) => f.length) }));
 
-// What a sentence says about medicine: the drugs (by their generic name), near spellings of drugs ({ drug, ambiguous }), the numbers,
-// the strength units and how often. context: true looks for near spellings even without a dose word (the other side names a drug).
+// When to take it, when the sentence says it: before / after food or on an empty stomach, and morning / night. "without food" and
+// "बिना खाए" are an empty stomach, never a "not".
+const TIMING = [
+  ["empty", /(?:^| )(?:on )?(?:an |a )?empty stomach(?= |$)|(?:^| )without (?:food|eating|a meal|meals?|having food)(?= |$)|(?:^| )खाली पेट(?= |$)|(?:^| )बिना (?:कुछ )?(?:खाना )?(?:खाए|खाये)(?= |$)|(?:^| )khali (?:pet|pait)(?= |$)|(?:^| )bina (?:kuch )?(?:khana )?(?:khaye|khaaye)(?= |$)/g],
+  ["before", /(?:^| )before (?:food|meals?|eating|breakfast|lunch|dinner)(?= |$)|(?:^| )(?:खाने|खाना खाने|भोजन|नाश्ते|नाश्ता करने) (?:से|के) पहले(?= |$)|(?:^| )(?:khane|khana khane|nashte|bhojan) (?:se|ke) (?:pehle|pahle)(?= |$)/g],
+  ["after", /(?:^| )after (?:food|meals?|eating|breakfast|lunch|dinner)(?= |$)|(?:^| )(?:खाने|खाना खाने|भोजन|नाश्ते|नाश्ता करने) के बाद(?= |$)|(?:^| )(?:khane|khana khane|nashte|bhojan) ke (?:baad|bad)(?= |$)/g],
+];
+const DAYTIME = [
+  ["night", /(?:^| )(?:night|nights|bedtime|tonight|रात|रातों|raat)(?= |$)|(?:^| )before (?:bed|sleep|sleeping|going to bed)(?= |$)|(?:^| )(?:सोने से पहले|सोते समय)(?= |$)|(?:^| )sone se (?:pehle|pahle)(?= |$)/],
+  ["morning", /(?:^| )(?:morning|mornings|सुबह|सवेरे|subah|subha)(?= |$)/],
+];
+// "not": counted, and only whether the count is odd matters ("do not stop" = "बंद न करें" = carry on; "stop" = "बंद करें")
+const NEGATORS = new Set(["not", "never", "stop", "stops", "stopped", "stopping", "avoid", "avoids", "avoided", "avoiding", "without", "dont", "doesnt", "cannot",
+  "बचें", "बचिए", "बचना", "बचने", "मत", "न", "ना", "नहीं", "नही", "बंद", "बिना", "परहेज", "mat", "nahi", "nahin", "nhi", "band", "bina"].map(hiKey));
+function negations(joined) {
+  const s = joined.replace(/(?:^| )नाक बंद(?= |$)/g, " ").replace(/(?:^| )no longer(?= |$)/g, " not ");
+  const t = s.split(/\s+/).filter(Boolean);
+  let n = 0;
+  t.forEach((w, i) => { if (NEGATORS.has(w) || (w === "t" && i > 0 && /n$/.test(t[i - 1]))) n += 1; }); // "don't" -> "don t"
+  return n;
+}
+const QUESTION_START = new Set(["क्या", "kya"]);
+
+// What a sentence says about medicine. drugs (generic names), near (near spellings: { drug, ambiguous }), strengths ("500 mg"), counts
+// ("2 tablet", only counts above 1: "a tablet" = "एक गोली"), durations (in days: "one week" = "7 days"), numbers (the numbers that
+// stand alone, without 1), freq ("2xday"), times ("2x": twice, without "a day"), meal (before / after / empty), daytime (morning /
+// night), negated (an odd number of "not"s), question. context: true looks for near spellings even without a dose word.
 export function doseFacts(text, { context = false } = {}) {
-  const tokens = normalizeTerms(text);
+  const raw = String(text || "");
+  const tokens = normalizeTerms(raw);
   const at = (form, i) => form.every((w, k) => tokens[i + k] === w);
   const drugs = new Set();
   const used = new Set();
   for (const d of DRUG_FORMS) for (const form of d.forms) tokens.forEach((_, i) => { if (at(form, i)) { drugs.add(d.name); for (let k = 0; k < form.length; k++) used.add(i + k); } });
-  const numbers = tokens.filter((t) => /^\d+(\.\d+)?$/.test(t));
-  const units = tokens.filter((t) => STRENGTH_UNITS.has(t));
-  const freq = tokens.filter((t) => /^\d+(\.\d+)?xday$/.test(t));
+  const isNum = (t) => /^\d+(\.\d+)?$/.test(t);
+  const strengths = [], counts = [], durations = [], free = [], consumed = new Set();
+  tokens.forEach((t, i) => {
+    if (!isNum(t) || t === tokens[i + 1]) return; // "दो दो गोली" (two each) is one number
+    const u = tokens[i + 1];
+    if (STRENGTH_UNIT.has(u)) { strengths.push(`${Number(t)} ${u}`); consumed.add(i); }
+    else if (COUNT_UNIT.has(u)) { if (Number(t) !== 1) counts.push(`${Number(t)} ${u}`); consumed.add(i); }
+    else if (DURATION_DAYS[u] !== undefined) { durations.push(String(Number(t) * DURATION_DAYS[u])); consumed.add(i); }
+    else if (Number(t) !== 1) free.push(String(Number(t)));
+  });
+  const numbers = tokens.filter(isNum);
+  const units = [...new Set(tokens.filter((t, i) => STRENGTH_UNIT.has(t) && i > 0 && consumed.has(i - 1)))].sort();
+  const freq = [...new Set(tokens.filter((t) => /^\d+(\.\d+)?x(day|week)$/.test(t)))].sort();
+  const times = tokens.filter((t) => /^\d+(\.\d+)?x$/.test(t) && t !== "1x").sort();
+  let joined = ` ${tokens.join(" ")} `;
+  const meal = new Set();
+  for (const [name, re] of TIMING) { if (re.test(joined)) meal.add(name); re.lastIndex = 0; joined = joined.replace(re, " "); }
+  const daytime = new Set(DAYTIME.filter(([, re]) => re.test(joined)).map(([name]) => name));
+  const negated = negations(joined) % 2 === 1;
+  const question = /[?？]/.test(raw) || QUESTION_START.has(tokens[0]);
   const near = [];
-  const aboutMedicine = context || drugs.size > 0 || freq.length > 0 || (numbers.length > 0 && units.length > 0) || tokens.some((t) => CONTEXT_WORDS.has(t));
+  const quantity = strengths.length > 0 || counts.length > 0 || tokens.some((t, i) => COUNT_UNIT.has(t) && i > 0 && consumed.has(i - 1));
+  const medicine = drugs.size > 0 || freq.length > 0 || quantity || tokens.some((t) => CONTEXT_WORDS.has(t) || COUNT_UNIT.has(t));
+  const aboutMedicine = context || medicine;
   if (aboutMedicine) {
     tokens.forEach((t, i) => {
       if (used.has(i) || NOT_DRUG.has(t) || UNIT_WORDS[t] || /\d/.test(t)) return;
@@ -228,15 +293,41 @@ export function doseFacts(text, { context = false } = {}) {
       if (n && !near.some((x) => x.drug === n.drug && x.ambiguous === n.ambiguous)) near.push(n);
     });
   }
-  return { drugs: [...drugs].sort(), near, numbers: numbers.sort(), units: [...new Set(units)].sort(), freq: [...new Set(freq)].sort() };
+  return {
+    drugs: [...drugs].sort(), near, numbers: numbers.sort(), units, freq, times,
+    strengths: strengths.sort(), counts: counts.sort(), durations: durations.sort(), free: free.sort(),
+    meal: [...meal].sort(), daytime: [...daytime].sort(), negated, question,
+    quantity, aboutMedicine: medicine,
+  };
 }
 
-// A sentence about medicine: it names a drug (or a near spelling of one), or gives a number with a strength unit, or says how often.
+// A sentence about medicine: it names a drug (or a near spelling of one), gives a strength or a count of tablets / capsules / drops /
+// puffs / spoons / units, says how often, or gives a duration in a sentence about medicine.
 export function isDoseLine(facts) {
-  return facts.drugs.length > 0 || (facts.near || []).length > 0 || facts.freq.length > 0 || (facts.numbers.length > 0 && facts.units.length > 0);
+  return facts.drugs.length > 0 || (facts.near || []).length > 0 || facts.freq.length > 0 || Boolean(facts.quantity)
+    || (facts.numbers.length > 0 && facts.units.length > 0) || ((facts.durations || []).length > 0 && Boolean(facts.aboutMedicine));
 }
 
 export const DOSE_MIN_CONFIDENCE = 0.8; // a sentence about medicine heard less surely than this is not spoken
+
+// Where two sentences about medicine differ, apart from the drugs (shared with the measuring tool). Each number is compared with its own
+// unit. Timing is compared only when both say it; "not" only when neither is a question.
+const same = (a, b) => a.join(",") === b.join(",");
+export function doseDifferences(a, b) {
+  const reasons = [];
+  const strengthNums = (f) => f.strengths.map((x) => x.split(" ")[0]).sort();
+  const strengthUnits = (f) => [...new Set(f.strengths.map((x) => x.split(" ")[1]))].sort();
+  if (!same(a.free, b.free) || !same(strengthNums(a), strengthNums(b))) reasons.push("number_mismatch");
+  if (!same(strengthUnits(a), strengthUnits(b))) reasons.push("unit_mismatch");
+  if (!same(a.counts, b.counts)) reasons.push("count_mismatch");
+  if (!same(a.durations, b.durations)) reasons.push("duration_mismatch");
+  if (!same(a.freq, b.freq) || !same(a.times, b.times)) reasons.push("frequency_mismatch");
+  if (!a.question && !b.question && a.negated !== b.negated) reasons.push("negation_mismatch");
+  if ((a.meal.length && b.meal.length && !same(a.meal, b.meal)) || (a.daytime.length && b.daytime.length && !same(a.daytime, b.daytime))) reasons.push("timing_mismatch");
+  return reasons;
+}
+// The drugs a TRANSLATION names: its known spellings, and a near spelling that is clearly one drug ("एम्लोडिपाइन" = amlodipine)
+export const translationDrugs = (b) => [...new Set([...b.drugs, ...b.near.filter((n) => !n.ambiguous).map((n) => n.drug)])].sort();
 
 // Is the translation of a sentence about medicine safe to SPEAK? -> { relevant, ok, reasons }
 //   relevant  the sentence OR its translation is about medicine (fail-safe: an unknown spelling on one side cannot switch the check off)
@@ -244,29 +335,31 @@ export const DOSE_MIN_CONFIDENCE = 0.8; // a sentence about medicine heard less 
 //             drug_not_in_source (the translation names a drug the sentence does not clearly contain),
 //             drug_unsure (the sentence has a near spelling of a drug that the translation does not confirm as exactly that one drug, or
 //             that is equally near two drugs, or there is no translation to confirm it),
-//             number_mismatch (the numbers differ; "1" is left out, because "a tablet" / "एक गोली" says it either way),
-//             unit_mismatch (mg / ml / mcg / g differ), frequency_mismatch (how often differs)
+//             number_mismatch, unit_mismatch (mg / ml / mcg / g), count_mismatch (tablets, capsules, drops, puffs, spoons, units),
+//             duration_mismatch (days, weeks, months; "one week" = "7 days"), frequency_mismatch (how often),
+//             negation_mismatch (a "not" lost or added), timing_mismatch (before / after food, empty stomach, morning / night)
 // A doubtful line is shown with "check" and saved with a flag, never spoken (the safe side: a missing sentence can be asked again).
 // Nothing is ever corrected: the sentence and its translation stay as Azure wrote them.
 export function checkDoseTranslation({ source, translation = null, confidence = null, minConfidence = DOSE_MIN_CONFIDENCE } = {}) {
   const hasTranslation = typeof translation === "string" && Boolean(translation.trim());
-  const b = hasTranslation ? doseFacts(translation) : null;
-  const a = doseFacts(source, { context: Boolean(b && b.drugs.length) });
-  if (!isDoseLine(a) && !(b && isDoseLine(b))) return { relevant: false, ok: true, reasons: [] };
+  const b = hasTranslation ? doseFacts(translation, { context: true }) : null;
+  const tDrugs = b ? translationDrugs(b) : [];
+  const a = doseFacts(source, { context: tDrugs.length > 0 });
+  // a sentence about medicine (a dose word, "tablets", "दवा") with no dose in it still has its "not" and its timing checked
+  const plainMedicine = b && (a.aboutMedicine || b.aboutMedicine) && doseDifferences(a, b).some((r) => r === "negation_mismatch" || r === "timing_mismatch");
+  if (!isDoseLine(a) && !(b && isDoseLine(b)) && !plainMedicine) return { relevant: false, ok: true, reasons: [] };
   const reasons = [];
   if (typeof confidence === "number" && confidence < minConfidence) reasons.push("low_confidence");
-  const confirmedNear = a.near.filter((n) => !n.ambiguous && b && b.drugs.includes(n.drug)).map((n) => n.drug);
   if (b) {
-    if (!a.drugs.every((d) => b.drugs.includes(d))) reasons.push("drug_mismatch");
-    if (b.drugs.some((d) => !a.drugs.includes(d) && !confirmedNear.includes(d) && !a.near.some((n) => n.drug === d || n.also === d))) reasons.push("drug_not_in_source");
+    if (!a.drugs.every((d) => tDrugs.includes(d))) reasons.push("drug_mismatch");
+    if (tDrugs.some((d) => !a.drugs.includes(d) && !a.near.some((n) => n.drug === d || n.also === d))) reasons.push("drug_not_in_source");
+    // a translation's near spelling equally near two drugs confirms neither
+    if (b.near.some((n) => n.ambiguous && (a.drugs.includes(n.drug) || a.drugs.includes(n.also)))) reasons.push("drug_unsure");
   }
-  const unsure = a.near.some((n) => n.ambiguous || !b || !b.drugs.includes(n.drug) || b.drugs.some((d) => d !== n.drug && !a.drugs.includes(d)));
-  if (unsure) reasons.push("drug_unsure");
-  if (b) {
-    const nums = (f) => f.numbers.filter((n) => n !== "1").join(",");
-    if (nums(a) !== nums(b)) reasons.push("number_mismatch");
-    if (a.units.join(",") !== b.units.join(",")) reasons.push("unit_mismatch");
-    if (a.freq.join(",") !== b.freq.join(",")) reasons.push("frequency_mismatch");
-  }
+  // a near spelling in the sentence is confirmed only by the translation's KNOWN spelling of exactly that drug (near on both sides = nobody
+  // confirmed it)
+  const unsure = a.near.some((n) => n.ambiguous || !b || !b.drugs.includes(n.drug) || tDrugs.some((d) => d !== n.drug && !a.drugs.includes(d)));
+  if (unsure && !reasons.includes("drug_unsure")) reasons.push("drug_unsure");
+  if (b) reasons.push(...doseDifferences(a, b));
   return { relevant: true, ok: reasons.length === 0, reasons };
 }
