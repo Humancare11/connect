@@ -32,7 +32,7 @@ import { isMobileDevice } from "./deviceKind.js";
 import { createPulsedTimers } from "./pulsedTimers.js";
 import { createRecognizerGain } from "./recognizerGain.js";
 import { buildSsml, chooseVoice, fadeEdges } from "./voiceText.js";
-import { decideSecondOpinion as soDecision } from "./secondOpinion.js";
+import { decideSecondOpinion as soDecision, retryInHindi, HINDI_RETRY_LOCALE, hinglishMark } from "./secondOpinion.js";
 import { hinglishScore, isHinglish } from "./hinglish.js";
 
 const MAX_TRANSCRIPT_ROWS = 500;
@@ -63,7 +63,6 @@ function lockWeight(text, durationMs) {
 }
 const HINGLISH_LOCALE = "hi-IN"; // TRANSCRIPT_HINGLISH: Hindi heard as English (Latin letters) counts as Hindi
 const HINGLISH_RELOCK = 2; // while locked on English: this many Hinglish sentences in a row (4+ words) relock to Hindi
-const HINGLISH_CHECK_MIN_WORDS = 3; // a Hinglish sentence of at least this many words heard as English is shown with "check", not spoken
 const SUSPECT_TRIGGER = 2; // this many of my last 3 sentences heard as the LISTENER's language with low confidence: ask again without that language
 const GARBAGE_TRIGGER = 2; // ...and give that language back after this many unclear sentences in a row of the second opinion
 const NO_MATCH_STRETCH_END_MS = 5000; // a run of no-match results ends after this much without another
@@ -110,6 +109,7 @@ const PEER_GONE_STOP_MS = 2 * 60 * 1000; // the other person has been gone this 
 // patient detected as English 9 and Spanish 1 of 15 times.
 const LANG_SYNC_MIN_MS = 400;
 // TRANSCRIPT_SECOND_OPINION
+const SO_RETRY_MIN_MS = 500; // Hindi is tried again only with at least this much of the 3 s left
 const SO_WAIT_MS = 3000; // a sentence waits at most this long for its second opinion (then the first result is kept)
 const SO_SWITCH_RUN = 2; // this many confident second opinions in a row in the other language switch the main language
 const SO_MAX_PER_MIN = 12; // at most this many second opinions a minute (each is one short Azure request) // two "peer-joined" in a row (the engine's own and the call page's) are one sync: the server allows few language messages
@@ -1414,29 +1414,49 @@ export function createTranscriptionEngine({
     health.bump("soTry");
     const startedPerf = nowPerf();
     let finished = false;
-    const finish = (res, late) => {
-      if (finished) return;
+    let attempt = 0; // 1 = the other language, 2 = Hindi again (no result, and the English reading was Hinglish)
+    const finish = (res, late, n, locale) => {
+      if (finished || (!late && n !== attempt)) return;
+      let next = null;
+      try { next = decideSecondOpinion(item, { ...so, locale, retry: n === 2 }, res, late, Math.round(nowPerf() - startedPerf)); } catch { /* the first result stands */ }
+      if (next === "retry_hindi") {
+        const left = SO_WAIT_MS - (nowPerf() - startedPerf);
+        if (left >= SO_RETRY_MIN_MS && isTranscribableLocale(HINDI_RETRY_LOCALE)) { health.bump("soRetryHi"); ask(HINDI_RETRY_LOCALE, Math.round(left)); return; } // the same 3 s in total
+        if (item.noMatch) item.drop = true;
+      }
       finished = true;
       clearTimer(timer);
-      try { decideSecondOpinion(item, so, res, late, Math.round(nowPerf() - startedPerf)); } catch { /* the first result stands */ }
       item.done = true;
       releaseHeld();
     };
-    const timer = setTimer(() => finish(null, true), SO_WAIT_MS);
-    Promise.resolve(recognizer.recognizeClip({ clip: item.f.clip, locale: so.locale, targets: recognizer.targets(), timeoutMs: SO_WAIT_MS }))
-      .then((res) => finish(res, false), () => finish(null, false));
+    const ask = (locale, ms) => {
+      const n = ++attempt;
+      Promise.resolve(recognizer.recognizeClip({ clip: item.f.clip, locale, targets: recognizer.targets(), timeoutMs: ms }))
+        .then((res) => finish(res, false, n, locale), () => finish(null, false, n, locale));
+    };
+    const timer = setTimer(() => finish(null, true, attempt, so.locale), SO_WAIT_MS);
+    ask(so.locale, SO_WAIT_MS);
   }
+  // -> "retry_hindi" when Hindi should be tried once more (else nothing: the item is decided)
   function decideSecondOpinion(item, so, res, late, tookMs) {
     const o = item.f;
     if (late) { health.bump("soLate"); diag("second opinion too late: the first result is kept", { reason: so.reason, tryLocale: so.locale, tookMs }); if (item.noMatch) item.drop = true; return; }
     // the decision itself is shared with the measuring tool (secondOpinion.js): the 0.15 margin, every translation present, confident
     const outcome = soDecision({ first: item.noMatch ? null : o, second: res, reason: item.noMatch ? "no_result" : so.reason, targets: recognizer.targets(), thresholds });
-    diag("second opinion", { reason: so.reason, heard: item.noMatch ? null : o.srcLang, heardConf: item.noMatch ? null : o.confidence, tryLocale: so.locale, tryConf: res ? res.confidence : null, outcome, tookMs });
+    diag("second opinion", { reason: so.reason, heard: item.noMatch ? null : o.srcLang, heardConf: item.noMatch ? null : o.confidence, tryLocale: so.locale, tryConf: res ? res.confidence : null, outcome, tookMs, retry: so.retry === true });
+    if (outcome === "hinglish") {
+      // Hindi in Latin letters from the English model: the speech IS Hindi. Never used, never toward English; the first reading stands.
+      health.bump("soHing");
+      if (soRun.locale && languageBase(soRun.locale) === "en") soRun = { locale: "", n: 0 };
+      if (retryInHindi(outcome, item.noMatch ? "no_result" : so.reason) && !so.retry) return "retry_hindi";
+      if (item.noMatch) item.drop = true;
+      return null;
+    }
     if (outcome === "won") {
       health.bump("soWon");
       item.f = { text: res.text, tr: res.tr, srcLang: res.srcLang, confidence: res.confidence, durationMs: o.durationMs || res.durationMs };
       item.secondOpinion = true;
-      if (lockWeight(res.text, item.f.durationMs).qualifies) {
+      if (!so.retry && lockWeight(res.text, item.f.durationMs).qualifies) { // (Hindi again after no result: the main language, nothing to count)
         soRun = soRun.locale === res.srcLang ? { locale: res.srcLang, n: soRun.n + 1 } : { locale: res.srcLang, n: 1 };
         if (soRun.n >= SO_SWITCH_RUN) switchMainLanguage(res.srcLang);
       }
@@ -1491,9 +1511,10 @@ export function createTranscriptionEngine({
     let doseCheck = false;
     // TRANSCRIPT_HINGLISH: Hindi in Latin letters (or mixed) heard by the English model is not English: its translation is unreliable, so
     // it is shown with "check" (never spoken), saved with flags.hinglish, and it counts as Hindi for the language lock.
-    const hinglish = features.hinglish === true && languageBase(f.srcLang) === "en" && isTranscribableLocale(HINGLISH_LOCALE) ? hinglishScore(f.text) : null;
-    const hinglishLine = Boolean(hinglish && hinglish.hinglish);
-    const hinglishCheck = hinglishLine && hinglish.words >= HINGLISH_CHECK_MIN_WORDS;
+    // (the same mark as the measuring tool's: secondOpinion.js hinglishMark, a Hinglish sentence of 3+ words is shown with check)
+    const hinglish = features.hinglish === true && isTranscribableLocale(HINGLISH_LOCALE) ? hinglishMark(f.text, f.srcLang) : null;
+    const hinglishLine = Boolean(hinglish && hinglish.line);
+    const hinglishCheck = Boolean(hinglish && hinglish.check);
     if (hinglishLine) diag("hinglish: Hindi heard as English", { words: hinglish.words, markers: hinglish.markers, shownWithCheck: hinglishCheck });
     if (features.doseSafety === true) {
       const reasons = new Set();

@@ -96,11 +96,11 @@ test("recognizer sessions, cancellations by Azure error code, token applications
   assert.equal(s.vSlow, 1);
 });
 
-test("the health line fits the server's 3 KB limit even with every number at its largest", () => {
+test("the health line fits the server's 4 KB limit even with every number at its largest (raised from 3 KB on 23 Dec, server and client together)", () => {
   const h = createHealthMonitor();
   const big = h.snapshot({ callSec: 1e12, token: { ageMs: 1e12, expiresInMs: 1e12, refreshes: 1e12, failures: 1e12 }, voice: { queued: 1e12, played: 1e12, failed: 1e12, dropped: 1e12, waiting: 1e12, oldestWaitingMs: 1e12, currentMs: 1e12 }, uploader: { accepted: 1e12, failedAttempts: 1e12, queued: 1e12, rejected: 1e12 }, resultAgoMs: 1e12, micLoudAgoMs: 1e12, peerAgoMs: 1e12, build: "0123456789abcdef0123456789abcdef01234567" });
   for (const [k, spec] of Object.entries(HEALTH_FIELDS)) if (spec.type === "int" && !["v"].includes(k)) big[k] = MAX_INT;
-  assert.ok(Buffer.byteLength(JSON.stringify(big)) < 3072, String(Buffer.byteLength(JSON.stringify(big))));
+  assert.ok(Buffer.byteLength(JSON.stringify(big)) < 4096, String(Buffer.byteLength(JSON.stringify(big))));
 });
 
 test("token manager stats(): refreshes, failures with status and code, the permanent stop's reason; never the token itself", async () => {

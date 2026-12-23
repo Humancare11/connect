@@ -24,7 +24,7 @@ const UNIT_WORDS = keyed({
   tablet: "tablet", tablets: "tablet", tab: "tablet", "गोली": "tablet", "गोलियां": "tablet", "गोलियाँ": "tablet",
   day: "day", days: "day", "दिन": "day", week: "week", weeks: "week", "हफ़्ते": "week", "हफ्ते": "week",
   // spellings seen from Azure (measure run, 23 Dec) and their plural / short forms
-  mgs: "mg", mls: "ml", mcgs: "mcg", gm: "g", gms: "g", "एमजी": "mg", "मिग्रा": "mg", "एमसीजी": "mcg", "ग्राम्स": "g", "एमएल": "ml",
+  mgs: "mg", mls: "ml", mcgs: "mcg", gm: "g", gms: "g", "एमजी": "mg", "मिग्रा": "mg", "एमसीजी": "mcg", "ग्राम्स": "g",
 });
 // Devanagari units with their vowel variants (मिलीग्राम / मिलिग्राम / मीलीग्राम, with or without the plural ्स), on the nukta-free form
 const HI_UNIT_PATTERNS = [

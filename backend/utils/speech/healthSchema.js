@@ -55,6 +55,8 @@ const HEALTH_FIELDS = {
   // TRANSCRIPT_WRONG_LANGUAGE_CHECK: second opinions that disagreed (shown with check); my sentences marked check for the language; the
   // other person's sentences not spoken here for that
   soDis: int, chkLang: int, nsWrongLang: int,
+  // second readings in English that were Hindi in Latin letters (never used, counted as Hindi); Hindi tried again after one (no result)
+  soHing: int, soRetryHi: int,
   // TRANSCRIPT_LINE_MATCH: lines saved with the translation they got again; lines already gone when it came (saved as first heard)
   lmSaved: int, lmLate: int,
   // TRANSCRIPT_QUIET_SPEECH (numbers only): my speech level and the room's noise floor (dB below full scale, median), the gain on the

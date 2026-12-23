@@ -197,7 +197,7 @@ export function phaseDMarks(rows) {
 // ---- The call check (measure.mjs --call): how the clips sound through different microphones, through the app's own code ---------------
 import { createRecognizerGain } from "../../src/features/translation/recognizerGain.js";
 import { confidenceTier, DEFAULT_THRESHOLDS } from "../../src/features/translation/confidence.js";
-import { decideSecondOpinion } from "../../src/features/translation/secondOpinion.js";
+import { decideSecondOpinion, hinglishMark } from "../../src/features/translation/secondOpinion.js";
 
 // The microphone conditions each clip is played in (16 kHz, 16-bit samples).
 //   normal     as recorded
@@ -251,7 +251,7 @@ export function applyAppGain(samples, { chunk = 1365 } = {}) {
 // -> { text, lang, conf, tr, outcome, spoken, why }  (why: the reason it is not spoken)
 export function appDecision(final, { second = null, listener, targets, isHinglishText, doseCheck, thresholds = DEFAULT_THRESHOLDS }) {
   const tier = confidenceTier(final.conf, thresholds);
-  const hinglish = String(final.lang).startsWith("en") && isHinglishText(final.text);
+  const hinglish = String(final.lang).startsWith("en") && isHinglishText(final.text); // (asks for a second opinion, as in the app)
   const reason = tier === "unclear" || tier === "low" ? tier : hinglish ? "hinglish" : null;
   let kept = final, outcome = reason ? "kept" : "not_asked";
   if (reason && second) outcome = decideSecondOpinion({ first: { text: final.text, confidence: final.conf, srcLang: final.lang }, second: { text: second.text, confidence: second.conf, srcLang: second.lang, tr: second.tr }, reason, targets, thresholds });
@@ -263,7 +263,7 @@ export function appDecision(final, { second = null, listener, targets, isHinglis
   if (keptTier === "unclear") why = "unclear";
   else if (!trForListener) why = "no_translation";
   else if (outcome === "disagrees" || (base === listener && keptTier === "low")) why = "wrong_language_check";
-  else if (outcome !== "won" && hinglish) why = "hinglish_check";
+  else if (hinglishMark(kept.text, kept.lang).check) why = "hinglish_check"; // the reading that is kept, exactly as the app marks it
   else if (doseCheck({ source: kept.text, translation: base === listener ? null : trForListener, confidence: kept.conf })) why = "dose_check";
   return { text: kept.text, lang: kept.lang, conf: kept.conf, tr: trForListener, outcome, reason, spoken: why === null, why };
 }
