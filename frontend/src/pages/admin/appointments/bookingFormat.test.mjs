@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   DEFAULT_TAB, PAGE_SIZE, STATUS_META, TAB_LABELS, TAB_ORDER,
-  formatBookedOn, formatConsultation, formatFee, rowConsultation, isClosed, originalDoctorHint, pageFromParam, pageWindow,
+  formatBookedOn, formatBookedTime, formatConsultation, formatFee, rowConsultation, isClosed, originalDoctorHint, pageFromParam, pageWindow,
   rangeText, rowNumber, shortBookingId, tabFromParam, CARD_BELOW, rowActions,
   CANCEL_REASONS, refundWarning, canAlternate, assignedByHint, canAssign, canAutoComplete, canCancel, canReactivate,
   explainActionError, toTime12, toTime24,
@@ -85,6 +85,22 @@ test("a next-available booking with no time shows the patient's day, whatever th
   assert.deepEqual(rowConsultation({ consultation: { date: "2026-12-22", time: "04:00 PM" }, nextAvailableDate: null }), { day: "22 Dec 2026", time: "04:00 PM" });
   assert.equal(rowConsultation({ consultation: null, nextAvailableDate: null }), null);
   assert.equal(rowConsultation({ consultation: null }), null);
+});
+
+test("the booked date and time are in the admin's own timezone; no time for a missing or invalid value", () => {
+  const saved = process.env.TZ;
+  try {
+    for (const [tz, day, time] of [["Asia/Kolkata", "23 Dec 2026", "4:40 AM"], ["America/New_York", "22 Dec 2026", "6:10 PM"]]) {
+      process.env.TZ = tz;
+      assert.equal(formatBookedOn("2026-12-22T23:10:00.000Z"), day, tz);
+      assert.equal(formatBookedTime("2026-12-22T23:10:00.000Z"), time, tz);
+    }
+  } finally {
+    if (saved === undefined) delete process.env.TZ;
+    else process.env.TZ = saved;
+  }
+  assert.equal(formatBookedTime(null), "");
+  assert.equal(formatBookedTime("not a date"), "");
 });
 
 test("booking date and fee", () => {

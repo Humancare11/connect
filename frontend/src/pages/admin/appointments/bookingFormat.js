@@ -106,6 +106,13 @@ export function formatBookedOn(iso) {
   return Number.isNaN(d.getTime()) ? "—" : d.toLocaleDateString("en-GB", DAY_FORMAT);
 }
 
+// The time the patient booked ("4:40 AM"), in the admin's own timezone; "" when there is none.
+export function formatBookedTime(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
+}
+
 // The consultation: { date: "YYYY-MM-DD", time } or null for "Not scheduled". The date is
 // a calendar day, so it is formatted from its parts (no timezone shift).
 export function formatConsultation(consultation) {
