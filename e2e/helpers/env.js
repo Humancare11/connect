@@ -11,7 +11,8 @@
 //    and TEST_APPOINTMENT_ID (plus TEST_DIRECT_ROOM_ID for the direct-call test).
 import crypto from "node:crypto";
 
-export const LOCAL_PORTS = { backend: 5000, frontend: 5173, mongo: 27018 };
+// E2E_FRONTEND_PORT: another port for the page when 5173 is taken by some other dev server on this PC.
+export const LOCAL_PORTS = { backend: 5000, frontend: Number(process.env.E2E_FRONTEND_PORT) || 5173, mongo: 27018 };
 export const LOCAL_MONGO_URI = `mongodb://127.0.0.1:${LOCAL_PORTS.mongo}/hcc_e2e`;
 
 const CRED_KEYS = [

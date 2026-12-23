@@ -4,7 +4,7 @@
 //                                    npm run test:calls -- --only=Playwright   (one group)
 //                                    npm run test:smoke             (about 10-15 min: one test each for join, refresh, reconnect, camera deny, transcript)
 // Everything uses in-memory or throwaway local databases. Needs: dependencies installed in backend/, frontend/ and e2e/, Chromium,
-// and (for the Playwright suite) mongod on PATH or in MONGOD_BIN, with ports 5000, 5173 and 27018 free. A long run: stay on power.
+// and (for the Playwright suite) mongod on PATH or in MONGOD_BIN, with ports 5000, 5173 (or E2E_FRONTEND_PORT) and 27018 free. A long run: stay on power.
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";

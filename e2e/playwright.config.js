@@ -15,9 +15,11 @@ const { staging, baseURL } = resolveEnv();
 // One folder per run for the logs of failed tests (workers inherit this).
 process.env.E2E_RUN_ID ||= new Date().toISOString().slice(0, 19).replace(/:/g, "-");
 
-function portInUse(port) {
+// On IPv4 or IPv6: "localhost" in the browser can be either (a dev server listening on [::1] only would be opened instead of ours).
+const portInUse = async (port) => (await answers(port, "127.0.0.1")) || (await answers(port, "::1"));
+function answers(port, host) {
   return new Promise((resolve) => {
-    const socket = net.connect({ port, host: "127.0.0.1" });
+    const socket = net.connect({ port, host });
     socket.once("connect", () => {
       socket.destroy();
       resolve(true);
