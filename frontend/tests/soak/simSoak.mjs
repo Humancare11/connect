@@ -3,7 +3,9 @@
 // saved transcript lines, the missed-lines backfill). Nothing real: no browser, no Azure, no network, no people.
 // It runs the same script and the same trouble as the two-browser soak, a 60-minute call in a few minutes of computer time.
 //
-//   node --expose-gc tests/soak/simSoak.mjs [--minutes 10|60] [--json out.json] [--flags-off]
+//   node --expose-gc tests/soak/simSoak.mjs [--minutes 10|60] [--json out.json] [--flags-off] [--terms]
+//   --terms: TRANSCRIPT_MODE=terms (each recognizer listens for the language its person picked to hear), and every 4th sentence is unsure
+//            (0.55), so it waits for a second opinion that never answers (3 s), is unclear itself (kept), or disagrees (check).
 //   npm run test:soak:sim:quick   (10 simulated minutes)      npm run test:soak:sim   (60 simulated minutes)
 // Exit code 0 = every pass mark met on both sides, 1 = a pass mark failed.
 import fs from "node:fs";
@@ -16,7 +18,7 @@ const arg = (name, fallback) => { const i = process.argv.indexOf(name); return i
 const APPT = "64b7f0c2a1b2c3d4e5f60718";
 const ALL_ON = { reliableCaptions: true, backfill: true, tokenEarlyRefresh: true, tokenRetry: true, voiceTimeout: true, wakeLock: true, backgroundPause: true, watchdog: true, stickyLanguage: true, phraseList: true, doseSafety: true, hinglish: true, muteFlush: true, ttsKeepWarm: true, steadyRealVoice: true, desktopBackground: true, targetCheck: true, peerGoneStop: true, expectedLanguage: true, secondOpinion: true, wrongLanguageCheck: true, lineMatch: true };
 
-export async function runSimSoak({ minutes = 10, flagsOff = false, quiet = false, debug = false } = {}) {
+export async function runSimSoak({ minutes = 10, flagsOff = false, quiet = false, debug = false, terms = false } = {}) {
   const clock = createClock(Date.parse("2026-12-21T17:00:00Z"));
   const other = (r) => (r === "doctor" ? "patient" : "doctor");
   const store = []; // the server's saved lines: { role, clientId, original, spokeAt, flags }
@@ -70,7 +72,14 @@ export async function runSimSoak({ minutes = 10, flagsOff = false, quiet = false
     };
     // ---- Azure (fake): the push stream keeps nothing, so memory only measures the engine
     side.sdk = createFakeSdk();
-    side.sdk.AudioInputStream.createPushStream = () => ({ write() {}, close() {} });
+    side.sdk.AudioInputStream.createPushStream = () => ({ samples: 0, write(ab) { this.samples += (ab && ab.byteLength ? ab.byteLength : 0) / 2; }, close() {} });
+    // --terms: the one-shot second opinion, in turn: no answer (3 s), an unclear answer (kept), an unsure other reading (check)
+    let onceN = 0;
+    side.sdk.onceAnswer = (cfg) => {
+      const k = onceN++ % 3;
+      if (k === 0) return null;
+      return k === 1 ? { text: "zz", tr: { en: "zz", hi: "zz" }, extra: { conf: 0.2 } } : { text: "zz", tr: { en: "zz", hi: "zz" }, extra: { conf: 0.6, lang: cfg.speechRecognitionLanguage } };
+    };
     side.stuckNext = false;
     const RealSynth = side.sdk.SpeechSynthesizer;
     side.sdk.SpeechSynthesizer = class extends RealSynth {
@@ -97,7 +106,7 @@ export async function runSimSoak({ minutes = 10, flagsOff = false, quiet = false
     side.setHidden = (h) => { side.hidden = h; docHandlers.forEach((f) => f()); };
     side.nav = { wakeLock: { request: async () => ({ release: async () => {}, addEventListener() {} }) } };
     side.engine = createTranscriptionEngine({
-      role, appointmentId: APPT, config: { mode: "notice", noticeVersion: "v1", thresholds: { unclearBelow: 0.4, lowBelow: 0.7 }, features: flagsOff ? {} : ALL_ON },
+      role, appointmentId: APPT, config: { mode: terms ? "terms" : "notice", noticeVersion: "v1", thresholds: { unclearBelow: 0.4, lowBelow: 0.7 }, features: flagsOff ? {} : ALL_ON },
       http: side.http, socket: side.socket, loadSdk: async () => side.sdk, createAudioContext: () => side.audio,
       getLocalStream: () => ({ getAudioTracks: () => [{ addEventListener() {}, removeEventListener() {} }] }), getRemoteElements: () => [],
       browserLanguages: role === "doctor" ? ["en-IN"] : ["hi-IN", "hi"], profileCountry: "IN",
@@ -171,7 +180,9 @@ export async function runSimSoak({ minutes = 10, flagsOff = false, quiet = false
     }
     const rec = liveRec(side);
     // a background tab is paused: nothing is recognized while hidden (the real voice is heard instead)
-    if (rec && !side.hidden) { rec.finish(line.text, line.tr, { lang: line.lang, conf: line.conf, durationMs: line.durationMs }); said.set(line.text, { at: clock.now(), speaker: line.speaker }); }
+    const unsure = terms && Math.floor(n / 2) % 4 === 3; // --terms: every 4th sentence of each person is unsure
+    const offsetMs = rec ? Math.round(rec.audio.push.samples / 16) - line.durationMs - 200 : 0;
+    if (rec && !side.hidden) { rec.finish(line.text, line.tr, { lang: line.lang, conf: unsure ? 0.55 : line.conf, durationMs: line.durationMs, ...(terms ? { offsetMs } : {}) }); said.set(line.text, { at: clock.now(), speaker: line.speaker }); }
     await clock.advance(Math.max(0, LINE_EVERY_MS - (clock.now() - t0)));
     if (n === Math.floor(total / 6)) { gc(); memStart.push(process.memoryUsage().heapUsed); }
     if (!quiet && n % 100 === 0 && n) process.stdout.write(`  ${Math.round((clock.now() - Date.parse("2026-12-21T17:00:00Z")) / 60000)} min simulated, ${n} lines\n`);
@@ -209,13 +220,14 @@ export async function runSimSoak({ minutes = 10, flagsOff = false, quiet = false
     results.push(r);
   }
   for (const side of Object.values(sides)) await side.engine.stop();
-  return { ...(debug ? { store, peerSeen: Object.fromEntries(Object.entries(sides).map(([k, s]) => [k, [...s.peerSeen.entries()]])) } : {}), minutes, flagsOff, lines: total, events: counts, stuckTtsHit: { doctor: sides.doctor.stuck, patient: sides.patient.stuck }, savedLines: store.length, results, ok: results.every((r) => r.ok) };
+  const so = Object.fromEntries(Object.entries(sides).map(([k, sd]) => [k, { soTry: (sd.lastHealth || {}).soTry, soLate: (sd.lastHealth || {}).soLate, soDis: (sd.lastHealth || {}).soDis, chkLang: (sd.lastHealth || {}).chkLang, expLang: (sd.lastHealth || {}).expLang }]));
+  return { terms, secondOpinions: so, ...(debug ? { store, peerSeen: Object.fromEntries(Object.entries(sides).map(([k, s]) => [k, [...s.peerSeen.entries()]])) } : {}), minutes, flagsOff, lines: total, events: counts, stuckTtsHit: { doctor: sides.doctor.stuck, patient: sides.patient.stuck }, savedLines: store.length, results, ok: results.every((r) => r.ok) };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const minutes = Number(arg("--minutes", "10"));
   const started = Date.now();
-  const report = await runSimSoak({ minutes, flagsOff: process.argv.includes("--flags-off") });
+  const report = await runSimSoak({ minutes, flagsOff: process.argv.includes("--flags-off"), terms: process.argv.includes("--terms") });
   report.computerSeconds = Math.round((Date.now() - started) / 1000);
   const out = arg("--json", null);
   if (out) fs.writeFileSync(out, JSON.stringify(report, null, 2));
