@@ -58,7 +58,7 @@ const { errorLogArgs } = require("./utils/errorLog");
 const { installSocketErrorGuard } = require("./utils/socketErrorGuard");
 const { installSocketInputGuard } = require("./utils/socketInputGuard");
 const { rejectOperatorInput } = require("./middleware/rejectOperatorInput");
-const { asObjectIdString } = require("./utils/inputGuards");
+const { asObjectIdString, asRoomToken } = require("./utils/inputGuards");
 const { createPresenceDownTracker } = require("./utils/presenceDown");
 const CallReport = require("./models/CallReport");
 const { createCallReportRecorder } = require("./utils/callReportRecorder");
@@ -2253,11 +2253,10 @@ io.on("connection", (socket) => {
   // The room the event being handled names (runs just before its handler), for
   // the not_in_room alert.
   socket.onAny((_event, payload) => {
-    socket.data.signalRoom = payload?.appointmentId
-      ? { kind: "appointment", roomId: String(payload.appointmentId) }
-      : payload?.roomId
-        ? { kind: "direct", roomId: String(payload.roomId) }
-        : null;
+    // Runs before the checks below, so it only ever keeps a well-formed id.
+    const appointmentId = asObjectIdString(payload?.appointmentId);
+    const roomId = appointmentId ? null : asRoomToken(payload?.roomId);
+    socket.data.signalRoom = appointmentId ? { kind: "appointment", roomId: appointmentId } : roomId ? { kind: "direct", roomId } : null;
   });
   // Contain any handler error (null payload, DB failure, ...) to this socket.
   installSocketErrorGuard(socket);
