@@ -15,7 +15,7 @@ const HI_NUMBERS = keyed({
   "एक": 1, "दो": 2, "तीन": 3, "चार": 4, "पाँच": 5, "पांच": 5, "छह": 6, "छः": 6, "सात": 7, "आठ": 8, "नौ": 9, "दस": 10, "ग्यारह": 11, "बारह": 12,
   "तेरह": 13, "चौदह": 14, "सोलह": 16, "सत्रह": 17, "अठारह": 18, "उन्नीस": 19, "इक्कीस": 21, "अट्ठाईस": 28,
   "पंद्रह": 15, "पन्द्रह": 15, "बीस": 20, "पच्चीस": 25, "तीस": 30, "चालीस": 40, "पचास": 50, "साठ": 60, "सत्तर": 70, "अस्सी": 80, "नब्बे": 90,
-  "डेढ़": 1.5, "ढाई": 2.5, pandrah: 15, das: 10, // romanised Hinglish, only words that are not also English
+  "डेढ़": 1.5, "ढाई": 2.5, dedh: 1.5, dhai: 2.5, dhaai: 2.5, pandrah: 15, das: 10, // romanised Hinglish, only words that are not also English
 });
 const MULTIPLIERS = keyed({ hundred: 100, "सौ": 100, thousand: 1000, "हज़ार": 1000, "हजार": 1000 });
 const UNIT_WORDS = keyed({
@@ -26,6 +26,8 @@ const UNIT_WORDS = keyed({
   day: "day", days: "day", "दिन": "day", "दिनों": "day", din: "day", week: "week", weeks: "week", "हफ़्ते": "week", "हफ्ते": "week", "हफ्ता": "week", "हफ्तों": "week", "सप्ताह": "week", hafte: "week", hafta: "week",
   month: "month", months: "month", "महीने": "month", "महीना": "month", "महीनों": "month", mahine: "month", mahina: "month",
   // counted things: tablets, capsules, drops, puffs, spoons, units (a count is compared with its own unit)
+  hour: "hour", hours: "hour", hr: "hour", hrs: "hour", "घंटा": "hour", "घंटे": "hour", "घंटों": "hour", "घण्टा": "hour", "घण्टे": "hour", "घण्टों": "hour", ghanta: "hour", ghante: "hour", ghanton: "hour",
+  minute: "minute", minutes: "minute", min: "minute", mins: "minute", "मिनट": "minute", "मिनटों": "minute",
   goli: "tablet", goliyan: "tablet", goliyaan: "tablet", capsule: "capsule", capsules: "capsule", cap: "capsule", caps: "capsule", "कैप्सूल": "capsule", "कैप्सूलें": "capsule",
   drop: "drop", drops: "drop", "बूंद": "drop", "बूंदें": "drop", "ड्रॉप": "drop", "ड्रॉप्स": "drop", boond: "drop", boonde: "drop",
   puff: "puff", puffs: "puff", "पफ": "puff", "पफ्स": "puff", spoon: "spoon", spoons: "spoon", spoonful: "spoon", spoonfuls: "spoon", teaspoon: "spoon", teaspoons: "spoon", tsp: "spoon", "चम्मच": "spoon", chammach: "spoon", chamach: "spoon",
@@ -43,10 +45,45 @@ const HI_UNIT_PAIRS = [[/(^| )एम जी(?= |$)/g, "$1mg"], [/(^| )एम ए
 const ML_AFTER_NUMBER = new Set(["मिली", "मिलि"]);
 const STRENGTH_UNIT = new Set(["mg", "ml", "mcg", "g"]);
 const COUNT_UNIT = new Set(["tablet", "capsule", "drop", "puff", "spoon", "tbsp", "unit"]);
-const DURATION_DAYS = { day: 1, week: 7, month: 30 };
+const DURATION_DAYS = { day: 1, week: 7, month: 30, hour: 1 / 24, minute: 1 / 1440 };
+const tidy = (n) => String(Number(Number(n).toFixed(4))); // 24 / 5 -> "4.8": one spelling of a number, whatever the arithmetic
 const isQuantityUnit = (t) => STRENGTH_UNIT.has(t) || COUNT_UNIT.has(t) || DURATION_DAYS[t] !== undefined;
 // Hinglish small numbers ("do goli", "teen din", "do baar"): only straight before a unit or "baar", because "do", "ek" are English words too
 const HINGLISH_NUM = { ek: 1, do: 2, teen: 3, tin: 3, char: 4, chaar: 4, paanch: 5, panch: 5, chhe: 6, chah: 6, saat: 7, aath: 8, nau: 9 };
+// Fractions. "½" stands for the word "half" until its place in the sentence is known ("half a tablet" = 0.5, "two and a half" = 2.5).
+const HALF = "½";
+const HALF_WORDS = new Set(["half", "halve", "halved", "आधा", "आधी", "आधे", "aadha", "aadhi", "aadhe", "adha", "adhi", "adhe"].map(hiKey));
+// "सवा दो" = 2.25, "साढ़े तीन" = 3.5, "पौने दो" = 1.75; with no number behind them "सवा" = 1.25 and "पौना" = 0.75
+const HI_PART = keyed({ "सवा": [0.25, 1.25], sava: [0.25, 1.25], sawa: [0.25, 1.25], "साढ़े": [0.5, null], sadhe: [0.5, null], saadhe: [0.5, null], "पौने": [-0.25, 0.75], paune: [-0.25, 0.75], "पौन": [null, 0.75], "पौना": [null, 0.75], "पौनी": [null, 0.75], pauna: [null, 0.75], pauni: [null, 0.75] });
+const SYMBOL_FRACTIONS = { "1/2": 0.5, "½": 0.5, "1/4": 0.25, "¼": 0.25, "3/4": 0.75, "¾": 0.75, "1/3": 0.3333, "⅓": 0.3333, "2/3": 0.6667, "⅔": 0.6667 };
+const FRACTION_UNIT = "(tablet|capsule|drop|puff|spoon|tbsp|unit|mg|ml|mcg|g|day|week|month|hour|minute)(?= |$)";
+const plus = (add) => (_, n, rest = "") => ` ${tidy(Number(n) + add)}${typeof rest === "string" && rest ? ` ${rest}` : ""}`;
+const FRACTIONS = [
+  [/(?:^| )(\d+) (?:point|दशमलव|पॉइंट) (\d+(?: \d(?= |$))*)(?= |$)/g, (_, a, b) => ` ${tidy(`${a}.${b.replace(/ /g, "")}`)}`], // "one point five"
+  [new RegExp(`(?:^| )(?:point|दशमलव) (\\d+) ${FRACTION_UNIT}`, "g"), (_, b, u) => ` ${tidy(`0.${b}`)} ${u}`],
+  [/(^|(?:^| )(?!और |aur )\S+) ½ (रात|raat|rat)(?= |$)/g, "$1 $2"], // "आधी रात" is midnight; "... और आधी रात को" is "and half at night"
+  [/(?:^| )½ past (\d+)(?= |$)/g, plus(0.5)], [/(?:^| )quarter past (\d+)(?= |$)/g, plus(0.25)], [/(?:^| )quarter to (\d+)(?= |$)/g, plus(-0.25)],
+  [new RegExp(`(?:^| )(\\d+|an?) ${FRACTION_UNIT} (?:and|और|aur) (?:an? )?½(?! ${FRACTION_UNIT})(?= |$)`, "g"), (_, n, u) => ` ${tidy((Number(n) || 1) + 0.5)} ${u}`], // "a tablet and a half"
+  [/(?:^| )(\d+) (?:and|और|aur) (?:an? )?½(?= |$)/g, plus(0.5)], [/(?:^| )(\d+) and (?:an?|1) quarter(?= |$)/g, plus(0.25)], [/(?:^| )(\d+) and 3 quarters?(?= |$)/g, plus(0.75)],
+  [new RegExp(`(?:^| )3 (?:quarters?|चौथाई|chauthai) (?:of )?(?:an? |the |1 )?${FRACTION_UNIT}`, "g"), " 0.75 $1"],
+  [new RegExp(`(?:^| )(?:an? |1 |एक )?(?:quarter|चौथाई|chauthai|पाव) (?:of )?(?:an? |the |1 )?${FRACTION_UNIT}`, "g"), " 0.25 $1"],
+  [new RegExp(`(?:^| )(?:an? |1 |ek )?½ (?:of )?(?:an? |the |1 )?${FRACTION_UNIT}`, "g"), " 0.5 $1"],
+  [/(?:^| )½(?= |$)/g, " 0.5"],
+];
+// "every 8 hours" = 3 times a day, "every 2 days" = 0.5 times a day; "every 4 to 6 hours" = both ends
+const intervalFreq = (n, unit) => (Number(n) > 0 ? `${tidy(1 / (Number(n) * DURATION_DAYS[unit]))}xday` : "");
+const EVERY = "(?:every|each|हर|प्रत्येक|har)";
+const everyN = (_, a, b, unit) => ` ${intervalFreq(a, unit)}${b ? ` ${intervalFreq(b, unit)}` : ""}`;
+const everyOne = (_, n) => ` ${intervalFreq(n, "hour")}`;
+const INTERVALS = [
+  [/(?:^| )(?:every other day|(?:on )?alternate day|हर दूसरे day|(?:1|ek) day (?:छोड कर|छोडकर|chhodkar|chodkar))(?= |$)/g, " 0.5xday"],
+  [new RegExp(`(?:^| )(?:1x |once )?${EVERY} (\\d+(?:\\.\\d+)?)(?: (?:(?:to|or|से|या|se|ya) )?(\\d+(?:\\.\\d+)?))? (hour|day|week)(?= |$)`, "g"), everyN],
+  [new RegExp(`(?:^| )(?:${EVERY} hour|hourly)(?= |$)`, "g"), (m) => (m.trim() === "hourly" ? " hourly" : " 24xday")],
+  [/(?:^| )(\d+) hourly(?= |$)/g, everyOne],
+  [/(?:^| )(\d+) \1 hour(?= |$)/g, everyOne], // "आठ-आठ घंटे पर"
+  [/(?:^| )(\d+) hour (?:(?:के|ke) )?(?:intervals?|apart|अंतराल|अंतर|antar|antaral)(?= |$)/g, everyOne], [/(?:^| )(?:gap|intervals?) of (\d+) hour(?= |$)/g, everyOne],
+  [/(?:^| )(\d+) hour (?:में|mein|me|main) (?:1|ek) (?:बार|baar|bar)(?= |$)/g, everyOne], [/(?:^| )once in (\d+) hour(?= |$)/g, everyOne],
+];
 const unitOf = (t) => UNIT_WORDS[t] ?? (/\p{Script=Devanagari}/u.test(t) ? (HI_UNIT_PATTERNS.find(([re]) => re.test(t)) || [])[1] : undefined) ?? t;
 const FREQ = [
   [/\b(?:once|1 times?) (?:a|per|each) day\b|\bonce daily\b/g, "1xday"],
@@ -71,7 +108,11 @@ function wordsToNumbers(tokens, { joinDigits = true } = {}) {
   const out = [];
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i];
-    const unit = EN_UNITS[t] ?? HI_NUMBERS[t];
+    const part = HI_PART[t];
+    const whole = part && part[0] !== null ? (HI_NUMBERS[tokens[i + 1]] ?? HINGLISH_NUM[tokens[i + 1]] ?? (/^\d+$/.test(tokens[i + 1] || "") ? Number(tokens[i + 1]) : undefined)) : undefined;
+    if (part && whole === undefined && part[1] === null) { out.push(t); continue; }
+    if (whole !== undefined) i += 1;
+    const unit = part ? (whole !== undefined ? whole + part[0] : part[1]) : EN_UNITS[t] ?? HI_NUMBERS[t];
     const tens = EN_TENS[t];
     if (unit === undefined && tens === undefined && !/^\d+(\.\d+)?$/.test(t)) { out.push(t); continue; }
     if (/^\d/.test(t)) { out.push(t); continue; } // a number written in digits is complete ("Dolo 650 one tablet" is 650 and 1, not 651)
@@ -115,17 +156,22 @@ export function normalizeWords(text) {
 export function normalizeTerms(text) {
   let s = hiKey(String(text || "")).toLowerCase();
   s = s.replace(/[०-९]/g, (d) => String("०१२३४५६७८९".indexOf(d))); // Devanagari digits
+  // "1/2", "1 1/2", "1½" are fractions ("120/80" is not)
+  s = s.replace(/(?:(\d+)\s*(?:and\s+)?)?((?<![\d/.])(?:1\/2|1\/4|3\/4|1\/3|2\/3)(?![\d/])|[½¼¾⅓⅔])/g, (_, n, f) => ` ${tidy(Number(n || 0) + SYMBOL_FRACTIONS[f])} `);
+  s = s.replace(/(^|[^\d])\.(\d)/g, "$10.$2").replace(/\bq(\d+)\s?h(?:rs?)?\b/g, "every $1 hours");
   s = s.replace(/(\d),(\d{3})/g, "$1$2").replace(/(\d)\s*\/\s*(\d)/g, "$1 over $2").replace(/(\d)(?=[a-z]|\p{Script=Devanagari})/gu, "$1 ");
   s = s.replace(/[^\p{L}\p{N}\p{M}.\s]+/gu, " ").replace(/\.(?!\d)/g, " ").replace(/।/g, " ");
-  const words = wordsToNumbers(s.split(/\s+/).filter(Boolean));
+  const words = wordsToNumbers(s.split(/\s+/).filter(Boolean)).map((t) => (HALF_WORDS.has(t) ? HALF : t));
   let tokens = words.map((t, i) => (ML_AFTER_NUMBER.has(t) ? (i > 0 && /^\d+(\.\d+)?$/.test(words[i - 1]) ? "ml" : t) : unitOf(t)));
   // "do goli" = 2 tablets
-  tokens = tokens.map((t, i) => (HINGLISH_NUM[t] !== undefined && (isQuantityUnit(tokens[i + 1]) || tokens[i + 1] === "baar" || tokens[i + 1] === "bar") ? String(HINGLISH_NUM[t]) : t));
+  tokens = tokens.map((t, i) => (HINGLISH_NUM[t] !== undefined && (isQuantityUnit(tokens[i + 1]) || (tokens[i + 1] === t && tokens[i + 2] === "hour") || tokens[i + 1] === "baar" || tokens[i + 1] === "bar") ? String(HINGLISH_NUM[t]) : t));
   let joined = ` ${tokens.join(" ")} `;
   for (const [re, to] of HI_UNIT_PAIRS) joined = joined.replace(re, to);
+  for (const [re, to] of FRACTIONS) joined = joined.replace(re, to);
+  for (const [re, to] of INTERVALS) joined = joined.replace(re, to);
   for (const [re, to] of FREQ) joined = joined.replace(re, to);
   // "a week" = 1 week, "a tablet" = 1 tablet (after "twice a day" has become "2xday")
-  joined = joined.replace(/(?:^| )an? (?=(?:tablet|capsule|drop|puff|spoon|tbsp|unit|day|week|month)(?: |$))/g, " 1 ");
+  joined = joined.replace(/(?:^| )an? (?=(?:tablet|capsule|drop|puff|spoon|tbsp|unit|day|week|month|hour)(?: |$))/g, " 1 ");
   return joined.split(/\s+/).filter(Boolean);
 }
 
@@ -218,42 +264,76 @@ export function nearestDrug(word, { drugs = DRUGS } = {}) {
 }
 // Everyday clinical words that sound like a drug's brand name ("monitor" ~ Montair): never a drug. Units, numbers and dose words are never
 // compared either.
-const NOT_DRUG = new Set(["monitor", "monitors", "monitoring", "मॉनिटर", "मोनिटर", "tablet", "tablets", "capsule", "capsules", "syrup", "injection", "medicine", "medicines", "medication", "prescription", "pharmacy", "pharmacist"].map(hiKey));
+const NOT_DRUG = new Set(["monitor", "monitors", "monitoring", "मॉनिटर", "मोनिटर", "tablet", "tablets", "capsule", "capsules", "syrup", "injection", "medicine", "medicines", "medication", "prescription", "pharmacy", "pharmacist", "antibiotic", "antibiotics", "एंटीबायोटिक", "एंटीबायोटिक्स"].map(hiKey));
 // Near matches are looked for only in a sentence about medicine: a dose word, a number with a unit, how often, or a drug named on the
 // other side. This keeps ordinary sentences ("look at the monitor") free of false alarms.
 const CONTEXT_WORDS = new Set(["दवा", "दवाई", "दवाइयां", "दवाएं", "गोली", "गोलियां", "कैप्सूल", "सिरप", "खुराक", "डोज", "इंजेक्शन", "टैबलेट", "लें", "लेना", "लेने", "लेनी", "लेता", "लेती", "लेते", "लीजिए", "लिया", "लिखी", "खाएं",
-  "tablet", "tablets", "capsule", "capsules", "syrup", "dose", "doses", "dosage", "medicine", "medicines", "medication", "drug", "drugs", "injection", "pill", "pills", "prescribe", "prescribed", "take", "taking", "takes", "took", "start", "continue", "stop",
+  "antibiotic", "antibiotics", "एंटीबायोटिक", "एंटीबायोटिक्स", "tablet", "tablets", "capsule", "capsules", "syrup", "dose", "doses", "dosage", "medicine", "medicines", "medication", "drug", "drugs", "injection", "pill", "pills", "prescribe", "prescribed", "take", "taking", "takes", "took", "start", "continue", "stop",
   "dawa", "dawai", "davai", "goli", "lena", "lene", "leni", "lijiye", "leta", "leti", "lete", "khao"].map(hiKey));
+
+const DOSE_WORDS = new Set(["dose", "doses", "dosage", "खुराक", "डोज", "khurak", "khuraak"].map(hiKey));
 
 // ---- the drug / dose check -----------------------------------------------------------------------------------------------------
 const DRUG_FORMS = DRUGS.map((d) => ({ name: d.name, forms: [d.name, ...d.also].map((x) => normalizeTerms(x)).filter((f) => f.length) }));
 
 // When to take it, when the sentence says it: before / after food or on an empty stomach, and morning / night. "without food" and
 // "बिना खाए" are an empty stomach, never a "not".
+const SPAN = "(?:\\d+(?:\\.\\d+)? (?:hour|minute) )?"; // "खाने से 0.5 hour पहले" (half an hour before food)
 const TIMING = [
   ["empty", /(?:^| )(?:on )?(?:an |a )?empty stomach(?= |$)|(?:^| )without (?:food|eating|a meal|meals?|having food)(?= |$)|(?:^| )खाली पेट(?= |$)|(?:^| )बिना (?:कुछ )?(?:खाना )?(?:खाए|खाये)(?= |$)|(?:^| )khali (?:pet|pait)(?= |$)|(?:^| )bina (?:kuch )?(?:khana )?(?:khaye|khaaye)(?= |$)/g],
-  ["before", /(?:^| )before (?:food|meals?|eating|breakfast|lunch|dinner)(?= |$)|(?:^| )(?:खाने|खाना खाने|भोजन|नाश्ते|नाश्ता करने) (?:से|के) पहले(?= |$)|(?:^| )(?:khane|khana khane|nashte|bhojan) (?:se|ke) (?:pehle|pahle)(?= |$)/g],
-  ["after", /(?:^| )after (?:food|meals?|eating|breakfast|lunch|dinner)(?= |$)|(?:^| )(?:खाने|खाना खाने|भोजन|नाश्ते|नाश्ता करने) के बाद(?= |$)|(?:^| )(?:khane|khana khane|nashte|bhojan) ke (?:baad|bad)(?= |$)/g],
+  ["before", new RegExp(`(?:^| )before (?:food|meals?|eating|breakfast|lunch|dinner)(?= |$)|(?:^| )(?:खाने|खाना खाने|भोजन|नाश्ते|नाश्ता करने) (?:से|के) ${SPAN}पहले(?= |$)|(?:^| )(?:khane|khana khane|nashte|bhojan) (?:se|ke) ${SPAN}(?:pehle|pahle)(?= |$)`, "g")],
+  ["after", new RegExp(`(?:^| )after (?:food|meals?|eating|breakfast|lunch|dinner)(?= |$)|(?:^| )(?:खाने|खाना खाने|भोजन|नाश्ते|नाश्ता करने) के ${SPAN}बाद(?= |$)|(?:^| )(?:khane|khana khane|nashte|bhojan) ke ${SPAN}(?:baad|bad)(?= |$)`, "g")],
 ];
 const DAYTIME = [
   ["night", /(?:^| )(?:night|nights|bedtime|tonight|रात|रातों|raat)(?= |$)|(?:^| )before (?:bed|sleep|sleeping|going to bed)(?= |$)|(?:^| )(?:सोने से पहले|सोते समय)(?= |$)|(?:^| )sone se (?:pehle|pahle)(?= |$)/],
   ["morning", /(?:^| )(?:morning|mornings|सुबह|सवेरे|subah|subha)(?= |$)/],
 ];
 // "not": counted, and only whether the count is odd matters ("do not stop" = "बंद न करें" = carry on; "stop" = "बंद करें")
-const NEGATORS = new Set(["not", "never", "stop", "stops", "stopped", "stopping", "avoid", "avoids", "avoided", "avoiding", "without", "dont", "doesnt", "cannot",
+const NEGATORS = new Set(["not", "no", "nothing", "never", "refrain", "refrains", "refrained", "refraining", "discontinue", "discontinued", "stop", "stops", "stopped", "stopping", "avoid", "avoids", "avoided", "avoiding", "without", "dont", "doesnt", "cannot",
   "बचें", "बचिए", "बचना", "बचने", "मत", "न", "ना", "नहीं", "नही", "बंद", "बिना", "परहेज", "mat", "nahi", "nahin", "nhi", "band", "bina"].map(hiKey));
+// "Don't worry", "no need to worry", "चिंता की कोई बात नहीं", "कोई बात नहीं": said to calm, never about the medicine: left out on both sides.
+// Any other "no need to X" / "X की ज़रूरत नहीं" is a real "not" on both sides ("no need to take aspirin" is not "take aspirin").
+const CALMING = [
+  /(?:^| )(?:do not|don t|dont|no need to|not to|nothing to|need not|no reason to|don t need to|do not need to)(?: be)? (?:worry|worried|panic)(?= |$)/g,
+  /^ no (?:problem|worries|issue)(?! with)(?= |$)/g,
+  /(?:^| )(?:चिंता|फिक्र|घबराने|डरने|परेशान होने)(?: करने)?(?: (?:की|वाली))?(?: कोई)? (?:बात|जरूरत|आवश्यकता) (?:नहीं|नही)(?= |$)/g,
+  /(?:^| )(?:चिंता|फिक्र) (?:मत|न|ना|नहीं) (?:करें|करो|कीजिए|कीजिये|करिए|करना)(?= |$)/g, /(?:^| )(?:(?:मत|न|ना) घबराएं|घबराएं नहीं|घबराइए (?:नहीं|मत))(?= |$)/g, /(?:^| )कोई बात (?:नहीं|नही)(?= |$)/g,
+  /(?:^| )(?:chinta|fikar|fikr)(?: karne)? ki(?: koi)? (?:baat|zaroorat|zarurat|jarurat) (?:nahi|nahin|nhi)(?= |$)/g, /(?:^| )(?:chinta|fikar|fikr) (?:mat|na) (?:karo|karein|karen|kijiye|karna)(?= |$)/g, /(?:^| )koi (?:baat|bat) (?:nahi|nahin|nhi)(?= |$)/g,
+];
+// "रोक दें" = stop; "सांस रोकें" (hold your breath) is not
+const STOP_ROK = /(?:^| )(?<!(?:सांस|सांसें|saans) )(?:रोक (?:दें|दे|दो|दीजिए|दीजिये|देना|देनी|दिया|दी)|रोकें|रोकिए|rok (?:dein|den|de|do|dijiye|dena|diya|di))(?= |$)/g;
 function negations(joined) {
-  const s = joined.replace(/(?:^| )नाक बंद(?= |$)/g, " ").replace(/(?:^| )no longer(?= |$)/g, " not ");
+  let s = joined;
+  for (const re of CALMING) s = s.replace(re, " ");
+  s = s.replace(/(?:^| )नाक बंद(?= |$)/g, " ").replace(/(?:^| )no longer(?= |$)/g, " not ").replace(STOP_ROK, " stop");
   const t = s.split(/\s+/).filter(Boolean);
   let n = 0;
   t.forEach((w, i) => { if (NEGATORS.has(w) || (w === "t" && i > 0 && /n$/.test(t[i - 1]))) n += 1; }); // "don't" -> "don t"
   return n;
 }
+// "जब तक आप ठीक न हो जाएं (तब तक ...)" is "until you feel better": Hindi says "not" there and English does not. How many such "not"s the
+// sentence has. "जब तक दवा चल रही है, शराब न पिएं" (as long as ...) has a REAL "not": so the "not" must stand in the "जब तक" part itself, with
+// no finite verb before it, and that part must end at "तब तक" or a comma, or the verb must be one of becoming / being told ("न हो", "न कहें").
+const UNTIL_VERB = /^(?:हो|हों|होता|होती|होते|हुआ|जाए|जाएं|कह|बोल|बता|आ|मिल|चल|उतर|ho|hon|hota|hoti|hote|jaye|jaaye|kah|keh|bol|bata|aa|mil|utar)/;
+function untilNots(raw) {
+  const t = hiKey(raw).toLowerCase().replace(/(?:तब तक|tab tak)/g, " | ").replace(/[,;:.!?।|]+/g, " | ").split(/\s+/).filter(Boolean);
+  let n = 0;
+  for (let i = 0; i + 1 < t.length; i++) {
+    if (!((t[i] === "जब" && t[i + 1] === "तक") || (t[i] === "jab" && t[i + 1] === "tak"))) continue;
+    for (let j = i + 2; j < t.length && t[j] !== "|" && !/^(?:है|हैं|हूं|रहें|hai|hain|hoon)$/.test(t[j]); j++) {
+      if (!/^(?:न|ना|नहीं|नही|nahi|nahin|nhi)$/.test(t[j])) continue; // "na" is not counted as a "not" in Hinglish, so it is not taken off either
+      const end = t.indexOf("|", j);
+      if (UNTIL_VERB.test(t[j + 1] || "") || (end > 0 && end < t.length - 1)) n += 1;
+      break;
+    }
+  }
+  return n;
+}
 const QUESTION_START = new Set(["क्या", "kya"]);
 
 // What a sentence says about medicine. drugs (generic names), near (near spellings: { drug, ambiguous }), strengths ("500 mg"), counts
-// ("2 tablet", only counts above 1: "a tablet" = "एक गोली"), durations (in days: "one week" = "7 days"), numbers (the numbers that
-// stand alone, without 1), freq ("2xday"), times ("2x": twice, without "a day"), meal (before / after / empty), daytime (morning /
+// ("2 tablet", every count but 1: "a tablet" = "एक गोली"; half = "0.5 tablet"), durations (in days: "one week" = "7 days"), numbers (the numbers that
+// stand alone, without 1), freq ("2xday"; "every 8 hours" = "3xday"), times ("2x": twice, without "a day"), meal (before / after / empty), daytime (morning /
 // night), negated (an odd number of "not"s), question. context: true looks for near spellings even without a dose word.
 export function doseFacts(text, { context = false } = {}) {
   const raw = String(text || "");
@@ -264,14 +344,18 @@ export function doseFacts(text, { context = false } = {}) {
   for (const d of DRUG_FORMS) for (const form of d.forms) tokens.forEach((_, i) => { if (at(form, i)) { drugs.add(d.name); for (let k = 0; k < form.length; k++) used.add(i + k); } });
   const isNum = (t) => /^\d+(\.\d+)?$/.test(t);
   const strengths = [], counts = [], durations = [], free = [], consumed = new Set();
+  let days = false; // a duration of days, weeks or months: with medicine words it makes a dose line ("5 minutes" alone does not)
   tokens.forEach((t, i) => {
     if (!isNum(t) || t === tokens[i + 1]) return; // "दो दो गोली" (two each) is one number
     const u = tokens[i + 1];
     if (STRENGTH_UNIT.has(u)) { strengths.push(`${Number(t)} ${u}`); consumed.add(i); }
     else if (COUNT_UNIT.has(u)) { if (Number(t) !== 1) counts.push(`${Number(t)} ${u}`); consumed.add(i); }
-    else if (DURATION_DAYS[u] !== undefined) { durations.push(String(Number(t) * DURATION_DAYS[u])); consumed.add(i); }
+    else if (DURATION_DAYS[u] !== undefined) { durations.push(tidy(Number(t) * DURATION_DAYS[u])); if (DURATION_DAYS[u] >= 1) days = true; consumed.add(i); }
     else if (Number(t) !== 1) free.push(String(Number(t)));
   });
+  // "half a tablet in the morning and half at night": the second half is of the same thing
+  const things = new Set(tokens.filter((t, i) => COUNT_UNIT.has(t) && i > 0 && consumed.has(i - 1)));
+  if (things.size === 1) for (let i = free.length - 1; i >= 0; i--) if (Number(free[i]) > 0 && Number(free[i]) < 1) counts.push(`${free.splice(i, 1)[0]} ${[...things][0]}`);
   const numbers = tokens.filter(isNum);
   const units = [...new Set(tokens.filter((t, i) => STRENGTH_UNIT.has(t) && i > 0 && consumed.has(i - 1)))].sort();
   const freq = [...new Set(tokens.filter((t) => /^\d+(\.\d+)?x(day|week)$/.test(t)))].sort();
@@ -280,10 +364,11 @@ export function doseFacts(text, { context = false } = {}) {
   const meal = new Set();
   for (const [name, re] of TIMING) { if (re.test(joined)) meal.add(name); re.lastIndex = 0; joined = joined.replace(re, " "); }
   const daytime = new Set(DAYTIME.filter(([, re]) => re.test(joined)).map(([name]) => name));
-  const negated = negations(joined) % 2 === 1;
+  const negated = Math.abs(negations(joined) - untilNots(raw)) % 2 === 1;
   const question = /[?？]/.test(raw) || QUESTION_START.has(tokens[0]);
   const near = [];
-  const quantity = strengths.length > 0 || counts.length > 0 || tokens.some((t, i) => COUNT_UNIT.has(t) && i > 0 && consumed.has(i - 1));
+  const quantity = strengths.length > 0 || counts.length > 0 || things.size > 0
+    || (free.some((n) => !Number.isInteger(Number(n))) && tokens.some((t) => DOSE_WORDS.has(t))); // "halve the dose"
   const medicine = drugs.size > 0 || freq.length > 0 || quantity || tokens.some((t) => CONTEXT_WORDS.has(t) || COUNT_UNIT.has(t));
   const aboutMedicine = context || medicine;
   if (aboutMedicine) {
@@ -297,7 +382,7 @@ export function doseFacts(text, { context = false } = {}) {
     drugs: [...drugs].sort(), near, numbers: numbers.sort(), units, freq, times,
     strengths: strengths.sort(), counts: counts.sort(), durations: durations.sort(), free: free.sort(),
     meal: [...meal].sort(), daytime: [...daytime].sort(), negated, question,
-    quantity, aboutMedicine: medicine,
+    quantity, days, aboutMedicine: medicine,
   };
 }
 
@@ -305,7 +390,7 @@ export function doseFacts(text, { context = false } = {}) {
 // puffs / spoons / units, says how often, or gives a duration in a sentence about medicine.
 export function isDoseLine(facts) {
   return facts.drugs.length > 0 || (facts.near || []).length > 0 || facts.freq.length > 0 || Boolean(facts.quantity)
-    || (facts.numbers.length > 0 && facts.units.length > 0) || ((facts.durations || []).length > 0 && Boolean(facts.aboutMedicine));
+    || (facts.numbers.length > 0 && facts.units.length > 0) || (Boolean(facts.days) && Boolean(facts.aboutMedicine));
 }
 
 export const DOSE_MIN_CONFIDENCE = 0.8; // a sentence about medicine heard less surely than this is not spoken
