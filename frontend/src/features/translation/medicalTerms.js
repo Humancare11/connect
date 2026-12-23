@@ -7,25 +7,42 @@ import { DRUGS } from "./medicalPhrases.js";
 // "पाँच सौ मिलीग्राम" all become "500 mg", and "twice daily", "2 times a day" and "दिन में दो बार" all become "2xday".
 const EN_UNITS = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19 };
 const EN_TENS = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
-const HI_NUMBERS = {
+// Devanagari spellings are compared without the nukta dot and with the chandrabindu as an anusvara ("तेज़" = "तेज", "पाँच" = "पांच"):
+// Azure writes both. Every Devanagari key below goes through hiKey.
+const hiKey = (w) => String(w).normalize("NFC").replace(/\u093C/g, "").replace(/\u0901/g, "\u0902");
+const keyed = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [hiKey(k), v]));
+const HI_NUMBERS = keyed({
   "एक": 1, "दो": 2, "तीन": 3, "चार": 4, "पाँच": 5, "पांच": 5, "छह": 6, "छः": 6, "सात": 7, "आठ": 8, "नौ": 9, "दस": 10, "ग्यारह": 11, "बारह": 12,
   "पंद्रह": 15, "पन्द्रह": 15, "बीस": 20, "पच्चीस": 25, "तीस": 30, "चालीस": 40, "पचास": 50, "साठ": 60, "सत्तर": 70, "अस्सी": 80, "नब्बे": 90,
   "डेढ़": 1.5, "ढाई": 2.5, pandrah: 15, das: 10, // romanised Hinglish, only words that are not also English
-};
-const MULTIPLIERS = { hundred: 100, "सौ": 100, thousand: 1000, "हज़ार": 1000, "हजार": 1000 };
-const UNIT_WORDS = {
+});
+const MULTIPLIERS = keyed({ hundred: 100, "सौ": 100, thousand: 1000, "हज़ार": 1000, "हजार": 1000 });
+const UNIT_WORDS = keyed({
   mg: "mg", milligram: "mg", milligrams: "mg", milligramme: "mg", milligrammes: "mg", "मिलीग्राम": "mg", "मिलिग्राम": "mg",
   ml: "ml", millilitre: "ml", millilitres: "ml", milliliter: "ml", milliliters: "ml", "मिलीलीटर": "ml", "एमएल": "ml",
   mcg: "mcg", microgram: "mcg", micrograms: "mcg", g: "g", gram: "g", grams: "g", "ग्राम": "g",
   tablet: "tablet", tablets: "tablet", tab: "tablet", "गोली": "tablet", "गोलियां": "tablet", "गोलियाँ": "tablet",
   day: "day", days: "day", "दिन": "day", week: "week", weeks: "week", "हफ़्ते": "week", "हफ्ते": "week",
-};
+  // spellings seen from Azure (measure run, 23 Dec) and their plural / short forms
+  mgs: "mg", mls: "ml", mcgs: "mcg", gm: "g", gms: "g", "एमजी": "mg", "मिग्रा": "mg", "एमसीजी": "mcg", "ग्राम्स": "g", "एमएल": "ml",
+});
+// Devanagari units with their vowel variants (मिलीग्राम / मिलिग्राम / मीलीग्राम, with or without the plural ्स), on the nukta-free form
+const HI_UNIT_PATTERNS = [
+  [/^म[िी]ल[िी]ग्रा?म(्स|स)?$/u, "mg"], [/^मा?इक्रोग्रा?म(्स|स)?$/u, "mcg"], [/^म[िी]ल[िी]ल[िी]टर(्स|स)?$/u, "ml"], [/^ग्राम(्स|स)$/u, "g"],
+];
+// written as two words (letters read one by one, or an abbreviation with dots): "एम जी", "मि.ग्रा."
+const HI_UNIT_PAIRS = [[/(^| )एम जी(?= |$)/g, "$1mg"], [/(^| )एम एल(?= |$)/g, "$1ml"], [/(^| )एम सी जी(?= |$)/g, "$1mcg"], [/(^| )मि ग्रा(?= |$)/g, "$1mg"], [/(^| )मि ली(?= |$)/g, "$1ml"]];
+// "मिली" is also the ordinary word "got" ("दवा मिली"): ml only straight after a number
+const ML_AFTER_NUMBER = new Set(["मिली", "मिलि"]);
+const unitOf = (t) => UNIT_WORDS[t] ?? (/\p{Script=Devanagari}/u.test(t) ? (HI_UNIT_PATTERNS.find(([re]) => re.test(t)) || [])[1] : undefined) ?? t;
 const FREQ = [
   [/\b(?:once|1 times?) (?:a|per|each) day\b|\bonce daily\b/g, "1xday"],
   [/\b(?:twice|2 times?) (?:a|per|each) day\b|\btwice daily\b|\b2 times daily\b/g, "2xday"],
   [/\b(?:thrice|3 times?) (?:a|per|each) day\b|\b3 times daily\b/g, "3xday"],
   [/\b(\d+) times? (?:a|per|each) day\b/g, "$1xday"],
   [/(?:^| )day में (\d+(?:\.\d+)?) बार(?= |$)/g, " $1xday"],
+  // "रोज़ दो बार", "रोजाना 2 बार", "प्रतिदिन दो बार", "हर day दो बार", "दो बार रोज़" = twice a day (nukta already removed)
+  [/(?:^| )(?:रोज|रोजाना|रोज़ाना|प्रतिदिन|हर day) (\d+(?:\.\d+)?) बार(?= |$)/g, " $1xday"], [/(?:^| )(\d+(?:\.\d+)?) बार (?:रोज|रोजाना|प्रतिदिन)(?= |$)/g, " $1xday"],
   [/\bdin (?:mein|me|main) (\d+) (?:baar|bar)\b/g, "$1xday"],
   // Hinglish (Hindi in Latin letters): "din mein do baar" = twice a day ("do", "ek" are not read as numbers elsewhere: they are English words too)
   [/\b(?:din|roz) (?:mein|me|main) (?:ek|1) (?:baar|bar)\b/g, "1xday"], [/\b(?:din|roz) (?:mein|me|main) (?:do|2) (?:baar|bar)\b/g, "2xday"],
@@ -66,54 +83,173 @@ function wordsToNumbers(tokens) {
 }
 
 export function normalizeTerms(text) {
-  let s = String(text || "").normalize("NFC").toLowerCase();
+  let s = hiKey(String(text || "")).toLowerCase();
   s = s.replace(/[०-९]/g, (d) => String("०१२३४५६७८९".indexOf(d))); // Devanagari digits
   s = s.replace(/(\d),(\d{3})/g, "$1$2").replace(/(\d)\s*\/\s*(\d)/g, "$1 over $2").replace(/(\d)(?=[a-z]|\p{Script=Devanagari})/gu, "$1 ");
   s = s.replace(/[^\p{L}\p{N}\p{M}.\s]+/gu, " ").replace(/\.(?!\d)/g, " ").replace(/।/g, " ");
-  let tokens = wordsToNumbers(s.split(/\s+/).filter(Boolean)).map((t) => UNIT_WORDS[t] ?? t);
+  const words = wordsToNumbers(s.split(/\s+/).filter(Boolean));
+  let tokens = words.map((t, i) => (ML_AFTER_NUMBER.has(t) ? (i > 0 && /^\d+(\.\d+)?$/.test(words[i - 1]) ? "ml" : t) : unitOf(t)));
   let joined = ` ${tokens.join(" ")} `;
+  for (const [re, to] of HI_UNIT_PAIRS) joined = joined.replace(re, to);
   for (const [re, to] of FREQ) joined = joined.replace(re, to);
   return joined.split(/\s+/).filter(Boolean);
 }
 
 
+// ---- drug spellings Azure invents: a near match, never a correction ------------------------------------------------------------
+// Azure wrote cetirizine as "सेटेराज़ीन", "सेटेराइन" and "सेटिरिज़िन". Each spelling is reduced to a rough sound in Latin letters (the same
+// for Devanagari and Latin), then compared with every known drug spelling. A near match NEVER changes what is shown, saved or spoken: it
+// only makes the sentence a medicine sentence that the translation has to confirm by naming exactly that drug (else "check").
+const DEV_CONS = {
+  "क": "k", "ख": "kh", "ग": "g", "घ": "gh", "ङ": "n", "च": "ch", "छ": "ch", "ज": "j", "झ": "j", "ञ": "n", "ट": "t", "ठ": "th", "ड": "d", "ढ": "dh", "ण": "n",
+  "त": "t", "थ": "th", "द": "d", "ध": "dh", "न": "n", "प": "p", "फ": "ph", "ब": "b", "भ": "bh", "म": "m", "य": "y", "र": "r", "ल": "l", "व": "v",
+  "श": "sh", "ष": "sh", "स": "s", "ह": "h", "ळ": "l",
+};
+const DEV_NUKTA = { "क": "k", "ख": "kh", "ग": "g", "ज": "z", "फ": "f", "ड": "r", "ढ": "r" };
+const DEV_MATRA = { "ा": "a", "ि": "i", "ी": "i", "ु": "u", "ू": "u", "ृ": "ri", "े": "e", "ै": "e", "ो": "o", "ौ": "o", "ॉ": "o", "ॅ": "e" };
+const DEV_VOWEL = { "अ": "a", "आ": "a", "इ": "i", "ई": "i", "उ": "u", "ऊ": "u", "ऋ": "ri", "ए": "e", "ऐ": "e", "ओ": "o", "औ": "o", "ऑ": "o", "ऍ": "e" };
+function romanizeDevanagari(word) {
+  const c = [...String(word).normalize("NFC")];
+  let out = "";
+  for (let i = 0; i < c.length; i++) {
+    const ch = c[i];
+    if (DEV_CONS[ch]) {
+      let lat = DEV_CONS[ch];
+      if (c[i + 1] === "\u093C") { lat = DEV_NUKTA[ch] || lat; i += 1; }
+      const next = c[i + 1];
+      out += lat;
+      if (next === "\u094D") { i += 1; continue; } // halant: no vowel
+      if (DEV_MATRA[next]) { out += DEV_MATRA[next]; i += 1; continue; }
+      if (next !== undefined && next !== "\u0902" && next !== "\u0901" && next !== "\u0903") out += "a"; // the inherent vowel (not at the end)
+      continue;
+    }
+    if (DEV_VOWEL[ch]) { out += DEV_VOWEL[ch]; continue; }
+    if (ch === "\u0902" || ch === "\u0901") { out += "n"; continue; }
+  }
+  return out;
+}
+// one sound per letter group: "ph" = "f" = "फ", "c" before e/i = "s", "z" = "j", "w" = "v", doubled letters once, no "h"
+function soundOf(word) {
+  let s = /\p{Script=Devanagari}/u.test(word) ? romanizeDevanagari(word) : String(word).toLowerCase().replace(/[^a-z]/g, "");
+  s = s.replace(/ph/g, "f").replace(/ch/g, "C").replace(/sh/g, "s").replace(/ck/g, "k").replace(/q/g, "k").replace(/x/g, "ks")
+    .replace(/c(?=[eiy])/g, "s").replace(/c/g, "k").replace(/z/g, "j").replace(/w/g, "v").replace(/y/g, "i").replace(/h/g, "")
+    .replace(/ee/g, "i").replace(/oo/g, "u").replace(/(.)\1+/g, "$1").replace(/(?<=.{4})[ea]$/, "");
+  return s;
+}
+export const drugSkeleton = (word) => soundOf(word).replace(/[aeiou]/g, "");
+function levenshtein(a, b) {
+  const m = a.length, n = b.length;
+  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    const cur = [i];
+    for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[n];
+}
+const similarity = (a, b) => (Math.max(a.length, b.length) ? 1 - levenshtein(a, b) / Math.max(a.length, b.length) : 0);
+const NEAR_SKELETON = 0.75; // consonants: at most 1 in 4 different
+const NEAR_SOUND = 0.6; // and the whole sound (vowels too) at least this close
+const NEAR_TIE = 0.08; // two drugs within this of each other: equally near, never a guess
+const NEAR_MIN_CONSONANTS = 4; // short words ("iron", "dolo") are never near-matched: too many ordinary words look like them
+const prepared = new WeakMap();
+function prepare(drugs) {
+  if (!prepared.has(drugs)) {
+    prepared.set(drugs, drugs.map((d) => ({ name: d.name, forms: [d.name, ...(d.also || [])].filter((f) => !/\s/.test(f)).map((f) => ({ sound: soundOf(f), sk: drugSkeleton(f), exact: normalizeTerms(f).join(" ") })).filter((f) => f.sk.length >= NEAR_MIN_CONSONANTS) })));
+  }
+  return prepared.get(drugs);
+}
+// The known drug a word that is NOT a known spelling sounds like: { drug, ambiguous, also? } or null. Pure: the word is never logged.
+export function nearestDrug(word, { drugs = DRUGS } = {}) {
+  const w = String(word || "");
+  const sk = drugSkeleton(w);
+  if (sk.length < NEAR_MIN_CONSONANTS) return null;
+  const list = prepare(drugs);
+  const exact = normalizeTerms(w).join(" ");
+  if (list.some((d) => d.forms.some((f) => f.exact === exact))) return null; // a known spelling is an exact match, not a near one
+  const sound = soundOf(w);
+  const scored = [];
+  for (const d of list) {
+    let best = 0;
+    for (const f of d.forms) {
+      const a = similarity(sk, f.sk), b = similarity(sound, f.sound);
+      if (a >= NEAR_SKELETON && b >= NEAR_SOUND) best = Math.max(best, (a + b) / 2);
+    }
+    if (best > 0) scored.push({ drug: d.name, score: best });
+  }
+  if (!scored.length) return null;
+  scored.sort((x, y) => y.score - x.score);
+  const [top, second] = scored;
+  return second && top.score - second.score < NEAR_TIE ? { drug: top.drug, ambiguous: true, also: second.drug } : { drug: top.drug, ambiguous: false };
+}
+// Everyday clinical words that sound like a drug's brand name ("monitor" ~ Montair): never a drug. Units, numbers and dose words are never
+// compared either.
+const NOT_DRUG = new Set(["monitor", "monitors", "monitoring", "मॉनिटर", "मोनिटर", "tablet", "tablets", "capsule", "capsules", "syrup", "injection", "medicine", "medicines", "medication", "prescription", "pharmacy", "pharmacist"].map(hiKey));
+// Near matches are looked for only in a sentence about medicine: a dose word, a number with a unit, how often, or a drug named on the
+// other side. This keeps ordinary sentences ("look at the monitor") free of false alarms.
+const CONTEXT_WORDS = new Set(["दवा", "दवाई", "दवाइयां", "दवाएं", "गोली", "गोलियां", "कैप्सूल", "सिरप", "खुराक", "डोज", "इंजेक्शन", "टैबलेट", "लें", "लेना", "लेने", "लेनी", "लेता", "लेती", "लेते", "लीजिए", "लिया", "लिखी", "खाएं",
+  "tablet", "tablets", "capsule", "capsules", "syrup", "dose", "doses", "dosage", "medicine", "medicines", "medication", "drug", "drugs", "injection", "pill", "pills", "prescribe", "prescribed", "take", "taking", "takes", "took", "start", "continue", "stop",
+  "dawa", "dawai", "davai", "goli", "lena", "lene", "leni", "lijiye", "leta", "leti", "lete", "khao"].map(hiKey));
+
 // ---- the drug / dose check -----------------------------------------------------------------------------------------------------
 const STRENGTH_UNITS = new Set(["mg", "ml", "mcg", "g"]);
 const DRUG_FORMS = DRUGS.map((d) => ({ name: d.name, forms: [d.name, ...d.also].map((x) => normalizeTerms(x)).filter((f) => f.length) }));
 
-// What a sentence says about medicine: the drugs (by their generic name), the numbers, the strength units and how often.
-export function doseFacts(text) {
+// What a sentence says about medicine: the drugs (by their generic name), near spellings of drugs ({ drug, ambiguous }), the numbers,
+// the strength units and how often. context: true looks for near spellings even without a dose word (the other side names a drug).
+export function doseFacts(text, { context = false } = {}) {
   const tokens = normalizeTerms(text);
   const at = (form, i) => form.every((w, k) => tokens[i + k] === w);
   const drugs = new Set();
-  for (const d of DRUG_FORMS) if (d.forms.some((form) => tokens.some((_, i) => at(form, i)))) drugs.add(d.name);
+  const used = new Set();
+  for (const d of DRUG_FORMS) for (const form of d.forms) tokens.forEach((_, i) => { if (at(form, i)) { drugs.add(d.name); for (let k = 0; k < form.length; k++) used.add(i + k); } });
   const numbers = tokens.filter((t) => /^\d+(\.\d+)?$/.test(t));
   const units = tokens.filter((t) => STRENGTH_UNITS.has(t));
   const freq = tokens.filter((t) => /^\d+(\.\d+)?xday$/.test(t));
-  return { drugs: [...drugs].sort(), numbers: numbers.sort(), units: [...new Set(units)].sort(), freq: [...new Set(freq)].sort() };
+  const near = [];
+  const aboutMedicine = context || drugs.size > 0 || freq.length > 0 || (numbers.length > 0 && units.length > 0) || tokens.some((t) => CONTEXT_WORDS.has(t));
+  if (aboutMedicine) {
+    tokens.forEach((t, i) => {
+      if (used.has(i) || NOT_DRUG.has(t) || UNIT_WORDS[t] || /\d/.test(t)) return;
+      const n = nearestDrug(t);
+      if (n && !near.some((x) => x.drug === n.drug && x.ambiguous === n.ambiguous)) near.push(n);
+    });
+  }
+  return { drugs: [...drugs].sort(), near, numbers: numbers.sort(), units: [...new Set(units)].sort(), freq: [...new Set(freq)].sort() };
 }
 
-// A sentence about medicine: it names a drug, or gives a number with a strength unit, or says how often.
+// A sentence about medicine: it names a drug (or a near spelling of one), or gives a number with a strength unit, or says how often.
 export function isDoseLine(facts) {
-  return facts.drugs.length > 0 || facts.freq.length > 0 || (facts.numbers.length > 0 && facts.units.length > 0);
+  return facts.drugs.length > 0 || (facts.near || []).length > 0 || facts.freq.length > 0 || (facts.numbers.length > 0 && facts.units.length > 0);
 }
 
 export const DOSE_MIN_CONFIDENCE = 0.8; // a sentence about medicine heard less surely than this is not spoken
 
 // Is the translation of a sentence about medicine safe to SPEAK? -> { relevant, ok, reasons }
-//   relevant  the sentence is about medicine (else always ok)
+//   relevant  the sentence OR its translation is about medicine (fail-safe: an unknown spelling on one side cannot switch the check off)
 //   reasons   low_confidence (heard less surely than 0.8), drug_mismatch (a drug of the sentence is not in the translation),
+//             drug_not_in_source (the translation names a drug the sentence does not clearly contain),
+//             drug_unsure (the sentence has a near spelling of a drug that the translation does not confirm as exactly that one drug, or
+//             that is equally near two drugs, or there is no translation to confirm it),
 //             number_mismatch (the numbers differ; "1" is left out, because "a tablet" / "एक गोली" says it either way),
 //             unit_mismatch (mg / ml / mcg / g differ), frequency_mismatch (how often differs)
 // A doubtful line is shown with "check" and saved with a flag, never spoken (the safe side: a missing sentence can be asked again).
+// Nothing is ever corrected: the sentence and its translation stay as Azure wrote them.
 export function checkDoseTranslation({ source, translation = null, confidence = null, minConfidence = DOSE_MIN_CONFIDENCE } = {}) {
-  const a = doseFacts(source);
-  if (!isDoseLine(a)) return { relevant: false, ok: true, reasons: [] };
+  const hasTranslation = typeof translation === "string" && Boolean(translation.trim());
+  const b = hasTranslation ? doseFacts(translation) : null;
+  const a = doseFacts(source, { context: Boolean(b && b.drugs.length) });
+  if (!isDoseLine(a) && !(b && isDoseLine(b))) return { relevant: false, ok: true, reasons: [] };
   const reasons = [];
   if (typeof confidence === "number" && confidence < minConfidence) reasons.push("low_confidence");
-  if (typeof translation === "string" && translation.trim()) {
-    const b = doseFacts(translation);
+  const confirmedNear = a.near.filter((n) => !n.ambiguous && b && b.drugs.includes(n.drug)).map((n) => n.drug);
+  if (b) {
     if (!a.drugs.every((d) => b.drugs.includes(d))) reasons.push("drug_mismatch");
+    if (b.drugs.some((d) => !a.drugs.includes(d) && !confirmedNear.includes(d) && !a.near.some((n) => n.drug === d || n.also === d))) reasons.push("drug_not_in_source");
+  }
+  const unsure = a.near.some((n) => n.ambiguous || !b || !b.drugs.includes(n.drug) || b.drugs.some((d) => d !== n.drug && !a.drugs.includes(d)));
+  if (unsure) reasons.push("drug_unsure");
+  if (b) {
     const nums = (f) => f.numbers.filter((n) => n !== "1").join(",");
     if (nums(a) !== nums(b)) reasons.push("number_mismatch");
     if (a.units.join(",") !== b.units.join(",")) reasons.push("unit_mismatch");
