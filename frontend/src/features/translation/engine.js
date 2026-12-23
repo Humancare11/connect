@@ -31,6 +31,7 @@ import { checkDoseTranslation } from "./medicalTerms.js";
 import { isMobileDevice } from "./deviceKind.js";
 import { createPulsedTimers } from "./pulsedTimers.js";
 import { createRecognizerGain } from "./recognizerGain.js";
+import { buildSsml, chooseVoice, fadeEdges } from "./voiceText.js";
 import { hinglishScore, isHinglish } from "./hinglish.js";
 
 const MAX_TRANSCRIPT_ROWS = 500;
@@ -1183,13 +1184,14 @@ export function createTranscriptionEngine({
   const synthFlight = []; // requests handed to the synthesizer and not yet finished: { t0, firstChunkMs }
   function synthesize(item) {
     const language = getLanguage(item.lang);
-    const voice = voiceForLanguage(item.lang);
+    // the server may choose another voice for the language (TRANSCRIPT_VOICE_EN / TRANSCRIPT_VOICE_HI), from a fixed list only
+    const voice = chooseVoice(item.lang, voiceForLanguage(item.lang), config.voices);
     if (!language || !voice || !ctx || !sdk) return Promise.resolve(null);
     const t0 = nowPerf();
     const cold = !synth;
     const connOpen = synthConnOpen; // was the voice connection already open when this sentence was asked for?
-    const text = String(item.text).replace(/&/g, "&amp;").replace(/</g, "&lt;");
-    const ssml = `<speak version='1.0' xml:lang='${language.locale}'><voice name='${voice}'>${text}</voice></speak>`;
+    // TRANSCRIPT_VOICE_CLARITY: slightly slower, natural pauses, doses / numbers / units read in full, a short silence at the end
+    const ssml = buildSsml({ text: item.text, lang: item.lang, locale: language.locale, voice, clarity: features.voiceClarity === true });
     // the flight exists at once (the streamed voice attaches to it), and joins the queue of requests when it is really handed over
     const flight = { t0: nowPerf(), firstChunkMs: null, chunks: [], chunkBytes: 0, chunkCount: 0, sink: null, complete: false };
     flight.completion = new Promise((res, rej) => { flight.settleOk = res; flight.settleFail = rej; });
@@ -1246,6 +1248,7 @@ export function createTranscriptionEngine({
     const player = createPcmStreamPlayer({
       ctx,
       leadMs: STREAM_LEAD_MS,
+      fadeInMs: features.voiceClarity === true ? 8 : 0,
       onFirstSound: () => {
         firstSoundPerf = nowPerf();
         voiceQueue.keepAlive(VOICE_STREAM_ALLOW_MS);
@@ -1297,6 +1300,7 @@ export function createTranscriptionEngine({
     const decodeStart = nowPerf();
     const buffer = await ctx.decodeAudioData(made.audioData.slice(0));
     if (stopped) return; // the call ended while the sentence was being prepared: never start a sound after stop()
+    if (features.voiceClarity === true) fadeEdges(buffer); // no click at the start or the end
     const decodeMs = Math.round(nowPerf() - decodeStart);
     voiceQueue.keepAlive(Math.round((Number(buffer.duration) || 0) * 1000) + 3000); // the sentence may play its whole length
     await new Promise((resolve) => {

@@ -11,7 +11,9 @@
 // starts once about `leadMs` of sound is ready (a first piece is often only a few milliseconds long), or at the end if the sentence is shorter.
 const HEADER_SEARCH_BYTES = 200;
 
-export function createPcmStreamPlayer({ ctx, sampleRate = 24000, leadMs = 120, onFirstSound = () => {}, onEnd = () => {} } = {}) {
+// fadeInMs (TRANSCRIPT_VOICE_CLARITY): the first few milliseconds fade in (no click when the sound starts); the end of the sentence is
+// silence the voice itself adds, so it needs no fade.
+export function createPcmStreamPlayer({ ctx, sampleRate = 24000, leadMs = 120, fadeInMs = 0, onFirstSound = () => {}, onEnd = () => {} } = {}) {
   let headerDone = false;
   let head = new Uint8Array(0); // bytes seen before the header is resolved
   let carry = null; // a single odd byte left over from the last piece (16-bit samples are 2 bytes)
@@ -45,6 +47,7 @@ export function createPcmStreamPlayer({ ctx, sampleRate = 24000, leadMs = 120, o
 
   const schedule = (floats) => {
     if (!floats.length || stopped) return;
+    if (!started && fadeInMs > 0) { const n = Math.min(floats.length, Math.floor((sampleRate * fadeInMs) / 1000)); for (let i = 0; i < n; i++) floats[i] *= i / n; }
     const buffer = ctx.createBuffer(1, floats.length, sampleRate);
     if (buffer.copyToChannel) buffer.copyToChannel(floats, 0); else buffer.getChannelData(0).set(floats);
     const source = ctx.createBufferSource();

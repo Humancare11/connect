@@ -93,6 +93,22 @@ function getSegmentationSilenceMs(env = process.env) {
 // together, with continuous language identification, so a whole sentence in English is heard as English. Anything else = "off".
 // The translated voice starts playing from the first audio chunk instead of after the whole sentence is made (TRANSCRIPT_VOICE_STREAM=on).
 // Off unless the setting is exactly "on" / "true" / "1": anything else (or nothing) keeps the full-sentence voice.
+// The translated voice per language (TRANSCRIPT_VOICE_EN / TRANSCRIPT_VOICE_HI): one of three Azure neural voices each (the first is the
+// default, today's voice). Anything else, or nothing set, = the default. The browser checks the name against the same list.
+const VOICE_OPTIONS = Object.freeze({
+  en: ["en-US-AvaNeural", "en-IN-NeerjaNeural", "en-IN-PrabhatNeural"],
+  hi: ["hi-IN-AnanyaNeural", "hi-IN-SwaraNeural", "hi-IN-MadhurNeural"],
+});
+function getVoices(env = process.env) {
+  const out = {};
+  for (const [lang, list] of Object.entries(VOICE_OPTIONS)) {
+    const want = String(env[`TRANSCRIPT_VOICE_${lang.toUpperCase()}`] ?? "").trim();
+    const hit = list.find((v) => v.toLowerCase() === want.toLowerCase());
+    if (hit) out[lang] = hit;
+  }
+  return out;
+}
+
 function getVoiceStreamMode(env = process.env) {
   return ["on", "true", "1"].includes(String(env.TRANSCRIPT_VOICE_STREAM ?? "").trim().toLowerCase());
 }
@@ -124,6 +140,7 @@ const FEATURE_FLAGS = {
   wrongLanguageCheck: "TRANSCRIPT_WRONG_LANGUAGE_CHECK", // a sentence in the listener's own language but unsure, or one the second opinion disagrees on, is shown with check and never spoken
   lineMatch: "TRANSCRIPT_LINE_MATCH", // a sentence translated again: the saved line waits for it (8 s at most) and is saved with it, so subtitle, voice and transcript match
   quietSpeech: "TRANSCRIPT_QUIET_SPEECH", // smooth gain with a limiter on the recognizer's copy of my mic only (never the call audio); speaking level follows the room noise; speak-closer hint
+  voiceClarity: "TRANSCRIPT_VOICE_CLARITY", // the translated voice: slightly slower, natural pauses, doses / numbers / units read in full (en, hi), no click at the start or end
 };
 function featureOn(name, env = process.env) {
   const raw = String(env[name] ?? "").trim().toLowerCase();
@@ -188,6 +205,8 @@ module.exports = {
   getSegmentationSilenceMs,
   getLanguageIdMode,
   getVoiceStreamMode,
+  getVoices,
+  VOICE_OPTIONS,
   isHealthLogEnabled,
   FEATURE_FLAGS,
   featureOn,

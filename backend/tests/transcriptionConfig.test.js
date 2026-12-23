@@ -25,7 +25,7 @@ const T0 = new Date("2026-11-12T10:00:00.000Z");
 const KEY = "test-azure-key-0123456789abcdef";
 
 // ---- the setting itself -------------------------------------------------------------------------------------------------
-const ALL_ON = { reliableCaptions: true, backfill: true, tokenEarlyRefresh: true, tokenRetry: true, voiceTimeout: true, wakeLock: true, backgroundPause: true, watchdog: true, stickyLanguage: true, phraseList: true, doseSafety: true, hinglish: true, muteFlush: true, ttsKeepWarm: true, steadyRealVoice: true, desktopBackground: true, targetCheck: true, peerGoneStop: true, expectedLanguage: true, secondOpinion: true, wrongLanguageCheck: true, lineMatch: true, quietSpeech: true };
+const ALL_ON = { reliableCaptions: true, backfill: true, tokenEarlyRefresh: true, tokenRetry: true, voiceTimeout: true, wakeLock: true, backgroundPause: true, watchdog: true, stickyLanguage: true, phraseList: true, doseSafety: true, hinglish: true, muteFlush: true, ttsKeepWarm: true, steadyRealVoice: true, desktopBackground: true, targetCheck: true, peerGoneStop: true, expectedLanguage: true, secondOpinion: true, wrongLanguageCheck: true, lineMatch: true, quietSpeech: true, voiceClarity: true };
 
 describe("TRANSCRIPT_SEGMENTATION_SILENCE_MS", () => {
   test("600 by default; 200 to 3000 accepted; 'default' or 0 = send nothing (null); anything else falls back to 600", () => {
@@ -116,17 +116,17 @@ describe("GET /api/transcription/config", () => {
     const get = await start({ enabled: false });
     const r = await get(someone());
     assert.equal(r.status, 200);
-    assert.deepEqual(r.body, { enabled: false, mode: "notice", noticeVersion: "v1", confidence: { unclearBelow: 0.4, lowBelow: 0.7 }, speed: { segmentationSilenceMs: 600 }, languages: ["en", "hi", "es"], languageId: "off", voiceStream: false, healthLog: false, features: ALL_ON });
+    assert.deepEqual(r.body, { enabled: false, mode: "notice", noticeVersion: "v1", confidence: { unclearBelow: 0.4, lowBelow: 0.7 }, speed: { segmentationSilenceMs: 600 }, languages: ["en", "hi", "es"], languageId: "off", voiceStream: false, voices: {}, healthLog: false, features: ALL_ON });
     assert.equal(r.headers.get("cache-control"), "no-store");
   });
 
   test("flag on, and the mode: shown exactly", async () => {
     const on = await start({ enabled: true });
-    assert.deepEqual((await on(someone())).body, { enabled: true, mode: "notice", noticeVersion: "v1", confidence: { unclearBelow: 0.4, lowBelow: 0.7 }, speed: { segmentationSilenceMs: 600 }, languages: ["en", "hi", "es"], languageId: "off", voiceStream: false, healthLog: false, features: ALL_ON });
+    assert.deepEqual((await on(someone())).body, { enabled: true, mode: "notice", noticeVersion: "v1", confidence: { unclearBelow: 0.4, lowBelow: 0.7 }, speed: { segmentationSilenceMs: 600 }, languages: ["en", "hi", "es"], languageId: "off", voiceStream: false, voices: {}, healthLog: false, features: ALL_ON });
     const terms = await start({ enabled: true, mode: "terms" });
     assert.equal((await terms(someone("doctor"))).body.mode, "terms");
     const consent = await start({ enabled: true, mode: "consent" });
-    assert.deepEqual((await consent(someone("doctor"))).body, { enabled: true, mode: "consent", noticeVersion: "v1", confidence: { unclearBelow: 0.4, lowBelow: 0.7 }, speed: { segmentationSilenceMs: 600 }, languages: ["en", "hi", "es"], languageId: "off", voiceStream: false, healthLog: false, features: ALL_ON });
+    assert.deepEqual((await consent(someone("doctor"))).body, { enabled: true, mode: "consent", noticeVersion: "v1", confidence: { unclearBelow: 0.4, lowBelow: 0.7 }, speed: { segmentationSilenceMs: 600 }, languages: ["en", "hi", "es"], languageId: "off", voiceStream: false, voices: {}, healthLog: false, features: ALL_ON });
   });
 
   test("the thresholds are the ones the server uses to tag saved lines, including a custom pair from the environment", async () => {
@@ -183,7 +183,7 @@ describe("GET /api/transcription/config", () => {
     process.env.SPEECH_TOKEN_MAX_PER_APPOINTMENT = "7";
     try {
       const r = await (await start({ enabled: true }))(someone());
-      assert.deepEqual(Object.keys(r.body).sort(), ["confidence", "enabled", "features", "healthLog", "languageId", "languages", "mode", "noticeVersion", "speed", "voiceStream"]);
+      assert.deepEqual(Object.keys(r.body).sort(), ["confidence", "enabled", "features", "healthLog", "languageId", "languages", "mode", "noticeVersion", "speed", "voiceStream", "voices"]);
       assert.equal(JSON.stringify(r.body).includes(KEY), false);
     } finally {
       for (const [name, v] of [["AZURE_SPEECH_KEY", saved.k], ["SPEECH_TOKEN_MAX_PER_APPOINTMENT", saved.m]]) if (v === undefined) delete process.env[name]; else process.env[name] = v;
@@ -356,4 +356,20 @@ describe("the mode in force is stored with the notice and with every saved row",
     assert.deepEqual([notice.patient.mode, notice.patient.consent], ["consent", "declined"]);
     assert.equal(notice.doctor, null);
   });
+});
+
+test("TRANSCRIPT_VOICE_EN / TRANSCRIPT_VOICE_HI: only one of the three voices of that language; anything else = the default (nothing sent)", () => {
+  const { getVoices, VOICE_OPTIONS } = require("../utils/speech/config");
+  assert.deepEqual(getVoices({}), {});
+  assert.deepEqual(getVoices({ TRANSCRIPT_VOICE_EN: "en-IN-NeerjaNeural", TRANSCRIPT_VOICE_HI: " hi-in-swaraneural " }), { en: "en-IN-NeerjaNeural", hi: "hi-IN-SwaraNeural" });
+  assert.deepEqual(getVoices({ TRANSCRIPT_VOICE_EN: "hi-IN-SwaraNeural", TRANSCRIPT_VOICE_HI: "<script>" }), {}, "a voice of another language, or garbage: ignored");
+  assert.deepEqual([VOICE_OPTIONS.en.length, VOICE_OPTIONS.hi.length], [3, 3]);
+});
+
+test("the server's voice list is the browser's (frontend voiceText.js VOICE_OPTIONS)", async () => {
+  const path = require("node:path");
+  const { pathToFileURL } = require("node:url");
+  const { VOICE_OPTIONS } = require("../utils/speech/config");
+  const front = await import(pathToFileURL(path.join(__dirname, "../../frontend/src/features/translation/voiceText.js")).href);
+  assert.deepEqual(JSON.parse(JSON.stringify(front.VOICE_OPTIONS)), JSON.parse(JSON.stringify(VOICE_OPTIONS)));
 });
