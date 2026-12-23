@@ -9,8 +9,9 @@
 //   npm run test:soak:sim:quick   (10 simulated minutes)      npm run test:soak:sim   (60 simulated minutes)
 // Exit code 0 = every pass mark met on both sides, 1 = a pass mark failed.
 import fs from "node:fs";
+import { pathToFileURL } from "node:url";
 import { createTranscriptionEngine } from "../../src/features/translation/engine.js";
-import { createClock, settle, networkError } from "../helpers/fakeClock.mjs";
+import { createClock, settle, networkError, httpError } from "../helpers/fakeClock.mjs";
 import { createFakeSdk } from "../helpers/fakeSdk.mjs";
 import { scriptLine, LINE_EVERY_MS, schedule, judgeSide } from "./soakCore.mjs";
 
@@ -18,15 +19,17 @@ const arg = (name, fallback) => { const i = process.argv.indexOf(name); return i
 const APPT = "64b7f0c2a1b2c3d4e5f60718";
 const ALL_ON = { reliableCaptions: true, backfill: true, tokenEarlyRefresh: true, tokenRetry: true, voiceTimeout: true, wakeLock: true, backgroundPause: true, watchdog: true, stickyLanguage: true, phraseList: true, doseSafety: true, hinglish: true, muteFlush: true, ttsKeepWarm: true, steadyRealVoice: true, desktopBackground: true, targetCheck: true, peerGoneStop: true, expectedLanguage: true, secondOpinion: true, wrongLanguageCheck: true, lineMatch: true, quietSpeech: true, voiceClarity: true };
 
-export async function runSimSoak({ minutes = 10, flagsOff = false, quiet = false, debug = false, terms = false } = {}) {
+// The simulated call itself, shared with tests/transcriptionCallScenarios.test.mjs: a clock, the server's saved lines and two sides.
+export function createSimCall({ flagsOff = false, terms = false } = {}) {
   const clock = createClock(Date.parse("2026-12-21T17:00:00Z"));
   const other = (r) => (r === "doctor" ? "patient" : "doctor");
   const store = []; // the server's saved lines: { role, clientId, original, spokeAt, flags }
   const sides = {};
   const relayLatencyMs = 80;
 
-  function makeSide(role) {
-    const side = { role, connected: true, inRoom: true, online: true, hidden: false, handlers: new Map(), logs: [], tokenGets: 0, peerSeen: new Map(), downUntil: -1 };
+  // makeSide(role) again = a new page for that person (page refresh). nav: the browser (none = an unknown device, treated as a phone).
+  function makeSide(role, { nav = null, browserLanguages = null } = {}) {
+    const side = { role, connected: true, inRoom: true, online: true, hidden: false, refuseTokens: false, spoken: [], elements: [{ volume: 1, muted: false }], handlers: new Map(), logs: [], tokenGets: 0, peerSeen: new Map(), downUntil: -1 };
     // ---- the socket (the fake call server relays to the other side only while both are connected and in the room)
     side.socket = {
       get connected() { return side.connected; },
@@ -44,7 +47,7 @@ export async function runSimSoak({ minutes = 10, flagsOff = false, quiet = false
     side.http = {
       async get(url, options) {
         if (!side.online) throw networkError();
-        if (url === "/api/speech-token") { side.tokenGets += 1; return { data: { token: `tok-${role}-${side.tokenGets}`, region: "eastus", expiresInSeconds: 600 } }; }
+        if (url === "/api/speech-token") { if (side.refuseTokens) { side.tokensRefused = (side.tokensRefused || 0) + 1; throw httpError(429, { reason: "appointment_cap" }, { "retry-after": "20" }); } side.tokenGets += 1; return { data: { token: `tok-${role}-${side.tokenGets}`, region: "eastus", expiresInSeconds: 600 } }; }
         if (url.endsWith("/transcript/missed")) {
           const since = Number(options.params.since);
           // like the server: the other speaker only, never an echo line
@@ -83,7 +86,7 @@ export async function runSimSoak({ minutes = 10, flagsOff = false, quiet = false
     side.stuckNext = false;
     const RealSynth = side.sdk.SpeechSynthesizer;
     side.sdk.SpeechSynthesizer = class extends RealSynth {
-      speakSsmlAsync(ssml, ok, fail) { if (side.stuckNext) { side.stuckNext = false; side.stuck += 1; return; } this.requests.length = 0; return super.speakSsmlAsync(ssml, ok, fail); }
+      speakSsmlAsync(ssml, ok, fail) { this.fail = Boolean(side.voiceFails); if (!this.fail) side.spoken.push(ssml.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()); if (side.stuckNext) { side.stuckNext = false; side.stuck += 1; return; } this.requests.length = 0; return super.speakSsmlAsync(ssml, ok, fail); }
     };
     side.stuck = 0;
     // ---- audio: every translated voice item "plays" for 1.2 s
@@ -104,12 +107,12 @@ export async function runSimSoak({ minutes = 10, flagsOff = false, quiet = false
     const docHandlers = new Set();
     side.doc = { get visibilityState() { return side.hidden ? "hidden" : "visible"; }, get hidden() { return side.hidden; }, addEventListener: (t, f) => { if (t === "visibilitychange") docHandlers.add(f); }, removeEventListener: (t, f) => docHandlers.delete(f) };
     side.setHidden = (h) => { side.hidden = h; docHandlers.forEach((f) => f()); };
-    side.nav = { wakeLock: { request: async () => ({ release: async () => {}, addEventListener() {} }) } };
+    side.nav = nav || { wakeLock: { request: async () => ({ release: async () => {}, addEventListener() {} }) } };
     side.engine = createTranscriptionEngine({
       role, appointmentId: APPT, config: { mode: terms ? "terms" : "notice", noticeVersion: "v1", thresholds: { unclearBelow: 0.4, lowBelow: 0.7 }, features: flagsOff ? {} : ALL_ON },
       http: side.http, socket: side.socket, loadSdk: async () => side.sdk, createAudioContext: () => side.audio,
-      getLocalStream: () => ({ getAudioTracks: () => [{ addEventListener() {}, removeEventListener() {} }] }), getRemoteElements: () => [],
-      browserLanguages: role === "doctor" ? ["en-IN"] : ["hi-IN", "hi"], profileCountry: "IN",
+      getLocalStream: () => ({ getAudioTracks: () => [{ addEventListener() {}, removeEventListener() {} }] }), getRemoteElements: () => side.elements,
+      browserLanguages: browserLanguages || (role === "doctor" ? ["en-IN"] : ["hi-IN", "hi"]), profileCountry: "IN",
       now: clock.now, nowPerf: clock.perf, setTimer: clock.setTimer, clearTimer: clock.clearTimer, random: Math.random, doc: side.doc, nav: side.nav,
       log: (what, data) => { if (what === "[tr-diag] health") side.lastHealth = data; },
     });
@@ -119,9 +122,14 @@ export async function runSimSoak({ minutes = 10, flagsOff = false, quiet = false
     });
     return side;
   }
+  const liveRec = (side) => side.sdk.log.recognizers.filter((r) => r.started && !r.closed).at(-1);
+  return { clock, store, sides, other, makeSide, liveRec };
+}
+
+export async function runSimSoak({ minutes = 10, flagsOff = false, quiet = false, debug = false, terms = false } = {}) {
+  const { clock, store, sides, other, makeSide, liveRec } = createSimCall({ flagsOff, terms });
   sides.doctor = makeSide("doctor");
   sides.patient = makeSide("patient");
-  const liveRec = (side) => side.sdk.log.recognizers.filter((r) => r.started && !r.closed).at(-1);
 
   for (const side of Object.values(sides)) { side.engine.unlockAudio(); await side.engine.start(); side.engine.setCallConnected(true); } // both are in the call (media connected)
   await settle();
@@ -224,7 +232,7 @@ export async function runSimSoak({ minutes = 10, flagsOff = false, quiet = false
   return { terms, secondOpinions: so, ...(debug ? { store, peerSeen: Object.fromEntries(Object.entries(sides).map(([k, s]) => [k, [...s.peerSeen.entries()]])) } : {}), minutes, flagsOff, lines: total, events: counts, stuckTtsHit: { doctor: sides.doctor.stuck, patient: sides.patient.stuck }, savedLines: store.length, results, ok: results.every((r) => r.ok) };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) { // (`file://${path}` never matches on Windows)
   const minutes = Number(arg("--minutes", "10"));
   const started = Date.now();
   const report = await runSimSoak({ minutes, flagsOff: process.argv.includes("--flags-off"), terms: process.argv.includes("--terms") });
