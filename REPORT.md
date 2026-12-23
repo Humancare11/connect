@@ -500,3 +500,47 @@ Not fixed, by severity:
 
 **What is ready**: items 1 to 5 in code, each behind its switch, with tests; the measure command. **What is NOT ready**: the High items
 above, which need your Azure run, one real call and the uat merge.
+
+## 11. Added 23 Dec night: fixes from the first real Azure measure run (H01, N16)
+
+Base `2ef10d67`. Each problem was first reproduced by a failing unit test, then fixed.
+
+| commit | what changed |
+|---|---|
+| `61f104fd` | **Dose check no longer fails silently** (part of `TRANSCRIPT_DOSE_SAFETY`; a safety fix, no separate switch). Azure's Hindi unit spellings (मिलीग्राम्स, मिलिग्राम्स, मीलीग्राम, एमजी, "एम जी", मिग्रा, "मि.ग्रा.", ग्राम्स, एमसीजी, माइक्रोग्राम(्स), मिलीलीटर्स, मिलिलीटर, एमएल, "एम एल", mgs, mls) are units; Devanagari is compared without nukta and with chandrabindu as anusvara; "मिली" is ml only straight after a number. "रोज़ / रोजाना / प्रतिदिन N बार" = N times a day. Fail-safe: relevant when the source OR the translation is a dose line; a drug in the translation that the source does not contain is `drug_not_in_source`. Near spellings of a known drug (सेटेराज़ीन, सेटेराइन, cetrizine...) are never corrected anywhere; ok only when the translation names exactly that drug, otherwise `drug_unsure` (check, not spoken); two drugs equally near = `drug_unsure`. |
+| `25de95b1` | **Hinglish never wins the second opinion** (part of `TRANSCRIPT_SECOND_OPINION`). An English second reading that is Hindi in Latin letters gives the outcome "hinglish": never won, never "disagrees", never counted toward English. The Hindi first reading stands with its own confidence (low spoken as today, unclear not spoken, never raised). No result + Hinglish: Hindi is tried once more on the same audio within the same 3 s (at least 0.5 s left). The Hinglish mark (3+ words = check) is one shared function used by the app and the tool. `[tr-health]`: `soHing`, `soRetryHi`. |
+| `14162e24` | **Measure tool**: CSV columns for the listener's translation, confidence, first and second reading with confidence, outcome, check reasons and all readings (JSON); dose split into heard / translated right, wrong, not recognised; WRONG DOSE SPOKEN only when a spoken sentence says a different drug, number, unit or how often; "needs a human look" count and list; Devanagari term alternatives; `say` and `ref` for the Hinglish clips; word error without nukta and with number words as digits; `--rescore`, `--resume`, `--set quick`; CSV written after every clip; delay p50/p90 per stage and every run over 2500 ms with its stage. |
+| `ff8bd032` | the call test list runs the new tests |
+
+**Commands on your Windows PC (PowerShell, from `frontend`)**
+```
+$env:AZURE_SPEECH_REGION = "<your region>"
+node tools/langid/measure.mjs --call --set quick --out ..\..\langid-quick --max-cost 0.6
+node tools/langid/measure.mjs --call --set quick --out ..\..\langid-quick --max-cost 0.6 --resume     (if it was interrupted)
+node tools/langid/measure.mjs --rescore ..\..\langid-results\call-results.csv                        (your first run, no Azure)
+```
+The quick set is 12 clips x 5 microphone conditions = 60 runs, about 14 minutes, estimated $0.58 USD. The first run's file has no
+`readings` column, so `--rescore` scores only what was heard (word error, dose heard) and says which columns are missing.
+
+**Decisions (safer option each time)**
+1. Near drug spellings are looked for only in sentences about medicine (a dose word, a number with a unit, how often, or a drug named in
+   the translation), so ordinary sentences give no false alarm. "monitor" is listed as never a drug (it sounds like the brand Montair).
+   Rare words that still sound like a brand (for example "domestic" ~ Domstal) can mark a medicine sentence with check: the safe side.
+2. A near spelling with no translation to confirm it (the listener hears the same language) is `drug_unsure`: shown with check, not spoken.
+3. The dose fix and the Hinglish fix have no switch of their own: they are fixes inside the existing safety switches, and a switch to turn a
+   safety fix off would only add risk.
+4. A Hindi retry after "no result" that wins in the main language does not count toward switching languages (nothing to switch).
+5. The tool marks a missing dose in the translation as "wrong" but not as WRONG DOSE SPOKEN (nothing wrong was said); an unknown
+   spelling is "not recognised" and never counted as right.
+6. The client health-line test now checks the server's 4 KB limit (raised on 23 Dec); frontend and backend still have to be deployed together.
+
+**Tested here**: all translation unit tests (frontend call unit 766/766; transcription and measure tests pass), backend call unit
+212 pass / 0 fail (153 need the database, cancelled here), lint 710/710 with no new problems, the simulated 60-minute soak in normal and
+`--terms` mode (PASS, every sentence delivered), the production build (`npm run build:prod`, PASS) and the SSR build, the static parts of
+the CSP test (one CSP on every built page with `worker-src 'self' data:`; the SDK's audio pacing in Node), and a full `--call` dry run on a
+fake Speech SDK (CSV, summary, `--resume`, `--rescore`; the key appears in no output). The whole frontend suite: 1933/1935, the same 2
+unrelated failures as on `bb0ff61f` (page identity, dollar price).
+
+**Not tested here**: the CSP test in Chromium (no Chromium can be installed here; run `npm run build:prod` then `npm run test:e2e:sdk-csp`
+on your PC), anything against real Azure (the quick set answers this), the 153 database tests, the two-browser call tests. The delay
+numbers per stage come from your Azure run: the tool now prints them, I have none yet.
