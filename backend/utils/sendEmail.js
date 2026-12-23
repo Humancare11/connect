@@ -89,36 +89,49 @@ const buildEmailHTML = (otp, type, name) => {
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<style type="text/css">
+  @media only screen and (max-width:480px) {
+    .otp-email-gutter { padding:12px 8px !important; }
+    .otp-email-content { padding:22px 18px 20px !important; }
+    .otp-footer-brand, .otp-footer-contact { display:block !important;width:100% !important;text-align:center !important; }
+    .otp-footer-brand { padding:0 0 10px !important; }
+    .otp-footer-contact { padding:0 !important; }
+    .otp-footer-contact table { margin:0 auto !important; }
+  }
+</style>
 <title>${badgeText} — Humancare Connect</title>
 </head>
-<body style="margin:0;padding:0;font-family:'Segoe UI',Arial,sans-serif;background:#f0f4ff; padding: 10px 10px;">
-<div style="max-width:680px;margin:24px auto;background:#fff;border-radius:16px;overflow:hidden; border: 1px solid #0a1f44">
+<body style="margin:0;padding:0;background:#f0f4ff;font-family:'Segoe UI',Arial,sans-serif;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;background:#f0f4ff;">
+  <tr><td align="center" class="otp-email-gutter" style="padding:24px 12px;">
+    <table role="presentation" width="680" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:680px;border-collapse:separate;border-spacing:0;background:#ffffff;border:1px solid #0a1f44;border-radius:8px;">
 
-  <div style="background:#dcebff;padding:20px 32px;text-align:center;;
-    border-radius: 16px 16px 0 0;">
-    <img src="https://humancareconnect.co/logo-email.png" alt="Humancare Connect" style="display:block;margin:0 auto 12px;object-fit:contain; width:220px; height:72px;"/>
-    <span style="display:inline-block;background:rgba(255,255,255,0.18);color: #0a1f44;;font-size:11px;font-weight:600;letter-spacing:0.8px;text-transform:uppercase;padding:5px 14px;border-radius:20px; border: 1px solid #0a1f44">${badgeText}</span>
-  </div>
+      <tr><td align="center" bgcolor="#dcebff" style="padding:24px 20px;background:#dcebff;border-bottom:1px solid #d5e3f7;border-radius:8px 8px 0 0;">
+        <img src="https://humancareconnect.co/logo-email.png" alt="Humancare Connect" width="220" height="72" style="display:block;width:220px;max-width:100%;height:auto;margin:0 auto 14px;border:0;"/>
+        <span style="display:inline-block;background:#ffffff;color:#0a1f44;font-size:11px;font-weight:600;line-height:16px;letter-spacing:0.8px;text-transform:uppercase;padding:5px 14px;border:1px solid #0a1f44;border-radius:20px;">${badgeText}</span>
+      </td></tr>
 
-  <div style="padding:24px 32px;">
-    <p style="color:#374151;font-size:15px;line-height:1.7;margin:0 0 12px;">${greeting}</p>
-    <p style="color:#374151;font-size:15px;line-height:1.7;margin:0 0 20px;">${bodyText}</p>
+      <tr><td class="otp-email-content" style="padding:28px 32px 26px;background:#ffffff;">
+        <p style="color:#0a1f44;font-size:15px;font-weight:600;line-height:24px;margin:0 0 12px;">${greeting}</p>
+        <p style="color:#374151;font-size:15px;line-height:26px;margin:0 0 22px;">${bodyText}</p>
 
-    <div style="background:#0a62f126;border:1.5px dashed #312e81;border-radius:14px;padding:24px 16px;text-align:center;margin:0 0 18px;">
-      <p style="font-size:11px;letter-spacing:1px;text-transform:uppercase;color:#6b7280;font-weight:600;margin:0 0 10px;">Your one-time secure code</p>
-      <p style="font-size:44px;font-weight:800;letter-spacing:14px;color:#0b0443;font-family:monospace;margin:0 0 6px;padding-left:14px;user-select:all;">${otp}</p>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;background:#eef4ff;border:1px dashed #312e81;">
+          <tr><td align="center" style="padding:22px 12px 20px;">
+            <p style="font-size:11px;line-height:16px;letter-spacing:1px;text-transform:uppercase;color:#536174;font-weight:600;margin:0 0 10px;">Your one-time secure code</p>
+            <p style="font-size:38px;line-height:48px;font-weight:700;letter-spacing:7px;color:#0b0443;font-family:Consolas,'Courier New',monospace;margin:0 0 12px;padding:0 0 0 7px;">${otp}</p>
       <span style="display:inline-block;background:#fff;border:1px solid #dde2f0;border-radius:20px;padding:5px 12px;font-size:12px;color:#4b5563;margin:0 3px;">⏱ Valid for <strong>${validMinutes} minutes</strong></span>
       <span style="display:inline-block;background:#fff;border:1px solid #dde2f0;border-radius:20px;padding:5px 12px;font-size:12px;color:#4b5563;margin:0 3px;">🔒 Do not share this code</span>
-    </div>
-  </div>
+          </td></tr>
+        </table>
+      </td></tr>
 
-  <div style="background:#f8f9ff;padding:16px 28px;border-top:1px solid #e5e7eb;">
-    <table width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
+      <tr><td style="background:#f8f9ff;padding:16px 24px;border-top:1px solid #e5e7eb;border-radius:0 0 8px 8px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;">
       <tr>
-        <td style="vertical-align:middle;width:140px;">
-          <img src="https://humancareconnect.co/logo-footer.png" alt="Humancare Connect"  style="display:block;object-fit:contain;width:140px;height:44px;"/>
+        <td class="otp-footer-brand" style="vertical-align:middle;width:140px;">
+          <img src="https://humancareconnect.co/logo-footer.png" alt="Humancare Connect" width="140" height="44" style="display:block;width:140px;max-width:100%;height:auto;border:0;"/>
         </td>
-        <td style="vertical-align:middle;text-align:right;">
+        <td class="otp-footer-contact" style="vertical-align:middle;text-align:right;">
           <table cellpadding="0" cellspacing="0" border="0" style="margin-left:auto;">
             <tr><td style="padding:2px 0;font-size:12px;"><a href="mailto:support@humancareconnect.co" style="color:#4b5db8;text-decoration:none;font-weight:500;">support@humancareconnect.co</a></td></tr>
             <tr><td style="padding:2px 0;font-size:12px;"><a href="tel:+13023039993" style="color:#4b5db8;text-decoration:none;font-weight:500;">+1 302-303-9993</a></td></tr>
@@ -127,17 +140,21 @@ const buildEmailHTML = (otp, type, name) => {
         </td>
       </tr>
     </table>
-    <div style="margin-top:12px;padding-top:10px;border-top:1px solid #e5e7eb;text-align:center;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;border-top:1px solid #e5e7eb;margin-top:12px;">
+      <tr><td align="center" style="padding-top:10px;">
       <span style="font-size:12px;">
         <a href="https://humancareconnect.co/privacy" style="color:#4b5db8;text-decoration:none;font-weight:500;">Privacy Policy</a>
         <span style="margin:0 5px;color:#d1d5db;">·</span>
         <a href="https://humancareconnect.co/support" style="color:#4b5db8;text-decoration:none;font-weight:500;">Support</a>
       </span>
       <p style="margin:4px 0 0;font-size:11px;color:#b0b7c9;">© ${new Date().getFullYear()} Humancare Connect. All rights reserved.</p>
-    </div>
-  </div>
+      </td></tr>
+    </table>
+      </td></tr>
 
-</div>
+    </table>
+  </td></tr>
+</table>
 </body>
 </html>`;
 };
