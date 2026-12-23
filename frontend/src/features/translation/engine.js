@@ -943,7 +943,7 @@ export function createTranscriptionEngine({
       if (features.lineMatch === true && entryId) addTranscript({ ...(state.transcript.find((e) => e.id === entryId && e.who === "me") || {}), tr, re: entryId, id: entryId, who: "me", final: true, check });
       health.bump("trRetrOk");
       diag("sentence translated again and sent", { added: Object.keys(res.tr), tookMs });
-    });
+    }).catch(() => { if (match) uploader.release(lineId); }); // never left on hold by an error here
   }
 
   // ---- the translated voice ---------------------------------------------------------------------------------------------
@@ -1461,8 +1461,11 @@ export function createTranscriptionEngine({
     while (held.length && held[0].done) {
       const it = held.shift();
       if (it.drop) continue;
-      if (it.noMatch) { deliverFinal(it.f, { id: it.id, firstPartialAgo: null }); continue; }
-      deliverFinal(it.f, { id: it.id, firstPartialAgo: it.firstPartialAgo, disagrees: it.disagrees === true });
+      // one sentence that fails here must never hold back the ones behind it
+      try {
+        if (it.noMatch) deliverFinal(it.f, { id: it.id, firstPartialAgo: null });
+        else deliverFinal(it.f, { id: it.id, firstPartialAgo: it.firstPartialAgo, disagrees: it.disagrees === true });
+      } catch { diag("a held sentence could not be delivered", { noMatch: Boolean(it.noMatch) }); }
     }
   }
   // Leaving: whatever still waits is delivered as it is (the first result), so nothing is lost.

@@ -326,3 +326,22 @@ test("static: the controller never logs", async () => {
   const src = fs.readFileSync(new URL("../src/features/translation/recognizerController.js", import.meta.url), "utf8").split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
   assert.equal(/\bconsole\s*\./.test(src), false);
 });
+
+test("an error in the engine's callback never stops the recognizer: the restart at the pause still happens, the next sentence still arrives", async () => {
+  const clock = createClock();
+  const sdk = createFakeSdk();
+  const got = [];
+  let throwNext = true;
+  const ctl = createRecognizerController({ sdk, getToken: async () => ({ token: "t", region: "eastus" }), attachSink: () => {}, onFinal: (f) => { if (throwNext) { throwNext = false; throw new Error("engine bug"); } got.push(f.text); }, onPartial: () => { throw new Error("x"); }, onNoMatch: () => { throw new Error("y"); }, nowPerf: clock.perf, setTimer: clock.setTimer, clearTimer: clock.clearTimer, random: () => 0.5 });
+  await ctl.start({ mode: "fixed", locale: "en-IN", targets: ["en"] });
+  const first = sdk.log.recognizers.at(-1);
+  ctl.requestRestart({ mode: "fixed", locale: "hi-IN", candidates: [] });
+  assert.doesNotThrow(() => first.say("hel", { en: "hel" }, { lang: "en-IN" }));
+  assert.doesNotThrow(() => first.nothing());
+  assert.doesNotThrow(() => first.finish("Hello there", { en: "Hello there" }, { lang: "en-IN", conf: 0.9 }));
+  await settle(); await settle();
+  const second = sdk.log.recognizers.filter((r) => r.started && !r.closed).at(-1);
+  assert.notEqual(second, first, "the restart at the pause happened despite the error");
+  second.finish("Next one", { en: "Next one" }, { lang: "hi-IN", conf: 0.9 });
+  assert.deepEqual(got, ["Next one"]);
+});

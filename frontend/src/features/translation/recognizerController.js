@@ -62,6 +62,10 @@ export function createRecognizerController({
   let forceNextToken = false; // the last session ended with an auth error: the next one needs a fresh token
   const targets = new Set();
 
+  // The engine's callbacks run inside the SDK's own events: an error in one must never stop the SDK, lose the restart at the pause or the
+  // next sentence. It is swallowed here (the engine reports its own trouble).
+  const safely = (fn, arg) => { try { fn(arg); } catch { /* the engine's error, not the recognizer's */ } };
+
   function setStatus(next) {
     if (status === next) return;
     status = next;
@@ -146,7 +150,7 @@ export function createRecognizerController({
       if (session !== mine && !(building && building.target === mine)) return;
       const r = extract(e.result, cfg);
       if (r.text) mine.stats.partials += 1;
-      if (r.text) { onPartial({ text: r.text, tr: r.tr, srcLang: r.srcLang }); resetIdle(); }
+      if (r.text) { safely(onPartial, { text: r.text, tr: r.tr, srcLang: r.srcLang }); resetIdle(); }
     };
     rec.recognized = (s, e) => {
       // A session that was just swapped out is still stopping: Azure hands over the end of the sentence it was in the middle of
@@ -158,7 +162,7 @@ export function createRecognizerController({
         mine.stats.noMatches += 1;
         const durationMs = Math.round((Number(e.result.duration) || 0) / 10000);
         const clip = clipFinals ? clipOf(mine, offsetOf(e.result), durationMs) : null;
-        onNoMatch({ durationMs, ...(clip ? { clip } : {}) });
+        safely(onNoMatch, { durationMs, ...(clip ? { clip } : {}) });
         return;
       }
       // A recognized sentence with no translation (reason RecognizedSpeech) is still a sentence: saved and shown, never dropped silently.
@@ -166,7 +170,7 @@ export function createRecognizerController({
       const r = extract(e.result, cfg);
       if (!r.text.replace(/[\s.,!?]/g, "")) { // "" or "." is not a sentence: speech that was not understood
         const clip = clipFinals ? clipOf(mine, r.offsetMs, r.durationMs) : null;
-        onNoMatch({ durationMs: r.durationMs, empty: true, ...(clip ? { clip } : {}) });
+        safely(onNoMatch, { durationMs: r.durationMs, empty: true, ...(clip ? { clip } : {}) });
         return;
       }
       mine.stats.finals += 1;
@@ -177,7 +181,7 @@ export function createRecognizerController({
         if (missing.length) { r.missing = missing; r.requested = [...targets]; r.clip = clipOf(mine, offsetMs, r.durationMs); }
       }
       if (clipFinals && r.clip === undefined) r.clip = clipOf(mine, offsetMs, r.durationMs);
-      onFinal(r);
+      safely(onFinal, r);
       if (session === mine) maybeApplyPending();
     };
     rec.sessionStarted = () => { if (session === mine) { attempts = 0; onSessionStarted(); } };
