@@ -544,3 +544,45 @@ unrelated failures as on `bb0ff61f` (page identity, dollar price).
 **Not tested here**: the CSP test in Chromium (no Chromium can be installed here; run `npm run build:prod` then `npm run test:e2e:sdk-csp`
 on your PC), anything against real Azure (the quick set answers this), the 153 database tests, the two-browser call tests. The delay
 numbers per stage come from your Azure run: the tool now prints them, I have none yet.
+
+## 12. Added 23 Dec night: dose check gaps from the review of 95173eb4
+
+Base `95173eb4` (no commits were made on an older base). Each gap was first reproduced by a failing test: before the fix, 25 of the 34
+wrong pairs of the first table passed the check.
+
+| commit | what changed |
+|---|---|
+| `2c91a36a` | `checkDoseTranslation()` (part of `TRANSCRIPT_DOSE_SAFETY`): each number is compared with its own unit (strength, count of tablets / capsules / drops / puffs / spoons / units, duration in days, how often, numbers on their own); a line with a count, or a duration in a sentence about medicine, is checked on either side; `negation_mismatch` (an odd number of "not"s on one side only; questions are not compared); `timing_mismatch` (before / after food, empty stomach, morning / night, only when both sides say it); common Hindi spellings for every drug; a near spelling in the translation that is clearly one drug counts as that drug. New reasons: `count_mismatch`, `duration_mismatch`, `negation_mismatch`, `timing_mismatch`. |
+| `64812cb7` | 106-pair table and one test per gap; the measuring tool uses the same rules (`doseDifferences`, `translationDrugs`). |
+
+**Results (confidence 0.92, as in your review)**
+
+| set | correct pairs | false alarms | wrong pairs | wrong let through |
+|---|---|---|---|---|
+| first table (written with the rules) | 37 | 0 | 34 | 0 |
+| unseen check (written after the rules) | 25 | 3 at first (12%), 0 after fixing 3 general rules | 10 | 0 |
+| all, now | 62 | 0 (0%) | 44 | 0 |
+
+The 3 first false alarms on the unseen part were general gaps, fixed in the rules and not by changing the pairs: "stopped" (only "stop"
+was a negation), "बचें" (avoid) and "दो दो गोली" (two each, one number). All pairs were written by me, so 0% is an optimistic number:
+the false-alarm rate on real Azure translations will come from your quick measure set (`call-results.csv` column `checkReasons`).
+
+**Decisions (safer option each time)**
+1. Counts of 1 are not compared ("a tablet" = "एक गोली" = "Take the tablet"); a count above 1 on one side only is `count_mismatch`.
+2. "Do not stop" and "बंद न करें" both have two "not"s: only an odd number counts as negated, so "Do not stop the tablets" vs "गोलियां बंद
+   करें" is caught and "अपने आप गोलियां बंद न करें" is ok.
+3. "without food", "बिना खाए", "bina khaye" and "खाली पेट" are an empty stomach, never a "not". "नाक बंद" (blocked nose) is not a "not".
+4. A near spelling in the SENTENCE is still confirmed only by a known spelling in the translation (near on both sides = nobody confirmed
+   it). A near spelling in the TRANSLATION that is equally near two drugs confirms neither (`drug_unsure`).
+5. A sentence about medicine without a dose ("Do not stop the tablets") has its "not" and timing checked too.
+6. In the tool, a near spelling the app accepts in a translation counts as that drug, and the row is still listed under "needs a human look".
+7. No threshold changed (`DOSE_MIN_CONFIDENCE` 0.8, test).
+
+**Known limits**: negation is found by words, so an unusual phrasing ("refrain from", "रोक दें") is not a negation yet; timing knows only
+food, empty stomach, morning and night (not "evening", "afternoon" or "every 8 hours" as a time); Hinglish number words are read only
+straight before a unit or "baar".
+
+**Tested here**: all translation unit tests (frontend call unit 773/773), the whole frontend suite 1940/1942 (the same 2 unrelated
+failures as before), lint with no new problems, both simulated 60-minute soaks (normal and `--terms`: PASS, every sentence delivered),
+`npm run build:prod` (PASS), the CSP test's static parts. **Not tested here**: the CSP test in Chromium, real Azure, the 153 database
+tests, the two-browser call tests.
