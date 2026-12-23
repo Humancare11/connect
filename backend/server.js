@@ -2265,6 +2265,7 @@ io.on("connection", (socket) => {
     onJoinRefused: (s) => {
       logRoomMembership("join_requested", s.id);
       logRoomMembership("join_denied", s.id, "reason=invalid_appointment");
+      logJoinRefused("appointment", s, "", "invalid_appointment", s.userRole, String(s.userId || s.id));
     },
   });
 
