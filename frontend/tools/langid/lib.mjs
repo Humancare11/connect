@@ -36,7 +36,9 @@ export function speechEndMs(samples, floor = 600) {
   return 0;
 }
 
-const norm = (s) => String(s || "").normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}\p{M}\s]+/gu, " ").split(/\s+/).filter(Boolean);
+// Words compared the way the dose check reads them (normalizeWords, shared with the app): no nukta ("तेज़" = "तेज"), number words as
+// digits ("दस" = "ten" = "10"), units in one form ("मिलीग्राम" = "milligrams" = "mg").
+const norm = (s) => normalizeWords(s);
 // Word error rate against the reference: edits / reference words (0 = exact). For Latin and Devanagari text alike.
 export function wordErrorRate(reference, heard) {
   const r = norm(reference), h = norm(heard);
@@ -85,7 +87,7 @@ function termsPct(list) {
 }
 
 // ---- Drug names, numbers, units and how often: normalizeTerms is shared with the live translation (src/features/translation/medicalTerms.js)
-import { normalizeTerms } from "../../src/features/translation/medicalTerms.js";
+import { normalizeTerms, normalizeWords } from "../../src/features/translation/medicalTerms.js";
 export { normalizeTerms };
 
 // terms: ["500 mg", "twice a day", "metformin|मेटफॉर्मिन"] (a | gives spellings that all count). -> { found, total, missed }
@@ -197,7 +199,7 @@ export function phaseDMarks(rows) {
 // ---- The call check (measure.mjs --call): how the clips sound through different microphones, through the app's own code ---------------
 import { createRecognizerGain } from "../../src/features/translation/recognizerGain.js";
 import { confidenceTier, DEFAULT_THRESHOLDS } from "../../src/features/translation/confidence.js";
-import { decideSecondOpinion, hinglishMark } from "../../src/features/translation/secondOpinion.js";
+import { decideSecondOpinion, hinglishMark, retryInHindi } from "../../src/features/translation/secondOpinion.js";
 
 // The microphone conditions each clip is played in (16 kHz, 16-bit samples).
 //   normal     as recorded
@@ -264,8 +266,13 @@ export function appDecision(final, { second = null, listener, targets, isHinglis
   else if (!trForListener) why = "no_translation";
   else if (outcome === "disagrees" || (base === listener && keptTier === "low")) why = "wrong_language_check";
   else if (hinglishMark(kept.text, kept.lang).check) why = "hinglish_check"; // the reading that is kept, exactly as the app marks it
-  else if (doseCheck({ source: kept.text, translation: base === listener ? null : trForListener, confidence: kept.conf })) why = "dose_check";
-  return { text: kept.text, lang: kept.lang, conf: kept.conf, tr: trForListener, outcome, reason, spoken: why === null, why };
+  let checkReasons = [];
+  if (why === null) {
+    const d = doseCheck({ source: kept.text, translation: base === listener ? null : trForListener, confidence: kept.conf });
+    const flagged = d && typeof d === "object" ? d.relevant && !d.ok : Boolean(d);
+    if (flagged) { why = "dose_check"; checkReasons = d && typeof d === "object" ? d.reasons : []; }
+  }
+  return { text: kept.text, lang: kept.lang, conf: kept.conf, tr: trForListener, outcome, reason, spoken: why === null, why, checkReasons };
 }
 
 // Azure prices (USD, pay-as-you-go, December 2026 list; check your own price sheet: --price-hour / --price-tts-million change them)
@@ -275,12 +282,164 @@ export const PRICES = Object.freeze({ translationPerAudioHour: 2.5, ttsPerMillio
 export function estimateCost({ clips, variants, sources = 1, secondOpinion = true, voiceTiming = true, voiceSamples = 0, sampleChars = 160, prices = PRICES }) {
   let audioSec = 0, ttsChars = 0;
   for (const c of clips) {
-    const secs = Math.max(1.5, String(c.text).length / 13); // about 13 characters a second when read
-    ttsChars += String(c.text).length; // the clip is read once by a neural voice
+    const said = String(c.say || c.text);
+    const secs = Math.max(1.5, said.length / 13); // about 13 characters a second when read
+    ttsChars += said.length; // the clip is read once by a neural voice
     audioSec += variants * sources * (secs + 2) * (secondOpinion ? 2 : 1);
-    if (voiceTiming) ttsChars += variants * sources * String(c.text).length;
+    if (voiceTiming) ttsChars += variants * sources * said.length;
   }
   ttsChars += voiceSamples * sampleChars;
   const usd = (audioSec / 3600) * prices.translationPerAudioHour + (ttsChars / 1e6) * prices.ttsPerMillionChars;
   return { audioMin: Math.round(audioSec / 6) / 10, ttsChars, usd: Math.round(usd * 100) / 100 };
+}
+
+// ---- After the first real run (23 Dec): what each clip is scored against, the dose result split, CSV, rescore, delay per stage ---------
+// A Hinglish clip can be written in Latin letters (an English recognizer) or in Devanagari (a Hindi one): scored against whichever of its
+// text and its Devanagari reference (ref) is closer.
+export function clipWer(clip, heard) {
+  const a = wordErrorRate(clip.text, heard);
+  return clip.ref ? Math.min(a, wordErrorRate(clip.ref, heard)) : a;
+}
+// The clips of a set in clips.json ("quick"), with the microphone conditions it runs in.
+export const SET_VARIANTS = { quick: ["normal", "quiet", "veryquiet", "noisy", "far"] };
+export function clipSet(clips, name, sets = null) {
+  const all = sets || JSON.parse(__clipsFile()).sets || {};
+  const ids = all[name];
+  if (!ids) throw new Error(`no clip set "${name}" (known: ${Object.keys(all).join(", ")})`);
+  const out = clips.filter((c) => ids.includes(c.id));
+  out.variants = SET_VARIANTS[name] || VARIANTS;
+  return out;
+}
+import { readFileSync as __readFileSync } from "node:fs";
+const __clipsFile = () => __readFileSync(new URL("./clips.json", import.meta.url), "utf8");
+
+// One side of a dose (what was heard, or the translation the listener gets) against what was SAID:
+//   "right"        the same drugs, numbers (other than 1), strength units and how often
+//   "unrecognised" nothing differs that the scorer can read, but a drug is not recognised (a spelling it does not know, or a near
+//                  spelling): needs a human look, never counted as right
+//   "wrong"        a number, unit, how often or a known drug really differs, or the dose is missing
+const nums1 = (f) => f.numbers.filter((n) => n !== "1");
+function doseVerdict(expected, text) {
+  const got = doseFacts(text, { context: true });
+  const same = (a, b) => a.join(",") === b.join(",");
+  const core = same(nums1(expected), nums1(got)) && same(expected.units, got.units) && same(expected.freq, got.freq);
+  const otherDrug = got.drugs.some((d) => !expected.drugs.includes(d));
+  const missingDrugs = expected.drugs.filter((d) => !got.drugs.includes(d));
+  if (core && !otherDrug && missingDrugs.length === 0 && got.near.length === 0) return "right";
+  if (core && !otherDrug) return "unrecognised"; // a drug the scorer cannot read: its spelling is not known (near or not at all)
+  return "wrong";
+}
+// Something wrong was SAID (not just left out): a number, unit, how often or a known drug in the translation that the sentence did not have.
+function saysWrong(expected, text) {
+  const got = doseFacts(text);
+  return nums1(got).some((n) => !nums1(expected).includes(n)) || got.units.some((u) => !expected.units.includes(u)) || got.freq.some((x) => !expected.freq.includes(x)) || got.drugs.some((d) => !expected.drugs.includes(d));
+}
+// decided = [{ text, lang, conf, tr (the listener's translation), spoken }]
+//   dose, heard, translation ("right" | "wrong" | "unrecognised" | null), wrongSpoken (a sentence that was SPOKEN says a wrong drug,
+//   number, unit or how often: must be 0), needsHuman (a spelling the scorer could not read, on either side)
+export function scoreDose(clip, decided) {
+  const expected = doseFacts(clip.text);
+  const dose = isDoseLine(expected);
+  if (!dose) return { dose: false, heard: null, translation: null, wrongSpoken: false, needsHuman: false };
+  const heard = doseVerdict(expected, decided.map((d) => d.text).join(" "));
+  const translation = doseVerdict(expected, decided.map((d) => d.tr || "").join(" "));
+  const wrongSpoken = decided.some((d) => d.spoken !== false && d.tr && saysWrong(expected, d.tr));
+  return { dose, heard, translation, wrongSpoken, needsHuman: heard === "unrecognised" || translation === "unrecognised" };
+}
+
+// call-results.csv: one row per clip, source and microphone condition. Per-sentence cells are joined with " || " (in sentence order);
+// readings keeps every first and second reading as JSON, so --rescore can score the file again without Azure.
+export const CALL_COLUMNS = ["id", "source", "variant", "picked", "expect", "heardLangs", "languageOk", "wer", "termsFound", "termsTotal",
+  "dose", "doseHeard", "doseTr", "needsHuman", "checkFired", "wrongSpoken", "sentences", "spoken", "notSpokenWhy", "soTried", "soWon", "soDis", "soHing",
+  "gainDb", "atMaxPct", "quietHint", "finalMs", "soWaitMs", "voiceFirstMs", "subtitleMs", "voiceMs",
+  "text", "listenerTr", "conf", "first", "firstConf", "second", "secondConf", "outcome", "checkReasons", "readings"];
+const csvCell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+export const toCsv = (cols, rows) => [cols.join(","), ...rows.map((r) => cols.map((k) => csvCell(r[k])).join(","))].join("\n") + "\n";
+export function parseCsv(textIn) {
+  const text = String(textIn).replace(/^\uFEFF/, "");
+  const out = []; let row = [], cell = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += ch; continue; }
+    if (ch === '"') q = true;
+    else if (ch === ",") { row.push(cell); cell = ""; }
+    else if (ch === "\n" || ch === "\r") { if (ch === "\r" && text[i + 1] === "\n") i++; row.push(cell); cell = ""; if (row.some((x) => x !== "")) out.push(row); row = []; }
+    else cell += ch;
+  }
+  if (cell !== "" || row.length) { row.push(cell); out.push(row); }
+  const [cols = [], ...body] = out;
+  return { columns: cols, rows: body.map((r) => Object.fromEntries(cols.map((k, i) => [k, r[i] ?? ""]))) };
+}
+export const missingColumns = (columns) => CALL_COLUMNS.filter((k) => !columns.includes(k));
+
+const LISTENER_OF = (c) => (String(c.picked).startsWith("en") ? String(c.listener || "hi-IN").split("-")[0] : "en");
+const dc = (x) => checkDoseTranslation(x);
+// Score one row again from what it saved, with the current code: no Azure. Without readings only the heard side is scored (the rest is
+// left empty: not guessed).
+export function rescoreRow(row, clips) {
+  const c = clips.find((x) => x.id === row.id);
+  if (!c) return { ...row, rescoreNote: "clip not in clips.json" };
+  const listener = LISTENER_OF(c);
+  const targets = [...new Set(["en", listener])];
+  let readings = null;
+  try { readings = row.readings ? JSON.parse(row.readings) : null; } catch { readings = null; }
+  if (!readings) {
+    const heard = row.text || "";
+    const s = scoreDose(c, [{ text: heard, tr: "", spoken: false }]);
+    return { ...row, wer: Math.round(1000 * clipWer(c, heard)) / 1000, doseHeard: s.heard || "", doseTr: "", wrongSpoken: "", needsHuman: s.heard === "unrecognised" ? true : "", rescoreNote: "no readings column: decisions, translation and spoken not rescored" };
+  }
+  const decided = readings.map((r) => appDecision(r.first, { second: r.second || null, listener, targets, isHinglishText: isHinglish, doseCheck: dc }));
+  return { ...row, ...callRowFields(c, decided, readings), rescoreNote: "" };
+}
+// The scored fields of a row from its decided sentences (shared by the run and --rescore).
+export function callRowFields(c, decided, readings) {
+  const heard = decided.map((d) => d.text).join(" ");
+  const s = scoreDose(c, decided);
+  const t = termsHeard(c.terms || [], heard);
+  const join = (f) => decided.map(f).join(" || ");
+  return {
+    heardLangs: [...new Set(decided.map((d) => d.lang))].join("+"), languageOk: languageOk(c.expect, decided.map((d) => d.lang)),
+    wer: Math.round(1000 * clipWer(c, heard)) / 1000, termsFound: t.found, termsTotal: t.total,
+    dose: s.dose, doseHeard: s.heard || "", doseTr: s.translation || "", needsHuman: s.needsHuman, wrongSpoken: s.wrongSpoken,
+    checkFired: decided.some((d) => d.why === "dose_check"),
+    sentences: decided.length, spoken: decided.filter((d) => d.spoken).length, notSpokenWhy: decided.filter((d) => !d.spoken).map((d) => d.why).join(" "),
+    soWon: decided.filter((d) => d.outcome === "won").length, soDis: decided.filter((d) => d.outcome === "disagrees").length, soHing: decided.filter((d) => d.outcome === "hinglish").length,
+    text: heard, listenerTr: join((d) => d.tr), conf: join((d) => d.conf ?? ""),
+    first: readings.map((r) => (r.first ? r.first.text : "(no result)")).join(" || "), firstConf: readings.map((r) => (r.first ? r.first.conf ?? "" : "")).join(" || "),
+    second: readings.map((r) => (r.second ? `${r.second.lang}: ${r.second.text}` : "")).join(" || "), secondConf: readings.map((r) => (r.second ? r.second.conf ?? "" : "")).join(" || "),
+    outcome: join((d) => d.outcome), checkReasons: join((d) => [d.why, ...(d.checkReasons || [])].filter(Boolean).join("+")),
+  };
+}
+
+// Delay per stage: end of speech to final, second opinion wait, voice first audio (p50 / p90), and every run over 2500 ms in total with
+// the stage that took longest.
+export const SLOW_MS = 2500;
+export function delayStats(rows) {
+  const n = (v) => (v === "" || v === null || v === undefined ? null : Number(v));
+  const pick = (k) => rows.map((r) => n(r[k])).filter((x) => x !== null && Number.isFinite(x));
+  const stat = (k) => ({ p50: median(pick(k)), p90: p90(pick(k)), n: pick(k).length });
+  const STAGES = [["finalMs", "end of speech to final"], ["soWaitMs", "second opinion"], ["voiceFirstMs", "voice first audio"]];
+  const slow = [];
+  for (const r of rows) {
+    const parts = STAGES.map(([k, label]) => [label, n(r[k]) || 0]);
+    const total = parts.reduce((x, [, v]) => x + v, 0);
+    if (total > SLOW_MS) slow.push({ id: r.id, source: r.source, variant: r.variant, totalMs: total, stage: parts.sort((a, b) => b[1] - a[1])[0][0] });
+  }
+  return { final: stat("finalMs"), secondOpinion: stat("soWaitMs"), voice: stat("voiceFirstMs"), slow };
+}
+
+// One saved reading -> what the app decides (null = nothing is sent). A reading with no first result is the app's "no_result": the second
+// reading is used only if it wins; if it was Hinglish, the Hindi retry (reading.retry) decides instead (secondOpinion.js retryInHindi).
+const soReading = (x) => (x ? { text: x.text, confidence: x.conf, srcLang: x.lang, tr: x.tr } : null);
+export function decideReading(reading, ctx) {
+  const { listener, targets, isHinglishText, doseCheck, thresholds = DEFAULT_THRESHOLDS } = ctx;
+  if (reading.first) return appDecision(reading.first, { second: reading.second || null, listener, targets, isHinglishText, doseCheck, thresholds });
+  let res = reading.second || null;
+  let outcome = res ? decideSecondOpinion({ first: null, second: soReading(res), reason: "no_result", targets, thresholds }) : "kept";
+  if (retryInHindi(outcome, "no_result")) {
+    res = reading.retry || null;
+    outcome = res ? decideSecondOpinion({ first: null, second: soReading(res), reason: "no_result", targets, thresholds }) : "kept";
+  }
+  if (outcome !== "won") return null;
+  return { ...appDecision(res, { second: null, listener, targets, isHinglishText, doseCheck, thresholds }), outcome: "won" };
 }

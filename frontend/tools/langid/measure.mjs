@@ -28,12 +28,17 @@
 //     app's clear way, TRANSCRIPT_VOICE_CLARITY) are saved as WAV files in <out>/voice-samples.
 //     Before anything is sent it prints the estimated Azure cost; --max-cost <USD> stops if the estimate (or the running cost) is above it.
 //     The key: AZURE_SPEECH_KEY in this terminal's environment, or typed when asked (hidden). Never from a file or the command line.
-//     Files: call-results.csv, call-summary.md, voice-samples/*.wav in --out.
+//     Files: call-results.csv, call-summary.md, voice-samples/*.wav in --out. call-results.csv is written after every clip; --resume
+//     continues an interrupted run in the same --out without paying twice. --set quick runs 12 clips (clean Hindi and English, Hinglish,
+//     doses both ways, about 14 min). --rescore <call-results.csv> scores a saved file again with today's code (no Azure, no key).
+//     Hinglish clips are read by the Hindi voice from their "say" text; word error is scored against text or ref, whichever is closer.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as sdk from "microsoft-cognitiveservices-speech-sdk";
-import { readWav16k, speechEndMs, wordErrorRate, languageOk, summarise, termsHeard, passMarks, PASS, phaseDScore, phaseDMarks, DOSE_PASS_PCT, VARIANTS, makeVariant, applyAppGain, appDecision, estimateCost, PRICES, median, p90 } from "./lib.mjs";
+import { readWav16k, speechEndMs, wordErrorRate, languageOk, summarise, termsHeard, passMarks, PASS, phaseDScore, phaseDMarks, DOSE_PASS_PCT, VARIANTS, makeVariant, applyAppGain, appDecision, estimateCost, PRICES, median, p90,
+  CALL_COLUMNS, toCsv, parseCsv, missingColumns, rescoreRow, callRowFields, decideReading, delayStats, SLOW_MS, clipSet } from "./lib.mjs";
+import { decideSecondOpinion, retryInHindi } from "../../src/features/translation/secondOpinion.js";
 import { checkDoseTranslation } from "../../src/features/translation/medicalTerms.js";
 import { isHinglish } from "../../src/features/translation/hinglish.js";
 import { VOICE_OPTIONS, buildSsml } from "../../src/features/translation/voiceText.js";
@@ -47,7 +52,9 @@ const list = (name, fallback) => (arg(name) || fallback).split(",").map((x) => x
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const clips = JSON.parse(fs.readFileSync(path.join(here, "clips.json"), "utf8")).clips;
 const only = (arg("--only") || "").split(",").filter(Boolean);
-const wanted = clips.filter((c) => only.length === 0 || only.includes(c.id));
+const SET = arg("--set");
+const setClips = SET ? clipSet(clips, SET) : null;
+const wanted = (setClips || clips).filter((c) => only.length === 0 || only.includes(c.id));
 const clipsDir = arg("--clips");
 const outDir = arg("--out");
 const MODES = list("--modes", "fixed,pair");
@@ -77,15 +84,37 @@ const plannedRuns = wanted.reduce((n, c) => n + armsFor(c).length * (1 + (clipsD
 
 const CALL = has("--call");
 if (process.argv.some((a) => a.startsWith("--key"))) { console.error("The key is never taken from the command line. Set AZURE_SPEECH_KEY in this terminal, or type it when asked."); process.exit(2); }
-const VARIANT_LIST = list("--variants", VARIANTS.join(",")).filter((v) => VARIANTS.includes(v));
+const VARIANT_LIST = list("--variants", (setClips ? setClips.variants : VARIANTS).join(",")).filter((v) => VARIANTS.includes(v));
+
+// --rescore <call-results.csv>: score a saved file again with today's code, no Azure call and no key. Missing columns are reported.
+if (arg("--rescore")) {
+  const file = arg("--rescore");
+  const { columns, rows } = parseCsv(fs.readFileSync(file, "utf8"));
+  const missing = missingColumns(columns);
+  if (missing.length) console.log(`Missing columns (not guessed): ${missing.join(", ")}.${missing.includes("readings") ? " Without readings only what was heard is scored again (word error, dose heard); decisions, translation and spoken are left empty." : ""}`);
+  const again = rows.map((r) => rescoreRow(r, clips));
+  const target = arg("--out") ? path.join(arg("--out"), "call-results.rescored.csv") : file.replace(/\.csv$/i, "") + ".rescored.csv";
+  if (arg("--out")) fs.mkdirSync(arg("--out"), { recursive: true });
+  fs.writeFileSync(target, toCsv([...CALL_COLUMNS, "rescoreNote"], again), "utf8");
+  const summary = callSummary(again, { title: `Rescored ${path.basename(file)} with today's code (no Azure calls)` });
+  fs.writeFileSync(target.replace(/\.csv$/i, ".md"), summary + "\n", "utf8");
+  console.log(summary + `\n\nWritten: ${target}`);
+  process.exit(again.some((r) => r.wrongSpoken === true) ? 1 : 0);
+}
+// --resume: continue an interrupted --call run in the same --out folder; runs already in call-results.csv are not paid for again.
+const resumeFile = has("--resume") && arg("--out") ? path.join(arg("--out"), "call-results.csv") : null;
+const resumed = resumeFile && fs.existsSync(resumeFile) ? parseCsv(fs.readFileSync(resumeFile, "utf8")).rows : [];
+if (has("--resume")) console.log(resumed.length ? `Resuming: ${resumed.length} runs already in ${resumeFile} are kept and not run again.` : "Resuming: no earlier call-results.csv in --out, starting from the beginning.");
+const isDone = (c, source, vn) => resumed.some((r) => r.id === c.id && r.source === source && r.variant === vn);
 const prices = { translationPerAudioHour: Number(arg("--price-hour")) || PRICES.translationPerAudioHour, ttsPerMillionChars: Number(arg("--price-tts-million")) || PRICES.ttsPerMillionChars };
 const maxCost = arg("--max-cost") === null ? null : Number(arg("--max-cost"));
 const sourcesPerClip = (c) => 1 + (clipsDir && fs.existsSync(path.join(clipsDir, `${c.id}.wav`)) ? 1 : 0);
 const VOICE_SAMPLE_COUNT = Object.values(VOICE_OPTIONS).reduce((n, l) => n + l.length, 0) * 2;
 const estimate = CALL
-  ? wanted.reduce((acc, c) => { const e = estimateCost({ clips: [c], variants: VARIANT_LIST.length, sources: sourcesPerClip(c), prices }); return { audioMin: acc.audioMin + e.audioMin, ttsChars: acc.ttsChars + e.ttsChars, usd: acc.usd + e.usd }; }, { audioMin: 0, ttsChars: 0, usd: 0 })
+  ? wanted.reduce((acc, c) => { const left = VARIANT_LIST.filter((vn) => !isDone(c, "tts", vn)).length; if (!left) return acc; const e = estimateCost({ clips: [c], variants: left, sources: sourcesPerClip(c), prices }); return { audioMin: acc.audioMin + e.audioMin, ttsChars: acc.ttsChars + e.ttsChars, usd: acc.usd + e.usd }; }, { audioMin: 0, ttsChars: 0, usd: 0 })
   : wanted.reduce((acc, c) => { const e = estimateCost({ clips: [c], variants: armsFor(c).length, sources: sourcesPerClip(c), secondOpinion: false, voiceTiming: VOICE, prices }); return { audioMin: acc.audioMin + e.audioMin, ttsChars: acc.ttsChars + e.ttsChars, usd: acc.usd + e.usd }; }, { audioMin: 0, ttsChars: 0, usd: 0 });
-if (CALL) { const v = estimateCost({ clips: [], variants: 0, voiceSamples: VOICE_SAMPLE_COUNT, prices }); estimate.ttsChars += v.ttsChars; estimate.usd += v.usd; }
+const samplesLeft = arg("--out") ? Object.values(VOICE_OPTIONS).flat().reduce((n, v) => n + [1, 2].filter((i) => !fs.existsSync(path.join(arg("--out"), "voice-samples", `${v}-${i}.wav`))).length, 0) : VOICE_SAMPLE_COUNT;
+if (CALL) { const v = estimateCost({ clips: [], variants: 0, voiceSamples: samplesLeft, prices }); estimate.ttsChars += v.ttsChars; estimate.usd += v.usd; }
 estimate.usd = Math.round(estimate.usd * 100) / 100;
 console.log(`Estimated Azure cost: about $${estimate.usd.toFixed(2)} USD (${Math.round(estimate.audioMin)} min of audio to speech translation${CALL ? ", counting a second opinion for every run" : ""}; ${estimate.ttsChars} characters of neural voice). Prices used: $${prices.translationPerAudioHour}/audio hour, $${prices.ttsPerMillionChars}/1M characters (check your own Azure price sheet).`);
 if (maxCost !== null && !(estimate.usd <= maxCost)) { console.log(`Stopped: the estimate is above --max-cost ${maxCost}. Nothing was sent.`); process.exit(3); }
@@ -248,74 +277,87 @@ const SAMPLE_LINES = {
   hi: ["खाना खाने के बाद पैरासिटामोल 650 mg दिन में दो बार, 3 दिन तक लीजिए।", "सिरप 5 ml TDS लीजिए, और चक्कर आए तो बंद कर दीजिए।"],
 };
 async function runCall() {
-  const rowsOut = [];
   const outCsv = path.join(outDir, "call-results.csv");
+  const rowsOut = [...resumed];
+  const done = new Set(resumed.map((r) => `${r.id}|${r.source}|${r.variant}`));
+  const save = () => fs.writeFileSync(outCsv, toCsv(CALL_COLUMNS, rowsOut), "utf8"); // after every clip: an interrupted run keeps what it paid for
   let stoppedForCost = false;
   try {
-    // voice samples first (cheap, and useful even if the rest is stopped)
+    // voice samples first (cheap, and useful even if the rest is stopped); a sample already there (--resume) is not made again
     fs.mkdirSync(path.join(outDir, "voice-samples"), { recursive: true });
     for (const [lang, voices] of Object.entries(VOICE_OPTIONS)) {
       for (const v of voices) {
         for (const [i, line] of SAMPLE_LINES[lang].entries()) {
+          const file = path.join(outDir, "voice-samples", `${v}-${i + 1}.wav`);
+          if (fs.existsSync(file)) continue;
           spend({ chars: line.length });
           const r = await voiceTimingSsml(line, lang, v);
-          fs.writeFileSync(path.join(outDir, "voice-samples", `${v}-${i + 1}.wav`), Buffer.from(r.audio));
+          fs.writeFileSync(file, Buffer.from(r.audio));
         }
         process.stdout.write(`voice sample: ${v}\n`);
       }
     }
     for (const c of wanted) {
-      spend({ chars: c.text.length });
-      const sources = [["tts", await synth(c.text)]];
+      const todo = VARIANT_LIST.filter((vn) => !done.has(`${c.id}|tts|${vn}`) || (clipsDir && fs.existsSync(path.join(clipsDir, `${c.id}.wav`)) && !done.has(`${c.id}|rec|${vn}`)));
+      if (!todo.length) continue;
+      const reading = c.say || c.text; // Hinglish clips: natural Hindi/English, read by the Hindi voice
+      spend({ chars: reading.length });
+      const sources = [["tts", await synth(reading)]];
       const file = clipsDir && path.join(clipsDir, `${c.id}.wav`);
       if (file && fs.existsSync(file)) { try { sources.push(["rec", readWav16k(fs.readFileSync(file))]); } catch (e) { console.error(`${c.id}.wav: ${e.message}`); } }
       const speakerBase = String(c.picked).split("-")[0];
       const listener = speakerBase === "en" ? String(c.listener || "hi-IN").split("-")[0] : "en";
       const otherLocale = speakerBase === "hi" ? "en-IN" : "hi-IN";
       const targets = [...new Set(["en", listener])];
+      const ctx = { listener, targets, isHinglishText: isHinglish, doseCheck: (x) => checkDoseTranslation(x) };
       for (const [source, clean] of sources) {
         for (const variant of VARIANT_LIST) {
+          if (done.has(`${c.id}|${source}|${variant}`)) continue;
           const label = `${c.id} ${source} ${variant}`;
           try {
             const g = applyAppGain(makeVariant(clean, variant, c.id.charCodeAt(0) * 31 + Number(c.id.slice(1) || 0)));
             spend({ audioSec: g.samples.length / 16000 + 2 });
             const r = await recognize(g.samples, { mode: "fixed", picked: speakerBase === "en" ? "en-IN" : c.picked, listener: listener === "en" ? null : `${listener}-IN`, english: "en-IN", phrases: "on" });
-            let soTried = 0, soWon = 0, soDis = 0, soMs = 0;
-            const decided = [];
-            for (const f of r.finals) {
-              const tr = { en: f.en, ...(listener !== "en" ? { [listener]: f.other } : {}) };
-              const first = { text: f.text, lang: f.lang, conf: f.conf, tr };
-              let second = null;
-              const pre = appDecision(first, { listener, targets, isHinglishText: isHinglish, doseCheck: (x) => { const d = checkDoseTranslation(x); return d.relevant && !d.ok; } });
+            // the second opinion, as the app asks it: unsure / Hinglish sentences, and no result at all; at most 3 s in total
+            const ask = async (locale, budgetMs) => {
+              spend({ audioSec: g.samples.length / 16000 + 1 });
+              const once = await recognizeOnce(g.samples, locale, targets);
+              return { result: once.tookMs <= budgetMs ? once.result : null, ms: Math.min(budgetMs, once.tookMs) };
+            };
+            const readings = [];
+            const finals = r.finals.length ? r.finals : [null]; // nothing heard = the app's "no_result"
+            for (const f of finals) {
+              const first = f ? { text: f.text, lang: f.lang, conf: f.conf, tr: { en: f.en, ...(listener !== "en" ? { [listener]: f.other } : {}) } } : null;
+              const pre = first ? appDecision(first, ctx) : { reason: "no_result" };
+              const rd = { first, second: null, secondMs: null, retry: null, retryMs: null };
               if (pre.reason) {
-                soTried += 1;
-                spend({ audioSec: g.samples.length / 16000 + 1 });
-                const once = await recognizeOnce(g.samples, otherLocale, targets);
-                soMs = Math.max(soMs, Math.min(3000, once.tookMs));
-                second = once.tookMs <= 3000 ? once.result : null; // the app waits 3 s at most
+                const a = await ask(otherLocale, 3000);
+                rd.second = a.result; rd.secondMs = a.ms;
+                const outcome = a.result ? decideSecondOpinion({ first: first ? { text: first.text, confidence: first.conf, srcLang: first.lang } : null, second: { text: a.result.text, confidence: a.result.conf, srcLang: a.result.lang, tr: a.result.tr }, reason: pre.reason, targets }) : "kept";
+                if (retryInHindi(outcome, pre.reason) && 3000 - a.ms >= 500) { const b = await ask("hi-IN", 3000 - a.ms); rd.retry = b.result; rd.retryMs = b.ms; }
               }
-              const d = appDecision(first, { second, listener, targets, isHinglishText: isHinglish, doseCheck: (x) => { const k = checkDoseTranslation(x); return k.relevant && !k.ok; } });
-              if (d.outcome === "won") soWon += 1;
-              if (d.outcome === "disagrees") soDis += 1;
-              decided.push(d);
+              readings.push(rd);
             }
-            const heard = decided.map((d) => d.text).join(" ");
-            const pd = phaseDScore(c, decided.map((d) => ({ text: d.text, lang: d.lang, conf: d.conf, tr: d.tr, spoken: d.spoken })));
-            const t = termsHeard(c.terms || [], heard);
-            const lastSpoken = [...decided].reverse().find((d) => d.spoken);
-            const subtitleMs = r.finalAfterSpeechMs === null ? null : r.finalAfterSpeechMs + soMs;
+            const decided = readings.map((rd) => decideReading(rd, ctx));
+            const kept = decided.filter(Boolean);
+            const keptReadings = readings.filter((_, i) => decided[i]);
+            const soWaitMs = Math.max(0, ...readings.map((rd) => (rd.secondMs || 0) + (rd.retryMs || 0)));
+            const lastSpoken = [...kept].reverse().find((d) => d.spoken);
+            const subtitleMs = r.finalAfterSpeechMs === null ? null : r.finalAfterSpeechMs + soWaitMs;
             let v = { firstAudioMs: null };
             if (VOICE && lastSpoken && subtitleMs !== null) { spend({ chars: lastSpoken.tr.length }); v = await voiceTimingSsml(lastSpoken.tr, listener, VOICE_OPTIONS[listener] ? VOICE_OPTIONS[listener][0] : appVoice(listener)); }
             rowsOut.push({
-              id: c.id, source, variant, picked: c.picked, expect: c.expect, heardLangs: [...new Set(decided.map((d) => d.lang))].join("+"),
-              languageOk: languageOk(c.expect, decided.map((d) => d.lang)), wer: Math.round(1000 * wordErrorRate(c.text, heard)) / 1000,
-              termsFound: t.found, termsTotal: t.total, dose: pd.dose, doseHeardOk: pd.doseHeardOk, doseTrOk: pd.doseTrOk, checkFired: pd.checkFired, wrongSpoken: pd.wrongSpoken,
-              sentences: decided.length, spoken: decided.filter((d) => d.spoken).length, notSpokenWhy: decided.filter((d) => !d.spoken).map((d) => d.why).join(" "),
-              soTried, soWon, soDis, gainDb: g.gainDbMedian, atMaxPct: g.atMaxPct, quietHint: g.hint,
-              subtitleMs, voiceMs: v.firstAudioMs === null || subtitleMs === null ? null : subtitleMs + v.firstAudioMs, text: heard,
+              id: c.id, source, variant, picked: c.picked, expect: c.expect,
+              ...callRowFields(c, kept, keptReadings),
+              soTried: readings.filter((rd) => rd.secondMs !== null).length,
+              gainDb: g.gainDbMedian, atMaxPct: g.atMaxPct, quietHint: g.hint,
+              finalMs: r.finalAfterSpeechMs, soWaitMs, voiceFirstMs: v.firstAudioMs,
+              subtitleMs, voiceMs: v.firstAudioMs === null || subtitleMs === null ? null : subtitleMs + v.firstAudioMs,
+              readings: JSON.stringify(readings),
             });
+            save();
             const row = rowsOut.at(-1);
-            process.stdout.write(`${label}: ${row.heardLangs || "(nothing)"} wer ${row.wer} spoken ${row.spoken}/${row.sentences}${row.soTried ? ` 2nd ${row.soWon}/${row.soTried}` : ""}${row.dose ? ` dose ${row.doseTrOk ? "ok" : "WRONG"}${row.wrongSpoken ? " SPOKEN" : ""}` : ""} gain ${row.gainDb} dB subtitle ${row.subtitleMs} ms\n`);
+            process.stdout.write(`${label}: ${row.heardLangs || "(nothing)"} wer ${row.wer} spoken ${row.spoken}/${row.sentences}${row.soTried ? ` 2nd ${row.soWon}/${row.soTried}${row.soHing ? ` (Hinglish ${row.soHing})` : ""}` : ""}${row.dose ? ` dose heard ${row.doseHeard} / translated ${row.doseTr}${row.wrongSpoken ? " WRONG DOSE SPOKEN" : ""}` : ""} gain ${row.gainDb} dB subtitle ${row.subtitleMs} ms\n`);
           } catch (e) { if (e && e.maxCost) throw e; console.error(`${label}: failed (${hideKey(e.message).slice(0, 160)})`); }
         }
       }
@@ -323,34 +365,55 @@ async function runCall() {
   } catch (e) {
     if (!(e && e.maxCost)) throw e;
     stoppedForCost = true;
-    console.log(`\nStopped: the running cost passed --max-cost ${maxCost}. What was measured so far is written below.`);
+    console.log(`\nStopped: the running cost passed --max-cost ${maxCost}. What was measured so far is in call-results.csv (--resume continues).`);
   }
-  const cell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const cols = ["id", "source", "variant", "picked", "expect", "heardLangs", "languageOk", "wer", "termsFound", "termsTotal", "dose", "doseHeardOk", "doseTrOk", "checkFired", "wrongSpoken", "sentences", "spoken", "notSpokenWhy", "soTried", "soWon", "soDis", "gainDb", "atMaxPct", "quietHint", "subtitleMs", "voiceMs", "text"];
-  fs.writeFileSync(outCsv, [cols.join(","), ...rowsOut.map((r) => cols.map((k) => cell(r[k])).join(","))].join("\n"), "utf8");
-  const pct = (part, all) => (all.length ? Math.round((100 * part.length) / all.length) : "n/a");
-  const lines = [
-    `## Call check per microphone condition (expected-language mode, app gain, second opinion; ${stoppedForCost ? "STOPPED EARLY by --max-cost" : "complete"}; about $${spentUsd.toFixed(2)} USD)`,
-    "",
-    "| condition | runs | language right % | clean word error | terms heard % | dose right % | WRONG DOSE SPOKEN | sentences spoken % | 2nd opinion tried / won / disagreed | gain dB (median) | subtitle ms median / p90 | voice ms median / p90 |",
-    "|---|---|---|---|---|---|---|---|---|---|---|---|",
-    ...VARIANT_LIST.map((vn) => {
-      const list = rowsOut.filter((r) => r.variant === vn);
-      const clean = list.filter((r) => "HEFD".includes(r.id[0]));
-      const dose = list.filter((r) => r.dose);
-      const terms = list.reduce((a, r) => [a[0] + r.termsFound, a[1] + r.termsTotal], [0, 0]);
-      const sent = list.reduce((a, r) => [a[0] + r.spoken, a[1] + r.sentences], [0, 0]);
-      return `| ${vn} | ${list.length} | ${pct(list.filter((r) => r.languageOk), list)} | ${clean.length ? Math.round((100 * clean.reduce((x, r) => x + r.wer, 0)) / clean.length) / 100 : "n/a"} | ${terms[1] ? Math.round((100 * terms[0]) / terms[1]) : "n/a"} | ${pct(dose.filter((r) => r.doseTrOk), dose)} | ${dose.filter((r) => r.wrongSpoken).length} | ${sent[1] ? Math.round((100 * sent[0]) / sent[1]) : "n/a"} | ${list.reduce((x, r) => x + r.soTried, 0)} / ${list.reduce((x, r) => x + r.soWon, 0)} / ${list.reduce((x, r) => x + r.soDis, 0)} | ${median(list.map((r) => r.gainDb)) ?? "n/a"} | ${median(list.map((r) => r.subtitleMs)) ?? "n/a"} / ${p90(list.map((r) => r.subtitleMs)) ?? "n/a"} | ${median(list.map((r) => r.voiceMs)) ?? "n/a"} / ${p90(list.map((r) => r.voiceMs)) ?? "n/a"} |`;
-    }),
-    "",
-    `Wrong dose spoken, all conditions: ${rowsOut.filter((r) => r.wrongSpoken).length} (must be 0). ${rowsOut.filter((r) => r.wrongSpoken).map((r) => `${r.id} ${r.source} ${r.variant}`).join(", ")}`,
-    `Pass marks for the normal condition: clean word error <= ${PASS.cleanWer * 100}%, language right >= ${PASS.languagePct}%, drug/dose right >= ${DOSE_PASS_PCT}%, subtitle <= ${PASS.subtitleMs} ms, voice <= ${PASS.voiceMs} ms (medians).`,
-    "Not spoken on purpose (column notSpokenWhy in call-results.csv): unclear, no_translation, wrong_language_check, hinglish_check, dose_check.",
-    `Voice samples (${VOICE_SAMPLE_COUNT} files): ${path.join(outDir, "voice-samples")} (the first voice of each language is today's default; set TRANSCRIPT_VOICE_EN / TRANSCRIPT_VOICE_HI on the server to change it).`,
-  ].join("\n");
+  save();
+  const lines = callSummary(rowsOut, { title: `Call check per microphone condition (expected-language mode, app gain, second opinion; ${stoppedForCost ? "STOPPED EARLY by --max-cost" : "complete"}; about $${spentUsd.toFixed(2)} USD this run${resumed.length ? `, ${resumed.length} rows kept from before (--resume)` : ""})` });
   fs.writeFileSync(path.join(outDir, "call-summary.md"), lines + "\n", "utf8");
   console.log("\n" + lines + `\n\nWritten to ${outDir} (call-results.csv, call-summary.md, voice-samples)`);
-  return rowsOut.some((r) => r.wrongSpoken) ? 1 : 0;
+  return rowsOut.some((r) => r.wrongSpoken === true || r.wrongSpoken === "true") ? 1 : 0;
+}
+// The summary of call-results.csv rows (a run, or --rescore).
+function callSummary(rowsAll, { title }) {
+  const yes = (v) => v === true || v === "true";
+  const num = (v) => (v === "" || v === null || v === undefined ? null : Number(v));
+  const pct = (part, all) => (all.length ? Math.round((100 * part.length) / all.length) : "n/a");
+  const variants = [...new Set(rowsAll.map((r) => r.variant))];
+  const dl = delayStats(rowsAll);
+  const humans = rowsAll.filter((r) => yes(r.needsHuman));
+  return [
+    `## ${title}`,
+    "",
+    "| condition | runs | language right % | clean word error | terms heard % | dose heard right / wrong / not recognised | dose translated right / wrong / not recognised | WRONG DOSE SPOKEN | needs a human look | sentences spoken % | 2nd opinion tried / won / disagreed / Hinglish | gain dB (median) |",
+    "|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ...variants.map((vn) => {
+      const list = rowsAll.filter((r) => r.variant === vn);
+      const clean = list.filter((r) => "HEFD".includes(r.id[0]));
+      const dose = list.filter((r) => yes(r.dose));
+      const count = (k, v) => dose.filter((r) => r[k] === v).length;
+      const terms = list.reduce((a, r) => [a[0] + (num(r.termsFound) || 0), a[1] + (num(r.termsTotal) || 0)], [0, 0]);
+      const sent = list.reduce((a, r) => [a[0] + (num(r.spoken) || 0), a[1] + (num(r.sentences) || 0)], [0, 0]);
+      const sum = (k) => list.reduce((x, r) => x + (num(r[k]) || 0), 0);
+      return `| ${vn} | ${list.length} | ${pct(list.filter((r) => yes(r.languageOk)), list)} | ${clean.length ? Math.round((100 * clean.reduce((x, r) => x + num(r.wer), 0)) / clean.length) / 100 : "n/a"} | ${terms[1] ? Math.round((100 * terms[0]) / terms[1]) : "n/a"} | ${count("doseHeard", "right")} / ${count("doseHeard", "wrong")} / ${count("doseHeard", "unrecognised")} | ${count("doseTr", "right")} / ${count("doseTr", "wrong")} / ${count("doseTr", "unrecognised")} | ${dose.filter((r) => yes(r.wrongSpoken)).length} | ${list.filter((r) => yes(r.needsHuman)).length} | ${sent[1] ? Math.round((100 * sent[0]) / sent[1]) : "n/a"} | ${sum("soTried")} / ${sum("soWon")} / ${sum("soDis")} / ${sum("soHing")} | ${median(list.map((r) => num(r.gainDb))) ?? "n/a"} |`;
+    }),
+    "",
+    `WRONG DOSE SPOKEN, all conditions: ${rowsAll.filter((r) => yes(r.wrongSpoken)).length} (must be 0; counted only when a spoken sentence says a different drug, number, unit or how often). ${rowsAll.filter((r) => yes(r.wrongSpoken)).map((r) => `${r.id} ${r.source} ${r.variant}`).join(", ")}`,
+    `Needs a human look (a drug spelling the scorer could not read; never counted as right): ${humans.length}. ${humans.map((r) => `${r.id} ${r.source} ${r.variant} (heard ${r.doseHeard || "?"}, translated ${r.doseTr || "?"})`).join("; ")}`,
+    "",
+    "### Delay per stage (ms; measured, no behaviour change)",
+    "",
+    "| stage | p50 | p90 | runs |",
+    "|---|---|---|---|",
+    `| end of speech to final | ${dl.final.p50 ?? "n/a"} | ${dl.final.p90 ?? "n/a"} | ${dl.final.n} |`,
+    `| second opinion wait | ${dl.secondOpinion.p50 ?? "n/a"} | ${dl.secondOpinion.p90 ?? "n/a"} | ${dl.secondOpinion.n} |`,
+    `| voice first audio | ${dl.voice.p50 ?? "n/a"} | ${dl.voice.p90 ?? "n/a"} | ${dl.voice.n} |`,
+    "",
+    `Runs over ${SLOW_MS} ms in total (${dl.slow.length}): ${dl.slow.map((x) => `${x.id} ${x.source} ${x.variant} ${x.totalMs} ms (${x.stage})`).join("; ") || "none"}`,
+    "",
+    `Pass marks for the normal condition: clean word error <= ${PASS.cleanWer * 100}%, language right >= ${PASS.languagePct}%, drug/dose right >= ${DOSE_PASS_PCT}%, subtitle <= ${PASS.subtitleMs} ms, voice <= ${PASS.voiceMs} ms (medians).`,
+    "Not spoken on purpose (column notSpokenWhy): unclear, no_translation, wrong_language_check, hinglish_check, dose_check (checkReasons says which).",
+    `Voice samples: ${outDir ? path.join(outDir, "voice-samples") : "(not made by --rescore)"} (the first voice of each language is today's default; set TRANSCRIPT_VOICE_EN / TRANSCRIPT_VOICE_HI on the server to change it).`,
+  ].join("\n");
 }
 if (CALL) process.exit(await runCall());
 

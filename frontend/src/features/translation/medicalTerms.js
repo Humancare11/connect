@@ -50,7 +50,7 @@ const FREQ = [
   [/(?:^| )(?:od|qd)(?= |$)/g, " 1xday"], [/(?:^| )(?:bd|bid)(?= |$)/g, " 2xday"], [/(?:^| )(?:tds|tid)(?= |$)/g, " 3xday"], [/(?:^| )qid(?= |$)/g, " 4xday"],
 ];
 
-function wordsToNumbers(tokens) {
+function wordsToNumbers(tokens, { joinDigits = true } = {}) {
   const out = [];
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i];
@@ -72,6 +72,7 @@ function wordsToNumbers(tokens) {
     }
     out.push(String(value));
   }
+  if (!joinDigits) return out;
   // "4 7 2 9" (digits read one by one) -> "4729"
   const joined = [];
   for (const t of out) {
@@ -80,6 +81,18 @@ function wordsToNumbers(tokens) {
     joined.push({ v: t, single: /^\d$/.test(t), count: 1 });
   }
   return joined.flatMap((x) => (x.single && x.count >= 3 ? [x.v] : x.single && x.count === 2 ? x.v.split("") : [x.v]));
+}
+
+// Words for comparing two sentences word by word (the measuring tool's word error): no nukta, number words as digits, units in one
+// form; digits read one by one stay separate words and "twice a day" stays three words.
+export function normalizeWords(text) {
+  let s = hiKey(String(text || "")).toLowerCase();
+  s = s.replace(/[०-९]/g, (d) => String("०१२३४५६७८९".indexOf(d))).replace(/(\d),(\d{3})/g, "$1$2").replace(/(\d)(?=[a-z]|\p{Script=Devanagari})/gu, "$1 ");
+  s = s.replace(/[^\p{L}\p{N}\p{M}.\s]+/gu, " ").replace(/\.(?!\d)/g, " ").replace(/।/g, " ");
+  const words = wordsToNumbers(s.split(/\s+/).filter(Boolean), { joinDigits: false });
+  let joined = ` ${words.map((t, i) => (ML_AFTER_NUMBER.has(t) ? (i > 0 && /^\d+(\.\d+)?$/.test(words[i - 1]) ? "ml" : t) : unitOf(t))).join(" ")} `;
+  for (const [re, to] of HI_UNIT_PAIRS) joined = joined.replace(re, to);
+  return joined.split(/\s+/).filter(Boolean);
 }
 
 export function normalizeTerms(text) {
