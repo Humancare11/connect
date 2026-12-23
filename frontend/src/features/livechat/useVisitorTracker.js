@@ -19,9 +19,9 @@ const ENABLED = import.meta.env.VITE_LIVECHAT_ENABLED === "true";
 const VISITOR_KEY = "hcLiveChatVisitorId";
 const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || (typeof window !== "undefined" ? window.location.origin : "");
 
-// The shared private pages (privacy/privatePaths.js) plus sign-in and payment pages. The server keeps its own list in
-// backend/services/liveChat/visitorNamespace.js and enforces it too.
-const UNTRACKED_PREFIXES = [...PRIVATE_PATH_PREFIXES, "/adminauth", "/doctor-login", "/login", "/pay", "/payment"];
+// The shared private pages (privacy/privatePaths.js: sign-in and payment pages included). The server keeps the same list in
+// backend/services/liveChat/visitorNamespace.js and enforces it too (a backend test keeps the two equal).
+const UNTRACKED_PREFIXES = PRIVATE_PATH_PREFIXES;
 
 // Errors that mean "stop trying" rather than "retry later".
 const FATAL_ERRORS = ["Invalid namespace", "consent_required", "invalid_visitor", "blocked"];

@@ -1,5 +1,8 @@
-// The one list of private pages: pages that show health information or belong to a signed-in area. No third-party
-// tracker (Google Tag Manager and everything it loads, the LiveChat Text widget) may run on them.
+// The one list of private pages: pages that show health information, belong to a signed-in area, or sign in / take a
+// payment. No third-party tracker (Google Tag Manager and everything it loads, the LiveChat Text widget) and not our own
+// visitor tracker may run on them. Everything uses THIS list: Tag Manager, the Text widget and the reload gate
+// (trackers.js, TrackerGuards.jsx), the visitor tracker (features/livechat/useVisitorTracker.js) and the server's copy in
+// backend/services/liveChat/visitorNamespace.js (a backend test fails if the two differ).
 //
 // A prefix matches the path itself, anything under it ("/user/..."), and names that continue with a hyphen
 // ("/admin-dashboard", "/white-label-company"). Case is ignored. When in doubt a path counts as private.
@@ -19,6 +22,12 @@ export const PRIVATE_PATH_PREFIXES = Object.freeze([
   "/employee", // also /employee-dashboard
   "/partner", // also /partner-dashboard, /partner-login
   "/white-label", // also /white-label-company
+  // signing in and paying (fix/uat-tracker-private-pages: Tag Manager never ran on these in uat either)
+  "/adminauth",
+  "/doctor-login",
+  "/login",
+  "/pay", // also /pay/:token
+  "/payment",
 ]);
 
 export const PRIVATE_PATH_REGEX = new RegExp(

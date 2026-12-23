@@ -27,20 +27,24 @@ function scrubLogText(value, max) {
 
 // Pages that are never tracked (same areas the site hides its public layout on, plus login and payment).
 const UNTRACKED_PREFIXES = [
-  "/admin",
-  "/adminauth",
-  "/superadmin",
-  "/payment-admin",
-  "/employee",
-  "/partner",
-  "/doctor-dashboard",
-  "/doctor-login",
-  "/login",
-  "/user",
-  "/pay",
-  "/payment",
+  // the same list as frontend/src/privacy/privatePaths.js PRIVATE_PATH_PREFIXES (tests/liveChatPrivatePaths.test.js keeps them equal)
   "/video-call",
   "/direct-video-call",
+  "/doctor-dashboard",
+  "/user",
+  "/profile",
+  "/admin",
+  "/superadmin",
+  "/payment-admin",
+  "/services-prices",
+  "/employee",
+  "/partner",
+  "/white-label",
+  "/adminauth",
+  "/doctor-login",
+  "/login",
+  "/pay",
+  "/payment",
 ];
 
 const SAFE_PATH_RE = /^\/[A-Za-z0-9\-._~%!$&'()*+,;=:@/]*$/;
@@ -306,4 +310,4 @@ function setupVisitorNamespace(ns, ctx) {
   });
 }
 
-module.exports = { scrubLogText, setupVisitorNamespace, classifySource, cleanPath, isTrackablePath, parseUserAgent };
+module.exports = { scrubLogText, setupVisitorNamespace, classifySource, cleanPath, isTrackablePath, parseUserAgent, UNTRACKED_PREFIXES };

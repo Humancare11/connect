@@ -4,6 +4,7 @@
 // call request and the socket use the white label token, and leaving the call returns to
 // /white-label/:slug/appointments. The doctor joins from the normal doctor dashboard as before.
 import { lazy, Suspense, useMemo } from "react";
+import { CallPageMark } from "../../privacy/TrackerGuards";
 import CallErrorBoundary from "../../components/CallErrorBoundary";
 import { useWhiteLabel } from "../../context/WhiteLabelContext";
 import { WHITE_LABEL_EXIT } from "../../utils/callExit";
@@ -22,17 +23,20 @@ export default function WhiteLabelCall() {
   return (
     <>
       <h1 className="sr-only">Video consultation</h1>
-      <CallErrorBoundary>
-        <Suspense
-          fallback={
-            <p role="status" aria-live="polite" style={{ padding: 24, textAlign: "center", fontFamily: "system-ui, sans-serif" }}>
-              Opening your consultation…
-            </p>
-          }
-        >
-          <VideoCall exitMode={WHITE_LABEL_EXIT} whiteLabelUser={whiteLabelUser} />
-        </Suspense>
-      </CallErrorBoundary>
+      {/* While the call is on screen the privacy reload (src/privacy/TrackerGuards.jsx) never runs. */}
+      <CallPageMark>
+        <CallErrorBoundary>
+          <Suspense
+            fallback={
+              <p role="status" aria-live="polite" style={{ padding: 24, textAlign: "center", fontFamily: "system-ui, sans-serif" }}>
+                Opening your consultation…
+              </p>
+            }
+          >
+            <VideoCall exitMode={WHITE_LABEL_EXIT} whiteLabelUser={whiteLabelUser} />
+          </Suspense>
+        </CallErrorBoundary>
+      </CallPageMark>
     </>
   );
 }

@@ -12,13 +12,15 @@ const PRIVATE = [
   "/doctor-dashboard", "/doctor-dashboard/appointments", "/user/dashboard", "/user/my-visit-notes/1", "/profile",
   "/admin-dashboard/x", "/admin-auth", "/superadmin-dashboard", "/payment-admin/links", "/services-prices",
   "/employee-dashboard", "/partner-dashboard/a", "/partner-login", "/white-label/acme/visit", "/white-label-company/home",
+  // sign-in and payment (one list since the uat tracker fix was brought in)
+  "/doctor-login", "/login", "/adminauth", "/pay/abc", "/payment-admin-login",
 ];
 const PUBLIC = [
-  "/", "/about-us", "/doctor/123", "/doctor-login", "/login", "/pay/abc", "/appointment-booking", "/cookies",
+  "/", "/about-us", "/doctor/123", "/doctor-register", "/appointment-booking", "/cookies", "/payments-info-page-is-not-a-route",
   "/urinary-symptoms-in-men", "/users-guide", "/administration", "/video-calling-tips", "/partnership", "/whitelabel",
 ];
 
-test("the shared list: call pages, dashboards and the white label app are private", () => {
+test("the shared list: call pages, dashboards, the white label app, sign-in and payment are private", () => {
   for (const p of PRIVATE) assert.equal(isPrivatePath(p), true, p);
   for (const p of PUBLIC) assert.equal(isPrivatePath(p), false, p);
 });
@@ -31,7 +33,9 @@ test("the regular expression for the Tag Manager container is the same rule", ()
 test("the LiveChat visitor tracker builds its list from the shared one", () => {
   // (the tracker module reads import.meta.env, so it is checked as text here)
   const src = fs.readFileSync(new URL("../src/features/livechat/useVisitorTracker.js", import.meta.url), "utf8");
-  assert.match(src, /const UNTRACKED_PREFIXES = \[\.\.\.PRIVATE_PATH_PREFIXES, /);
+  assert.match(src, /const UNTRACKED_PREFIXES = PRIVATE_PATH_PREFIXES;/, "exactly the shared list, nothing added beside it");
+  const wl = fs.readFileSync(new URL("../src/pages/whiteLabel/WhiteLabelCall.jsx", import.meta.url), "utf8");
+  assert.match(wl, /<CallPageMark>[\s\S]*<VideoCall[\s\S]*<\/CallPageMark>/, "the white label call page is marked: never reloaded during a call");
 });
 
 function fakeWindow(pathname) {
