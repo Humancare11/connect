@@ -52,6 +52,9 @@ const HEALTH_FIELDS = {
   expLang: oneOf("none", "en", "hi", "es", "other"),
   // TRANSCRIPT_SECOND_OPINION: second opinions asked, won (the other language was clearly better), too late (over 3 s); main language switches
   soTry: int, soWon: int, soLate: int, langSw: int,
+  // TRANSCRIPT_WRONG_LANGUAGE_CHECK: second opinions that disagreed (shown with check); my sentences marked check for the language; the
+  // other person's sentences not spoken here for that
+  soDis: int, chkLang: int, nsWrongLang: int,
 };
 const REQUIRED = ["v", "build", "role", "why", "callSec"];
 

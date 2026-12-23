@@ -121,6 +121,7 @@ const FEATURE_FLAGS = {
   peerGoneStop: "TRANSCRIPT_PEER_GONE_STOP", // the other person gone 2 min: my recognizer and voice connection are stopped; started again when they return
   expectedLanguage: "TRANSCRIPT_EXPECTED_LANGUAGE", // terms mode: the language a person picked to hear is the one their recognizer listens for (fixed); nothing picked: detection among this call's languages only
   secondOpinion: "TRANSCRIPT_SECOND_OPINION", // an unsure, Hinglish or not-understood sentence is recognized once more in the other language of the call; the clearly better result is kept (3 s at most)
+  wrongLanguageCheck: "TRANSCRIPT_WRONG_LANGUAGE_CHECK", // a sentence in the listener's own language but unsure, or one the second opinion disagrees on, is shown with check and never spoken
 };
 function featureOn(name, env = process.env) {
   const raw = String(env[name] ?? "").trim().toLowerCase();

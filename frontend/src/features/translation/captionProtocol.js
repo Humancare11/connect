@@ -48,13 +48,13 @@ export function createCaptionSender({ send, nowPerf = () => (typeof performance 
     final(f, reservedId = null) {
       if (typeof reservedId === "string" && reservedId) {
         if (!f || !f.text) return null;
-        send({ id: reservedId, final: true, text: f.text, srcLang: f.srcLang || "", conf: typeof f.confidence === "number" ? f.confidence : null, tr: f.tr || {}, ...(f.chk === true ? { chk: true } : {}) });
+        send({ id: reservedId, final: true, text: f.text, srcLang: f.srcLang || "", conf: typeof f.confidence === "number" ? f.confidence : null, tr: f.tr || {}, ...(f.chk === true ? { chk: true, ...(f.cw === "lang" ? { cw: "lang" } : {}) } : {}) });
         return reservedId;
       }
       clearTimer(timer); timer = null; pending = null;
       if (!f || !f.text) return null;
       const id = idFor();
-      send({ id, final: true, text: f.text, srcLang: f.srcLang || "", conf: typeof f.confidence === "number" ? f.confidence : null, tr: f.tr || {}, ...(f.chk === true ? { chk: true } : {}) });
+      send({ id, final: true, text: f.text, srcLang: f.srcLang || "", conf: typeof f.confidence === "number" ? f.confidence : null, tr: f.tr || {}, ...(f.chk === true ? { chk: true, ...(f.cw === "lang" ? { cw: "lang" } : {}) } : {}) });
       seq += 1;
       lastPartialKey = "";
       lastPartialAt = -Infinity;
@@ -136,8 +136,12 @@ export function createCaptionReceiver({
   // sentence (or one the speaker's side already marked chk) is shown with "check" and never spoken.
   checkLine = () => false,
   // A finished sentence of the other person that is NOT spoken here although I read a language, and why (counted in the health line):
-  // "unclear" (too unsure), "no_translation" (none for my language), "check" (dose / Hinglish check), "voice_off" (my voice is off)
+  // "unclear" (too unsure), "no_translation" (none for my language), "check" (dose / Hinglish check), "voice_off" (my voice is off),
+  // "wrong_language" (TRANSCRIPT_WRONG_LANGUAGE_CHECK)
   onNotSpoken = () => {},
+  // TRANSCRIPT_WRONG_LANGUAGE_CHECK: a finished sentence "in my own language" that the recognizer was unsure of (low) may be another
+  // language forced into mine: shown with "check" and never spoken (reason "wrong_language"), like one the speaker's side marked cw "lang".
+  checkSameLanguageLow = false,
   now = () => Date.now(),
 } = {}) {
   const hintShownAt = new Map(); // language base -> time
@@ -150,6 +154,8 @@ export function createCaptionReceiver({
       const sameLangNow = Boolean(caption.srcLang) && Boolean(myLangNow) && myLangNow !== "none" && languageBase(caption.srcLang) === languageBase(myLangNow);
       const textForMe = !myLangNow || myLangNow === "none" ? "" : translationFor(caption.tr, myLangNow) || (sameLangNow ? caption.text : "");
       let check = caption.chk === true;
+      let wrongLanguage = check && caption.cw === "lang";
+      if (!check && caption.final && checkSameLanguageLow && sameLangNow && tier === "low") { check = true; wrongLanguage = true; }
       if (!check && caption.final) { try { check = Boolean(checkLine({ text: caption.text, conf: typeof caption.conf === "number" ? caption.conf : null, srcLang: caption.srcLang || "" }, textForMe, myLangNow)); } catch { check = true; } }
       const entry = { id: caption.id, from: caption.from, final: Boolean(caption.final), text: caption.text, tr: caption.tr || {}, srcLang: caption.srcLang || "", conf: typeof caption.conf === "number" ? caption.conf : null, tier, check, at: caption.at, ...(typeof caption.re === "string" && caption.re ? { re: caption.re } : {}) };
       onTranscript(entry);
@@ -182,7 +188,7 @@ export function createCaptionReceiver({
       }
       if (check && entry.final) { // a doubtful sentence about medicine: shown with "check", never spoken
         onUnspoken(entry);
-        onNotSpoken("check", entry);
+        onNotSpoken(wrongLanguage ? "wrong_language" : "check", entry);
         onSubtitle({ id: entry.id, text, original: entry.text, translated: !sameLanguage, final: true, lighter: false, check: true, from: entry.from });
         trace("check_shown_not_spoken");
         return;

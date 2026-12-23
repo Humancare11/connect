@@ -25,7 +25,7 @@ const T0 = new Date("2026-11-12T10:00:00.000Z");
 const KEY = "test-azure-key-0123456789abcdef";
 
 // ---- the setting itself -------------------------------------------------------------------------------------------------
-const ALL_ON = { reliableCaptions: true, backfill: true, tokenEarlyRefresh: true, tokenRetry: true, voiceTimeout: true, wakeLock: true, backgroundPause: true, watchdog: true, stickyLanguage: true, phraseList: true, doseSafety: true, hinglish: true, muteFlush: true, ttsKeepWarm: true, steadyRealVoice: true, desktopBackground: true, targetCheck: true, peerGoneStop: true, expectedLanguage: true, secondOpinion: true };
+const ALL_ON = { reliableCaptions: true, backfill: true, tokenEarlyRefresh: true, tokenRetry: true, voiceTimeout: true, wakeLock: true, backgroundPause: true, watchdog: true, stickyLanguage: true, phraseList: true, doseSafety: true, hinglish: true, muteFlush: true, ttsKeepWarm: true, steadyRealVoice: true, desktopBackground: true, targetCheck: true, peerGoneStop: true, expectedLanguage: true, secondOpinion: true, wrongLanguageCheck: true };
 
 describe("TRANSCRIPT_SEGMENTATION_SILENCE_MS", () => {
   test("600 by default; 200 to 3000 accepted; 'default' or 0 = send nothing (null); anything else falls back to 600", () => {

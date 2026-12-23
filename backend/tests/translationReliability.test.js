@@ -181,6 +181,15 @@ test("target check: the relay keeps re (the first copy's caption id) on a final 
   assert.equal("re" in parseCaption(base).caption, false);
 });
 
+// ---------------------------------------------------------------------------------------------------------------- TRANSCRIPT_WRONG_LANGUAGE_CHECK
+test("wrong-language check: the relay keeps cw 'lang' only with chk, and no other value", () => {
+  const { parseCaption } = require("../utils/speech/captionRelay");
+  const base = { appointmentId: "64b7f0c2a1b2c3d4e5f60718", id: "dabcdefgh-4", final: true, text: "I think", srcLang: "hi-IN", conf: 0.55, tr: {} };
+  assert.equal(parseCaption({ ...base, chk: true, cw: "lang" }).caption.cw, "lang");
+  assert.equal("cw" in parseCaption({ ...base, cw: "lang" }).caption, false, "no chk: nothing to explain");
+  assert.equal("cw" in parseCaption({ ...base, chk: true, cw: "other" }).caption, false);
+});
+
 // ---------------------------------------------------------------------------------------------------------------- TRANSCRIPT_PEER_GONE_STOP
 test("peer gone: a 'peer_absent' gap is accepted and stored (the model's list matches)", () => {
   const { prepareOne, GAP_REASONS } = require("../utils/speech/transcriptSegments");

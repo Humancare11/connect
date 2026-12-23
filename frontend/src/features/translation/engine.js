@@ -339,6 +339,7 @@ export function createTranscriptionEngine({
     getMyLang: () => state.readLang,
     getMyBaseLanguage: () => languageBase((Array.isArray(browserLanguages) && browserLanguages[0]) || ""),
     getThresholds: () => thresholds,
+    checkSameLanguageLow: features.wrongLanguageCheck === true,
     isVoiceOn: () => state.voiceEnabled && !state.voiceBreakerTripped,
     now,
     onTranscript: (e) => addTranscript({ who: "peer", ...e }),
@@ -378,7 +379,7 @@ export function createTranscriptionEngine({
     onUnspoken: () => { didntCatchUntil = now() + UNCLEAR_HOLD_MS; refreshGuard(); },
     // why a finished sentence of the other person was not spoken here ([tr-health] ns...)
     onNotSpoken: (why, entry) => {
-      const key = why === "unclear" ? "nsUnclear" : why === "no_translation" ? "nsNoTr" : why === "check" ? (isHinglish(entry && entry.text) ? "nsHinglish" : "nsDose")
+      const key = why === "wrong_language" ? "nsWrongLang" : why === "unclear" ? "nsUnclear" : why === "no_translation" ? "nsNoTr" : why === "check" ? (isHinglish(entry && entry.text) ? "nsHinglish" : "nsDose")
         : why === "voice_off" ? (state.voiceBreakerTripped ? "nsEcho" : "nsVoiceOff") : "nsOther";
       health.bump(key);
     },
@@ -1419,7 +1420,7 @@ export function createTranscriptionEngine({
       return;
     }
     if (item.noMatch) { item.drop = true; return; }
-    if (complete && sTier !== "unclear") item.disagrees = true; // both readings are plausible: TRANSCRIPT_WRONG_LANGUAGE_CHECK shows it with "check"
+    if (complete && sTier !== "unclear") { item.disagrees = true; health.bump("soDis"); } // both readings are plausible: TRANSCRIPT_WRONG_LANGUAGE_CHECK shows it with "check"
   }
   // 2 confident sentences in a row in the other language: that is the language this person speaks now.
   function switchMainLanguage(locale) {
@@ -1438,7 +1439,7 @@ export function createTranscriptionEngine({
       const it = held.shift();
       if (it.drop) continue;
       if (it.noMatch) { deliverFinal(it.f, { id: it.id, firstPartialAgo: null }); continue; }
-      deliverFinal(it.f, { id: it.id, firstPartialAgo: it.firstPartialAgo });
+      deliverFinal(it.f, { id: it.id, firstPartialAgo: it.firstPartialAgo, disagrees: it.disagrees === true });
     }
   }
   // Leaving: whatever still waits is delivered as it is (the first result), so nothing is lost.
@@ -1448,7 +1449,7 @@ export function createTranscriptionEngine({
   }
 
   // A finished sentence of mine, decided: saved, shown, sent.
-  function deliverFinal(f, { id = null, firstPartialAgo = null } = {}) {
+  function deliverFinal(f, { id = null, firstPartialAgo = null, disagrees = false } = {}) {
     const tier = confidenceTier(f.confidence, thresholds);
     closeNoMatchStretch(); // words came out again
     noMatchStatusUntil = 0;
@@ -1475,6 +1476,12 @@ export function createTranscriptionEngine({
       for (const r of results) if (r.relevant && !r.ok) { doseCheck = true; r.reasons.forEach((x) => reasons.add(x)); }
       if (doseCheck) diag("dose check: marked, not spoken on the other side", { side: "speaker", reasons: [...reasons] });
     }
+    // TRANSCRIPT_WRONG_LANGUAGE_CHECK: never read out the wrong language. Heard as the LISTENER's own language but unsure (low): probably my
+    // other language forced into theirs, which their device would read out untranslated. Or the second opinion found a plausible reading in
+    // the other language too. Either way: shown with "check" on the other side, never spoken.
+    const sameAsListener = state.peerReadLang !== NONE && Boolean(f.srcLang) && languageBase(f.srcLang) === languageBase(state.peerReadLang);
+    const langCheck = features.wrongLanguageCheck === true && ((sameAsListener && tier === "low") || disagrees);
+    if (langCheck) { health.bump("chkLang"); diag("wrong-language check: marked, not spoken on the other side", { why: disagrees ? "second_opinion_disagrees" : "listener_language_low", srcLang: f.srcLang, confidence: f.confidence }); }
     // Always saved, flags and all (the transcript is our proof). Echo and unclear lines are saved but never shown live or sent on.
     uploader.addLine({
       // reliable mode: the saved line carries the caption's id, so the other side can tell a backfilled line it already has
@@ -1487,12 +1494,12 @@ export function createTranscriptionEngine({
       flags: { suspectedEcho: verdict.echo, languageNotInList: unsupported, ...(doseCheck ? { doseCheck: true } : {}), ...(hinglishCheck ? { hinglish: true } : {}) },
       durationMs: f.durationMs,
     });
-    addTranscript({ who: "me", from: role === "doctor" ? "doctor" : "patient", id: `me-${nowPerf()}`, final: true, text: f.text, tr: f.tr, srcLang: f.srcLang, conf: f.confidence, tier, at: now(), flags: { echo: verdict.echo }, check: doseCheck || hinglishCheck });
+    addTranscript({ who: "me", from: role === "doctor" ? "doctor" : "patient", id: `me-${nowPerf()}`, final: true, text: f.text, tr: f.tr, srcLang: f.srcLang, conf: f.confidence, tier, at: now(), flags: { echo: verdict.echo }, check: doseCheck || hinglishCheck || langCheck });
 
     if (verdict.echo) { breaker.record(); noteEchoLine(verdict); return; }
     // Always sent (echo excepted). An unclear sentence is not shown or spoken on the other side, but its arrival tells that device that a
     // sentence was not translated, so the real voice is not left muted.
-    const captionId = captionSender.final({ text: f.text, tr: f.tr, srcLang: f.srcLang, confidence: f.confidence, chk: doseCheck || hinglishCheck }, id);
+    const captionId = captionSender.final({ text: f.text, tr: f.tr, srcLang: f.srcLang, confidence: f.confidence, chk: doseCheck || hinglishCheck || langCheck, ...(langCheck && !doseCheck && !hinglishCheck ? { cw: "lang" } : {}) }, id);
     if (Array.isArray(f.missing) && f.missing.length) handleMissingTargets(f, captionId, doseCheck || hinglishCheck);
     // the other device speaks my translations (never the entry in the language I spoke: that is just my own words)
     if (f.tr && typeof f.tr === "object") for (const [lang, v] of Object.entries(f.tr)) if (languageBase(lang) !== languageBase(f.srcLang)) echo.noteReference(v);
