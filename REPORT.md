@@ -136,6 +136,9 @@ All new switches are **on by default**. Only `off`, `false`, `0` or `no` turns o
 | `TRANSCRIPT_SECOND_OPINION` (added 23 Dec) | on | an unsure, Hinglish or not-understood sentence is recognized once more from its own audio in the other language of the call; the clearly better result is kept (3 s extra at most, order kept); 2 confident sentences in a row in the other language switch the main language. `soTry`, `soWon`, `soLate`, `langSw` |
 | `TRANSCRIPT_WRONG_LANGUAGE_CHECK` (added 23 Dec) | on | a sentence heard as the listener's own language but unsure, or one the second opinion disagrees on, is shown with check and never spoken (both sides). `soDis`, `chkLang`, `nsWrongLang` |
 | `TRANSCRIPT_LINE_MATCH` (added 23 Dec) | on | a sentence translated again is saved with the new translation (the line waits 9 s at most), so subtitle, voice and transcript match. `lmSaved`, `lmLate` |
+| `TRANSCRIPT_QUIET_SPEECH` (added 23 Dec evening) | on | smooth automatic gain with a limiter on the recognizer's copy of my microphone only (never the call audio); silence, noise and the other side's echo are not raised; the "speaking" level follows the room's noise; hint "Please speak closer to the mic". `micSpDb`, `micNzDb`, `agcDb`, `agcMaxPct`, `micHint` |
+| `TRANSCRIPT_VOICE_CLARITY` (added 23 Dec evening) | on | the translated voice: slightly slower (-8%), short pauses, doses / numbers / units read in full in English and Hindi, a short silence at the end, no click at the start or end |
+| `TRANSCRIPT_VOICE_EN` / `TRANSCRIPT_VOICE_HI` (added 23 Dec evening) | not set = today's voice | the voice per language: EN `en-US-AvaNeural` (default), `en-IN-NeerjaNeural`, `en-IN-PrabhatNeural`; HI `hi-IN-AnanyaNeural` (default), `hi-IN-SwaraNeural`, `hi-IN-MadhurNeural`. Anything else is ignored |
 | `SPEECH_TOKEN_CACHE_SECONDS` | 60 (range 0–240) | how long the server shares one minted token; 240 = the old behaviour |
 | `SPEECH_TOKEN_BUDGET_PER_HOUR` | 60 (range 0–1000) | tokens per person per appointment per rolling hour; 0 = the old fixed cap (`SPEECH_TOKEN_MAX_PER_APPOINTMENT`, 40) |
 | `TRANSCRIPT_HEALTH_LOG` (Phase A) | off | `[tr-health]` and `[tr-call-report]` lines; unchanged |
@@ -245,6 +248,10 @@ TRANSCRIPT_EXPECTED_LANGUAGE=on
 TRANSCRIPT_SECOND_OPINION=on
 TRANSCRIPT_WRONG_LANGUAGE_CHECK=on
 TRANSCRIPT_LINE_MATCH=on
+TRANSCRIPT_QUIET_SPEECH=on
+TRANSCRIPT_VOICE_CLARITY=on
+# TRANSCRIPT_VOICE_EN=en-IN-NeerjaNeural   (optional, after listening to the samples)
+# TRANSCRIPT_VOICE_HI=hi-IN-SwaraNeural    (optional)
 SPEECH_TOKEN_CACHE_SECONDS=60
 SPEECH_TOKEN_BUDGET_PER_HOUR=60
 ```
@@ -433,3 +440,63 @@ Base `88dc57d8`. Commits:
   compared with the continuous recognizer's; offsets for clips after a session restart.
 - Real speech: how often an English model gives low/unclear for Hindi (the trigger), and how often the Hindi model is confident on it.
 - Real calls, phones, browsers; the DB-backed tests (MongoDB download blocked here).
+
+## 10. Added 23 Dec evening: finishing for one final real call
+
+Base `bb0ff61f`. Commits:
+- `e5a8603e` item 1, quiet speech (`TRANSCRIPT_QUIET_SPEECH`). Server health line limit 4 KB.
+- `7aeb5eae` item 2, clearer voice and the voice per language (`TRANSCRIPT_VOICE_CLARITY`, `TRANSCRIPT_VOICE_EN`, `TRANSCRIPT_VOICE_HI`).
+- `47c4c6e5` item 3, `measure.mjs --call` (the second-opinion decision is now one shared module, `secondOpinion.js`).
+- `8fde8120` item 4, one shared private-page list (the uat tracker fix brought in).
+- `8c9a381f` item 5, go-live review fixes.
+
+**The measure command (Windows PowerShell, from the repository's `frontend` folder)**
+```
+$env:AZURE_SPEECH_REGION = "<the region of your Speech resource>"
+node tools/langid/measure.mjs --call --plan
+node tools/langid/measure.mjs --call --out ..\..\langid-results --max-cost 5
+```
+It prints the estimated cost first (about $2.88 USD at $2.50 per audio hour and $15 per 1M voice characters, about 70 minutes), asks for the
+key with the typing hidden (or uses `$env:AZURE_SPEECH_KEY` if set in that terminal), and stops if the cost would pass `--max-cost`.
+Results: `call-summary.md`, `call-results.csv` and `voice-samples\*.wav` in `langid-results` (outside the repository). Exit code 1 means a
+wrong dose would have been spoken. `--only H01,N16` and `--variants normal,quiet` make a short run.
+
+**Decisions (safer option each time)**
+1. The gain never touches the call audio; it is raised only while I clearly speak above the room's noise, never while the other side's
+   voice or ours plays (possible echo), +18 dB at most, with a soft limiter at 0.99.
+2. The "speaking" level now follows the room (0.03 to 0.2, on the raised audio); with the switch off it is the fixed 0.1 as before.
+3. The default voices stay today's voices; the new ones only take effect when set on the server after listening to the samples.
+4. Only the spoken copy is rewritten for the voice (subtitles, transcript and the dose check keep the text as it came); a test checks
+   that no number is ever changed, added or lost.
+5. Sign-in and payment pages (/login, /doctor-login, /adminauth, /pay, /payment) are now private for Tag Manager and the Text widget too,
+   as in uat; the server's visitor list gains /profile, /services-prices and /white-label. One list, kept equal by a backend test.
+6. The measure tool uses the app's own gain and decision code, waits 3 s at most for a second opinion like the app, and treats a sentence
+   the app would not speak as not spoken.
+
+**Go-live review**
+
+Checked and fine here: logs carry codes and numbers only (no caption text, names or tokens; new lines included); everything the call
+started is stopped at the end (timers, held sentences are saved, held transcript lines are sent, Azure sessions, voice, wake lock, audio);
+reconnects keep the chosen language; the limits (12 second opinions a minute, 2 session swaps a minute, the token budget) are bounded;
+every list kept in memory is bounded.
+
+Fixed (`8c9a381f`): an error in the engine's handling of one sentence was thrown into the Speech SDK's own event and skipped the restart at
+the pause; a sentence that failed to be delivered could hold back the ones behind it; an error after a re-translation could leave its
+saved line on hold.
+
+Not fixed, by severity:
+- High: the new paths are not yet tried on real Azure (one-shot second opinion within 3 s, its confidence against the running
+  recognizer's, the gain on real microphones with echo cancellation, the clearer voice SSML, the en-IN / hi-IN voices in your region).
+  The measure command and the final call answer these.
+- High: on currency / currency-bcd, Tag Manager loads on public pages before cookie consent; uat already waits for consent. Bring uat
+  into currency before going live (the shared list stays the one list).
+- High: frontend and backend must be deployed together: the `peer_absent` gap, the `cw` caption field, the `voices` config and the 4 KB
+  health line need the new server (an old server refuses the gap and a health line over 3 KB; the rest is ignored).
+- Medium: the 153 database-backed backend tests and the browser tests (two-browser calls, tracker pages) were not run here.
+- Medium: /doctor-register still loads Tag Manager although it collects a doctor's personal details; your decision.
+- Medium: a line that was shown with check for its language is saved without a flag saying so (the transcript schema has no such flag).
+- Medium: second opinions cost up to 12 extra short Azure requests a minute per person while speech is unsure.
+- Low: the new hint text is English only, like the other notices; Hinglish is found by a word list.
+
+**What is ready**: items 1 to 5 in code, each behind its switch, with tests; the measure command. **What is NOT ready**: the High items
+above, which need your Azure run, one real call and the uat merge.
