@@ -253,6 +253,13 @@ describe("appointment entries list", () => {
       assert.equal(row.amountPaidCents, 4900);
     });
 
+    test("a next-available consultation with no time yet still reads as no consultation", async () => {
+      await cat(6, { appointmentType: "NEXT_AVAILABLE", urgency: "next", slot: null });
+      const [row] = (await list()).items;
+      assert.equal(row.consultation, null);
+      assert.equal("nextAvailableDate" in row, false);
+    });
+
     test("no doctor reads as null; no consultation date reads as null", async () => {
       await undated(1, { doctorId: null });
       const [row] = (await list()).items;

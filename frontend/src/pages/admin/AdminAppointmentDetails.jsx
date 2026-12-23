@@ -12,7 +12,7 @@ import RescheduleHistory from "./appointments/RescheduleHistory";
 import * as bookingApi from "./appointments/bookingApi";
 import { listKindOf, listLabelOf, listPathOf, listUrlFor } from "./appointments/assignPageLogic";
 import { useNavActive } from "./adminNavActive";
-import { canReschedule } from "./appointments/bookingFormat";
+import { canReschedule, rowConsultation } from "./appointments/bookingFormat";
 import { caseHrefOf, COVERED_FEE, doctorActionOf, originallyWith, whiteLabelPanelFields } from "./whiteLabelDetails";
 import "./AdminAppointments.css";
 import "./WhiteLabelDetails.css";
@@ -248,6 +248,8 @@ export default function AdminAppointmentDetails() {
   const currentStatus = canonicalStatus(appointment.status);
   const currentStepIndex = FLOW.findIndex((step) => step.key === currentStatus);
   const instant = appointmentInstant(appointment);
+  // A next-available booking with no time yet: the day the patient chose (only the User tile shows it).
+  const nextAvailable = !instant && row?.nextAvailableDate ? rowConsultation(row) : null;
   const patientTimezone = appointment.patientTimezone || "UTC";
   const doctorTimezone =
     appointment.doctorTimezone || appointment.doctorMeta?.timezone || "UTC";
@@ -383,7 +385,7 @@ export default function AdminAppointmentDetails() {
               label="User Consultation Date & Time"
               value={
                 <>
-                  {formatInTimezone(instant, patientTimezone)}
+                  {nextAvailable ? `${nextAvailable.day}, ${nextAvailable.time}` : formatInTimezone(instant, patientTimezone)}
                   {appointment.asap && <span className="adp-asap-badge" title="Asked for the earliest time">ASAP</span>}
                 </>
               }

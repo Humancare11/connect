@@ -230,6 +230,7 @@ export function buildView(row, appointment, detail) {
       supportType: d.supportType || "",
       urgency: d.urgency || "",
       timeWindow: d.timeWindow || "",
+      date: d.date || "",
       slotText: (flexible ? d.slot : d.assignedSlot) || "",
       // Same rule as the server: a Next Available booking has no time until the admin gives one.
       needsTime: !hasDoctor && !flexible,

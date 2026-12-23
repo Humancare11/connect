@@ -69,6 +69,15 @@ export async function startApiServer() {
   const complete = await make({ date: iso(-6), time: "12:30", appointmentDateTimeUtc: utc(iso(-6), "12:30"), status: "complete", problem: "Checkup" });
   const noDoctor = await make({ doctorId: null, date: iso(4), time: "09:00", appointmentDateTimeUtc: utc(iso(4), "09:00"), status: "upcoming", problem: "Headache" });
 
+  // Category consultations asked for the next available time: one still waiting for a time, one with a time.
+  const makeNext = (over) =>
+    CategoryConsultation.create({
+      patientId: other._id, concern: "Rash", severity: "mild", supportType: "chat", urgency: "next", appointmentType: "NEXT_AVAILABLE",
+      slot: null, date: "2027-12-22", categoryName: "Skin", ...over,
+    });
+  const nextWaiting = await makeNext({});
+  const nextTimed = await makeNext({ status: "Assigned", assignedDoctorId: mestry.e._id, assignedSlot: "04:00 PM" });
+
   const app = express();
   app.use(express.json());
   app.set("io", { to: () => ({ emit: () => {} }) });
@@ -90,7 +99,7 @@ export async function startApiServer() {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   return {
     url: `http://127.0.0.1:${server.address().port}`,
-    ids: { noShow: String(noShow._id), pending: String(pending._id), complete: String(complete._id), noDoctor: String(noDoctor._id) },
+    ids: { noShow: String(noShow._id), pending: String(pending._id), complete: String(complete._id), noDoctor: String(noDoctor._id), nextWaiting: String(nextWaiting._id), nextTimed: String(nextTimed._id) },
     dates: { past: PAST, tomorrow: TOMORROW },
     async close() {
       await new Promise((resolve) => server.close(resolve));
