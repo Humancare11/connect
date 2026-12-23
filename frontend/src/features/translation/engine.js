@@ -32,6 +32,7 @@ import { isMobileDevice } from "./deviceKind.js";
 import { createPulsedTimers } from "./pulsedTimers.js";
 import { createRecognizerGain } from "./recognizerGain.js";
 import { buildSsml, chooseVoice, fadeEdges } from "./voiceText.js";
+import { decideSecondOpinion as soDecision } from "./secondOpinion.js";
 import { hinglishScore, isHinglish } from "./hinglish.js";
 
 const MAX_TRANSCRIPT_ROWS = 500;
@@ -110,7 +111,6 @@ const PEER_GONE_STOP_MS = 2 * 60 * 1000; // the other person has been gone this 
 const LANG_SYNC_MIN_MS = 400;
 // TRANSCRIPT_SECOND_OPINION
 const SO_WAIT_MS = 3000; // a sentence waits at most this long for its second opinion (then the first result is kept)
-const SO_MARGIN = 0.15; // the second opinion wins only when it is confident (normal) AND this much surer than the first
 const SO_SWITCH_RUN = 2; // this many confident second opinions in a row in the other language switch the main language
 const SO_MAX_PER_MIN = 12; // at most this many second opinions a minute (each is one short Azure request) // two "peer-joined" in a row (the engine's own and the call page's) are one sync: the server allows few language messages
 
@@ -1410,7 +1410,6 @@ export function createTranscriptionEngine({
     soTimes.push(t);
     return { reason, locale };
   }
-  const targetsCovered = (r) => recognizer.targets().every((t) => languageBase(t) === languageBase(r.srcLang) || (r.tr && typeof r.tr[String(t).toLowerCase()] === "string" && r.tr[String(t).toLowerCase()].trim()));
   function askSecondOpinion(item, so) {
     health.bump("soTry");
     const startedPerf = nowPerf();
@@ -1430,11 +1429,10 @@ export function createTranscriptionEngine({
   function decideSecondOpinion(item, so, res, late, tookMs) {
     const o = item.f;
     if (late) { health.bump("soLate"); diag("second opinion too late: the first result is kept", { reason: so.reason, tryLocale: so.locale, tookMs }); if (item.noMatch) item.drop = true; return; }
-    const complete = Boolean(res && res.text && targetsCovered(res));
-    const sTier = complete ? confidenceTier(res.confidence, thresholds) : "none";
-    const better = complete && sTier === "normal" && (item.noMatch || so.reason === "hinglish" || typeof o.confidence !== "number" || res.confidence >= o.confidence + SO_MARGIN);
-    diag("second opinion", { reason: so.reason, heard: item.noMatch ? null : o.srcLang, heardConf: item.noMatch ? null : o.confidence, tryLocale: so.locale, tryConf: res ? res.confidence : null, outcome: better ? "won" : complete && sTier !== "unclear" ? "disagrees" : "kept", tookMs });
-    if (better) {
+    // the decision itself is shared with the measuring tool (secondOpinion.js): the 0.15 margin, every translation present, confident
+    const outcome = soDecision({ first: item.noMatch ? null : o, second: res, reason: item.noMatch ? "no_result" : so.reason, targets: recognizer.targets(), thresholds });
+    diag("second opinion", { reason: so.reason, heard: item.noMatch ? null : o.srcLang, heardConf: item.noMatch ? null : o.confidence, tryLocale: so.locale, tryConf: res ? res.confidence : null, outcome, tookMs });
+    if (outcome === "won") {
       health.bump("soWon");
       item.f = { text: res.text, tr: res.tr, srcLang: res.srcLang, confidence: res.confidence, durationMs: o.durationMs || res.durationMs };
       item.secondOpinion = true;
@@ -1445,7 +1443,7 @@ export function createTranscriptionEngine({
       return;
     }
     if (item.noMatch) { item.drop = true; return; }
-    if (complete && sTier !== "unclear") { item.disagrees = true; health.bump("soDis"); } // both readings are plausible: TRANSCRIPT_WRONG_LANGUAGE_CHECK shows it with "check"
+    if (outcome === "disagrees") { item.disagrees = true; health.bump("soDis"); } // both readings are plausible: TRANSCRIPT_WRONG_LANGUAGE_CHECK shows it with "check"
   }
   // 2 confident sentences in a row in the other language: that is the language this person speaks now.
   function switchMainLanguage(locale) {

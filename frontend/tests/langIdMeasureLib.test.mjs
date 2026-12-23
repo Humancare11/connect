@@ -72,7 +72,11 @@ test("the clip list is complete (unique ids, picked + expected language + text, 
   const src = fs.readFileSync(new URL("../tools/langid/measure.mjs", import.meta.url), "utf8");
   const printing = src.split("\n").filter((l) => /console\.(log|error)|stdout\.write/.test(l));
   assert.ok(printing.length > 0);
-  for (const l of printing) assert.equal(/\bkey\b/.test(l.replace(/\.replace\(key,/g, "")) && !/replace\(key/.test(l), false, "the key is never printed: " + l.trim());
+  // the code of each printing line, with its plain text taken out (words in quotes may say "key"; the key itself may never be printed):
+  // "..." and '...' strings removed, a template string reduced to its \${...} parts
+  const codeOnly = (l) => l.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, '""').replace(/`(?:[^`\\]|\\.)*`/g, (t) => (t.match(/\$\{[^}]*\}/g) || []).join(" "));
+  for (const l of printing) assert.equal(/\bkey\b/.test(codeOnly(l)), false, "the key is never printed: " + l.trim());
+  assert.equal(codeOnly('console.log(`x ${key} y`)').includes("key"), true, "the check itself works");
 });
 
 test("drug names and doses: number words, units and how often are normalised before an exact match (English, Hindi, Hinglish)", () => {
@@ -139,4 +143,68 @@ test("the clip list has 30+ Phase D sentences: Hindi, English, Hinglish and drug
   const list = JSON.parse(fs.readFileSync(new URL("../tools/langid/clips.json", import.meta.url), "utf8")).clips;
   assert.ok(list.length >= 59);
   assert.ok(list.filter((c) => c.id[0] === "M").length >= 13 && list.filter((c) => c.id[0] === "N").length >= 16);
+});
+
+// ---- the call check (measure.mjs --call) -----------------------------------------------------------------------------------------------
+import { VARIANTS, makeVariant, applyAppGain, appDecision, estimateCost, phaseDScore as phaseD } from "../tools/langid/lib.mjs";
+import { checkDoseTranslation } from "../src/features/translation/medicalTerms.js";
+import { isHinglish } from "../src/features/translation/hinglish.js";
+const speechLike = () => Int16Array.from({ length: 32000 }, (_, i) => (Math.floor(i / 1365) % 6 === 5 ? 0 : Math.round(6000 * Math.sin(i / 5))));
+const rms16 = (a) => Math.sqrt(a.reduce((s, v) => s + (v / 32768) ** 2, 0) / a.length);
+
+test("call check: the five microphone conditions are what they say (quiet -20 dB, very quiet -32 dB, noisy, far = quieter and muffled)", () => {
+  assert.deepEqual([...VARIANTS], ["normal", "quiet", "veryquiet", "noisy", "far"]);
+  const x = speechLike();
+  const db = (a) => Math.round(20 * Math.log10(rms16(a) / rms16(x)));
+  assert.equal(db(makeVariant(x, "normal")), 0);
+  assert.equal(db(makeVariant(x, "quiet")), -20);
+  assert.equal(db(makeVariant(x, "veryquiet")), -32);
+  assert.ok(db(makeVariant(x, "far")) <= -10);
+  const n = makeVariant(x, "noisy", 3);
+  assert.ok(Math.abs(n[1365 * 5 + 10]) > 0, "noise in the pauses");
+  assert.deepEqual(makeVariant(x, "noisy", 3), n, "the same seed, the same noise (repeatable)");
+});
+
+test("call check: the app's own gain raises the quiet versions and leaves the normal one", () => {
+  const x = speechLike();
+  assert.equal(applyAppGain(makeVariant(x, "normal")).gainDbMedian, 0);
+  const q = applyAppGain(makeVariant(x, "quiet"));
+  assert.ok(q.gainDbMedian >= 10, `quiet gain ${q.gainDbMedian}`);
+  assert.ok(rms16(q.samples) > rms16(makeVariant(x, "quiet")) * 2.5);
+});
+
+const dc = (x) => { const r = checkDoseTranslation(x); return r.relevant && !r.ok; };
+const opts = (second) => ({ second, listener: "hi", targets: ["en", "hi"], isHinglishText: isHinglish, doseCheck: dc });
+test("call check: the app's decision on one sentence (second opinion won / disagreed / kept, and whether it is spoken, and why not)", () => {
+  // confident: no second opinion, spoken
+  assert.deepEqual(appDecision({ text: "How are you feeling today", lang: "en-IN", conf: 0.92, tr: { en: "How are you feeling today", hi: "आज आप कैसा महसूस कर रहे हैं" } }, opts(null)).spoken, true);
+  // unsure English, confident Hindi second opinion: won, spoken in Hindi
+  const won = appDecision({ text: "crip a bait jayee", lang: "en-IN", conf: 0.45, tr: { en: "crip a bait jayee", hi: "क्रिप" } }, opts({ text: "कृपया बैठ जाइए", lang: "hi-IN", conf: 0.9, tr: { en: "Please sit down" } }));
+  assert.deepEqual([won.outcome, won.lang, won.spoken, won.tr], ["won", "hi-IN", true, "कृपया बैठ जाइए"]);
+  // both plausible: disagrees, not spoken
+  const dis = appDecision({ text: "I think the plan is fine", lang: "en-IN", conf: 0.55, tr: { en: "I think the plan is fine", hi: "मुझे लगता है" } }, opts({ text: "कुछ और", lang: "hi-IN", conf: 0.6, tr: { en: "something else" } }));
+  assert.deepEqual([dis.outcome, dis.spoken, dis.why], ["disagrees", false, "wrong_language_check"]);
+  // heard as the listener's language with low confidence, no better reading: not spoken
+  const same = appDecision({ text: "आई थिंक", lang: "hi-IN", conf: 0.55, tr: { en: "I think" } }, opts(null));
+  assert.deepEqual([same.spoken, same.why], [false, "wrong_language_check"]);
+  // unclear: not spoken
+  assert.equal(appDecision({ text: "uh", lang: "en-IN", conf: 0.2, tr: { en: "uh", hi: "उह" } }, opts(null)).why, "unclear");
+});
+
+test("call check: a wrong dose that is NOT spoken does not count as spoken; the cost estimate counts audio, second opinions and voice", () => {
+  const clip = { id: "N01", expect: "en", text: "Take 500 mg twice a day" };
+  const wrongTr = [{ text: "Take 500 mg twice a day", lang: "en-IN", conf: 0.95, tr: "दिन में तीन बार 50 मिलीग्राम लें" }];
+  assert.equal(phaseD(clip, wrongTr).dose, true);
+  assert.equal(phaseD(clip, wrongTr.map((f) => ({ ...f, spoken: false }))).wrongSpoken, false);
+  const one = estimateCost({ clips: [{ text: "x".repeat(130) }], variants: 5, secondOpinion: true, voiceTiming: false });
+  const noSo = estimateCost({ clips: [{ text: "x".repeat(130) }], variants: 5, secondOpinion: false, voiceTiming: false });
+  assert.equal(one.audioMin, Math.round(((5 * (10 + 2) * 2) / 60) * 10) / 10);
+  assert.ok(one.usd > noSo.usd);
+});
+
+test("the call check measures through the app's own code (gain, second-opinion decision, clear voice) and refuses a key on the command line", () => {
+  const src = fs.readFileSync(new URL("../tools/langid/measure.mjs", import.meta.url), "utf8");
+  for (const s of ["applyAppGain(", "appDecision(", "buildSsml(", "--max-cost", "Estimated Azure cost", "askKeyHidden", 'a.startsWith("--key")']) assert.ok(src.includes(s), s);
+  const lib = fs.readFileSync(new URL("../tools/langid/lib.mjs", import.meta.url), "utf8");
+  for (const s of ['from "../../src/features/translation/recognizerGain.js"', 'from "../../src/features/translation/secondOpinion.js"']) assert.ok(lib.includes(s), s);
 });

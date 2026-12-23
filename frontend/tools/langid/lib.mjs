@@ -153,7 +153,8 @@ export function appLanguage(locale, text) {
 //   doseHeardOk   what was heard says the same about medicine as what was said
 //   doseTrOk      ...and so does the translation the listener gets (checked against what was SAID)
 //   checkFired    the app's check (TRANSCRIPT_DOSE_SAFETY) marked at least one sentence "⚠ check" (not spoken)
-//   wrongSpoken   the translation was wrong about medicine and the check did NOT fire: a wrong dose would have been spoken
+//   wrongSpoken   the translation was wrong about medicine, the check did NOT fire and a sentence was spoken: a wrong dose would have
+//                 been spoken (f.spoken === false = the app would not speak that sentence)
 //   hinglishHindi for a Hinglish clip (expect "mixed"): every sentence goes by Hindi in the app (TRANSCRIPT_HINGLISH)
 export function phaseDScore(clip, finals) {
   const heard = finals.map((f) => f.text).join(" ");
@@ -164,7 +165,8 @@ export function phaseDScore(clip, finals) {
   const doseTrOk = dose ? doseHeardOk && sameDoseFacts(clip.text, tr) : null;
   return {
     dose, doseHeardOk, doseTrOk, checkFired,
-    wrongSpoken: dose ? !doseTrOk && !checkFired : false,
+    // a sentence the app does not speak at all (unclear, wrong-language check: f.spoken === false) cannot speak a wrong dose
+    wrongSpoken: dose ? !doseTrOk && !checkFired && finals.some((f) => f.spoken !== false) : false,
     hinglishHindi: clip.expect === "mixed" ? finals.length > 0 && finals.every((f) => appLanguage(f.lang, f.text) === "hi") : null,
   };
 }
@@ -190,4 +192,95 @@ export function phaseDMarks(rows) {
       pass: { dose: dosePct === null ? null : dosePct >= DOSE_PASS_PCT, wrongSpoken: dose.length ? dose.every((r) => !r.wrongSpoken) : null },
     };
   });
+}
+
+// ---- The call check (measure.mjs --call): how the clips sound through different microphones, through the app's own code ---------------
+import { createRecognizerGain } from "../../src/features/translation/recognizerGain.js";
+import { confidenceTier, DEFAULT_THRESHOLDS } from "../../src/features/translation/confidence.js";
+import { decideSecondOpinion } from "../../src/features/translation/secondOpinion.js";
+
+// The microphone conditions each clip is played in (16 kHz, 16-bit samples).
+//   normal     as recorded
+//   quiet      20 dB quieter (speaking softly, or a laptop mic at arm's length)
+//   veryquiet  32 dB quieter (whispering, or a phone on the table)
+//   noisy      steady noise 10 dB below the speech (a fan, a street, a busy clinic)
+//   far        12 dB quieter, muffled (high sounds lost) and with room echo (a mic across the room)
+export const VARIANTS = Object.freeze(["normal", "quiet", "veryquiet", "noisy", "far"]);
+const rand = (seed) => { let x = seed >>> 0 || 1; return () => { x ^= x << 13; x >>>= 0; x ^= x >> 17; x ^= x << 5; x >>>= 0; return x / 4294967296; }; };
+const rmsOf = (a) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * a[i]; return a.length ? Math.sqrt(s / a.length) : 0; };
+export function makeVariant(samples, name, seed = 7) {
+  const x = Float32Array.from(samples, (v) => v / 32768);
+  let y;
+  if (name === "normal") y = x;
+  else if (name === "quiet") y = x.map((v) => v * 0.1);
+  else if (name === "veryquiet") y = x.map((v) => v * 0.0251);
+  else if (name === "noisy") {
+    const r = rand(seed);
+    const speech = rmsOf(x.filter((v) => Math.abs(v) > 0.003)) || 0.05;
+    const amp = (speech * 0.316) * Math.sqrt(3); // -10 dB, white noise (uniform: rms = amp / sqrt 3)
+    let lp = 0; // gently coloured (more low than high, like a fan)
+    y = x.map((v) => { lp = lp * 0.6 + (r() * 2 - 1) * amp * 0.8; return v + lp; });
+  } else if (name === "far") {
+    const muffled = new Float32Array(x.length);
+    let lp = 0;
+    for (let i = 0; i < x.length; i++) { lp += (x[i] - lp) * 0.55; muffled[i] = lp; } // about 3 kHz one-pole low-pass at 16 kHz
+    y = new Float32Array(x.length);
+    const d1 = Math.round(0.03 * 16000), d2 = Math.round(0.07 * 16000);
+    for (let i = 0; i < x.length; i++) y[i] = 0.25 * (muffled[i] + (i >= d1 ? 0.4 * muffled[i - d1] : 0) + (i >= d2 ? 0.25 * muffled[i - d2] : 0));
+  } else throw new Error(`unknown variant ${name}`);
+  return Int16Array.from(y, (v) => Math.max(-32768, Math.min(32767, Math.round(v * 32768))));
+}
+
+// The app's own recognizer gain (TRANSCRIPT_QUIET_SPEECH, recognizerGain.js), run the way the app runs it: chunk by chunk (about 85 ms).
+// -> { samples, gainDbMedian, atMaxPct, hint }
+export function applyAppGain(samples, { chunk = 1365 } = {}) {
+  const g = createRecognizerGain({ nowPerf: (() => { let t = 0; return () => (t += 85); })() });
+  const out = new Int16Array(samples.length);
+  for (let i = 0; i < samples.length; i += chunk) {
+    const part = Float32Array.from(samples.subarray(i, i + chunk), (v) => v / 32768);
+    const r = g.process(part);
+    for (let k = 0; k < r.out.length; k++) out[i + k] = Math.max(-32768, Math.min(32767, Math.round(r.out[k] * 32768)));
+  }
+  const st = g.stats();
+  return { samples: out, gainDbMedian: st.gainDb, atMaxPct: st.atMaxPct, hint: g.quietHint() };
+}
+
+// What the app does with one final it heard (expected-language mode with a second opinion): which reading is kept, and is it spoken?
+//   final   { text, lang, conf, tr: { en, hi } }   second: the same audio in the other language, or null (not asked / no answer)
+//   listener the language the other person hears ("en" / "hi")
+// -> { text, lang, conf, tr, outcome, spoken, why }  (why: the reason it is not spoken)
+export function appDecision(final, { second = null, listener, targets, isHinglishText, doseCheck, thresholds = DEFAULT_THRESHOLDS }) {
+  const tier = confidenceTier(final.conf, thresholds);
+  const hinglish = String(final.lang).startsWith("en") && isHinglishText(final.text);
+  const reason = tier === "unclear" || tier === "low" ? tier : hinglish ? "hinglish" : null;
+  let kept = final, outcome = reason ? "kept" : "not_asked";
+  if (reason && second) outcome = decideSecondOpinion({ first: { text: final.text, confidence: final.conf, srcLang: final.lang }, second: { text: second.text, confidence: second.conf, srcLang: second.lang, tr: second.tr }, reason, targets, thresholds });
+  if (outcome === "won") kept = second;
+  const keptTier = confidenceTier(kept.conf, thresholds);
+  const base = String(kept.lang).split("-")[0];
+  const trForListener = base === listener ? kept.text : (kept.tr || {})[listener] || "";
+  let why = null;
+  if (keptTier === "unclear") why = "unclear";
+  else if (!trForListener) why = "no_translation";
+  else if (outcome === "disagrees" || (base === listener && keptTier === "low")) why = "wrong_language_check";
+  else if (outcome !== "won" && hinglish) why = "hinglish_check";
+  else if (doseCheck({ source: kept.text, translation: base === listener ? null : trForListener, confidence: kept.conf })) why = "dose_check";
+  return { text: kept.text, lang: kept.lang, conf: kept.conf, tr: trForListener, outcome, reason, spoken: why === null, why };
+}
+
+// Azure prices (USD, pay-as-you-go, December 2026 list; check your own price sheet: --price-hour / --price-tts-million change them)
+export const PRICES = Object.freeze({ translationPerAudioHour: 2.5, ttsPerMillionChars: 15 });
+// What a run would cost, before anything is sent. audio = seconds sent to speech translation (the clip, plus 2 s of closing silence,
+// for every variant; plus the second opinions, counted as if every run needed one), tts = characters synthesized.
+export function estimateCost({ clips, variants, sources = 1, secondOpinion = true, voiceTiming = true, voiceSamples = 0, sampleChars = 160, prices = PRICES }) {
+  let audioSec = 0, ttsChars = 0;
+  for (const c of clips) {
+    const secs = Math.max(1.5, String(c.text).length / 13); // about 13 characters a second when read
+    ttsChars += String(c.text).length; // the clip is read once by a neural voice
+    audioSec += variants * sources * (secs + 2) * (secondOpinion ? 2 : 1);
+    if (voiceTiming) ttsChars += variants * sources * String(c.text).length;
+  }
+  ttsChars += voiceSamples * sampleChars;
+  const usd = (audioSec / 3600) * prices.translationPerAudioHour + (ttsChars / 1e6) * prices.ttsPerMillionChars;
+  return { audioMin: Math.round(audioSec / 6) / 10, ttsChars, usd: Math.round(usd * 100) / 100 };
 }
