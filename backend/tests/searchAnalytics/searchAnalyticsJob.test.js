@@ -130,8 +130,10 @@ test("the exported schedule function exists and is safe to call with the flag of
   }
 });
 
-test("server.js starts the job once, without awaiting it, after the database is connected", () => {
-  const src = fs.readFileSync(path.join(__dirname, "..", "..", "server.js"), "utf8");
+test("startup starts the job once, without awaiting it, after the database is connected", () => {
+  // The startup sequence moved from server.js to startup/startServer.js; server.js must not start the job itself.
+  assert.doesNotMatch(fs.readFileSync(path.join(__dirname, "..", "..", "server.js"), "utf8"), /scheduleSearchAnalyticsRollup/);
+  const src = fs.readFileSync(path.join(__dirname, "..", "..", "startup", "startServer.js"), "utf8");
   const calls = [...src.matchAll(/scheduleSearchAnalyticsRollup\(\)/g)];
   assert.equal(calls.length, 1);
   assert.ok(!/await\s+scheduleSearchAnalyticsRollup/.test(src));

@@ -183,7 +183,7 @@ describe("requireCompleteProfile (the gate on the routes that start a payment)",
       const fs = require("node:fs");
       const path = require("node:path");
       const read = (p) => fs.readFileSync(path.join(__dirname, "..", p), "utf8");
-      assert.match(read("server.js"), /allowedHeaders: \[[^\]]*"X-Client"/);
+      assert.match(read("config/corsOrigins.js"), /allowedHeaders: \[[^\]]*"X-Client"/);
       assert.match(read("../frontend/src/utils/patientProfile.js"), /WEB_CLIENT_CONFIG = \{ headers: \{ "X-Client": "web" \} \}/);
       const pages = read("../frontend/src/pages/AppointmentBookingForm.jsx") + read("../frontend/src/pages/BookAppointment.jsx");
       const starts = pages.match(/api\.post\("\/api\/(payments\/create-intent|paypal\/create-order|razorpay\/create-order)[^;]*/g) || [];
