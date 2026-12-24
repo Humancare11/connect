@@ -25,6 +25,18 @@ window.addEventListener("error", (e) => soak.errors.push(String(e.message).slice
 const RealStart = AudioBufferSourceNode.prototype.start;
 AudioBufferSourceNode.prototype.start = function (...a) { soak.voiceStarts += 1; return RealStart.apply(this, a); };
 
+// ---- the fake SDK's voice: a real, playable sound (1.2 s, 24 kHz 16-bit mono WAV). Its default answer is 8 empty bytes, which a real browser
+// refuses to decode, so every sentence would count as a failed voice.
+function spokenWav(seconds = 1.2, rate = 24000) {
+  const samples = Math.round(seconds * rate), v = new DataView(new ArrayBuffer(44 + samples * 2));
+  const tag = (at, text) => [...text].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
+  tag(0, "RIFF"); v.setUint32(4, 36 + samples * 2, true); tag(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); tag(36, "data"); v.setUint32(40, samples * 2, true);
+  for (let i = 0; i < samples; i++) v.setInt16(44 + i * 2, Math.round(3000 * Math.sin((2 * Math.PI * 220 * i) / rate)), true);
+  return v.buffer;
+}
+if (window.__sdk) window.__sdk.log.synthPieces = () => [spokenWav()];
+
 // ---- page visibility (the runner hides and shows the tab)
 let hiddenNow = false;
 Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (hiddenNow ? "hidden" : "visible") });
