@@ -88,7 +88,7 @@ function suite(label, flagOn, aloneOnly = false) {
         envDir: emptyEnvDir,
         logLevel: "silent",
         // Its own cache: Vite takes the other test harnesses' cache for this page's (its hash ignores `entries`), then has to bundle the
-        // missing packages while the page loads, and now and then those requests are never answered.
+        // missing packages while the page loads.
         cacheDir: path.join(frontendRoot, "node_modules", ".vite-video-call"),
         optimizeDeps: { entries: ["index.html"] },
         plugins: [reactPlugin(), tailwind()],
@@ -191,8 +191,17 @@ function suite(label, flagOn, aloneOnly = false) {
 
     test("doctor and patient connect, hear each other, and nothing has been muted", async () => {
       const id = stack.ids.appointmentId;
+      // Not the load event: a person waiting alone has an empty remote video, which holds the load event back until the other person joins,
+      // so waiting for it here before opening the doctor's page would wait forever whenever the call screen is up before the load event.
       for (const [page, role] of [[patientPage, "user"], [doctorPage, "doctor"]]) {
-        await page.goto(`${viteUrl}/video-call/${id}?role=${role}`).catch((error) => { throw new Error(`${error.message}\nSTILL WAITING FOR:\n${page.openRequests().join("\n") || "(nothing)"}`); });
+        await page.goto(`${viteUrl}/video-call/${id}?role=${role}`, { waitUntil: "domcontentloaded" }).catch(async (error) => {
+          const waiting = page.openRequests().join("\n") || "(nothing)";
+          const state = await Promise.race([
+            page.evaluate(() => { const n = performance.getEntriesByType("navigation")[0]; return JSON.stringify({ readyState: document.readyState, text: document.body?.innerText.slice(0, 200), sinceNavigationMs: Math.round(performance.now()), domReadyMs: Math.round(n?.domContentLoadedEventEnd || 0), resources: performance.getEntriesByType("resource").length }); }).catch((e) => `no answer: ${e.message}`),
+            new Promise((resolve) => setTimeout(resolve, 3000, "the page does not answer (3 s)")),
+          ]);
+          throw new Error(`${error.message}\nSTILL WAITING FOR:\n${waiting}\nPAGE: ${state}\nLAST LOGS:\n${logs[role === "user" ? "patient" : role].slice(-15).join("\n")}`);
+        });
       }
       const waitConnected = async (page, who) => {
         try {
