@@ -51,12 +51,15 @@ function isTrackablePath(path) {
 }
 
 // Query strings and hashes can carry tokens or health details, so only the path is kept.
+// Both cleaners get raw client input inside a socket handler, so anything that is not a string is refused, not converted.
 function cleanPath(value) {
+  if (value && typeof value !== "string") return "";
   const path = String(value || "").split(/[?#]/)[0].slice(0, 300) || "/";
   return SAFE_PATH_RE.test(path) ? path : "";
 }
 
 function cleanTitle(value) {
+  if (typeof value !== "string") return "";
   // eslint-disable-next-line no-control-regex
   return String(value || "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 150);
 }

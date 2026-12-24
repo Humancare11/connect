@@ -947,8 +947,18 @@ function parseCookieHeader(header = "") {
       .split(";")
       .map((part) => part.trim().split("="))
       .filter(([key, value]) => key && value)
-      .map(([key, value]) => [key, decodeURIComponent(value)])
+      .map(([key, value]) => [key, decodeCookieValue(value)])
   );
+}
+
+// A value that is not valid percent-encoding is kept as it came. This runs in
+// the async io.use, where a throw would be an unhandled rejection.
+function decodeCookieValue(value) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
 }
 
 async function validateSocketAccessToken(token) {
@@ -1682,6 +1692,7 @@ function clearDirectRoomRoles(roomId) {
   }
 }
 const DIRECT_ROOM_ID_PATTERN = /^[a-f0-9]{16,128}$/i;
+const APPOINTMENT_ID_PATTERN = /^[a-f0-9]{24}$/i;
 const DIRECT_GUEST_ID_PATTERN = /^[a-zA-Z0-9-]{8,64}$/;
 
 function directRoomName(roomId) {
@@ -2148,13 +2159,20 @@ app.set("recordExpectedDisconnectReason", (guestId, reason) => {
 
 io.on("connection", (socket) => {
   // The room the event being handled names (runs just before its handler), for
-  // the not_in_room alert.
+  // the not_in_room alert. installSocketErrorGuard only covers socket.on(), so
+  // this keeps nothing but a well-formed id and must never throw itself.
   socket.onAny((_event, payload) => {
-    socket.data.signalRoom = payload?.appointmentId
-      ? { kind: "appointment", roomId: String(payload.appointmentId) }
-      : payload?.roomId
-        ? { kind: "direct", roomId: String(payload.roomId) }
-        : null;
+    try {
+      socket.data.signalRoom = null;
+      const { appointmentId, roomId } = payload || {};
+      if (typeof appointmentId === "string" && APPOINTMENT_ID_PATTERN.test(appointmentId)) {
+        socket.data.signalRoom = { kind: "appointment", roomId: appointmentId };
+      } else if (typeof roomId === "string" && DIRECT_ROOM_ID_PATTERN.test(roomId)) {
+        socket.data.signalRoom = { kind: "direct", roomId };
+      }
+    } catch {
+      // Only a hint for the alert: the event's own handler still runs.
+    }
   });
   // Contain any handler error (null payload, DB failure, ...) to this socket.
   installSocketErrorGuard(socket);
