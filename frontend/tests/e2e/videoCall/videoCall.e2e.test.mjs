@@ -87,6 +87,10 @@ function suite(label, flagOn, aloneOnly = false) {
         root: frontendRoot,
         envDir: emptyEnvDir,
         logLevel: "silent",
+        // Its own cache: Vite takes the other test harnesses' cache for this page's (its hash ignores `entries`), then has to bundle the
+        // missing packages while the page loads, and now and then those requests are never answered.
+        cacheDir: path.join(frontendRoot, "node_modules", ".vite-video-call"),
+        optimizeDeps: { entries: ["index.html"] },
         plugins: [reactPlugin(), tailwind()],
         define: {
           "import.meta.env.VITE_API_URL": JSON.stringify(""),
