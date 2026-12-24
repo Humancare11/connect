@@ -6,6 +6,7 @@ const User = require("../models/User");
 const Doctor = require("../models/Doctor");
 const { buildIceResponse } = require("../utils/iceServers");
 const { describePrecheck } = require("../utils/precallChecks");
+const { describePlayback } = require("../utils/playbackReport");
 const { describeMediaHealth } = require("../utils/mediaHealth");
 const { problemsV2Enabled, precheckProblem } = require("../utils/callReportProblems");
 const { callReportV3Enabled, readableDisconnect, HINT_TEXT } = require("../utils/callReportV3");
@@ -587,6 +588,8 @@ function describeEvent(event) {
       return `${who} left at the camera/mic check without joining: ${describePrecheck(event.detail?.checks)}`;
     case "precall_check":
       return `${who}'s pre-call check: ${describePrecheck(event.detail?.checks)}`;
+    case "playback":
+      return `${who}'s screen: ${describePlayback(event.detail)}`;
     case "manual_retry":
       return `${who} tapped Retry to reconnect`;
     case "auto_reconnect":

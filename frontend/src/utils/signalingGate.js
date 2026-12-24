@@ -38,6 +38,7 @@ export const DIRECT_GATED_EVENTS = [
   "direct-media-health",
   "direct-room-message",
   "direct-call-connected",
+  "direct-playback",
 ];
 
 // Events whose refusal as "not_in_room" means the socket left the room. Includes

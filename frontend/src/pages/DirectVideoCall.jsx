@@ -32,7 +32,8 @@ import { useAdaptiveVideo } from "../utils/useAdaptiveVideo";
 import PreCallCheck from "../components/PreCallCheck";
 import { usePrecallCheck } from "../utils/usePrecallCheck";
 import { mediaFromStream } from "../utils/precallCheck";
-import { startRemoteVideoMonitor, waitingForVideoText } from "../utils/remoteVideoWatch";
+import { presentedFrames, startRemoteVideoMonitor, waitingForVideoText } from "../utils/remoteVideoWatch";
+import { playAll, playbackBlockedFrom, playbackFixEnabled, playbackReport } from "../utils/playbackResume";
 import {
   HELD_CALL_CHECK_MS,
   RESTART_BEFORE_REBUILD_MS,
@@ -449,6 +450,11 @@ const WAKE_LOCK_ENABLED = wakeLockEnabled(import.meta.env.VITE_RTC_WAKE_LOCK);
 // peer that is not in the room after our join is treated as gone (utils/recoveryCap.js).
 // OFF unless VITE_RTC_RECONNECT_CAP=1.
 const RECONNECT_CAP_ENABLED = reconnectCapEnabled(import.meta.env.VITE_RTC_RECONNECT_CAP);
+// "Tap to resume audio/video": every play() starts inside the tap, a swapped stream
+// (AbortError) or one still waiting for frames no longer shows the button, a tap
+// anywhere on the call also resumes, and the result goes to the admin report
+// (utils/playbackResume.js). OFF unless VITE_RTC_PLAYBACK_FIX=1.
+const PLAYBACK_FIX_ENABLED = playbackFixEnabled(import.meta.env.VITE_RTC_PLAYBACK_FIX);
 // Blocked mic/camera badges (with VITE_RTC_INCALL_PERMISSION_HELP): shown while
 // the other person is in the call, not only while media is connected, and our
 // blocked state is sent again every few seconds until it is fixed, so a lost or
@@ -1811,7 +1817,53 @@ export default function DirectVideoCall() {
   // ── Assign local/remote streams to whichever <video> is in the main vs.
   // pip slot right now — kept as a single source of truth so swapping the
   // view just re-points srcObject instead of moving DOM nodes around. ──────
-  const playAssignedVideos = useCallback(async () => {
+  // PLAYBACK_FIX: only the newest call sets the button; the last blocked state sent.
+  const playbackSeqRef = useRef(0);
+  const playbackReportedRef = useRef(false);
+  const playAssignedVideos = useCallback(async (trigger = "auto") => {
+    if (PLAYBACK_FIX_ENABLED) {
+      const seq = ++playbackSeqRef.current;
+      const main = mainVideoRef.current;
+      const pip = pipVideoRef.current;
+      const audio = remoteAudioRef.current;
+      const swapped = isSwappedRef.current;
+      // All three play() calls start here, before any await, so a tap counts for each.
+      const results = await playAll({ main, pip, audio });
+      if (!mountedRef.current) return;
+      const remoteVideoEl = swapped ? pip : main;
+      const remoteVideo = swapped ? results.pip : results.main;
+      const blocked = playbackBlockedFrom({
+        remoteHasMedia: Boolean(remoteStreamRef.current?.getTracks().length),
+        remoteVideo,
+        remoteVideoHasSource: Boolean(remoteVideoEl?.srcObject),
+        remoteAudio: results.audio,
+      });
+      const latest = seq === playbackSeqRef.current;
+      if (latest) setPlaybackBlocked(blocked);
+      const tapped = trigger === "tap" || trigger === "screen_tap";
+      if (tapped || (latest && blocked !== playbackReportedRef.current)) {
+        if (latest) playbackReportedRef.current = blocked;
+        const send = () => {
+          directGate.send(
+            "direct-playback",
+            {
+              roomId,
+              ...playbackReport({
+                trigger,
+                remoteVideo,
+                remoteAudio: results.audio,
+                frames: presentedFrames(remoteVideoEl),
+              }),
+            },
+            { many: true },
+          );
+        };
+        // After a tap, wait a moment so the frame count shows whether the picture started.
+        if (tapped) setTimeout(send, 2000);
+        else send();
+      }
+      return;
+    }
     const mainOk = await playVideoElement(mainVideoRef.current);
     const pipOk = await playVideoElement(pipVideoRef.current);
     // Remote audio always plays through the dedicated (never-unmounted)
@@ -1827,7 +1879,29 @@ export default function DirectVideoCall() {
         (!remoteAudioOk ||
           (Boolean(remoteVideoEl?.srcObject) && !remoteVideoOk)),
     );
-  }, []);
+  }, [roomId, directGate]);
+
+  // PLAYBACK_FIX: while playback is blocked, any tap on the page resumes it too, so a
+  // patient who does not see the small button is not left on a black screen.
+  useEffect(() => {
+    if (!PLAYBACK_FIX_ENABLED || !playbackBlocked) return undefined;
+    let lastTapAt = 0;
+    const onTap = (event) => {
+      // The button runs its own resume.
+      if (event.target?.closest?.(".hc-vc__playback-unblock")) return;
+      // One finger tap fires touchend and then click: resume once.
+      const now = Date.now();
+      if (now - lastTapAt < 800) return;
+      lastTapAt = now;
+      void playAssignedVideos("screen_tap");
+    };
+    document.addEventListener("click", onTap, true);
+    document.addEventListener("touchend", onTap, true);
+    return () => {
+      document.removeEventListener("click", onTap, true);
+      document.removeEventListener("touchend", onTap, true);
+    };
+  }, [playbackBlocked, playAssignedVideos]);
 
   const assignStreams = useCallback(
     (swapped) => {
@@ -4214,7 +4288,7 @@ export default function DirectVideoCall() {
       // socket/remote-connection state below, since it's a purely local
       // media-element concern — does not touch or gate the existing
       // remote-connection recovery check that follows.
-      void playAssignedVideos();
+      void playAssignedVideos("visible");
       if (!socket.connected) {
         socket.connect();
         return;
@@ -5707,7 +5781,7 @@ export default function DirectVideoCall() {
               <button
                 type="button"
                 className="hc-vc__playback-unblock"
-                onClick={() => void playAssignedVideos()}
+                onClick={() => void playAssignedVideos("tap")}
               >
                 Tap to resume audio/video
               </button>

@@ -64,6 +64,7 @@ const { sanitizeCapabilities } = require("./utils/clientCapabilities");
 const { sanitizeTurnHost } = require("./utils/turnHost");
 const { turnProviderWarning } = require("./utils/cloudflareTurn");
 const { sanitizePrecheck } = require("./utils/precallChecks");
+const { sanitizePlayback } = require("./utils/playbackReport");
 const { sanitizeMediaHealth } = require("./utils/mediaHealth");
 const { createGateWatch } = require("./utils/gateWatch");
 const { createPeerResumeTracker, firstJoinFixEnabled } = require("./utils/directPeerResume");
@@ -3571,6 +3572,19 @@ io.on("connection", (socket) => {
     if (!clean) return rejectSignal(socket, "direct-media-health", "invalid_payload");
     const meta = directRoomSockets.get(socket.id);
     logDirectRoom("media_health", { roomId, guestId: meta?.guestId, socketId: socket.id, media: clean });
+    return undefined;
+  });
+
+  // Whether the page could play the other person's video/audio (frontend
+  // VITE_RTC_PLAYBACK_FIX), for the admin report: results and an error name only.
+  socket.on("direct-playback", ({ roomId, ...report } = {}) => {
+    if (!roomId) return rejectSignal(socket, "direct-playback", "invalid_payload");
+    if (!isSocketInDirectRoom(socket, roomId)) return rejectSignal(socket, "direct-playback", "not_in_room");
+    if (!directMediaStateLimiter.allow(socket.id)) return rejectSignal(socket, "direct-playback", "rate_limited");
+    const clean = sanitizePlayback(report);
+    if (!clean) return rejectSignal(socket, "direct-playback", "invalid_payload");
+    const meta = directRoomSockets.get(socket.id);
+    logDirectRoom("playback", { roomId, guestId: meta?.guestId, socketId: socket.id, ...clean });
     return undefined;
   });
 
