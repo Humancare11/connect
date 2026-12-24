@@ -108,10 +108,9 @@ function suite(label, flagOn, aloneOnly = false) {
           "--use-fake-device-for-media-stream",
           "--autoplay-policy=no-user-gesture-required",
           "--disable-features=WebRtcHideLocalIpsWithMdns",
-          // No test traffic may reach analytics or visitor tracking (the dev server serves the real index.html): same rule as
-          // e2e/playwright.config.js. Google Tag Manager and the LiveChat widget cannot be resolved at all.
-          "--host-resolver-rules=" +
-            ["googletagmanager.com", "livechatinc.com"].flatMap((host) => [`MAP ${host} ~NOTFOUND`, `MAP *.${host} ~NOTFOUND`]).join(", "),
+          // No test traffic may leave this machine: same rule as e2e/playwright.config.js. Every other host fails at once, also Google
+          // Fonts: when that did not answer, the page's load event never came and the call test failed after 30 s.
+          "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1, EXCLUDE [::1]",
         ],
       });
       doctorPage = await newPlayer("doctor");
