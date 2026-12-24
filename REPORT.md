@@ -586,3 +586,93 @@ straight before a unit or "baar".
 failures as before), lint with no new problems, both simulated 60-minute soaks (normal and `--terms`: PASS, every sentence delivered),
 `npm run build:prod` (PASS), the CSP test's static parts. **Not tested here**: the CSP test in Chromium, real Azure, the 153 database
 tests, the two-browser call tests.
+
+## 13. Added 24 Dec: last known gaps, full test run on a PC, fixes
+
+Base `eeb77987`. Last code commit: `a5f21681` (this section is the commit after it). No Azure call was made; every database was local or
+in memory. App code changed in two files only: `frontend/src/features/translation/medicalTerms.js` and `backend/server.js`. Everything after
+`51a5c82a` changes tests only, so the long runs on `51a5c82a` still count.
+
+**Results** (one suite at a time)
+
+| suite | commit | passed | failed | skipped | time |
+|---|---|---|---|---|---|
+| frontend unit | `a5f21681` | 1957 | 0 | 0 | 31 s |
+| backend unit | `51a5c82a` | 4401 | 1 (old) | 4 | 416 s |
+| backend integration, with database | `51a5c82a` | 116 | 0 | 2 | 569 s |
+| build with transcription on | `51a5c82a` | pass | | | 63 s |
+| CSP with the real SDK, Chromium | `51a5c82a` | 6 | 0 | 0 | 29 s |
+| transcription, two browser tabs | `a5f21681` | 12 | 0 | 0 | 26 s |
+| video call, two browsers | `a5f21681` | 10 | 0 | 0 | 98 s |
+| `test:calls`: unit and signaling groups | `51a5c82a` | 788 + 365 + 68 | 0 | 0 | in the 4835 s below |
+| `test:calls`: two-browser group | `a5f21681` | 40 | 0 | 0 | 640 s |
+| `test:calls`: Playwright suite | `51a5c82a` | 182 | 0 | 70 | 4835 s for the whole command |
+| simulated soak 60 min, normal and `--terms` | `51a5c82a` | PASS, PASS | | | 8 s each |
+| two-browser soak, 10 min | `3106b5ea` | PASS | | | 681 s |
+| two-browser soak, 60 min | `51a5c82a` | | FAIL (voice, test bug 6) | | 3680 s |
+
+The 60-minute soak has **not** been repeated since its fix. In the failed run every saved line was delivered (294 of 294 and 300 of 300, none
+missing, none extra); only the voice count failed. In the 10-minute run after the fix: voice 47 of 47, and 47 of 48 with the one item that is
+stuck on purpose skipped.
+
+A second backend unit run in daytime had 5 failures: the old one, two that depend on the time of day (old, below), and two (`secureLinks`,
+`ticketThread`) that pass when run alone (50 of 50) and passed in the run above: seen once, cause not established.
+
+**App fixes**
+
+| # | cause | fix | test |
+|---|---|---|---|
+| 1 | The dose check let wrong fractions and intervals through and stopped some correct lines | `ae818717`, `1a89fa4c`: fractions, "every N hours" = 24/N a day, "until" and "no need to" are not a lost "not", "refrain from", "रोक दें", "band kar dein". No threshold changed | `transcriptionDosePairs`: 0 of 81 wrong pairs pass; 1 of 115 correct pairs is stopped (0.9%) |
+| 2 | `socketInputValidation`: the early room note kept ids in any form | `a8959baa`: only well-formed ids are kept | `socketInputValidation` 8/8 |
+| 3 | A refused appointment join was missing from the log | `ed89723a` | `directJoinConfirm` 15/15 |
+
+The one false alarm: "No more than two tablets a day" → "दिन में दो से ज़्यादा गोलियां न लें". It is stopped, never wrongly spoken. I wrote all the
+pairs, so 0.9% is an optimistic number; the real rate will come from the Azure measure set.
+
+**Test bugs**
+
+| # | cause | fix |
+|---|---|---|
+| 4 | `test:soak:sim` did nothing on Windows and still exited 0 | `f0c9023d` |
+| 5 | 8 Playwright tests hit the sign-in limit (429) because they shared accounts | `51a5c82a`: own accounts, one sign-in per worker; the limit is unchanged |
+| 6 | The browser soak's fake voice was 8 empty bytes, which a real browser cannot decode: 0 of 294 played | `21e80eb8`: a playable sound; the pass marks are unchanged |
+| 7 | Two-browser call test: the page load timed out now and then | `a5f21681`. A person waiting alone has an empty remote video, and the browser holds the load event back until the other person joins; the test waited for that event before opening the doctor's page |
+
+For 7, two earlier commits named other causes (Google Fonts in `3106b5ea`, the shared Vite cache in `b89421cb`). Both are real improvements
+to the test, but they were not the cause of the timeouts.
+
+`f0c9023d` also adds 12 whole-call scenarios (`transcriptionCallScenarios`): mute right after speaking, repeated mute, a hidden doctor's tab,
+socket drop and rejoin, token renewal and 429, a language change mid-call, both speaking at once, leave and rejoin, refresh, recognizer and
+voice failure. Each checks subtitle = spoken text = saved line, none lost and none twice.
+
+**Old failures, not caused by this work** (same test run on `currency`, `e53cd1f7`, in a separate worktree)
+
+| test | proof | note |
+|---|---|---|
+| `searchTaxonomy/applyPreflight`, "plan integrity" | fails there too | the plan must be generated again from live data |
+| `liveChatTrash`, 2 tests | the same 2 fail there at the same hour | the test takes the day in UTC, the app in another time zone; fails for some hours of each day |
+| `iceRestartGlare`, direct call, both sides restart at the same moment | failed in 2 of 3 runs there; 1 failure in all runs here | one side can stay in `have-local-offer`; needs its own look |
+| the browser's load event stays open while a person waits alone (cause of 7) | the same on both | the call page itself was ready in about 3 s; only the tab's loading sign stays |
+
+**The 70 skipped Playwright tests.** None of them covers translation or transcript: no spec in `e2e/tests` mentions either. Those are covered
+by the unit, two-tab, scenario and soak tests above.
+
+| reason | tests |
+|---|---|
+| in-call permission help is off (`VITE_RTC_INCALL_PERMISSION_HELP`) | 40 |
+| needs a local TURN server (`E2E_TURN_DIR`) | 13 |
+| needs a short access token (`ACCESS_TOKEN_TTL`) | 6 |
+| quarantined: offer collision when joining a direct call (3), muted reminder sometimes missing (1) | 4 |
+| needs an old client to compare with (`E2E_OLD_CLIENT_URL`) | 3 |
+| adaptive video is off (`VITE_RTC_ADAPTIVE_VIDEO`) | 2 |
+| recording is opt-in (`RECORDING_E2E_OUT`) | 2 |
+
+Other skips: 4 business-invoice tests, one signal test that Windows cannot run, one that needs the location database.
+
+**Not tested**: real Azure (recognition, translation, voice, language detection); the 60-minute browser soak after fix 6; real phones, iPhone
+Safari and mobile networks; calls through a TURN relay. The "doctor waits alone" check looks 2 s after the load event and failed in some
+daytime runs while the PC was slow; it passed in the last runs.
+
+**Verdict: ready for the Azure accuracy test: YES.** Before the real call, run the 60-minute browser soak once more
+(`npm run test:soak:60`, after 22:00 IST) and look at the Azure results. An appointment call is the safer choice for the real call: the known
+offer collision is in direct calls.
