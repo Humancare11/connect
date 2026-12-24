@@ -56,6 +56,11 @@ function suite(label, flagOn, aloneOnly = false) {
       const res = await context.request.post(viteUrl + login, { data: stack.creds[role] });
       assert.equal(res.ok(), true, `${role} login failed: ${res.status()}`);
       const page = await context.newPage();
+      const open = new Map(); // requests still unanswered, for the message when the page does not load
+      page.on("request", (r) => open.set(r, Date.now()));
+      page.on("requestfinished", (r) => open.delete(r));
+      page.on("requestfailed", (r) => open.delete(r));
+      page.openRequests = () => [...open].map(([r, at]) => `${Date.now() - at} ms ${r.url().slice(0, 200)}`);
       page.on("pageerror", (e) => logs[role].push("PAGEERROR " + e));
       page.on("console", (m) => {
         const text = m.text();
@@ -109,7 +114,7 @@ function suite(label, flagOn, aloneOnly = false) {
           "--autoplay-policy=no-user-gesture-required",
           "--disable-features=WebRtcHideLocalIpsWithMdns",
           // No test traffic may leave this machine: same rule as e2e/playwright.config.js. Every other host fails at once, also Google
-          // Fonts: when that did not answer, the page's load event never came and the call test failed after 30 s.
+          // Fonts: the page's load event waits for it, so a host that does not answer would fail this test.
           "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1, EXCLUDE [::1]",
         ],
       });
@@ -182,8 +187,9 @@ function suite(label, flagOn, aloneOnly = false) {
 
     test("doctor and patient connect, hear each other, and nothing has been muted", async () => {
       const id = stack.ids.appointmentId;
-      await patientPage.goto(`${viteUrl}/video-call/${id}?role=user`);
-      await doctorPage.goto(`${viteUrl}/video-call/${id}?role=doctor`);
+      for (const [page, role] of [[patientPage, "user"], [doctorPage, "doctor"]]) {
+        await page.goto(`${viteUrl}/video-call/${id}?role=${role}`).catch((error) => { throw new Error(`${error.message}\nSTILL WAITING FOR:\n${page.openRequests().join("\n") || "(nothing)"}`); });
+      }
       const waitConnected = async (page, who) => {
         try {
           await page.waitForFunction(() => {
