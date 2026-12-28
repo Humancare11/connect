@@ -21,7 +21,7 @@ const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || (typeof window !== "undefi
 // Keep in sync with UNTRACKED_PREFIXES in backend/services/liveChat/visitorNamespace.js (the server enforces it too).
 const UNTRACKED_PREFIXES = [
   "/admin", "/adminauth", "/superadmin", "/payment-admin", "/employee", "/partner", "/doctor-dashboard",
-  "/doctor-login", "/login", "/user", "/pay", "/payment", "/video-call", "/direct-video-call",
+  "/doctor-login", "/login", "/user", "/profile", "/pay", "/payment", "/video-call", "/direct-video-call",
 ];
 
 // Errors that mean "stop trying" rather than "retry later".
