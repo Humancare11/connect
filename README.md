@@ -13,7 +13,6 @@ This file is the starting point for a new developer. For how to add code, read [
 | `backend/` | Node.js + Express API and Socket.IO server (CommonJS), MongoDB through Mongoose |
 | `frontend/` | React + Vite web app (ES modules), with server-side prerendering for public pages |
 | `e2e/` | Playwright end-to-end tests for video calls (starts its own local stack) |
-| `docs/` | Feature notes, reports, design references and test checklists |
 | `deploy/` | Nginx examples and deployment runbooks |
 
 ### Backend (`backend/`)

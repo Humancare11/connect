@@ -57,7 +57,6 @@ Avoid names that do not say what the code does (`Aa.jsx`, `Demo.jsx`, `New.jsx`)
 - Do not commit copies such as `-old.js`, `.v1.jsx` or `Thing2.jsx`. Git keeps the history; delete the old file
   in the same pull request that replaces it.
 - Do not commit generated output, run logs, editor lock files (`~$*.xlsx`) or personal notes.
-- Reports and write-ups go in `docs/`, not the repository root.
 
 ## Tests
 

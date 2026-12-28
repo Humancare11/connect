@@ -192,8 +192,8 @@ describe("coverage over every public route in App.jsx", () => {
     }
   });
 
-  test("docs/booking-source-coverage.md is up to date (run `npm run report:booking-source`)", () => {
-    const file = path.join(here, "../../../docs/booking-source-coverage.md");
+  test("frontend/tests/booking-source-coverage.md is up to date (run `npm run report:booking-source`)", () => {
+    const file = path.join(here, "../../tests/booking-source-coverage.md");
     assert.equal(fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n"), report);
   });
 

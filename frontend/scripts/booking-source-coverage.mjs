@@ -1,4 +1,4 @@
-// Writes docs/booking-source-coverage.md: every public route of the website and what the booking-source resolver
+// Writes frontend/tests/booking-source-coverage.md: every public route of the website and what the booking-source resolver
 // (src/utils/pageIdentity.js) makes of it. Deterministic, so a test can check the file is current.
 //   node scripts/booking-source-coverage.mjs           write the report
 //   node scripts/booking-source-coverage.mjs --check   exit 1 if the file on disk is out of date
@@ -11,7 +11,7 @@ import { resolvePage } from "../src/utils/pageIdentity.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const APP = path.join(here, "../src/App.jsx");
-const OUT = path.join(here, "../../docs/booking-source-coverage.md");
+const OUT = path.join(here, "../tests/booking-source-coverage.md");
 
 export function buildReport() {
   // Routes inside comments (old, switched-off routes) are not routes.
@@ -129,7 +129,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (process.argv.includes("--check")) {
     const current = fs.existsSync(OUT) ? fs.readFileSync(OUT, "utf8") : "";
     if (current.replace(/\r\n/g, "\n") !== report) {
-      console.error("docs/booking-source-coverage.md is out of date: run `npm run report:booking-source`");
+      console.error("frontend/tests/booking-source-coverage.md is out of date: run `npm run report:booking-source`");
       process.exit(1);
     }
   } else {
