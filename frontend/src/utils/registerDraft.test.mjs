@@ -154,6 +154,8 @@ test("sendDraftBeacon: falls back to fetch when sendBeacon is missing or refuses
 
 // ── Autosave (what Login.jsx uses) ─────────────────────────────────────────────
 // Fake timers: the test decides when the 1.5 s debounce elapses.
+// One save runs at a time, so a test that saves twice waits for the first one to finish.
+const settle = () => new Promise((resolve) => setImmediate(resolve));
 function harness() {
   const timers = new Map();
   let nextId = 1;
@@ -209,10 +211,11 @@ test("autosave: flushing with nothing pending sends nothing", () => {
   assert.equal(h.sent.length, 1);
 });
 
-test("autosave: an unchanged form is not sent again; a changed one is", () => {
+test("autosave: an unchanged form is not sent again; a changed one is", async () => {
   const h = harness();
   h.autosave.update(form);
   h.elapse();
+  await settle();
   h.autosave.update({ ...form, password: "Other!Passw0rd1", terms: false }); // not draft fields
   h.elapse();
   assert.equal(h.sent.length, 1);
@@ -249,10 +252,11 @@ test("autosave: cancel (Send OTP) drops the pending change, so closing the view 
   assert.equal(h.sent.length, 0);
 });
 
-test("autosave: reset (account created) forgets the last save, so a new signup is sent again", () => {
+test("autosave: reset (account created) forgets the last save, so a new signup is sent again", async () => {
   const h = harness();
   h.autosave.update(form);
   h.elapse();
+  await settle();
   h.autosave.reset();
   h.autosave.update(form);
   h.elapse();

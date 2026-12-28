@@ -236,8 +236,8 @@ export function createRegisterDraftAutosave({
     const sentSig = draftSignature(payload);
     inFlight = true;
 
-    Promise.resolve()
-      .then(() => send(payload))
+    // send() starts right away, not a tick later: flush() also runs while the page is being left.
+    new Promise((resolve) => resolve(send(payload)))
       .then((ok) => {
         if (ok) {
           lastSignature = sentSig;
