@@ -101,7 +101,7 @@ Frontend `VITE_*` values end up in the public bundle, so no secrets go there.
 | Frontend lint | `cd frontend && npm run lint` | |
 | Frontend unit tests | `cd frontend && npm test` | `node:test` files named `*.test.mjs` |
 | Frontend build | `cd frontend && npm run build:uat` (or `build`, `build:prod`) | Runs SEO and CSS checks, the SSR build, prerender and the sitemap |
-| Video call e2e | see [`e2e/README.md`](e2e/README.md) | |
+| Video call e2e | see the scripts in `e2e/package.json` | |
 
 The prerender step fetches blogs, doctor profiles and prices from the API. Set `PRERENDER_SKIP_API=1` to build
 static pages only (CI does this so it never calls a live API).
