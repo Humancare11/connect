@@ -127,8 +127,43 @@ describe("admin bookings list", () => {
       assert.equal(cr.fee, 25);
       assert.equal(cr.paid, false);
       assert.equal(cr.paymentGateway, "");
-      // Next available with no assigned time yet: "Not scheduled".
+      // Next available with a doctor but no assigned time yet: no consultation, only the day the patient chose.
       assert.equal(cr.consultation, null);
+      assert.equal(cr.nextAvailableDate, "2026-11-02");
+      assert.equal("nextAvailableDate" in ar, false, "category bookings only");
+    });
+
+    test("nextAvailableDate: only for a next-available booking without a time; older records go by urgency", async () => {
+      const next = { appointmentType: "NEXT_AVAILABLE", urgency: "next", slot: null };
+      const older = async (n, extra) => {
+        const doc = await cat(n, extra);
+        await CategoryConsultation.collection.updateOne({ _id: doc._id }, { $unset: { appointmentType: "" } });
+        return doc;
+      };
+      const noDate = await cat(7, next);
+      await CategoryConsultation.collection.updateOne({ _id: noDate._id }, { $unset: { date: "" } });
+      const at = (time) => ({ date: "2026-11-02", time, timezone: "" });
+      const cases = [
+        ["no time yet", await cat(1, next), null, "2026-11-02"],
+        ["time assigned", await cat(2, { ...next, assignedSlot: "04:00 PM" }), at("04:00 PM"), null],
+        ["flexible", await cat(3), at("05:30 PM"), null],
+        ["flexible, slot missing", await cat(4, { slot: null }), null, null],
+        ["older, next available", await older(5, { urgency: "asap", slot: null }), null, "2026-11-02"],
+        ["older, flexible, slot missing", await older(6, { urgency: "flexible", slot: null }), null, null],
+        ["no date", noDate, null, null],
+      ];
+      const { items } = (await get()).body;
+      for (const [name, doc, consultation, nextAvailableDate] of cases) {
+        const row = items.find((r) => r.id === String(doc._id));
+        assert.deepEqual([row.consultation, row.nextAvailableDate], [consultation, nextAvailableDate], name);
+      }
+    });
+
+    test("GET /:id gives the assign page the patient's date, for next-available and flexible bookings", async () => {
+      for (const doc of [await cat(1, { appointmentType: "NEXT_AVAILABLE", urgency: "next", slot: null }), await cat(2)]) {
+        const res = await fetch(`${base}/${doc._id}`, { headers: { "x-test-role": "admin" } });
+        assert.equal((await res.json()).detail.date, "2026-11-02");
+      }
     });
 
     test("the payment gateway comes through for both kinds (so the refund reminder can name it)", async () => {

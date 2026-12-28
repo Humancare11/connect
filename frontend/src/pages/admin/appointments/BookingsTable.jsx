@@ -9,7 +9,7 @@ import CallBadge from "./CallBadge";
 import { copyText } from "./copyText";
 import { assignUrl } from "./assignPageLogic";
 import {
-  CARD_BELOW, assignedByHint, canAlternate, canAssign, canReschedule, formatBookedOn, formatConsultation, formatFee, originalDoctorHint, rowActions, rowNumber,
+  CARD_BELOW, assignedByHint, canAlternate, canAssign, canReschedule, formatBookedOn, formatBookedTime, formatFee, originalDoctorHint, rowActions, rowConsultation, rowNumber,
   shortBookingId, sourcePageText, partnerName,
 } from "./bookingFormat";
 import { consultationTypeLabel, coveredPlace, visitLine } from "../../../utils/whiteLabel/consultationType";
@@ -266,7 +266,8 @@ export default function BookingsTable({ rows, page, callSummaries = {}, actions,
           <tbody>
             {rows.map((row, index) => {
               const busy = actions.busyId === row.id;
-              const consultation = formatConsultation(row.consultation);
+              const consultation = rowConsultation(row);
+              const bookedTime = formatBookedTime(row.bookedAt);
               const country = getCountryName(row.patient?.country);
               const patientName = row.patient?.name || "Unknown patient";
               const classes = [selection.isSelected(row.id) && "adp-bk-row--selected", row.isTesting && "adp-bk-row--testing", row.status === "cancelled" && "adp-bk-row--cancelled", busy && "adp-bk-row--busy"].filter(Boolean).join(" ");
@@ -297,7 +298,12 @@ export default function BookingsTable({ rows, page, callSummaries = {}, actions,
                   <td data-label="Source page" className="adp-bk-cut adp-bk-c-src">
                     <SourcePageCell row={row} />
                   </td>
-                  <td data-label="Booked" className="adp-bk-nowrap adp-bk-date adp-bk-c-booked">{formatBookedOn(row.bookedAt)}</td>
+                  <td data-label="Booked" className="adp-bk-nowrap adp-bk-date adp-bk-c-booked">
+                    <span className="adp-bk-when">
+                      {formatBookedOn(row.bookedAt)}
+                      {bookedTime && <span className="adp-bk-time">{bookedTime}</span>}
+                    </span>
+                  </td>
                   <td data-label="Consultation" className="adp-bk-nowrap adp-bk-date">
                     {consultation ? (
                       <span className="adp-bk-when">

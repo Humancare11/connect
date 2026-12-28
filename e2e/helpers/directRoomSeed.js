@@ -52,7 +52,7 @@ export async function createDirectRoom({
 // patient (looked up by the e2e credentials). For scenarios that END an
 // appointment - the shared TEST_APPOINTMENT_ID must stay joinable for every
 // other test.
-export async function createFreshAppointment({ mongoUri, doctorEmail, patientEmail }) {
+export async function createFreshAppointment({ mongoUri, doctorEmail, patientEmail, isTesting = false }) {
   const host = new URL(mongoUri).hostname;
   if (!["127.0.0.1", "localhost", "::1"].includes(host)) {
     throw new Error(`Refusing to seed: ${host} is not localhost. This helper only ever writes to the throwaway local database.`);
@@ -80,8 +80,36 @@ export async function createFreshAppointment({ mongoUri, doctorEmail, patientEma
       appointmentDateTimeUtc: now,
       status: "confirmed",
       paymentStatus: "paid",
+      ...(isTesting ? { isTesting: true } : {}),
     });
     return { appointmentId: String(appt._id) };
+  } finally {
+    await conn.close();
+  }
+}
+
+// Test-only: a super admin login, for the actions an ordinary admin may not do
+// (cancelling a booking). Throwaway local DB only, like the helpers above.
+export async function createSuperAdmin({ mongoUri }) {
+  const host = new URL(mongoUri).hostname;
+  if (!["127.0.0.1", "localhost", "::1"].includes(host)) {
+    throw new Error(`Refusing to seed: ${host} is not localhost. This helper only ever writes to the throwaway local database.`);
+  }
+  const require = createRequire(path.join(BACKEND_DIR, "package.json"));
+  const mongoose = require("mongoose");
+  const bcrypt = require("bcryptjs");
+  const User = require(path.join(BACKEND_DIR, "models/User.js"));
+  const email = `e2e-superadmin-${crypto.randomBytes(6).toString("hex")}@e2e.invalid`;
+  const password = `${crypto.randomBytes(10).toString("hex")}Aa1!`;
+  const conn = await mongoose.createConnection(mongoUri).asPromise();
+  try {
+    await conn.model("User", User.schema).create({
+      name: "E2E Super Admin",
+      email,
+      password: await bcrypt.hash(password, 10),
+      role: "superadmin",
+    });
+    return { email, password };
   } finally {
     await conn.close();
   }

@@ -366,8 +366,9 @@ test.describe("direct call — admin panel", () => {
       await admin.page.getByRole("button", { name: /yes, end it/i }).click();
       await expect(admin.page.getByText(/call ended/i)).toBeVisible({ timeout: 10_000 });
 
-      await expect(host.page.getByText(/admin ended this call/i)).toBeVisible({ timeout: 10_000 });
-      await expect(guest.page.getByText(/admin ended this call/i)).toBeVisible({ timeout: 10_000 });
+      // VITE_RTC_PEER_LEFT_STATES words it "The admin ended this consultation."
+      await expect(host.page.getByText(/admin ended this (call|consultation)/i)).toBeVisible({ timeout: 10_000 });
+      await expect(guest.page.getByText(/admin ended this (call|consultation)/i)).toBeVisible({ timeout: 10_000 });
     } finally {
       await host.context.close();
       await guest.context.close();

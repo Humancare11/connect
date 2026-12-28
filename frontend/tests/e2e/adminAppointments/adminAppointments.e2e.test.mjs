@@ -93,10 +93,10 @@ describe("admin Appointments list in a real browser", { skip: skipReason || fals
     await h.until(async () => { const p = await pills(); return p.length > 0 && p.every((t) => t === "Upcoming"); }, "the Upcoming tab");
     await page.click('[role="tab"]:has-text("All")');
     await h.until(async () => { const p = await pills(); return p.length === 25 && p.some((t) => t !== "Upcoming"); }, "the All tab");
-    assert.deepEqual(await h.headers(), ["", "Booking ID", "Patient", "Doctor", "Source page", "Booked", "Consultation", "Fee", "Status", "Call", "Actions"]);
+    assert.deepEqual(await h.headers(), ["", "Booking ID", "Patient", "Partner", "Doctor", "Source page", "Booked", "Consultation", "Fee", "Status", "Call", "Actions"]);
     assert.equal(await h.rowsLocator().count(), 25);
     const text = await page.locator("table.adp-bk").innerText();
-    assert.ok(text.includes("TESTING") && text.includes("Not scheduled") && text.includes("Alternate doctor") && text.includes("Not assigned"));
+    assert.ok(text.includes("TESTING") && text.includes("Next availability") && text.includes("Alternate doctor") && text.includes("Not assigned"));
     await h.shot("list-all");
   });
 
@@ -378,12 +378,29 @@ describe("admin Appointments list in a real browser", { skip: skipReason || fals
   });
 
   test("a Next Available category booking shows the old page's fields and the time field; a doctor can't be picked without a time", async () => {
-    const id = await h.make({ kind: "category", status: "upcoming", nextAvailable: true, name: "Nina Next" });
+    const id = await h.make({ kind: "category", status: "upcoming", nextAvailable: true, name: "Nina Next", date: "2027-12-22" });
     await h.search("Nina Next");
-    assert.match(await h.rowText("Nina Next"), /Not scheduled/);
+    assert.match(await h.rowText("Nina Next"), /22 Dec 2027 ?Next availability/);
+    // The label is fully readable: as a table column on a desktop, and as a card on a phone.
+    for (const width of [1500, 1300, 390]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await h.sleep(200);
+      const clipped = await h.row("Nina Next").locator('td[data-label="Consultation"]').evaluate((td) => {
+        const label = document.createRange();
+        label.selectNodeContents(td.querySelector(".adp-bk-time"));
+        const text = label.getBoundingClientRect();
+        const box = td.getBoundingClientRect();
+        return text.left < box.left || text.right > box.right || text.right > window.innerWidth;
+      });
+      assert.equal(clipped, false, `"Next availability" is cut off at ${width}px`);
+      await h.shot(`next-availability-list-${width}`);
+    }
+    await page.setViewportSize({ width: 1500, height: 1000 });
     await h.openAssignPage("Nina Next", "Assign doctor");
     const bar = (await page.locator(".aad-appt-bar").innerText()).replace(/\s+/g, " ");
     for (const label of ["Concern", "Severity", "Support Type", "Urgency", "Time Window", "Appointment", "Current Doctor"]) assert.match(bar, new RegExp(label, "i"), label);
+    assert.match(bar, /Patient's date 22 Dec 2027/i);
+    await h.shot("next-availability-assign");
     assert.equal(await page.locator('input[type="time"]').count(), 1);
 
     await h.chooseOnPage("Hidayat Khan");
@@ -401,11 +418,11 @@ describe("admin Appointments list in a real browser", { skip: skipReason || fals
   });
 
   test("a flexible category booking shows its slot and needs no time", async () => {
-    const id = await h.make({ kind: "category", status: "upcoming", name: "Flex Cat", time: "04:00 PM" });
+    const id = await h.make({ kind: "category", status: "upcoming", name: "Flex Cat", time: "04:00 PM", date: "2027-12-23" });
     await h.search("Flex Cat");
     await h.openAssignPage("Flex Cat", "Assign doctor");
     assert.equal(await page.locator('input[type="time"]').count(), 0);
-    assert.match((await page.locator(".aad-appt-bar").innerText()).replace(/\s+/g, " "), /Slot 04:00 PM/i);
+    assert.match((await page.locator(".aad-appt-bar").innerText()).replace(/\s+/g, " "), /Patient's date 23 Dec 2027 Slot 04:00 PM/i);
     await h.chooseOnPage("Martin Perlin");
     await h.waitForList();
     assert.match(String((await h.doc(id)).status), /^Assigned$/);

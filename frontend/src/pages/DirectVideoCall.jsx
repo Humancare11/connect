@@ -18,6 +18,7 @@ import { retryDebugLog, retryDebugPollInboundVideoStats } from "../utils/retryDe
 import { isRetryableDirectCode, nextJoinRetryDelay } from "../utils/roomDenyRetry";
 import { iceRecoveryBudgetRefilled } from "../utils/iceRecoveryBudget";
 import { createRestartRequestBackoff } from "../utils/retryBackoff";
+import { createRecoveryCap, reconnectCapEnabled, PEER_PRESENT_PROBE_MS, PEER_ABSENT_MEDIA_WAIT_MS } from "../utils/recoveryCap";
 import { buildCallStatsSample } from "../utils/callStatsSample";
 import { flagEnabled } from "../utils/featureFlags";
 import { glareFixEnabled, makeLocalOffer } from "../utils/offerGlare";
@@ -31,7 +32,8 @@ import { useAdaptiveVideo } from "../utils/useAdaptiveVideo";
 import PreCallCheck from "../components/PreCallCheck";
 import { usePrecallCheck } from "../utils/usePrecallCheck";
 import { mediaFromStream } from "../utils/precallCheck";
-import { startRemoteVideoMonitor, waitingForVideoText } from "../utils/remoteVideoWatch";
+import { presentedFrames, startRemoteVideoMonitor, waitingForVideoText } from "../utils/remoteVideoWatch";
+import { playAll, playbackBlockedFrom, playbackFixEnabled, playbackReport } from "../utils/playbackResume";
 import {
   HELD_CALL_CHECK_MS,
   RESTART_BEFORE_REBUILD_MS,
@@ -87,6 +89,11 @@ import { createMicLevelMeter } from "../utils/micLevelMeter";
 import { apiBaseOf } from "../features/livechat/apiBase";
 import { useConsultationRecording, useRecordingNotice } from "../features/consultationRecording/useConsultationRecording";
 import RecordingNotice from "../features/consultationRecording/RecordingNotice";
+import { peerAwayText, peerLeftStatesEnabled, mayAutoEnd } from "../utils/peerLeftState";
+import { useAloneTimer } from "../utils/useAloneTimer";
+import { wakeLockEnabled } from "../utils/screenWakeLock";
+import { useScreenWakeLock } from "../utils/useScreenWakeLock";
+import { AlonePrompt, ConsultationEndedScreen } from "../components/ConsultationEnded";
 import {
   FiMic,
   FiMicOff,
@@ -434,6 +441,26 @@ const MEDIA_HEALTH_ENABLED = mediaHealthEnabled(import.meta.env.VITE_RTC_MEDIA_H
 const RESTART_NOTICE_ENABLED = restartNoticeEnabled(import.meta.env.VITE_RTC_RESTART_NOTICE);
 const ADAPTIVE_VIDEO_ENABLED = isAdaptiveVideoEnabled(import.meta.env.VITE_RTC_ADAPTIVE_VIDEO);
 const VIDEO_PAUSE_ENABLED = ADAPTIVE_VIDEO_ENABLED && isVideoPauseEnabled(import.meta.env.VITE_RTC_VIDEO_PAUSE);
+// Meet-style "left / waiting to rejoin" and a final "Consultation ended" for the
+// patient (utils/peerLeftState.js). OFF unless VITE_RTC_PEER_LEFT_STATES=1.
+const PEER_LEFT_STATES_ENABLED = peerLeftStatesEnabled(import.meta.env.VITE_RTC_PEER_LEFT_STATES);
+// Keep the screen on during the call (Screen Wake Lock). OFF unless VITE_RTC_WAKE_LOCK=1.
+const WAKE_LOCK_ENABLED = wakeLockEnabled(import.meta.env.VITE_RTC_WAKE_LOCK);
+// The reconnect loop stops after 5 min / 8 peer requests and shows Retry, and a
+// peer that is not in the room after our join is treated as gone (utils/recoveryCap.js).
+// OFF unless VITE_RTC_RECONNECT_CAP=1.
+const RECONNECT_CAP_ENABLED = reconnectCapEnabled(import.meta.env.VITE_RTC_RECONNECT_CAP);
+// "Tap to resume audio/video": every play() starts inside the tap, a swapped stream
+// (AbortError) or one still waiting for frames no longer shows the button, a tap
+// anywhere on the call also resumes, and the result goes to the admin report
+// (utils/playbackResume.js). OFF unless VITE_RTC_PLAYBACK_FIX=1.
+const PLAYBACK_FIX_ENABLED = playbackFixEnabled(import.meta.env.VITE_RTC_PLAYBACK_FIX);
+// Blocked mic/camera badges (with VITE_RTC_INCALL_PERMISSION_HELP): shown while
+// the other person is in the call, not only while media is connected, and our
+// blocked state is sent again every few seconds until it is fixed, so a lost or
+// reset message cannot hide it. OFF unless VITE_RTC_BLOCKED_BADGE=1.
+const BLOCKED_BADGE_ENABLED = /^(1|true|on|yes)$/i.test(String(import.meta.env.VITE_RTC_BLOCKED_BADGE ?? "").trim());
+const BLOCKED_STATE_RESEND_MS = 5000;
 // This page sets no sender limits of its own: the browser's defaults come back.
 const FULL_CAMERA_TUNING = {};
 const isPcConnected = (peer) =>
@@ -649,7 +676,7 @@ export default function DirectVideoCall() {
   // another device — the user has to explicitly confirm before we evict it.
   const [pinConflictRole, setPinConflictRole] = useState("");
   const [takingOver, setTakingOver] = useState(false);
-  const [endedReason, setEndedReason] = useState("left"); // "left" | "closed"
+  const [endedReason, setEndedReason] = useState("left"); // "left" | "closed" | "alone"
   // Server-provided reason text for the "closed" case (e.g. "The admin
   // ended this call, please rejoin." for a Force End, vs. the pre-existing
   // "This consultation has been ended by an administrator." for the
@@ -715,6 +742,17 @@ export default function DirectVideoCall() {
   // participant-facing "being watched" indicator.
   const beingMonitoredRef = useRef(false);
   const [peerLeftNotice, setPeerLeftNotice] = useState(false);
+  // The doctor (or patient) was in this call at least once: only then can the
+  // patient be ended automatically for being alone (PEER_LEFT_STATES).
+  const peerEverJoinedRef = useRef(false);
+  const { timer: aloneTimer, secondsLeft: aloneSecondsLeft } = useAloneTimer({
+    enabled: PEER_LEFT_STATES_ENABLED,
+    onEnd: () => endAloneHandler(),
+  });
+  useScreenWakeLock(stage === "call", {
+    enabled: WAKE_LOCK_ENABLED,
+    log: (event, details) => console.info(`[call] ${event}`, details || ""),
+  });
   const [peerName, setPeerName] = useState("");
   // Whether the other person is in the room. Display only (see directCallStatus.js):
   // nothing but the waiting text and the peer's label reads it.
@@ -766,6 +804,9 @@ export default function DirectVideoCall() {
   // denied/busy and has since fixed it, without making them leave and rejoin.
   const [retryingInCallMedia, setRetryingInCallMedia] = useState(false);
   const retryingInCallMediaRef = useRef(false);
+  // A stream from the browser's Allow button that arrived while a retry was
+  // running: published as soon as that retry ends instead of being dropped.
+  const pendingProvidedStreamRef = useRef(null);
   // True when the ICE config in use has no TURN relay (backend misconfigured
   // / unreachable and we fell back to STUN-only). The call can still work on
   // permissive networks, but will fail across strict NATs — tell the guest
@@ -899,7 +940,13 @@ export default function DirectVideoCall() {
   const iceRecoveryAttemptsRef = useRef(0);
   const lastIceRecoveryAtRef = useRef(0);
   // Paces "restart ICE" requests to the peer — see utils/retryBackoff.js.
-  const restartBackoffRef = useRef(createRestartRequestBackoff());
+  const restartBackoffRef = useRef(RECONNECT_CAP_ENABLED ? createRecoveryCap() : createRestartRequestBackoff());
+  // RECONNECT_CAP: counts "peer joined" events, and the after-join presence probe.
+  const peerJoinedSeqRef = useRef(0);
+  // peer-joined count when our latest join was sent: the server can say
+  // "peer joined" before it confirms our join, so compare against this.
+  const joinSentSeqRef = useRef(0);
+  const peerProbeTimerRef = useRef(null);
   const hasConnectedOnceRef = useRef(false);
   // Set on a disconnected/failed transition after the call has connected at
   // least once, and consumed the next time the connection reports healthy
@@ -1770,7 +1817,53 @@ export default function DirectVideoCall() {
   // ── Assign local/remote streams to whichever <video> is in the main vs.
   // pip slot right now — kept as a single source of truth so swapping the
   // view just re-points srcObject instead of moving DOM nodes around. ──────
-  const playAssignedVideos = useCallback(async () => {
+  // PLAYBACK_FIX: only the newest call sets the button; the last blocked state sent.
+  const playbackSeqRef = useRef(0);
+  const playbackReportedRef = useRef(false);
+  const playAssignedVideos = useCallback(async (trigger = "auto") => {
+    if (PLAYBACK_FIX_ENABLED) {
+      const seq = ++playbackSeqRef.current;
+      const main = mainVideoRef.current;
+      const pip = pipVideoRef.current;
+      const audio = remoteAudioRef.current;
+      const swapped = isSwappedRef.current;
+      // All three play() calls start here, before any await, so a tap counts for each.
+      const results = await playAll({ main, pip, audio });
+      if (!mountedRef.current) return;
+      const remoteVideoEl = swapped ? pip : main;
+      const remoteVideo = swapped ? results.pip : results.main;
+      const blocked = playbackBlockedFrom({
+        remoteHasMedia: Boolean(remoteStreamRef.current?.getTracks().length),
+        remoteVideo,
+        remoteVideoHasSource: Boolean(remoteVideoEl?.srcObject),
+        remoteAudio: results.audio,
+      });
+      const latest = seq === playbackSeqRef.current;
+      if (latest) setPlaybackBlocked(blocked);
+      const tapped = trigger === "tap" || trigger === "screen_tap";
+      if (tapped || (latest && blocked !== playbackReportedRef.current)) {
+        if (latest) playbackReportedRef.current = blocked;
+        const send = () => {
+          directGate.send(
+            "direct-playback",
+            {
+              roomId,
+              ...playbackReport({
+                trigger,
+                remoteVideo,
+                remoteAudio: results.audio,
+                frames: presentedFrames(remoteVideoEl),
+              }),
+            },
+            { many: true },
+          );
+        };
+        // After a tap, wait a moment so the frame count shows whether the picture started.
+        if (tapped) setTimeout(send, 2000);
+        else send();
+      }
+      return;
+    }
     const mainOk = await playVideoElement(mainVideoRef.current);
     const pipOk = await playVideoElement(pipVideoRef.current);
     // Remote audio always plays through the dedicated (never-unmounted)
@@ -1786,7 +1879,29 @@ export default function DirectVideoCall() {
         (!remoteAudioOk ||
           (Boolean(remoteVideoEl?.srcObject) && !remoteVideoOk)),
     );
-  }, []);
+  }, [roomId, directGate]);
+
+  // PLAYBACK_FIX: while playback is blocked, any tap on the page resumes it too, so a
+  // patient who does not see the small button is not left on a black screen.
+  useEffect(() => {
+    if (!PLAYBACK_FIX_ENABLED || !playbackBlocked) return undefined;
+    let lastTapAt = 0;
+    const onTap = (event) => {
+      // The button runs its own resume.
+      if (event.target?.closest?.(".hc-vc__playback-unblock")) return;
+      // One finger tap fires touchend and then click: resume once.
+      const now = Date.now();
+      if (now - lastTapAt < 800) return;
+      lastTapAt = now;
+      void playAssignedVideos("screen_tap");
+    };
+    document.addEventListener("click", onTap, true);
+    document.addEventListener("touchend", onTap, true);
+    return () => {
+      document.removeEventListener("click", onTap, true);
+      document.removeEventListener("touchend", onTap, true);
+    };
+  }, [playbackBlocked, playAssignedVideos]);
 
   const assignStreams = useCallback(
     (swapped) => {
@@ -2824,12 +2939,15 @@ export default function DirectVideoCall() {
 
     const handlePeerJoined = ({ name, resumedCall } = {}) => {
       if (!mountedRef.current) return;
+      peerJoinedSeqRef.current += 1;
       restartBackoffRef.current.reset();
       if (heldCallTimerRef.current) {
         stopHoldingCall(); // they are back
         clearWaitingForOldPeer();
       }
       peerPresentRef.current = true;
+      peerEverJoinedRef.current = true;
+      aloneTimer.cancel();
       setPeerPresent(true);
       setPeerLeftNotice(false);
       setPeerName(name || "");
@@ -3013,6 +3131,7 @@ export default function DirectVideoCall() {
 
     const handleParticipantLeft = (payload) => {
       if (!mountedRef.current) return;
+      window.clearTimeout(peerProbeTimerRef.current);
       const currentPc = pcRef.current;
       if (shouldHoldCall({ enabled: KEEP_LIVE_CALL_ENABLED, reason: payload?.reason, connected: isPcConnected(currentPc) })) {
         holdCall(currentPc);
@@ -3031,6 +3150,7 @@ export default function DirectVideoCall() {
       peerPresentRef.current = false;
       setPeerPresent(false);
       setPeerLeftNotice(true);
+      if (mayAutoEnd({ role: roleRef.current, peerHadJoined: peerEverJoinedRef.current })) aloneTimer.start();
       setPeerName("");
       setCallStatus("waiting");
 
@@ -3092,6 +3212,7 @@ export default function DirectVideoCall() {
 
     const handleRoomClosed = ({ msg } = {}) => {
       if (!mountedRef.current) return;
+      aloneTimer.cancel();
       stopSignaling();
       setEndedReason("closed");
       setClosedMsg(msg || "");
@@ -3263,6 +3384,19 @@ export default function DirectVideoCall() {
           pc.iceConnectionState === "completed"
         )
           return;
+
+        if (RECONNECT_CAP_ENABLED) {
+          // Stop asking an empty room forever: after 5 min / 8 requests the
+          // loop ends and Retry shows. A connect, the peer joining, the network
+          // coming back or Retry resets the cap and starts it again.
+          const cap = restartBackoffRef.current;
+          cap.begin();
+          if (cap.exhausted()) {
+            retryDebugLog(isInitiatorRef.current ? "initiator" : "guest", roomId, "scheduleIceRestart:CAP_STOP", { sent: cap.sent });
+            setReconnectStalled(true);
+            return;
+          }
+        }
 
         // A fully offline device can't gather real ICE candidates or have an
         // offer delivered — taking the action now would just burn a
@@ -3935,6 +4069,38 @@ export default function DirectVideoCall() {
       });
       // Peer connection setup is deferred to handlePeerJoined — see the
       // comment on setupPeerConnection for why.
+      // RECONNECT_CAP: we still think the peer is here but our connection is
+      // down. If the server does not say "peer joined" right after our join,
+      // the peer left while we were away (we missed "left"): stand recovery
+      // down and show the waiting state instead of asking an empty room.
+      if (
+        RECONNECT_CAP_ENABLED &&
+        hasConnectedOnceRef.current &&
+        peerPresentRef.current &&
+        peerJoinedSeqRef.current === joinSentSeqRef.current
+      ) {
+        // The server answers our join with "peer joined" when they are in the
+        // room. No answer: they are gone. Our media can take a few seconds to
+        // notice, so wait for it to drop before standing down (up to 30 s;
+        // a connection that stays up is left alone).
+        const seq = joinSentSeqRef.current;
+        const startedAt = Date.now();
+        const check = () => {
+          peerProbeTimerRef.current = null;
+          if (!mountedRef.current || peerJoinedSeqRef.current !== seq) return;
+          if (!peerPresentRef.current) return;
+          if (isPcConnected(pcRef.current)) {
+            if (Date.now() - startedAt < PEER_ABSENT_MEDIA_WAIT_MS) {
+              peerProbeTimerRef.current = window.setTimeout(check, 1000);
+            }
+            return;
+          }
+          retryDebugLog(isInitiatorRef.current ? "initiator" : "guest", roomId, "peer_absent_after_join:STOP_RECOVERY", {});
+          handleParticipantLeft();
+        };
+        window.clearTimeout(peerProbeTimerRef.current);
+        peerProbeTimerRef.current = window.setTimeout(check, PEER_PRESENT_PROBE_MS);
+      }
       // Harmless no-op if no peer is in the room yet (nothing to broadcast
       // to) — handlePeerJoined re-announces the moment one actually is.
       announceMediaState();
@@ -3948,7 +4114,8 @@ export default function DirectVideoCall() {
       }
     };
 
-    const emitJoin = () =>
+    const emitJoin = () => {
+      joinSentSeqRef.current = peerJoinedSeqRef.current;
       socket.emit("join-direct-room", {
         roomId,
         guestId: guestIdRef.current,
@@ -3956,6 +4123,7 @@ export default function DirectVideoCall() {
         sessionToken: sessionTokenRef.current,
         tabId,
       });
+    };
 
     // The join is answered with "direct-room-joined" (success) or a refusal
     // event. Until that arrives nothing else is sent (the gate). If it does not
@@ -4120,7 +4288,7 @@ export default function DirectVideoCall() {
       // socket/remote-connection state below, since it's a purely local
       // media-element concern — does not touch or gate the existing
       // remote-connection recovery check that follows.
-      void playAssignedVideos();
+      void playAssignedVideos("visible");
       if (!socket.connected) {
         socket.connect();
         return;
@@ -4463,6 +4631,16 @@ export default function DirectVideoCall() {
     [],
   );
 
+  // BLOCKED_BADGE: while our mic or camera is blocked, tell the peer again every
+  // few seconds, so a message lost in a reconnect (or reset by their rejoin)
+  // cannot leave them without the badge.
+  useEffect(() => {
+    if (!BLOCKED_BADGE_ENABLED || !INCALL_PERMISSION_HELP_ENABLED || stage !== "call" || !peerPresent) return undefined;
+    if (!localAudioMissing && !localVideoMissing) return undefined;
+    const timer = window.setInterval(() => announceMediaState(), BLOCKED_STATE_RESEND_MS);
+    return () => window.clearInterval(timer);
+  }, [localAudioMissing, localVideoMissing, stage, peerPresent, announceMediaState]);
+
   // Tell the peer again when a blocked mic/camera gets fixed (or breaks).
   useEffect(() => {
     localMissingRef.current = { audio: localAudioMissing, video: localVideoMissing };
@@ -4501,7 +4679,20 @@ export default function DirectVideoCall() {
   // device, so they don't have to leave and rejoin. replaceTrack on an
   // existing sender needs no renegotiation; addTrack for a kind we weren't
   // sending triggers the normal onnegotiationneeded path.
+  const flushPendingProvidedStream = () => {
+    const stream = pendingProvidedStreamRef.current;
+    if (!stream) return;
+    pendingProvidedStreamRef.current = null;
+    window.setTimeout(() => {
+      if (mountedRef.current) void retryInCallMediaRef.current?.(stream);
+    }, 0);
+  };
+
   const retryInCallMedia = useCallback(async (providedStream) => {
+    if (retryingInCallMediaRef.current && providedStream && typeof providedStream.getTracks === "function") {
+      pendingProvidedStreamRef.current = providedStream;
+      return;
+    }
     const pc = pcRef.current;
     if (INCALL_PERMISSION_HELP_ENABLED && !pc && stageRef.current === "call" && !retryingInCallMediaRef.current) {
       // Allowed before the connection exists (the other person is still joining):
@@ -4550,6 +4741,7 @@ export default function DirectVideoCall() {
       } finally {
         retryingInCallMediaRef.current = false;
         if (mountedRef.current) setRetryingInCallMedia(false);
+        flushPendingProvidedStream();
       }
       return;
     }
@@ -4687,6 +4879,7 @@ export default function DirectVideoCall() {
     } finally {
       retryingInCallMediaRef.current = false;
       if (mountedRef.current) setRetryingInCallMedia(false);
+      flushPendingProvidedStream();
     }
   }, [assignStreams, roomId, setupMutedReminderMeter]);
 
@@ -4781,9 +4974,18 @@ export default function DirectVideoCall() {
 
   const leaveCall = useCallback(() => {
     setLeaveConfirmOpen(false);
+    aloneTimer.cancel();
     cleanupCall();
     setStage("ended");
-  }, [cleanupCall]);
+  }, [cleanupCall, aloneTimer]);
+
+  // Alone too long after the doctor left: the final "Consultation ended".
+  const endAloneHandler = () => {
+    setLeaveConfirmOpen(false);
+    cleanupCall();
+    setEndedReason("alone");
+    setStage("ended");
+  };
 
   // "Still trying" notice (observational only - never touches recovery).
   // Held back only while a join retry / manual Retry is in progress (those have
@@ -4998,6 +5200,16 @@ export default function DirectVideoCall() {
           Return Home
         </Link>
       </div>
+    );
+  }
+
+  if (stage === "ended" && PEER_LEFT_STATES_ENABLED && endedReason !== "left") {
+    return (
+      <ConsultationEndedScreen
+        reason={endedReason === "closed" ? "admin" : "alone"}
+        onRejoin={endedReason === "alone" ? () => window.location.reload() : null}
+        onHome={() => window.location.assign("/")}
+      />
     );
   }
 
@@ -5227,6 +5439,9 @@ export default function DirectVideoCall() {
   }
 
   const connected = callStatus === "connected";
+  // Where the other person's badges show: while connected, or (BLOCKED_BADGE)
+  // whenever they are in the call - a blocked device often means no media yet.
+  const peerTileShown = connected || (BLOCKED_BADGE_ENABLED && peerPresent);
   // The words shown while not connected: only waiting when nobody else is in the room.
   const waitingView = directWaitingView({ callStatus, peerPresent, hasPin, role, peerName });
 
@@ -5332,13 +5547,13 @@ export default function DirectVideoCall() {
               className={`hc-vc__main-video${isSwapped ? " hc-vc__video--local" : ""}${isMainVideoPortrait ? " hc-vc__main-video--portrait" : ""}`}
             />
 
-            {INCALL_PERMISSION_HELP_ENABLED && connected && camHidden(peerMedia.cam) && !isSwapped && (
+            {INCALL_PERMISSION_HELP_ENABLED && peerTileShown && camHidden(peerMedia.cam) && !isSwapped && (
               <TileCover variant="peer" name={peerName} />
             )}
             {INCALL_PERMISSION_HELP_ENABLED && camHidden(selfMedia.cam) && isSwapped && (
               <TileCover variant={selfMedia.cam === "blocked" ? "self-blocked" : "self-off"} name={selfName} />
             )}
-            {INCALL_PERMISSION_HELP_ENABLED && connected && (
+            {INCALL_PERMISSION_HELP_ENABLED && peerTileShown && (
               <PeerMediaStatus mic={peerMedia.mic} cam={peerMedia.cam} peerRole={peerRoleName} />
             )}
 
@@ -5522,7 +5737,9 @@ export default function DirectVideoCall() {
                   {manualReconnecting
                     ? "Reconnecting to the call…"
                     : waitingForOldPeer
-                      ? "Waiting for the other person to reconnect…"
+                      ? PEER_LEFT_STATES_ENABLED
+                        ? peerAwayText({ peerRole: peerRoleName, how: "dropped" })
+                        : "Waiting for the other person to reconnect…"
                       : reconnectStallCountRef.current >= MAX_RECONNECT_STALL_RETRIES
                         ? "Still unable to reconnect. You can keep trying or end the call."
                         : "Reconnection is taking longer than expected."}
@@ -5564,7 +5781,7 @@ export default function DirectVideoCall() {
               <button
                 type="button"
                 className="hc-vc__playback-unblock"
-                onClick={() => void playAssignedVideos()}
+                onClick={() => void playAssignedVideos("tap")}
               >
                 Tap to resume audio/video
               </button>
@@ -5575,8 +5792,19 @@ export default function DirectVideoCall() {
                 <span>
                   <FiPhoneOff />
                 </span>
-                <span>The other participant left the meeting.</span>
+                <span>
+                  {PEER_LEFT_STATES_ENABLED
+                    ? peerAwayText({ peerRole: peerRoleName, how: "left" })
+                    : "The other participant left the meeting."}
+                </span>
               </div>
+            )}
+            {PEER_LEFT_STATES_ENABLED && (
+              <AlonePrompt
+                secondsLeft={aloneSecondsLeft}
+                onStay={aloneTimer.stillHere}
+                onLeave={leaveCall}
+              />
             )}
           </div>
 
@@ -5597,7 +5825,7 @@ export default function DirectVideoCall() {
                 className={`hc-vc__pip-video${!isSwapped ? " hc-vc__video--local" : ""}${isPipVideoPortrait ? " hc-vc__pip-video--portrait" : ""}`}
               />
 
-              {INCALL_PERMISSION_HELP_ENABLED && connected && camHidden(peerMedia.cam) && isSwapped && (
+              {INCALL_PERMISSION_HELP_ENABLED && peerTileShown && camHidden(peerMedia.cam) && isSwapped && (
                 <TileCover variant="peer" name={peerName} />
               )}
               {INCALL_PERMISSION_HELP_ENABLED && camHidden(selfMedia.cam) && !isSwapped && (

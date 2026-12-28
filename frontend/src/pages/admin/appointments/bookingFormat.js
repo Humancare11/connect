@@ -106,6 +106,13 @@ export function formatBookedOn(iso) {
   return Number.isNaN(d.getTime()) ? "—" : d.toLocaleDateString("en-GB", DAY_FORMAT);
 }
 
+// The time the patient booked ("4:40 AM"), in the admin's own timezone; "" when there is none.
+export function formatBookedTime(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
+}
+
 // The consultation: { date: "YYYY-MM-DD", time } or null for "Not scheduled". The date is
 // a calendar day, so it is formatted from its parts (no timezone shift).
 export function formatConsultation(consultation) {
@@ -115,6 +122,12 @@ export function formatConsultation(consultation) {
   const d = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
   return { day: d.toLocaleDateString("en-GB", DAY_FORMAT), time: consultation.time || "" };
 }
+
+// What a list row shows as its consultation: the date and time; for a next-available booking with no time yet, the day the
+// patient chose with "Next availability"; null for "Not scheduled".
+const NEXT_AVAILABILITY = "Next availability";
+export const rowConsultation = (row) =>
+  formatConsultation(row?.consultation) || formatConsultation({ date: row?.nextAvailableDate, time: NEXT_AVAILABILITY });
 
 // A booking's currency for display: "USD", "EUR", "GBP" or "INR" (anything else, or none, is USD like bookings made before EUR / GBP).
 export const currencyCode = (currency) => {

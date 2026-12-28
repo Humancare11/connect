@@ -194,6 +194,18 @@ describe("admin reschedule in a real browser: admin, doctor, patient", { skip: s
     assert.equal(doc.rescheduleCount, 1);
   });
 
+  test("View page of a next-available booking: the patient's day in the User tile only, until it has a time", async () => {
+    const tile = (who) => page.locator(".adp-info-tile", { hasText: `${who} Consultation Date & Time` }).locator("strong").innerText();
+    await open(`/admin-dashboard/appointments/${api.ids.nextWaiting}`, ".adp-detail-section");
+    assert.equal(await tile("User"), "22 Dec 2027, Next availability");
+    assert.equal(await tile("Doctor"), "-");
+    assert.equal(await tile("Admin"), "-");
+    await shot("9-admin-view-next-availability");
+
+    await open(`/admin-dashboard/appointments/${api.ids.nextTimed}`, ".adp-detail-section");
+    for (const who of ["User", "Doctor", "Admin"]) assert.match(await tile(who), /2[23] Dec 2027.*\d{2}:\d{2}/, who);
+  });
+
   test("Doctor: sees 'Rescheduled by admin' and the old time crossed out, read-only, no reason", async () => {
     await open("/doctor-dashboard/appointments", "table tbody tr");
     const text = await page.locator("table").innerText();

@@ -1,7 +1,6 @@
 /* Humancare Connect — Google Ads landing pages
-   All styles are scoped under .hc-lp so they never clash with the rest of the site. */
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap");
-@import url("https://api.fontshare.com/v2/css?f[]=satoshi@400,500,700,900&display=swap");
+   All styles are scoped under .hc-lp so they never clash with the rest of the site.
+   Fonts (Inter, Satoshi) are self-hosted in src/fonts.css; do not @import web fonts here (render-blocking). */
 
 .hc-lp {
   --blue: #0b57e8;

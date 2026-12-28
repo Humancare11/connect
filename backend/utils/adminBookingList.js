@@ -368,6 +368,8 @@ function toCategoryRow(c) {
     category: c.categoryName || "",
     bookedAt: c.createdAt || null,
     consultation: c.date && time ? { date: c.date, time, timezone: "" } : null,
+    // The day the patient chose for a next-available booking that has no time yet (the list shows it with "Next availability").
+    nextAvailableDate: !flexible && !time ? c.date || null : null,
     fee: feeOf(c),
     currency: currencyOf(c),
     status: unifiedStatus("category", c.status, hasDoctor),

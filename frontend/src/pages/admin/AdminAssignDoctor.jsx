@@ -5,7 +5,7 @@ import api from "../../api";
 import { useToast } from "../../components/ui/Toast";
 import "./AdminAssignDoctor.css";
 import { alternateDoctor, assignDoctor, revertDoctor } from "./appointments/bookingApi";
-import { toTime12, toTime24 } from "./appointments/bookingFormat";
+import { formatConsultation, toTime12, toTime24 } from "./appointments/bookingFormat";
 import { buildView, clinicChoice, doctorDisplayName, isCurrentDoctor, listLabelOf, listPathOf, listUrl, listUrlForKind, rankDoctors, savedMessage } from "./appointments/assignPageLogic";
 import { useNavActive } from "./adminNavActive";
 import AssignClinicField from "./appointments/AssignClinicField";
@@ -228,6 +228,11 @@ export default function AdminAssignDoctor() {
             <div className="aad-appt-field">
               <span className="aad-appt-label">Time Window</span>
               <span className="aad-appt-val">{view.timeWindow || "—"}</span>
+            </div>
+            <div className="aad-appt-sep" />
+            <div className="aad-appt-field">
+              <span className="aad-appt-label">Patient&apos;s date</span>
+              <span className="aad-appt-val">{formatConsultation({ date: view.date })?.day || "—"}</span>
             </div>
             <div className="aad-appt-sep" />
             <div className="aad-appt-field">
