@@ -78,6 +78,7 @@ import {
   createSignalingGate,
 } from "../utils/signalingGate";
 import { startRemoteVideoMonitor, waitingForVideoText } from "../utils/remoteVideoWatch";
+import { isForOtherAppointment } from "../utils/appointmentEvent";
 import {
   HELD_CALL_CHECK_MS,
   RESTART_BEFORE_REBUILD_MS,
@@ -5200,8 +5201,12 @@ export default function VideoCall({ exitMode = "", whiteLabelUser = null } = {})
       }
     };
 
-    const handleApptUpdated = ({ status }) => {
+    const handleApptUpdated = (payload) => {
       if (!mounted) return;
+      // Sent to the patient's and the doctor's personal rooms for all of their
+      // appointments, not only this one.
+      if (isForOtherAppointment(payload, appointmentId)) return;
+      const status = payload?.status;
       if (["complete", "completed"].includes(status) && !isDoctor) {
         setShowCompletedOverlay(true);
         setTimeout(() => navigate(patientExits.home, { replace: true }), 4000);
