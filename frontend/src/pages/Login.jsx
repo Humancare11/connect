@@ -324,8 +324,7 @@ export default function AuthPage() {
     ...(restoredDraft || {}),
   }));
 
-  const [googlePending, setGooglePending] = useState(null);
-  const [googleProfile, setGoogleProfile] = useState({
+  const emptyGoogleProfile = () => ({
     mobile: "",
     country: FALLBACK_COUNTRY.name,
     state: "",
@@ -334,6 +333,9 @@ export default function AuthPage() {
     privacyConsent: false,
     hipaaConsent: false,
   });
+
+  const [googlePending, setGooglePending] = useState(null);
+  const [googleProfile, setGoogleProfile] = useState(emptyGoogleProfile);
 
   /* ── Default country (register + Google complete-profile) ──
      Both forms start on United States (+1). Once per page load our own server is asked which country
@@ -946,6 +948,7 @@ export default function AuthPage() {
               className="hc-back-btn"
               onClick={() => {
                 setGooglePending(null);
+                setGoogleProfile(emptyGoogleProfile());
                 setIsRegister(false);
                 clrErr();
               }}

@@ -1158,7 +1158,7 @@ router.post("/clinic-listing", verifyDoctorToken, contactLimiter, async (req, re
 // All of the doctor's own listings, newest first, for the dashboard "My Clinics" page. A whitelist, so a field added to
 // the model later is never sent to the doctor by accident (no internalNote, no admin ids).
 const DOCTOR_LISTING_LIST_FIELDS =
-    "clinicName clinicType serviceList services website contactPerson email phoneCode phone countryIso country state city zip street address latitude longitude additionalInfo status statusUpdatedAt doctorUpdatedAt createdAt";
+    "clinicName clinicType serviceList services customSpecialty website contactPerson email phoneCode phone countryIso country state city zip street address latitude longitude additionalInfo status statusUpdatedAt doctorUpdatedAt createdAt";
 router.get("/clinic-listings", verifyDoctorToken, async (req, res) => {
     try {
         const listings = await ClinicListing.find({ submittedByDoctorId: req.user.id })

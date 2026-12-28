@@ -3,9 +3,10 @@
 import { Country } from "country-state-city";
 import { countryAfterPhonePick, phoneAfterCountryPick } from "./phoneCountrySync.js";
 import { hasPin, pinPayload } from "../../../components/clinicPin/pinModel.js";
+import { CLINIC_SPECIALTIES } from "./clinicRules.js";
 
 export const emptyClinicForm = () => ({
-  clinicName: "", clinicType: "", serviceList: [], website: "",
+  clinicName: "", clinicType: "", serviceList: [], customSpecialty: "", website: "",
   contactPerson: "", email: "", phoneIso: "", phone: "",
   countryIso: "", state: "", city: "", zip: "", street: "", additionalInfo: "",
   latitude: null, longitude: null, pinRemoved: false,
@@ -29,10 +30,12 @@ export function phoneIsoFor(dialCode, countryIso, options) {
 
 export function payloadFromForm(form, options) {
   const option = options.find((o) => o.code === form.phoneIso);
+  const serviceList = (form.serviceList || []).map((s) => text(s).trim()).filter(Boolean);
   return {
     clinicName: text(form.clinicName).trim(),
     clinicType: text(form.clinicType),
-    serviceList: (form.serviceList || []).map((s) => text(s).trim()).filter(Boolean),
+    serviceList,
+    customSpecialty: serviceList.includes("Other") ? text(form.customSpecialty).trim() : "",
     website: text(form.website).trim(),
     contactPerson: text(form.contactPerson).trim(),
     email: text(form.email).trim(),
@@ -69,15 +72,31 @@ export function formFromListing(listing, options) {
   } else if (options.some((o) => o.code === countryIso)) {
     phoneIso = countryIso;
   }
-  const serviceList = Array.isArray(l.serviceList) && l.serviceList.length
+  const rawServices = Array.isArray(l.serviceList) && l.serviceList.length
     ? l.serviceList.map(text)
     : text(l.services).split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean);
+  const canonical = new Map(CLINIC_SPECIALTIES.map((s) => [s.toLowerCase(), s]));
+  const serviceList = [];
+  const legacyCustom = [];
+  for (const item of rawServices) {
+    const trimmed = item.trim();
+    if (!trimmed) continue;
+    const match = canonical.get(trimmed.toLowerCase());
+    if (match) {
+      if (!serviceList.includes(match)) serviceList.push(match);
+    } else {
+      legacyCustom.push(trimmed);
+    }
+  }
+  const customSpecialty = text(l.customSpecialty).trim() || legacyCustom.join(", ");
+  if (customSpecialty && !serviceList.includes("Other")) serviceList.push("Other");
   const structured = Boolean(l.street || l.countryIso);
   return {
     ...emptyClinicForm(),
     clinicName: text(l.clinicName),
     clinicType: text(l.clinicType),
     serviceList,
+    customSpecialty,
     website: text(l.website),
     contactPerson: text(l.contactPerson),
     email: text(l.email),
