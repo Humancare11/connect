@@ -29,12 +29,6 @@ const pageData = {
 
 // ─────────────────────────────────────────────────────────────────
 // ROOT EXPORT — everything inlined into one component, no sub-components
-//
-// NOTE: The About section below reads "What is Allergic Rhinitis?" and
-// describes allergic rhinitis symptoms/copy, not asthma. This mismatch
-// already existed in the pre-migration file (content for Asthma and
-// AllergicRhinitis appears to have been swapped between the two pages)
-// and has been carried over unchanged — see migration report.
 // ─────────────────────────────────────────────────────────────────
 export default function Asthma({ categoryId } = {}) {
   const navigate = useNavigate();

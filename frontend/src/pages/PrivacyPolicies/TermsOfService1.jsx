@@ -15,7 +15,7 @@ const TermsOfService1 = () => {
                 <section className="rcp-section">
                     <h2 className="rcp-heading">Eligibility</h2>
                     <p>
-                        You must be at least 18 years of age to use the Platform. If you are using the Platform on behalf of a minor in your legal care, you represent that you have the authority to do so. The Platform is available only to users located in the United States
+                        You must be at least 18 years of age to use the Platform. If you are using the Platform on behalf of a minor in your legal care, you represent that you have the authority to do so.
                     </p>
                 </section>
 
