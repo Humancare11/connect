@@ -103,8 +103,8 @@
   color: #3730a3;
 }
 .ip-tag--step-profile {
-  background: #fce7f3;
-  color: #9d174d;
+  background: #f3e8ff;
+  color: #6b21a8;
 }
 
 .ip-num {
@@ -171,6 +171,223 @@
   margin: 0 0 10px;
   color: #b91c1c;
   font-size: 13px;
+}
+
+/* ── Pending Signup Details Modal ── */
+.hc-modal-backdrop:has(.ip-modal) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.hc-modal.ip-modal {
+  width: 980px;
+  max-width: calc(100vw - 48px);
+  max-height: calc(100vh - 48px);
+  margin: 0 auto;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 24px 60px rgba(1, 22, 74, 0.28);
+}
+
+.ip-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 24px;
+  background: #01164a;
+  color: #fff;
+  flex-shrink: 0;
+}
+.ip-modal-header-main {
+  min-width: 0;
+}
+.ip-modal-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.ip-modal-title {
+  margin: 0;
+  font-family: var(--font-primary);
+  font-size: 1.125rem;
+  font-weight: 700;
+  color: #fff;
+}
+.ip-modal-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.ip-modal-subtitle {
+  margin: 3px 0 0;
+  font-size: 13px;
+  color: #cbd5e1;
+}
+.ip-modal-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.ip-modal-close:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.ip-modal-body {
+  padding: 18px 24px;
+  overflow-y: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.ip-modal-body::-webkit-scrollbar {
+  display: none;
+}
+.ip-modal-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ip-section {
+  padding: 14px 18px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+.ip-section-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid #e2e8f0;
+  font-family: var(--font-primary);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #01164a;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.ip-info-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 28px;
+}
+.ip-info-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ip-info-item--wide {
+  grid-column: 1 / -1;
+}
+.ip-info-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.ip-info-value {
+  font-size: 14px;
+  font-weight: 500;
+  color: #0f172a;
+  line-height: 1.4;
+}
+.ip-info-value--break {
+  overflow-wrap: anywhere;
+}
+.ip-info-value--inline {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.ip-info-value--mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 13px;
+}
+.ip-num-left {
+  font-variant-numeric: tabular-nums;
+}
+
+.ip-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  padding: 12px 24px;
+  border-top: 1px solid #e2e8f0;
+  background: #f8fafc;
+  flex-shrink: 0;
+}
+.ip-modal-close-btn {
+  background: #083ab0;
+  color: #fff;
+  border: 1px solid #083ab0;
+  padding: 8px 18px;
+  border-radius: 8px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ip-modal-close-btn:hover {
+  background: #062d8a;
+}
+
+@media (max-width: 900px) {
+  .hc-modal-backdrop:has(.ip-modal) {
+    padding: 16px;
+  }
+  .hc-modal.ip-modal {
+    width: calc(100vw - 32px);
+    max-width: calc(100vw - 32px);
+    max-height: calc(100vh - 32px);
+  }
+}
+
+@media (max-width: 640px) {
+  .hc-modal-backdrop:has(.ip-modal) {
+    padding: 12px;
+  }
+  .hc-modal.ip-modal {
+    width: calc(100% - 24px);
+    max-width: calc(100vw - 24px);
+    max-height: calc(100dvh - 24px);
+  }
+  .ip-modal-header {
+    padding: 14px 16px;
+  }
+  .ip-modal-body {
+    padding: 14px 16px;
+  }
+  .ip-section {
+    padding: 12px 14px;
+  }
+  .ip-info-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .ip-modal-footer {
+    padding: 10px 16px;
+  }
 }
 
 @media (max-width: 720px) {

@@ -9,8 +9,10 @@
 // - Best-effort: every error is swallowed; the form never waits for, or depends on, a draft.
 
 export const DRAFT_ID_KEY = "hc-register-draft-id";
+export const DRAFT_FORM_KEY = "hc-register-draft-form";
 export const DRAFT_FIELDS = ["name", "email", "mobile", "country", "state", "city"];
 export const DRAFT_PATH = "/api/auth/register-draft";
+export const RETRY_DELAYS = [2000, 4000, 8000, 16000, 30000];
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -68,12 +70,71 @@ export function getDraftId({ storage, cryptoImpl } = {}) {
 }
 
 // After the account is created: the next signup in this browser starts a new draft.
+export function clearLocalDraft({ storage } = {}) {
+  try {
+    safeStorage(storage)?.removeItem(DRAFT_FORM_KEY);
+  } catch {
+    // ignore
+  }
+}
+
 export function clearDraftId({ storage } = {}) {
   memoryDraftId = "";
+  clearLocalDraft({ storage });
   try {
     safeStorage(storage)?.removeItem(DRAFT_ID_KEY);
   } catch {
     // ignore
+  }
+}
+
+// Persist only non-sensitive registration fields locally so a page refresh restores the form
+// without ever storing passwords, OTPs, tokens, or consent flags.
+export function saveLocalDraft(form, { storage, cryptoImpl } = {}) {
+  try {
+    const store = safeStorage(storage);
+    if (!store) return false;
+    const fields = {};
+    let hasValue = false;
+    for (const key of DRAFT_FIELDS) {
+      const value = typeof form?.[key] === "string" ? form[key].trim() : "";
+      fields[key] = value;
+      if (value) hasValue = true;
+    }
+    if (!hasValue) {
+      store.removeItem(DRAFT_FORM_KEY);
+      return false;
+    }
+    const draftId = getDraftId({ storage: store, cryptoImpl });
+    store.setItem(DRAFT_FORM_KEY, JSON.stringify({ draftId, fields }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function loadLocalDraft({ storage } = {}) {
+  try {
+    const store = safeStorage(storage);
+    if (!store) return null;
+    const raw = store.getItem(DRAFT_FORM_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const activeId = store.getItem(DRAFT_ID_KEY);
+    if (parsed.draftId && activeId && parsed.draftId !== activeId) return null;
+    const source = parsed.fields && typeof parsed.fields === "object" ? parsed.fields : {};
+    const fields = {};
+    let hasValue = false;
+    for (const key of DRAFT_FIELDS) {
+      if (typeof source[key] === "string") {
+        fields[key] = source[key];
+        if (source[key].trim()) hasValue = true;
+      }
+    }
+    return hasValue ? fields : null;
+  } catch {
+    return null;
   }
 }
 
@@ -90,8 +151,14 @@ export function buildDraftPayload(form, draftId) {
 // What decides "nothing changed since the last save".
 export const draftSignature = (payload) => JSON.stringify(DRAFT_FIELDS.map((key) => payload?.[key] ?? ""));
 
+export function hasMeaningfulDraft(payload) {
+  const email = String(payload?.email || "").trim();
+  if (email) return isDraftEmail(email);
+  return Boolean(String(payload?.name || "").trim() || String(payload?.mobile || "").trim());
+}
+
 export function shouldSendDraft(payload, lastSignature) {
-  return isDraftEmail(payload?.email) && draftSignature(payload) !== lastSignature;
+  return hasMeaningfulDraft(payload) && draftSignature(payload) !== lastSignature;
 }
 
 export async function sendDraft(payload, { fetchImpl = globalThis.fetch, base } = {}) {
@@ -117,6 +184,7 @@ export async function sendDraft(payload, { fetchImpl = globalThis.fetch, base } 
 // when the email looks real and something differs from the last save.
 export function createRegisterDraftAutosave({
   delayMs = 1500,
+  retryDelays = RETRY_DELAYS,
   getId = () => getDraftId(),
   send = (payload) => sendDraft(payload),
   beacon = (payload) => sendDraftBeacon(payload),
@@ -124,24 +192,80 @@ export function createRegisterDraftAutosave({
   clearTimeoutImpl = (id) => clearTimeout(id),
 } = {}) {
   let timer = null;
+  let retryTimer = null;
   let pendingForm = null;
   let lastSignature = "";
+  let inFlight = false;
+  let failures = 0;
 
   const stopTimer = () => {
     if (timer !== null) clearTimeoutImpl(timer);
     timer = null;
   };
 
+  const stopRetry = () => {
+    if (retryTimer !== null) clearTimeoutImpl(retryTimer);
+    retryTimer = null;
+  };
+
   const flush = ({ beacon: viaBeacon = false } = {}) => {
     stopTimer();
+    if (viaBeacon) {
+      const form = pendingForm;
+      pendingForm = null;
+      if (!form) return false;
+      const payload = buildDraftPayload(form, getId());
+      if (!shouldSendDraft(payload, lastSignature)) return false;
+      lastSignature = draftSignature(payload);
+      beacon(payload);
+      return true;
+    }
+
+    if (inFlight) return false;
     const form = pendingForm;
-    pendingForm = null;
     if (!form) return false;
+
     const payload = buildDraftPayload(form, getId());
-    if (!shouldSendDraft(payload, lastSignature)) return false;
-    lastSignature = draftSignature(payload);
-    if (viaBeacon) beacon(payload);
-    else void send(payload);
+    if (!shouldSendDraft(payload, lastSignature)) {
+      pendingForm = null;
+      return false;
+    }
+
+    stopRetry();
+    pendingForm = null;
+    const sentSig = draftSignature(payload);
+    inFlight = true;
+
+    Promise.resolve()
+      .then(() => send(payload))
+      .then((ok) => {
+        if (ok) {
+          lastSignature = sentSig;
+          failures = 0;
+        } else {
+          if (!pendingForm) pendingForm = form;
+          const delay = retryDelays[Math.min(failures, retryDelays.length - 1)];
+          failures += 1;
+          retryTimer = setTimeoutImpl(() => {
+            retryTimer = null;
+            flush();
+          }, delay);
+        }
+      })
+      .catch(() => {
+        if (!pendingForm) pendingForm = form;
+        const delay = retryDelays[Math.min(failures, retryDelays.length - 1)];
+        failures += 1;
+        retryTimer = setTimeoutImpl(() => {
+          retryTimer = null;
+          flush();
+        }, delay);
+      })
+      .finally(() => {
+        inFlight = false;
+        if (pendingForm && retryTimer === null) flush();
+      });
+
     return true;
   };
 
@@ -149,22 +273,31 @@ export function createRegisterDraftAutosave({
     update(form) {
       pendingForm = form;
       stopTimer();
+      stopRetry();
       timer = setTimeoutImpl(() => {
         timer = null;
         flush();
       }, delayMs);
     },
     flush,
+    retry() {
+      stopRetry();
+      if (pendingForm) flush();
+    },
     cancel() {
       stopTimer();
+      stopRetry();
       pendingForm = null;
     },
     reset() {
       stopTimer();
+      stopRetry();
       pendingForm = null;
       lastSignature = "";
+      failures = 0;
     },
     hasPending: () => pendingForm !== null,
+    isInFlight: () => inFlight,
   };
 }
 

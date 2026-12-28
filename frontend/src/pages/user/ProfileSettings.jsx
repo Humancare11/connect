@@ -5,6 +5,7 @@ import { useAuth } from "../../context/AuthContext";
 import PhoneInputField, { parseValue as parsePhoneValue } from "../../components/PhoneInputField";
 import LocationSelects from "../../components/LocationSelects";
 import { getMobileError } from "../../utils/phone";
+import { alternateEmailError } from "../../utils/patientProfile";
 import DeleteAccountSection from "../../components/DeleteAccountSection";
 import Button from "../../components/ui/Button";
 
@@ -155,20 +156,21 @@ export default function ProfileSettings() {
   const [saved, setSaved]   = useState(false);
   const [error, setError]   = useState("");
   const [formData, setFormData] = useState({
-    name: "", email: "", mobile: "", gender: "", dob: "", country: "", state: "", city: "",
+    name: "", email: "", alternateEmail: "", mobile: "", gender: "", dob: "", country: "", state: "", city: "",
   });
 
   useEffect(() => {
     if (user) {
       setFormData({
-        name:    user.name    || "",
-        email:   user.email   || "",
-        mobile:  user.mobile  || "",
-        gender:  user.gender  || "",
-        dob:     user.dob     || "",
-        country: user.country || "",
-        state:   user.state   || "",
-        city:    user.city    || "",
+        name:           user.name           || "",
+        email:          user.email          || "",
+        alternateEmail: user.alternateEmail || "",
+        mobile:         user.mobile         || "",
+        gender:         user.gender         || "",
+        dob:            user.dob            || "",
+        country:        user.country        || "",
+        state:          user.state          || "",
+        city:           user.city           || "",
       });
     }
   }, [user]);
@@ -183,14 +185,15 @@ export default function ProfileSettings() {
   const handleReset = () => {
     if (user) {
       setFormData({
-        name:    user.name    || "",
-        email:   user.email   || "",
-        mobile:  user.mobile  || "",
-        gender:  user.gender  || "",
-        dob:     user.dob     || "",
-        country: user.country || "",
-        state:   user.state   || "",
-        city:    user.city    || "",
+        name:           user.name           || "",
+        email:          user.email          || "",
+        alternateEmail: user.alternateEmail || "",
+        mobile:         user.mobile         || "",
+        gender:         user.gender         || "",
+        dob:            user.dob            || "",
+        country:        user.country        || "",
+        state:          user.state          || "",
+        city:           user.city           || "",
       });
     }
     setSaved(false);
@@ -203,6 +206,9 @@ export default function ProfileSettings() {
     setError("");
     setSaved(false);
     try {
+      const altEmailErr = alternateEmailError(formData.alternateEmail, user.email);
+      if (altEmailErr) throw new Error(altEmailErr);
+
       // Mobile is only re-validated when the user changed it, so a legacy
       // number they didn't touch never blocks saving other fields. Once a
       // number exists it can be replaced but not removed (the server agrees).
@@ -216,7 +222,11 @@ export default function ProfileSettings() {
         }
       }
 
-      const payload = { ...formData };
+      const { email: _registeredEmail, ...rest } = formData;
+      const payload = {
+        ...rest,
+        alternateEmail: formData.alternateEmail.trim().toLowerCase(),
+      };
       if (isBlankMobile(payload.mobile) && !storedMobile) payload.mobile = "";
       const res = await api.put("/api/auth/update-profile", payload);
       // Use the server's copy so normalised values (mobile, state names,
@@ -516,7 +526,7 @@ export default function ProfileSettings() {
               style={{ padding: "26px 28px 28px", display: "flex", flexDirection: "column", gap: "20px" }}
             >
 
-              {/* Row 1: Name + Email */}
+              {/* Row 1: Name + Registered Email (read-only) */}
               <div className="ps-form-row" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "18px" }}>
                 <Field label="Full Name" required icon="👤">
                   <input autoComplete="name"
@@ -526,11 +536,22 @@ export default function ProfileSettings() {
                     onFocus={onFocus} onBlur={onBlur}
                   />
                 </Field>
-                <Field label="Email Address" required icon="✉️">
+                <Field label="Registered Email Address" required icon="✉️">
                   <input autoComplete="email"
-                    style={inputStyle} type="email" id="email" name="email"
-                    value={formData.email} onChange={handleChange}
-                    placeholder="you@email.com" required
+                    style={{ ...inputStyle, opacity: 0.78, cursor: "not-allowed" }} type="email" id="email" name="email"
+                    value={formData.email} readOnly disabled
+                    title="Registered email address cannot be changed"
+                  />
+                </Field>
+              </div>
+
+              {/* Row 1b: Alternate Email (optional) */}
+              <div className="ps-form-row" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "18px" }}>
+                <Field label="Alternate Email Address (optional)" icon="📧">
+                  <input autoComplete="email"
+                    style={inputStyle} type="email" id="alternateEmail" name="alternateEmail"
+                    value={formData.alternateEmail} onChange={handleChange}
+                    placeholder="alternate@email.com" maxLength={254}
                     onFocus={onFocus} onBlur={onBlur}
                   />
                 </Field>
