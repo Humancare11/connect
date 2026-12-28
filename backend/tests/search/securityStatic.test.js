@@ -39,7 +39,7 @@ test("search modules never log the query or call external services", () => {
 });
 
 test("the legacy searchRoutes.js is not imported anywhere", () => {
-  for (const file of ["server.js", "routes/search.js", "controllers/searchController.js"]) {
+  for (const file of ["server.js", "startup/startServer.js", "routes/search.js", "controllers/searchController.js"]) {
     assert.ok(!/require\([^)]*searchRoutes/.test(read(file)), `${file} imports searchRoutes`);
   }
 });
@@ -164,16 +164,20 @@ test("the feature flag defaults to off and is read only as the exact string \"tr
   assert.ok(!/SEARCH_ANALYTICS_ENABLED\s*(\|\||\?\?)/.test(events), "no default-on fallback");
   // Only searchEvents.js reads the flag; elsewhere it may appear in comments only.
   const code = (file) => read(file).split("\n").filter((line) => !/^\s*\/\//.test(line)).join("\n");
-  for (const file of ["server.js", "controllers/searchController.js", "routes/search.js", "middleware/rateLimiters.js"]) {
+  for (const file of ["server.js", "startup/startServer.js", "controllers/searchController.js", "routes/search.js", "middleware/rateLimiters.js"]) {
     assert.ok(!/SEARCH_ANALYTICS_ENABLED/.test(code(file)), `${file} must not read the flag directly`);
   }
 });
 
 test("startup references analytics only through the rollup scheduler hook and the one admin route mount", () => {
-  const lines = read("server.js").split("\n").filter((line) => /searchanalytics|searchinteraction|searchtermdailystat/i.test(line));
-  assert.deepEqual(lines.map((line) => line.trim().replace(/\s*\/\/.*$/, "")), [
-    'const { scheduleSearchAnalyticsRollup } = require("./jobs/searchAnalyticsJobs");',
+  // Startup is split between server.js (wiring, route mounts) and startup/startServer.js (the start sequence).
+  const analyticsLines = (file) => read(file).split("\n").filter((line) => /searchanalytics|searchinteraction|searchtermdailystat/i.test(line))
+    .map((line) => line.trim().replace(/\s*\/\/.*$/, ""));
+  assert.deepEqual(analyticsLines("startup/startServer.js"), [
+    'const { scheduleSearchAnalyticsRollup } = require("../jobs/searchAnalyticsJobs");',
     "scheduleSearchAnalyticsRollup();",
+  ]);
+  assert.deepEqual(analyticsLines("server.js"), [
     'app.use("/api/admin/search-analytics", require("./routes/adminSearchAnalytics"));',
   ]);
   // The existing jobs stay independent of analytics.
