@@ -7,6 +7,7 @@ const Enrollment = require("../../models/Enrollment");
 const Doctor = require("../../models/Doctor");
 const { cleanText, cleanDate } = require("../../utils/partnerCaseHelpers");
 const { generatePartnerCaseNumber } = require("../../utils/idSequence");
+const { belongsToCase } = require("../../utils/partnerCaseFiles");
 const { FlowError, bad, wrongStep, applyAction, stageOf, todo, isOver, TO_BILL, filesFrom, cleanLines, oldHistory } = require("./flow");
 const { planDoctorEmails, sendDoctorEmails } = require("../../utils/partnerCaseDoctorEmail");
 const { rowView, caseView, docId, docsFor } = require("./view");
@@ -311,7 +312,7 @@ async function createCase(who, data = {}) {
 async function fileOf(who, id, fileId) {
   const doc = await load(who, id);
   const hit = docsFor(doc.toObject(), who.side).find((d) => docId(d.key) === fileId);
-  if (!hit) throw new FlowError(404, "not_found", "We cannot find this document.");
+  if (!hit || !(await belongsToCase(doc, hit.key))) throw new FlowError(404, "not_found", "We cannot find this document.");
   return { key: hit.key, name: hit.name };
 }
 

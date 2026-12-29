@@ -11,6 +11,7 @@ const { serviceName } = require("../services/partnerPortal/services");
 const { docId, sharedDocs } = require("../services/partnerPortal/view");
 const { handle, onlyWhenOn } = require("../services/partnerPortal/http");
 const uploadStorage = require("../utils/uploadStorage");
+const { belongsToCase } = require("../utils/partnerCaseFiles");
 const { servedFileType } = require("../utils/servedFileType");
 
 const router = express.Router();
@@ -34,8 +35,8 @@ router.get("/cases/:id", handle("doctor case", async (req, res) => {
 
 // Sent through this server, because the address of the stored file has its original name in it.
 router.get("/cases/:id/files/:file", handle("doctor file", async (req, res) => {
-  const docs = sharedDocs(await caseOf(req)), i = docs.findIndex((d) => docId(d.key) === req.params.file);
-  if (i < 0) throw new FlowError(404, "not_found", "You cannot open this report.");
+  const c = await caseOf(req), docs = sharedDocs(c), i = docs.findIndex((d) => docId(d.key) === req.params.file);
+  if (i < 0 || !(await belongsToCase(c, docs[i].key))) throw new FlowError(404, "not_found", "You cannot open this report.");
   const data = await uploadStorage.getUploadBuffer(docs[i].key);
   res.set({
     "Content-Type": servedFileType(docs[i].key).contentType,

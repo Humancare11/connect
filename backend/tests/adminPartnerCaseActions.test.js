@@ -19,6 +19,7 @@ describe("admin actions on partner cases today", () => {
     api = await startPartnerApi();
     co = await api.company("AD-A");
     admin = await api.staff("admin");
+    api.keepFile("uploads/a.pdf", co.user);
   });
   after(async () => api.stop());
   beforeEach(async () => {

@@ -11,6 +11,7 @@ const { ALLOWED_TRANSITIONS, cleanText } = require("../utils/partnerCaseHelpers"
 const { kindOf } = require("../services/partnerPortal/services");
 const { portalEnabled } = require("../services/partnerPortal/switches");
 const { isTracked } = require("../services/partnerPortal/flow");
+const { belongsToCase } = require("../utils/partnerCaseFiles");
 
 // Admin + Super Admin only. These endpoints return the FULL case document
 // (including adminNotes and billing) — never reuse the partner serializer here.
@@ -277,7 +278,7 @@ router.get("/:id/attachments/access-url", loadCase, async (req, res) => {
     const key = cleanText(req.query.key, 500);
     if (!key) return res.status(400).json({ msg: "Attachment key is required." });
     const known = new Set((req.partnerCase.attachments || []).map((a) => a.key).filter(Boolean));
-    if (!known.has(key)) return res.status(404).json({ msg: "Attachment not found on this case." });
+    if (!known.has(key) || !(await belongsToCase(req.partnerCase, key))) return res.status(404).json({ msg: "Attachment not found on this case." });
     const signed = await createS3PresignedGetUrl(key, { expiresIn: DEFAULT_EXPIRY_SECONDS });
     res.json({ url: signed.url, expiresAt: signed.expiresAt });
   } catch (err) {
