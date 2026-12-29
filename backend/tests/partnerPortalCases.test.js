@@ -319,6 +319,28 @@ test("list: tabs, numbers, search and order", async () => {
   assert.equal((await partner("POST", "/cases/search", { tab: { $ne: 1 }, q: { $gt: "" } })).status, 200);
 });
 
+test("list: the newest case is on top for the team, and only two kinds go above it", async () => {
+  // Made from old to new, so every tab must turn this around.
+  const first = await add({ name: "Old Routine", urgency: "routine" });
+  const emergency = await add({ name: "Old Emergency", urgency: "emergency" });
+  const broken = await to("ready", { name: "Broken Link" });
+  const calm = await to("offer", { name: "Calm Emergency", urgency: "emergency" }); // waits for the partner, not for us
+  const gone = await add({ name: "Gone Emergency", urgency: "emergency" });
+  const urgent = await add({ name: "New Urgent" });
+  const last = await add({ name: "Newest", urgency: "routine" });
+  await ok("partner", gone.id, "cancel", { text: "Flew home" });
+  await ok("partner", broken.id, "askSpare");
+  await ok("partner", first.id, "message", { text: "Any news?" }); // a fresh message does not lift an old case
+  const list = async (body) => (await team("POST", "/cases/search", body)).body.items.map((r) => r.id);
+  assert.deepEqual(await list({ tab: "mine" }), [broken, emergency, last, urgent, first].map((c) => c.id));
+  const all = [broken, emergency, last, urgent, gone, calm, first].map((c) => c.id);
+  assert.deepEqual(await list({ tab: "all" }), all);
+  // Page by page gives the same order, with nothing twice and nothing missing.
+  const pages = [];
+  for (let skip = 0; skip < all.length; skip += 2) pages.push(...await list({ tab: "all", skip, limit: 2 }));
+  assert.deepEqual(pages, all);
+});
+
 test("a higher price is asked first; the partner says yes or no", async () => {
   const c = await to("done");
   assert.equal((await act("team", c.id, "askMore", { amount: 10000, why: "Longer visit" })).status, 400); // already approved

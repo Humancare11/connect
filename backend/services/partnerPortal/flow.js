@@ -62,25 +62,25 @@ const isBilling = (p, at = new Date()) => Boolean(p?.billing) && at - new Date(p
 const chatOf = (c) => (c.messages || []).filter((m) => m.authorRole !== "system");
 const isOver = (stage) => stage === "paid" || stage === "cancelled";
 
-// What this side has to do next, or null. A lower `rank` is more pressing.
+// What this side has to do next, or null.
 function todo(c, side, stage) {
   const p = c.portal || {}, last = chatOf(c).at(-1);
   if (side === "partner") {
-    if (stage === "offer" && p.offer) return { id: "offer", rank: 1 };
-    if (p.more?.state === "asked" && stage === "done") return { id: "more", rank: 2 };
-    if (last?.authorRole === "admin" && last.ask) return { id: "answer", rank: 3 };
-    if (p.report && !p.report.seen) return { id: "report", rank: 4 };
+    if (stage === "offer" && p.offer) return { id: "offer" };
+    if (p.more?.state === "asked" && stage === "done") return { id: "more" };
+    if (last?.authorRole === "admin" && last.ask) return { id: "answer" };
+    if (p.report && !p.report.seen) return { id: "report" };
     return null;
   }
-  if (p.spareAskedAt && ["ready", "live"].includes(stage)) return { id: "spare", rank: 0 };
-  if (stage === "sent") return { id: "find", rank: c.urgency === "emergency" ? 0 : c.urgency === "urgent" ? 1 : 2 };
-  if (stage === "approved") return { id: "open", rank: 1 };
-  if (stage === "check") return { id: "check", rank: 2 };
+  if (p.spareAskedAt && ["ready", "live"].includes(stage)) return { id: "spare" };
+  if (stage === "sent") return { id: "find" };
+  if (stage === "approved") return { id: "open" };
+  if (stage === "check") return { id: "check" };
   // A note written on the form came with the case and needs no answer of its own.
   const asked = last?.authorRole === "partner" && new Date(last.createdAt) > new Date(c.createdAt);
-  if (asked && !isOver(stage) && !(stage === "billed" && !c.invoice)) return { id: "answer", rank: 3 };
+  if (asked && !isOver(stage) && !(stage === "billed" && !c.invoice)) return { id: "answer" };
   // An old case that was finished before the new dashboard is not put on the list.
-  if (stage === "done" && isTracked(c) && p.more?.state !== "asked") return { id: "bill", rank: 5 };
+  if (stage === "done" && isTracked(c) && p.more?.state !== "asked") return { id: "bill" };
   return null;
 }
 

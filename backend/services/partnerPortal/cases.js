@@ -142,8 +142,10 @@ async function listCases(who, { tab, q, skip = 0, limit = 30 } = {}) {
 
   const tabs = TABS[who.side], name = Object.hasOwn(tabs, tab) ? tab : Object.keys(tabs)[0];
   const team = who.side === "team";
-  const rank = (r) => (team ? r.todo?.rank ?? 9 : partnerMain(r) ? 0 : finished(r) ? 2 : 1);
-  const list = base.filter(tabs[name]).sort((x, y) => rank(x) - rank(y) || (team && rank(x) < 9 ? x.waiting - y.waiting : y.at - x.at));
+  // The team sees the newest case first. Above that only: open emergency cases that need them, and video links that do not work.
+  const onTop = (r) => r.todo?.id === "spare" || (r.urgency === "emergency" && Boolean(r.todo) && !finished(r));
+  const rank = (r) => (team ? Number(!onTop(r)) : partnerMain(r) ? 0 : finished(r) ? 2 : 1);
+  const list = base.filter(tabs[name]).sort((x, y) => rank(x) - rank(y) || y.at - x.at || (x.id < y.id ? 1 : -1));
   return {
     items: list.slice(skip, skip + limit),
     total: list.length,
