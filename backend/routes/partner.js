@@ -22,6 +22,9 @@ const { notifyAdminPartnerCaseCreated, notifyAdminPartnerCaseActivity } = requir
 // to that account's active Partner Company (req.partnerId).
 router.use(verifyPartnerToken, partnerOnly, attachPartnerCompany);
 
+// The new partner dashboard (off unless PARTNER_PORTAL_V2=true).
+router.use("/portal", require("./partnerPortal"));
+
 const ACTIVE_STATUSES = ["submitted", "assigned", "in-progress"];
 const DONE_STATUSES = ["completed", "invoiced"];
 

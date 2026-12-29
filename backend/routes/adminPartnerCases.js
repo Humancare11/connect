@@ -13,6 +13,9 @@ const { ALLOWED_TRANSITIONS, cleanText } = require("../utils/partnerCaseHelpers"
 // (including adminNotes and billing) — never reuse the partner serializer here.
 router.use(verifyAdminToken, adminOnly);
 
+// The new partner dashboard, team side (off unless PARTNER_PORTAL_V2=true). Before "/:id", which would take "portal" as an id.
+router.use("/portal", require("./adminPartnerPortal"));
+
 const actor = (req) => ({ id: req.user.id, name: req.user.name || req.user.email || "Admin", role: req.user.role });
 
 // A white label case follows its linked appointment (specialty, visit type, status, where). The appointment is read, not
