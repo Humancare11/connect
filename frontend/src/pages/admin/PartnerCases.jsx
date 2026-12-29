@@ -4,7 +4,7 @@ import adminPartnerApi from "../../api/adminPartnerApi";
 import {
   STATUS_META,
   URGENCY_META,
-  SERVICE_META,
+  serviceLabel,
   statusLabel,
   formatMoney,
 } from "../partner/caseConstants";
@@ -218,7 +218,7 @@ function StandardRow({ c, navigate }) {
       <td className="pcs-td--partner">{c.partner?.companyName || "—"}</td>
       <td className="pcs-td--patient">{c.patient?.name}</td>
       <td className="pcs-td--service">
-        {visitLabel(c, SERVICE_META[c.serviceType]?.label)}
+        {visitLabel(c, serviceLabel(c.serviceType))}
         {specialtyOf(c) && <div className="pcs-muted">{specialtyOf(c)}</div>}
       </td>
       <td className="pcs-td--where">

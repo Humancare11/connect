@@ -187,7 +187,10 @@ async function notifyAdminEnrollmentSubmitted({ enrollment, doctor, resubmittedF
 // place PartnerCase is created). /admin-dashboard/partner-cases/:id loads the
 // case by its own _id. Content is limited to the case number, the partner
 // company, service type and urgency: no patient fields, complaint or documents.
-const SERVICE_LABELS = { teleconsultation: "Teleconsultation", "house-call": "House call", "in-clinic": "In-clinic" };
+const SERVICE_LABELS = {
+  teleconsultation: "Teleconsultation", "house-call": "House call", "in-clinic": "In-clinic",
+  "second-opinion": "Second opinion", "fit-to-fly": "Fit to fly check", prescription: "Prescription",
+};
 
 async function notifyAdminPartnerCaseCreated({ partnerCase, partnerId } = {}, options) {
   try {
