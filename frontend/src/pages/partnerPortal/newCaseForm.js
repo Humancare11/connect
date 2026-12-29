@@ -1,8 +1,19 @@
 // The rules of the new case form, without the screen. The server checks everything again (services/partnerPortal/cases.js).
 import { CONFIG, needsPharmacy, service } from './config.js';
-import { birthDate, joinPhone, moment, stateWord, statesOf } from './places.js';
+import { birthDate, countryName, joinPhone, moment, stateWord, statesOf, zoneFor } from './places.js';
 
-export const EMPTY = { partner: '', name: '', gender: '', day: '', month: '', year: '', service: CONFIG.services[0].id, problem: '', urgency: 'routine', when: 'soon', date: '', time: '', city: '', state: '', country: '', zone: '', address: '', dial: '', phone: '', email: '', language: 'English', ref: '', policy: '', pharmacyBy: 'type', pharmacy: '', note: '', agree: false };
+export const EMPTY = { partner: '', name: '', gender: '', day: '', month: '', year: '', service: CONFIG.services[0].id, problem: '', urgency: 'routine', when: 'soon', date: '', time: '', city: '', state: '', country: '', zone: '', address: '', dial: '', phone: '', email: '', language: 'English', ref: '', policy: '', pharmacyBy: 'type', pharmacy: '', note: '', agree: false, countryByHand: false };
+// What the form is after somebody changed a box. The country follows the phone code until somebody chooses a country.
+export function changed(f, change) {
+  const n = { ...f, ...change };
+  if ('country' in change) n.countryByHand = true;
+  else if (n.dial !== f.dial && !f.countryByHand) n.country = countryName(n.dial) ? n.dial : '';
+  const moved = n.country !== f.country;
+  if (moved) { n.state = ''; n.city = ''; }
+  if ('state' in change && n.state !== f.state) n.city = '';
+  if (moved || 'country' in change || 'state' in change || 'city' in change) n.zone = n.country ? zoneFor(n.country, n.state, n.city) : '';
+  return n;
+}
 // Which boxes are on which step
 export const STEP = { partner: 1, name: 1, gender: 1, birth: 1, phone: 1, email: 1, problem: 2, country: 3, state: 3, city: 3, address: 3, pharmacy: 3, when: 3, agree: 5 };
 export const NAMES = ['Patient', 'Problem', 'Place and time', 'Papers', 'Check and send'];

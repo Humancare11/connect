@@ -4,9 +4,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CONFIG, needsPharmacy, service, urgency } from './config.js';
 import { usePortal } from './context.js';
 import { BirthDate, City, Phone } from './inputs.jsx';
-import { EMPTY, faults, NAMES, STEP, toServer } from './newCaseForm.js';
+import { changed, EMPTY, faults, NAMES, STEP, toServer } from './newCaseForm.js';
 import { Field, Page, Progress } from './parts.jsx';
-import { birthDate as dobOf, COUNTRIES, clock, countryName, dateText, dayIn, exactText, joinPhone, moment, placeFull, sameClock, stateWord, statesOf, timeIn, zoneCity, zoneFor, zonesIn } from './places.js';
+import { birthDate as dobOf, COUNTRIES, clock, countryName, dateText, dayIn, exactText, joinPhone, moment, placeFull, sameClock, stateWord, statesOf, timeIn, zoneCity, zonesIn } from './places.js';
 
 const LANGS = ['English', 'Arabic', 'Chinese', 'Dutch', 'French', 'German', 'Hindi', 'Italian', 'Japanese', 'Malayalam', 'Polish', 'Portuguese', 'Russian', 'Spanish', 'Tamil', 'Thai', 'Turkish'];
 const LAST = NAMES.length;
@@ -26,7 +26,7 @@ export default function NewCase() {
   const [tried, setTried] = useState(0), [busy, setBusy] = useState(false);
   const form = useRef(null), title = useRef(null), opened = useRef(false), sending = useRef(false), saved = useRef(new Map());
   const { data: partners = [] } = useQuery({ queryKey: ['partner-portal', side, 'partners'], queryFn: api.partners, enabled: team });
-  const set = (change) => { setF((x) => { const n = { ...x, ...change }; if ('country' in change && n.country !== x.country) { n.state = ''; n.city = ''; } if ('state' in change && n.state !== x.state) n.city = ''; if ('country' in change || 'state' in change || 'city' in change) n.zone = n.country ? zoneFor(n.country, n.state, n.city) : ''; return n; }); };
+  const set = (change) => setF((x) => changed(x, change));
   useEffect(() => { if (kept) Object.assign(kept, { f, files, reached }); }, [f, files, reached]);
   const wrong = faults(f, team, now);
   const firstWrong = Math.min(LAST, ...Object.keys(wrong).map((k) => STEP[k]));
@@ -85,7 +85,7 @@ export default function NewCase() {
         </fieldset>}
 
         {step === 3 && <fieldset>{heading('Where and when?')}
-          <Field label="Country" {...wrap('country')}><select value={f.country} onChange={on('country')} {...bad('country')}><option value="" disabled>Choose</option>{COUNTRIES.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}</select></Field>
+          <Field label="Country" help={f.country && !f.countryByHand ? 'Filled in from the phone number. Change it if the patient is in another country.' : undefined} {...wrap('country')}><select value={f.country} onChange={on('country')} {...bad('country')}><option value="" disabled>Choose</option>{COUNTRIES.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}</select></Field>
           {states.length > 0 && <Field label={stateWord(f.country)} {...wrap('state')}><select value={f.state} onChange={on('state')} {...bad('state')}><option value="" disabled>Choose</option>{states.map((x) => <option key={x}>{x}</option>)}</select></Field>}
           {kind !== 'video' && f.country && (f.state || !states.length) && <City key={f.country + f.state} label="City" country={f.country} state={f.state} value={f.city} onChange={(city) => set({ city })} error={errors.city} />}
           {kind !== 'video' && <Field label="Hotel or street address" optional={kind !== 'house'} wide={!states.length || !f.state} {...wrap('address')}><input value={f.address} onChange={on('address')} autoComplete="off" maxLength={160} {...bad('address')} /></Field>}

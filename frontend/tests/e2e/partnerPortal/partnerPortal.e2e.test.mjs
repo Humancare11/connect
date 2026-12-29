@@ -202,7 +202,21 @@ describe("partner dashboard in a real browser", { skip: skip || false }, () => {
     await page.getByText("House call", { exact: true }).click();
     await page.getByLabel("What is wrong?").fill("High fever.");
     await button("Next").click();
-    await page.getByRole("combobox", { name: "Country", exact: true }).selectOption("IN");
+    const country = page.getByRole("combobox", { name: /^Country/ });
+    assert.equal(await country.inputValue(), "IN"); // from +91
+    await see("Filled in from the phone number.");
+    // Another code changes it, a hand choice stays, also after Back, Next and leaving the form.
+    const code = async (dial) => { await button("Back").click(); await see("What is the problem?"); await button("Back").click(); await see("Who is the patient?"); await page.getByLabel("Country code").selectOption(dial); await button("Next").click(); await see("What is the problem?"); await button("Next").click(); await see("Where and when?"); };
+    await code("DE");
+    assert.equal(await country.inputValue(), "DE");
+    await country.selectOption("IN");
+    assert.equal(await page.getByText("Filled in from the phone number.").count(), 0);
+    await page.getByRole("link", { name: "Bills", exact: true }).click();
+    await page.getByRole("heading", { name: "Bills" }).waitFor();
+    await page.getByRole("link", { name: "Raise a case" }).first().click();
+    await button("Next").click(); await see("What is the problem?"); await button("Next").click(); await see("Where and when?");
+    await code("US");
+    assert.equal(await country.inputValue(), "IN");
     await page.getByRole("combobox", { name: "State", exact: true }).selectOption("Goa");
     await page.getByRole("combobox", { name: "City" }).fill("Candol");
     await page.getByRole("option", { name: "Candolim" }).click();

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fromCents, missingText, money, onlyAmount, toCents } from "./config.js";
-import { EMPTY, faults, toServer } from "./newCaseForm.js";
+import { changed, EMPTY, faults, toServer } from "./newCaseForm.js";
 import { casesCsvText } from "./papers.js";
 import { birthDate, COUNTRIES, joinPhone, moment, placeText, splitPhone, statesOf } from "./places.js";
 import { button, status, steps } from "./status.js";
@@ -33,6 +33,25 @@ test("form: each box is checked, and a good form passes", () => {
   assert.ok(!faults({ ...good, country: "US", state: "Texas", pharmacyBy: "later" }, false).pharmacy);
   assert.ok(faults({ ...good, when: "pick", date: "2020-01-01", time: "10:00" }, false).when);
   assert.equal(faults({ ...good, country: "SG", state: "" }, false).state, undefined); // no states there
+});
+
+test("form: the country follows the phone code until somebody chooses one", () => {
+  let f = changed(EMPTY, { dial: "IN", phone: "98" });
+  assert.deepEqual([f.country, f.state, f.city, f.countryByHand], ["IN", "", "", false]);
+  assert.match(f.zone, /^Asia\/(Kolkata|Calcutta)$/); // two names for one clock
+  f = changed(f, { state: "Goa" });
+  f = changed(f, { dial: "IN", phone: "981" }); // typing the number changes nothing in step 3
+  assert.equal(f.state, "Goa");
+  f = changed(f, { dial: "DE", phone: "981" });
+  assert.deepEqual([f.country, f.state], ["DE", ""]);
+  f = changed(f, { dial: "AW", phone: "981" }); // not in our country list
+  assert.deepEqual([f.country, f.zone], ["", ""]);
+  f = changed(changed(f, { dial: "US", phone: "981" }), { country: "FR" });
+  f = changed(f, { dial: "IN", phone: "981" });
+  assert.deepEqual([f.country, f.countryByHand], ["FR", true]);
+  const sent = toServer({ ...good, countryByHand: true }, "id", []);
+  assert.deepEqual(sent, toServer(good, "id", []));
+  assert.ok(!("countryByHand" in sent) && !("dial" in sent));
 });
 
 test("the credit for the place names is on the Terms page, not on the form", () => {

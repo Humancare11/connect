@@ -219,7 +219,7 @@ describe("partner cases for our team, in a real browser", { skip: skip || false 
     await button("Next").click();
     await page.getByLabel("What is wrong?").fill("Cough");
     await button("Next").click();
-    await page.getByRole("combobox", { name: "Country", exact: true }).selectOption("IN");
+    assert.equal(await page.getByRole("combobox", { name: /^Country/ }).inputValue(), "IN"); // from +91
     await page.getByRole("combobox", { name: "State", exact: true }).selectOption("Goa");
     await button("Next").click();
     await page.getByRole("heading", { name: "Papers" }).waitFor();
