@@ -1,5 +1,6 @@
 // The logic of the partner dashboard that needs no browser. Run: node --test src/pages/partnerPortal/partnerPortal.test.mjs
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fromCents, missingText, money, onlyAmount, toCents } from "./config.js";
 import { EMPTY, faults, toServer } from "./newCaseForm.js";
@@ -32,6 +33,13 @@ test("form: each box is checked, and a good form passes", () => {
   assert.ok(!faults({ ...good, country: "US", state: "Texas", pharmacyBy: "later" }, false).pharmacy);
   assert.ok(faults({ ...good, when: "pick", date: "2020-01-01", time: "10:00" }, false).when);
   assert.equal(faults({ ...good, country: "SG", state: "" }, false).state, undefined); // no states there
+});
+
+test("the credit for the place names is on the Terms page, not on the form", () => {
+  const read = (file) => readFileSync(new URL(file, import.meta.url), "utf8");
+  assert.ok(!read("./NewCase.jsx").includes("GeoNames"));
+  const terms = read("../PrivacyPolicies/TermsOfService1.jsx");
+  for (const x of ["Place names:", "https://www.geonames.org/", "https://creativecommons.org/licenses/by/4.0/"]) assert.ok(terms.includes(x), x);
 });
 
 test("form: what the server gets", () => {

@@ -191,7 +191,7 @@ describe("partner dashboard in a real browser", { skip: skip || false }, () => {
     await page.getByRole("combobox", { name: "City" }).fill("Candol");
     await page.getByRole("option", { name: "Candolim" }).click();
     await page.getByLabel("Hotel or street address").fill("Palm Grove Hotel");
-    await see("GeoNames");
+    assert.equal(await page.getByText("GeoNames").count(), 0);
     await button("Next").click();
     await page.getByRole("heading", { name: "Papers" }).waitFor();
     assert.equal(await page.getByText(/passport/i).count(), 0);

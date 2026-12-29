@@ -64,6 +64,9 @@ const TermsOfService1 = () => {
                     <p>
                         All content on the Platform, including text, graphics, logos, and software, is the property of Humancare Connect, Inc. or its licensors and is protected by applicable intellectual property laws. You may not reproduce, distribute, or create derivative works from any Platform content without our express written permission.
                     </p>
+                    <p>
+                        Place names: <a href="https://www.geonames.org/" target="_blank" rel="noopener noreferrer" className="rcp-link">GeoNames</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer" className="rcp-link">CC BY 4.0</a>
+                    </p>
                 </section>
 
                 <section className="rcp-section">

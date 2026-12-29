@@ -1,5 +1,5 @@
 // States of each country, their clocks, and phone codes. Countries that are not here have no states (Singapore, Malta ...), so the form does not ask.
-// Place names: GeoNames (geonames.org), licence CC BY 4.0. Phone codes: libphonenumber.
+// Place names: GeoNames (geonames.org), licence CC BY 4.0 (credited on the Terms of Service page). Phone codes: libphonenumber.
 export const STATES = {
   AE: "Abu Dhabi|Ajman|Dubai|Fujairah|Ras Al Khaimah|Sharjah|Umm Al Quwain",
   AF: "Badakhshan|Badghis|Baghlan|Balkh|Bamyan|Daykundi|Farah|Faryab|Ghazni|Ghowr|Helmand|Herat|Jowzjan|Kabul|Kandahar|Kapisa|Khowst|Kunar|Kunduz|Laghman|Logar|Maidan Wardak|Nangarhar|Nimroz|Nuristan|Oruzgan|Paktia|Paktika|Panjshir|Parwan|Samangan|Sar-e Pol|Takhar|Zabul",

@@ -96,7 +96,6 @@ export default function NewCase() {
           </div>}
           <div className={'hp-field is-wide' + (errors.when ? ' is-bad' : '')} role="group" aria-label="When?"><span>When?</span><Choice name="when" value={f.when} list={[['soon', 'As soon as possible'], ['pick', 'On a day and time']]} onChange={(v) => set({ when: v })} />{f.when === 'pick' && <div className="hp-date is-when"><input type="date" aria-label="Day" value={f.date} min={dayIn(now, f.zone || me.zone)} onChange={on('date')} {...bad('when')} /><input type="time" aria-label="Time, where the patient is" value={f.time} onChange={on('time')} {...bad('when')} /><p>Time where the patient is</p></div>}{errors.when && <small>{errors.when}</small>}</div>
           {zones.length > 1 && f.when === 'pick' && <Field label="Their time zone" wide help={`It is ${clock(timeIn(now, f.zone))} there now`}><select value={f.zone} onChange={on('zone')}>{!zones.includes(f.zone) && <option value={f.zone}>{zoneCity(f.zone)}</option>}{zones.map((z) => <option key={z} value={z}>{zoneCity(z)}, {clock(timeIn(now, z))}</option>)}</select></Field>}
-          <p className="hp-note is-credit">Place names: <a href="https://www.geonames.org/" target="_blank" rel="noreferrer">GeoNames</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a></p>
         </fieldset>}
 
         {step === 4 && <fieldset>{heading('Papers')}
