@@ -154,6 +154,8 @@ partnerCaseSchema.index({ partner: 1, externalId: 1 });
 partnerCaseSchema.index({ partner: 1, source: 1, createdAt: -1 });
 // New partner dashboard: the same form sent twice makes one case.
 partnerCaseSchema.index({ partner: 1, "portal.requestId": 1 }, { unique: true, partialFilterExpression: { "portal.requestId": { $type: "string" } } });
+// A video room belongs to one case.
+partnerCaseSchema.index({ "portal.rooms.roomId": 1 }, { unique: true, partialFilterExpression: { "portal.rooms.roomId": { $type: "string" } } });
 
 partnerCaseSchema.statics.CASE_STATUSES = CASE_STATUSES;
 

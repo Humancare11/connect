@@ -87,12 +87,15 @@ export async function startApiServer() {
   app.use("/api/doctor", load("routes/doctorAuth.js"));
   app.use("/api/admin/partner-cases", load("routes/adminPartnerCases.js"));
   app.use("/api/admin/manual-invoices", load("routes/manualInvoices.js"));
+  app.use("/api/direct-video-room", load("routes/directVideoRoom.js"));
+  const live = new Map(); // what server.js shares: who is connected to which room
+  app.set("directRoomSockets", live);
   // Everything else the pages ask for (counts, prices...) gets an empty answer.
   app.use("/api", (req, res) => res.json(/unread-count/.test(req.path) ? { count: 0 } : []));
   const server = http.createServer(app);
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   return {
-    url: `http://127.0.0.1:${server.address().port}`, make, act, mails, partner, other, doctors, PartnerCase, ManualInvoice, Partner, HOUR, DAY, ids: { meera: meera._id, riya: riya._id },
+    url: `http://127.0.0.1:${server.address().port}`, make, act, mails, partner, other, doctors, PartnerCase, ManualInvoice, Partner, DirectVideoRoom: load("models/DirectVideoRoom.js"), live, HOUR, DAY, ids: { meera: meera._id, riya: riya._id },
     async close() { await new Promise((resolve) => server.close(resolve)); await mongoose.disconnect(); await mongod.stop(); },
   };
 }

@@ -24,7 +24,8 @@ const Session = require("../../models/Session");
 const User = require("../../models/User");
 const { signAccessToken } = require("../../middleware/verifyToken");
 
-async function startPartnerApi() {
+// `directVideo` adds the existing Direct Video routes; `shared` is what server.js gives with app.set().
+async function startPartnerApi({ directVideo = false, shared = {} } = {}) {
   const mongod = await MongoMemoryServer.create();
   await mongoose.connect(mongod.getUri());
   const app = express();
@@ -32,6 +33,8 @@ async function startPartnerApi() {
   app.use(cookieParser());
   app.use("/api/partner", require("../../routes/partner"));
   app.use("/api/admin/partner-cases", require("../../routes/adminPartnerCases"));
+  if (directVideo) app.use("/api/direct-video-room", require("../../routes/directVideoRoom"));
+  for (const [name, value] of Object.entries(shared)) app.set(name, value);
   const server = http.createServer(app);
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const base = `http://127.0.0.1:${server.address().port}`;

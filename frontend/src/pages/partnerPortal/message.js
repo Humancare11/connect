@@ -6,10 +6,10 @@ import { usePortal } from './context.js';
 const start = (t) => t.replace(/^./, (x) => x.toUpperCase());
 
 // The message to the patient. No health details: other people may see the phone.
-export const patientMessage = (c) => {
+export const patientMessage = (c, pin) => {
   const zone = c.place.zone || CONFIG.homeZone;
   const when = c.offer ? ` with ${c.offer.doctor} is ${exactText(c.offer.at, zone)}${townOf(c.place) ? `, ${townOf(c.place)} time` : ''}` : ' is booked';
-  return `Hello ${first(c.patient.name)}, your video visit${when}. Open this link at that time: ${c.link} ${CONFIG.siteName}`;
+  return `Hello ${first(c.patient.name)}, your video visit${when}. Open this link at that time: ${c.link} ${pin ? `Your PIN is ${pin}. Please do not share it. ` : ''}${CONFIG.siteName}`;
 };
 
 // "Today at 4 pm in Goa (2 pm for you)". A case from the old dashboard has only the day and time from its form.
@@ -24,3 +24,5 @@ export function useWhen() {
 }
 // Who sees which place: the clinic, the patient's address, or by video
 export const where = (c) => { const k = kind(c); return [k === 'clinic' ? 'Clinic' : 'Where', k === 'clinic' ? c.offer?.place : k === 'house' ? c.place.address : 'By video']; };
+// From when a video link can be made: 48 hours before the visit, on the clock of `zone`
+export const fromText = (c, zone, name) => `The video link can be made from ${exactText(c.video.from, zone).replace(/^on /, '')} (${name}), 48 hours before the visit.`;

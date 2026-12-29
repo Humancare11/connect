@@ -5,7 +5,7 @@ const { portalEnabled, videoEnabled, caseAdminEmailEnabled, doctorEmailEnabled }
 const { markPaid, listBills } = require("../services/partnerPortal/bills");
 const { addCaseRoutes, handle } = require("../services/partnerPortal/http");
 const User = require("../models/User");
-const { listPartners } = require("../services/partnerPortal/cases");
+const { listPartners, listLinks, liveIn } = require("../services/partnerPortal/cases");
 
 const router = express.Router();
 
@@ -27,6 +27,14 @@ addCaseRoutes(router, (req) => ({ side: "team", id: req.user.id, name: req.admin
 
 // For the form: active companies that use the partner dashboard (never white label).
 router.get("/partners", handle("partners", async (req, res) => res.json(await listPartners())));
+
+// The Video links page, and who is in the rooms now.
+const team = (req) => ({ side: "team", id: req.user.id });
+router.post("/links/search", handle("links", async (req, res) => {
+  const { skip, limit } = req.body || {}, whole = (v, max, usual) => (Number.isInteger(v) && v >= 0 ? Math.min(v, max) : usual);
+  res.json(await listLinks(team(req), { skip: whole(skip, 1e6, 0), limit: whole(limit, 1000, 20) }));
+}));
+router.post("/links/live/search", handle("live", async (req, res) => res.json(await liveIn(team(req), req.app, req.body?.ids))));
 
 // A bill on the Bills page, with or without a case.
 router.post("/bills/:id/paid", handle("paid", async (req, res) => {

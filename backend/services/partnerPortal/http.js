@@ -52,12 +52,16 @@ function addCaseRoutes(router, whoOf) {
     const who = whoOf(req), action = String(req.body?.action || "");
     const { doc, view } = action === "bill" ? await bills.sendBill(who, req.params.id, req.body?.data)
       : action === "paid" ? await bills.markCasePaid(who, req.params.id)
-        : await cases.act(who, req.params.id, action, req.body?.data);
+        : ["room", "roomClosed", "roomLonger"].includes(action) ? await cases.roomAct(who, req.params.id, action, req.body?.data)
+          : await cases.act(who, req.params.id, action, req.body?.data);
     res.json(view);
     // The same in-app alerts as the old pages. Never throw, and one alert per case or message.
     if (who.side === "partner" && action === "cancel") void notifyAdminPartnerCaseActivity({ partnerCase: doc, partnerId: who.partnerId, action: "cancelled" });
     if (who.side === "partner" && action === "message") void notifyAdminPartnerCaseActivity({ partnerCase: doc, partnerId: who.partnerId, action: "message", messageId: doc.messages.at(-1)?._id });
   }));
+
+  // The link with the PIN. POST, because it writes down who opened it.
+  router.post("/cases/:id/pins", handle("pins", async (req, res) => res.json(await cases.pinsFor(whoOf(req), req.params.id))));
 
   router.get("/cases/:id/files/:file", handle("file", async (req, res) => {
     const { key, name } = await cases.fileOf(whoOf(req), req.params.id, req.params.file);

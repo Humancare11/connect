@@ -8,6 +8,7 @@ const { cleanText, cleanDate } = require("../../utils/partnerCaseHelpers");
 const { ALLOWED_CURRENCIES, MAX_AMOUNT_CENTS } = require("../../utils/manualInvoiceValidation");
 const { kindOf } = require("./services");
 const { validZone } = require("./places");
+const { hasVideo, madeFrom, currentRoom } = require("./videoRooms");
 
 // An answer for the person who pressed the button. `msg` is shown as it is.
 class FlowError extends Error {
@@ -70,8 +71,17 @@ const toCheck = (p) => Boolean(p?.draft?.at) && !p.sentBack; // a report that ou
 const saidPaid = (p, stage) => stage === "billed" && p?.payment?.state === "said"; // our team has to look for the money
 const isOver = (stage) => stage === "paid" || stage === "cancelled";
 
-// What this side has to do next, or null.
-function todo(c, side, stage) {
+// The rooms of a case that were replaced but are still open: anybody who has the old link can still get in.
+const oldOpen = (c, rooms) => (hasVideo(c) ? (c.portal?.rooms || []).filter((r) => r.old && rooms?.get(r.roomId)?.state === "open") : []);
+// The visit is near and there is no video link that works.
+function needsLink(c, stage, rooms, at = Date.now()) {
+  const p = c.portal, room = currentRoom(p);
+  if (!hasVideo(c) || !["ready", "live"].includes(stage) || !p?.offer || at < madeFrom(p.offer.at)) return false;
+  return room ? rooms?.get(room.roomId)?.state !== "open" : !c.videoLink;
+}
+
+// What this side has to do next, or null. `rooms` is what videoRooms.roomsOf says about the rooms of the case.
+function todo(c, side, stage, rooms) {
   const p = c.portal || {}, last = chatOf(c).at(-1);
   if (side === "partner") {
     if (stage === "offer" && p.offer) return { id: "offer" };
@@ -81,6 +91,8 @@ function todo(c, side, stage) {
     return null;
   }
   if (p.spareAskedAt && ["ready", "live"].includes(stage)) return { id: "spare" };
+  if (oldOpen(c, rooms).length) return { id: "close" };
+  if (needsLink(c, stage, rooms)) return { id: "room" };
   if (stage === "sent") return { id: "find" };
   if (stage === "approved") return { id: "open" };
   if (saidPaid(p, stage)) return { id: "payment" };
@@ -128,6 +140,13 @@ function showOnOldPages(doc, p) {
 }
 const sameJustNow = (last, text, id, at) => last && last.text === text && String(last.byId) === String(id) && at - new Date(last.at) < 5000;
 
+// The case no longer uses this link. The room itself stays open until somebody of our team closes it.
+function dropLink(doc, p, at) {
+  if (hasVideo(doc) && (doc.videoLink || currentRoom(p))) p.relinkAt = at;
+  doc.videoLink = "";
+  if (p.rooms?.length) p.rooms = p.rooms.map((r) => ({ ...(r.toObject?.() || r), old: true }));
+  p.linkSent = undefined;
+}
 function videoLinkFrom(value) {
   let url;
   try { url = new URL(cleanText(value, 1000)); } catch { /* checked below */ }
@@ -176,8 +195,9 @@ const ACTIONS = {
       p.offer = { ...next, share, id: randomBytes(6).toString("hex") };
       p.again = "";
       if (!covered) p.gop = undefined;
-      doc.videoLink = ""; // the visit is confirmed again, with its link
-      p.linkSent = undefined;
+      // The visit is confirmed again. The same doctor and time can keep the room, everything else needs a new link.
+      const sameVisit = Boolean(old) && String(old.doctorId || old.doctor) === String(next.doctorId || next.doctor) && +new Date(old.at) === +when;
+      if (!sameVisit || !currentRoom(p)) dropLink(doc, p, at);
       p.spareAskedAt = undefined;
       doc.assignedDoctor = covered ? next.doctorId : null;
       log(covered ? `Changed to ${name}. The price is still inside your approval` : `Found ${name} for ${money(feeCents, currency)}`);
@@ -202,49 +222,94 @@ const ACTIONS = {
   },
   again: {
     by: PARTNER, from: ["offer"],
-    run({ p, d, log, move }) {
+    run({ doc, p, d, at, log, move }) {
       if (d.offer !== p.offer?.id) throw new FlowError(409, "offer_changed", "The offer changed while you were reading it. Please look at it again.");
       p.again = reason(d);
       p.lastOffer = p.offer;
       p.offer = undefined;
+      dropLink(doc, p, at);
       log(`Asked for another option: ${p.again}`);
       move("sent");
     },
   },
   cancel: {
     by: BOTH, from: { partner: ["sent", "offer", "approved", "ready"], team: ["sent", "offer", "approved", "ready", "live"] },
-    run({ p, d, log, move }) {
+    run({ doc, p, d, at, log, move }) {
       p.cancelled = reason(d);
+      if (currentRoom(p)) dropLink(doc, p, at);
       log(`Cancelled the case: ${p.cancelled}`);
       move("cancelled");
     },
   },
-  // Team: the visit is booked. Until video links are made from the case, a video visit needs the link the team uses today.
+  // Team: the visit is booked. With the video switch on, a video visit can be confirmed first and get its link later.
   open: {
     by: TEAM, from: ["approved"],
-    run({ doc, d, log, move }) {
-      const video = kindOf(doc.serviceType) === "video";
-      if (video) doc.videoLink = videoLinkFrom(d.videoLink);
+    run({ doc, p, d, at, log, move }) {
+      const video = kindOf(doc.serviceType) === "video" && !(hasVideo(doc) && !d.videoLink);
+      if (video) {
+        const link = videoLinkFrom(d.videoLink);
+        if (currentRoom(p)) dropLink(doc, p, at);
+        doc.videoLink = link;
+      }
       log(video ? "Added the video link. The visit is booked" : "Confirmed the visit");
       move("ready");
     },
   },
   link: {
     by: TEAM, from: ["ready", "live"],
-    run({ doc, p, d, log }) {
+    run({ doc, p, d, at, log }) {
       if (kindOf(doc.serviceType) !== "video") throw bad("This is not a video visit.");
       const link = videoLinkFrom(d.videoLink);
       if (link === doc.videoLink && !p.spareAskedAt) return;
+      if (link !== doc.videoLink) dropLink(doc, p, at);
       doc.videoLink = link;
       p.spareAskedAt = undefined;
       p.linkSent = undefined;
       log("Changed the video link");
     },
   },
+  // The video room of the case. Only cases.js runs these, after it looked at the room itself.
+  room: {
+    by: TEAM, from: ["ready", "live"], internal: true,
+    run({ doc, p, d, me, at, log }) {
+      const now = currentRoom(p);
+      if (!hasVideo(doc) || !p.offer) throw bad("This is not a video visit.");
+      if (now?.roomId === d.roomId) return; // pressed twice
+      if (at.getTime() < madeFrom(p.offer.at)) throw new FlowError(409, "too_early", "The video link can be made from 48 hours before the visit.");
+      // `instead` is the link that the admin saw. When there is another one now, somebody was faster.
+      if (String(d.instead || "") !== (now?.roomId || (doc.videoLink ? "pasted" : ""))) throw new FlowError(409, "already_made", "There is already a video link for this visit. Please look at the case again.");
+      if ((p.rooms || []).some((r) => r.roomId === d.roomId)) throw bad("This is the old video link. Please make a new one.");
+      const again = Boolean(now || doc.videoLink);
+      if (again) dropLink(doc, p, at);
+      p.rooms = [...(p.rooms || []), { roomId: d.roomId, at, by: me.name, byId: me.id }];
+      p.spareAskedAt = undefined;
+      log(again ? "Made a new video link. The old one is not used any more" : "Made the video link");
+    },
+  },
+  roomClosed: {
+    by: TEAM, from: ALWAYS, internal: true,
+    run({ p, d, log }) {
+      const room = (p.rooms || []).find((r) => r.roomId === d.roomId);
+      if (room.closed) return;
+      room.closed = true;
+      log(room.old ? "Closed the old video link" : "Closed the video link", { team: true });
+    },
+  },
+  roomLonger: { by: TEAM, from: ["ready", "live"], internal: true, run({ log }) { log("Kept the video link open longer", { team: true }); } },
+  // Somebody is about to see the PINs. The PIN itself is never written down.
+  sawPins: {
+    by: BOTH, from: ["ready", "live"], internal: true,
+    run({ p, me, side, at, log }) {
+      const text = side === "team" ? "Opened the link and both PINs" : "Opened the link and the patient’s PIN";
+      // Show, then WhatsApp, then copy: that is one time, not three.
+      if (p.log.some((l) => l.action === "sawPins" && String(l.byId) === String(me.id) && at - new Date(l.at) < 6e5 && new Date(l.at) >= new Date(currentRoom(p)?.at || 0))) return;
+      log(text, { team: side === "team" });
+    },
+  },
   linkSent: {
     by: BOTH, from: ["ready", "live"],
     run({ doc, p, d, me, at, log }) {
-      if (kindOf(doc.serviceType) !== "video" || !doc.videoLink) throw wrongStep();
+      if (kindOf(doc.serviceType) !== "video" || !(doc.videoLink || currentRoom(p))) throw wrongStep();
       const how = ["WhatsApp", "email", "copied"].includes(d.how) ? d.how : "copied";
       p.linkSent = { at, by: me.name, how };
       log(how === "copied" ? "Copied the patient’s link" : `Sent the patient their link (${how})`);
@@ -488,4 +553,4 @@ const OLD_WORDS = { submitted: "Sent the case", assigned: "The visit is booked",
 const oldHistory = (c) =>
   (c.statusHistory || []).map((h) => ({ at: h.at, who: h.byName || "", byId: h.byId, side: h.byRole === "partner" ? "partner" : "team", action: "old", text: OLD_WORDS[h.status] || h.status, team: false }));
 
-module.exports = { FlowError, bad, wrongStep, STATUS_OF, stageOf, isTracked, isOver, saidPaid, TO_BILL, isBilling, todo, chatOf, money, cleanLines, wholeCents, currencyOf, filesFrom, applyAction, oldHistory, ACTIONS };
+module.exports = { FlowError, bad, wrongStep, STATUS_OF, stageOf, isTracked, isOver, saidPaid, oldOpen, TO_BILL, isBilling, todo, chatOf, money, cleanLines, wholeCents, currencyOf, filesFrom, applyAction, oldHistory, ACTIONS };

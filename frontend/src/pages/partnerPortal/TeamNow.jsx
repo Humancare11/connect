@@ -3,19 +3,17 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CONFIG, fromCents, kind, missingText, money, needsPharmacy, onlyAmount, patientName, symbol, toCents } from './config.js';
 import { usePortal } from './context.js';
-import { patientMessage, useWhen, where } from './message.js';
+import { fromText, useWhen, where } from './message.js';
 import { dropDraft, keepDraft, readDraft } from './offerDraft.js';
 import { reportPdf } from './papers.js';
-import { Ask, Copy, Do, Facts, Field, PatientLink } from './parts.jsx';
+import { Ask, Do, Facts, Field } from './parts.jsx';
 import { agoText, clock, dateText, dayIn, dayText, exactText, moment, timeIn, townOf, zoneCity, zoneFor } from './places.js';
 import ReportForm from './ReportForm.jsx';
 import { useSwitches } from './switchContext.js';
+import { useLive } from './useVideo.js';
+import { LinkForm, Links, OldLinks } from './Video.jsx';
 
 const ALL_ZONES = Intl.supportedValuesOf?.('timeZone') || [CONFIG.homeZone, 'UTC'];
-// A Direct Video link asks for a PIN. The PIN is not saved in the case and is not in the patient's message.
-const PinNote = ({ link }) => (/\/direct-video-call\//i.test(link) ? <p className="hp-warn">This link needs a PIN. Send the patient PIN to the patient separately. It is not in the message, and the partner does not see it.</p> : null);
-const isLink = (v) => /^https:\/\/\S+\.\S+/.test(v.trim());
-
 // Which files the doctor may open. Only for a doctor of our list: the link in the email needs the doctor's own login.
 function Share({ c, value, onChange }) {
   const { openFile } = usePortal(), docs = c.docs.filter((d) => !d.draft && d.kind !== 'receipt');
@@ -71,27 +69,6 @@ function OfferForm({ c, onClose }) {
   );
 }
 
-// Until video links are made from the case, the team pastes the link it uses today
-function LinkForm({ c, action, label, done, onClose }) {
-  const { run } = usePortal();
-  const [v, setV] = useState(''), [tried, setTried] = useState(false);
-  const send = async () => { setTried(true); if (isLink(v) && await run(c.id, action, { videoLink: v.trim() }, done)) onClose?.(); };
-  return <div className="hp-ask"><Field label="Video link for the patient" error={tried && !isLink(v) && 'Paste the full link. It starts with https://'} help="The partner sends it to the patient"><input type="url" value={v} onChange={(e) => setV(e.target.value)} placeholder="https://" maxLength={1000} /></Field><PinNote link={v} /><div className="hp-line"><Do className={'hp-button' + (onClose ? '' : ' is-big')} onDo={send}>{label}</Do>{onClose && <button type="button" className="hp-button is-plain" onClick={onClose}>Go back</button>}</div></div>;
-}
-const doctorInvite = (c) => `${CONFIG.siteName}, case ${c.no}. Video visit${c.offer ? ` ${exactText(c.offer.at, CONFIG.homeZone)}, ${CONFIG.homeZoneName}${c.place.zone ? ` (${exactText(c.offer.at, c.place.zone)} for the patient)` : ''}` : ''}. Link: ${c.link}`;
-function Links({ c }) {
-  const [open, setOpen] = useState(c.spareAsked > 0);
-  return (
-    <>
-      <PinNote link={c.link} />
-      {c.link && <div className="hp-two">
-        <div><h3>{patientName(c)}</h3><PatientLink c={c} text={patientMessage(c)} /></div>
-        <div><h3>{c.doctor || 'Doctor'}</h3><Copy text={doctorInvite(c)}>Copy the invite</Copy></div>
-      </div>}
-      {open || !c.link ? <LinkForm c={c} action="link" label={c.link ? 'Change the link' : 'Add the link'} done="Saved. The partner sees the new link" onClose={c.link ? () => setOpen(false) : undefined} /> : <p className="hp-note">The video does not work? <button type="button" className="hp-link" onClick={() => setOpen(true)}>Change the link</button></p>}
-    </>
-  );
-}
 function Check({ c }) {
   const { run, download, openFile } = usePortal();
   const [back, setBack] = useState(false), d = c.draft;
@@ -154,8 +131,18 @@ function DoctorEmail({ c }) {
   return c.doctorEmail === 'failed' ? <p className="hp-warn">The email to {who} did not go out. Please tell them yourself.</p> : null;
 }
 
+// With the video switch on: confirm first, and make the link when the visit is near. Or paste one now, as before.
+function Confirm({ c }) {
+  const { run, now } = usePortal(), [paste, setPaste] = useState(false);
+  if (paste) return <LinkForm c={c} action="open" label="Add the video link" done="Saved. The partner can send the link" onClose={() => setPaste(false)} />;
+  return <><div className="hp-line"><Do className="hp-button is-big" onDo={() => run(c.id, 'open', {}, 'Confirmed. The partner can see it')}>Confirm the visit</Do></div><p className="hp-note">{now < c.video.from ? fromText(c, CONFIG.homeZone, CONFIG.homeZoneName) : 'You make the video link next.'} <button type="button" className="hp-link" onClick={() => setPaste(true)}>Paste a link instead</button></p></>;
+}
+
 export default function TeamNow({ c }) {
-  const { run } = usePortal();
+  return <>{c.video?.old.length > 0 && <section className="hp-card"><OldLinks c={c} /></section>}<Now c={c} /></>;
+}
+function Now({ c }) {
+  const { run } = usePortal(), live = useLive([c])[c.id];
   const when = useWhen(), [change, setChange] = useState(() => c.stage !== 'sent' && Boolean(readDraft(c.id)));
   const k = kind(c), video = k === 'video', name = patientName(c);
   const edit = <button type="button" className="hp-link" onClick={() => setChange(true)}>Change the doctor, time or price</button>;
@@ -168,9 +155,9 @@ export default function TeamNow({ c }) {
   switch (c.stage) {
     case 'sent': return box(<><h2>{c.again ? 'Find another option' : 'Find a doctor'}</h2>{c.again && <p className="hp-warn">The partner asked for: {c.again}</p>}<p>{name} asked for {c.want ? `${exactText(c.want, c.place.zone || CONFIG.homeZone).replace('on ', '')}, their time` : c.wantText || 'a visit as soon as possible'}.</p><OfferForm c={c} /></>);
     case 'offer': return box(<><h2>Waiting for the partner to approve</h2><Facts rows={[...visit, ...kept]} /><DoctorEmail c={c} /><p className="hp-note">{edit}</p></>);
-    case 'approved': return box(<><h2>The partner approved. {video ? 'Add the video link' : 'Confirm the visit'}</h2><Facts rows={[...visit, c.gop && ['Approved', `Up to ${money(c.gop.limit, c.gop.currency)} by ${c.gop.by}`], ['GOP number', c.gop?.ref]]} /><DoctorEmail c={c} />{video ? <LinkForm c={c} action="open" label="Add the video link" done="Saved. The partner can send the link" /> : <Do className="hp-button is-big" onDo={() => run(c.id, 'open', {}, 'Confirmed. The partner can see it')}>{k === 'house' ? 'The doctor said yes' : 'The clinic said yes'}</Do>}<p className="hp-note">{edit}</p></>);
-    case 'ready': return box(<><h2>{c.spareAsked > 0 ? 'Change the video link' : 'The visit is booked'}</h2>{c.spareAsked > 0 && <p className="hp-warn">The partner said that the video link does not work.</p>}<Facts rows={visit} /><DoctorEmail c={c} />{video && <Links c={c} key={c.link} />}<div className="hp-after"><p>Has the visit started?</p><Do className="hp-button is-plain" onDo={() => run(c.id, 'start', {}, 'Visit started')}>Yes, it started</Do></div><p className="hp-note">{edit}</p></>);
-    case 'live': return box(<><h2>The visit is going on</h2>{c.spareAsked > 0 && <p className="hp-warn">The partner said that the video link does not work.</p>}<Facts rows={visit} />{video && <Links c={c} key={c.link} />}<div className="hp-after"><p>Is the visit finished?</p><Do onDo={() => run(c.id, 'finish', {}, 'Visit finished')}>Yes, it is finished</Do></div></>);
+    case 'approved': return box(<><h2>The partner approved. {video && !c.video ? 'Add the video link' : 'Confirm the visit'}</h2><Facts rows={[...visit, c.gop && ['Approved', `Up to ${money(c.gop.limit, c.gop.currency)} by ${c.gop.by}`], ['GOP number', c.gop?.ref]]} /><DoctorEmail c={c} />{c.video ? <Confirm c={c} /> : video ? <LinkForm c={c} action="open" label="Add the video link" done="Saved. The partner can send the link" /> : <Do className="hp-button is-big" onDo={() => run(c.id, 'open', {}, 'Confirmed. The partner can see it')}>{k === 'house' ? 'The doctor said yes' : 'The clinic said yes'}</Do>}<p className="hp-note">{edit}</p></>);
+    case 'ready': return box(<><h2>{c.spareAsked > 0 ? 'Change the video link' : c.video?.room?.state === 'open' ? 'The video link is ready' : 'The visit is booked'}</h2>{c.spareAsked > 0 && <p className="hp-warn">The partner said that the video link does not work.</p>}<Facts rows={visit} /><DoctorEmail c={c} />{video && <Links c={c} live={live} key={c.link} />}<div className="hp-after"><p>Has the visit started?</p><Do className="hp-button is-plain" onDo={() => run(c.id, 'start', {}, 'Visit started')}>Yes, it started</Do></div><p className="hp-note">{edit}</p></>);
+    case 'live': return box(<><h2>The visit is going on</h2>{c.spareAsked > 0 && <p className="hp-warn">The partner said that the video link does not work.</p>}<Facts rows={visit} />{video && <Links c={c} live={live} key={c.link} />}<div className="hp-after"><p>Is the visit finished?</p><Do onDo={() => run(c.id, 'finish', {}, 'Visit finished')}>Yes, it is finished</Do></div></>);
     case 'report': case 'check': case 'done': return after(<BillForm c={c} costs={cost > 0 && [['We pay the doctor', money(cost, c.offer.currency)]]} key={`${c.gop?.limit} ${c.more?.state}`} />);
     case 'billed': case 'paid': return after(<Payment c={c} kept={kept} />);
     default: return box(<><h2>This case is cancelled</h2>{c.cancelled && <p>{c.cancelled}</p>}<DoctorEmail c={c} /></>);

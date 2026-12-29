@@ -3,10 +3,11 @@ import { useEffect, useState } from 'react';
 import { CONFIG, fromCents, kind, missingText, money, onlyAmount, patientName, symbol, toBill, toCents } from './config.js';
 import { usePortal } from './context.js';
 import { FileField } from './Docs.jsx';
-import { patientMessage, useWhen, where } from './message.js';
+import { fromText, patientMessage, useWhen, where } from './message.js';
 import { reportPdf } from './papers.js';
-import { Ask, Do, Facts, Field, PatientLink } from './parts.jsx';
+import { Ask, Do, Facts, Field, PatientLink, RoomLink } from './parts.jsx';
 import { dateText, dayIn } from './places.js';
+import { linkWorks } from './status.js';
 
 function Offer({ c }) {
   const { run, say, upload } = usePortal();
@@ -78,7 +79,7 @@ function Bill({ c }) {
 }
 
 export default function PartnerNow({ c }) {
-  const { run } = usePortal();
+  const { run, now, me } = usePortal();
   const when = useWhen(), name = patientName(c), video = kind(c) === 'video', unseen = Boolean(c.report && !c.report.seen), asked = toBill(c) && c.more?.state === 'asked';
   useEffect(() => { if (!unseen) return undefined; const t = setTimeout(() => run(c.id, 'seeReport'), 1500); return () => clearTimeout(t); }, [c.id, unseen, run]);
   const nothing = <p className="hp-calm">You have nothing to do now. News will show here.</p>;
@@ -86,12 +87,17 @@ export default function PartnerNow({ c }) {
   const box = (children, key) => <section className="hp-card hp-now" key={key}>{children}</section>;
   const visit = [['Doctor', c.doctor], ['When', when(c)], where(c), ['Note', c.offer?.note]];
   const wrong = video && (c.spareAsked ? <p className="hp-warn">We are fixing the video link.</p> : <p className="hp-note">The video does not open? <Do className="hp-link" onDo={() => run(c.id, 'askSpare', {}, 'Thank you. We are fixing it')}>Tell us</Do></p>);
+  // The link to send, or when it comes. A room of our own also has a PIN.
+  const works = linkWorks(c);
+  const link = (big) => (works ? <>{c.video?.changed && <p className="hp-warn">The video link has changed. Please send {name} the new one. The old one is not used any more.</p>}{c.video?.room ? <RoomLink c={c} big={big} key={c.link} /> : <PatientLink c={c} text={patientMessage(c)} big={big} />}{wrong}</>
+    : c.link ? <p className="hp-warn">This video link has ended. We make a new one, and you find it here.</p>
+      : <p className="hp-calm">{now < c.video?.from ? fromText(c, me.zone, 'your time') : 'We add the video link here soon.'}</p>);
   switch (c.stage) {
     case 'sent': return box(<><h2>We are finding a doctor</h2>{c.again && <p>You asked for: {c.again}.</p>}<p>We send you the doctor, the time and the price here.</p>{need || nothing}</>);
     case 'offer': return box(c.offer ? <Offer c={c} /> : <><h2>We are finding a doctor</h2>{nothing}</>);
     case 'approved': return box(<><h2>We are setting up the visit</h2><Facts rows={visit.slice(0, 2)} />{need || nothing}</>);
-    case 'ready': return box(<><h2>The visit is booked{c.link && `. Send ${name} the link`}</h2><Facts rows={visit} />{c.link ? <><PatientLink c={c} text={patientMessage(c)} big />{wrong}</> : video ? <p className="hp-calm">We add the video link here soon.</p> : nothing}{need}</>);
-    case 'live': return box(<><h2>{name} is with the doctor now</h2>{c.link && <><PatientLink c={c} text={patientMessage(c)} />{wrong}</>}</>);
+    case 'ready': return box(<><h2>The visit is booked{works && `. Send ${name} the link`}</h2><Facts rows={visit} />{video ? link(true) : nothing}{need}</>);
+    case 'live': return box(<><h2>{name} is with the doctor now</h2>{video && (c.link || c.video) && link(false)}</>);
     case 'report': case 'done': case 'billed': case 'paid': return <>{asked ? box(<More c={c} />, 'more') : toBill(c) && !c.report && box(<><h2>The visit is finished</h2>{nothing}</>, 'end')}
       {c.bill ? box(<Bill c={c} />, 'bill') : c.stage === 'billed' && box(<><h2>This case is finished</h2><p>The bill for this case is not on this page. If you have a question about it, write to us below.</p></>, 'bill')}
       {c.report && box(<Report c={c} />, 'report')}</>;

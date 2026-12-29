@@ -18,11 +18,13 @@ export function status(c, side) {
   const color = c.stage === 'cancelled' ? 'grey' : text === 'Finished' ? 'green' : text === 'Please approve' || text === 'Bill to pay' || (team && c.todo) ? 'amber' : c.stage === 'done' ? 'green' : 'blue';
   return { text, color };
 }
+// There is a link that can be sent. A pasted link is always taken as working
+export const linkWorks = (c) => Boolean(c.link) && (!c.video?.room || c.video.room.state === 'open');
 // The one button in each row
 export function button(c, side) {
   const video = kind(c) === 'video';
-  if (c.todo) return { text: { offer: 'Approve', more: 'Approve', answer: 'Answer', report: 'Read report', spare: 'Change link', find: 'Find a doctor', open: video ? 'Add video link' : 'Confirm visit', check: 'Check report', payment: 'Check the payment', bill: 'Send bill' }[c.todo.id], main: true };
-  if (side === 'partner' && c.stage === 'ready' && c.link && !c.linkSent) return { text: 'Send link', main: true };
+  if (c.todo) return { text: { offer: 'Approve', more: 'Approve', answer: 'Answer', report: 'Read report', spare: 'Change link', find: 'Find a doctor', open: video && !c.video ? 'Add video link' : 'Confirm visit', room: 'Make video link', close: 'Close the old link', check: 'Check report', payment: 'Check the payment', bill: 'Send bill' }[c.todo.id], main: true };
+  if (side === 'partner' && linkWorks(c) && !c.linkSent && (c.stage === 'ready' || (c.stage === 'live' && c.video?.changed))) return { text: 'Send link', main: true };
   if (side === 'partner' && c.stage === 'billed' && c.bill && !saidPaid(c)) return { text: 'View bill', main: true };
   return { text: 'Open', main: false };
 }

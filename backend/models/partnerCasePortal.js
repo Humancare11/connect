@@ -52,6 +52,9 @@ const portalSchema = sub({
   again: text,
   gop: { type: sub({ limitCents: cents, currency: text, ref: text, by: text, byId: id, at: Date }), default: undefined },
   more: { type: sub({ amountCents: cents, currency: text, why: text, state: { type: String, enum: ["asked", "yes", "no"] }, answer: text }), default: undefined },
+  // The video rooms of this case: only their ids. The one without `old` is the link of the case. Nothing about a PIN.
+  rooms: { type: [sub({ roomId: text, at: Date, by: text, byId: id, old: Boolean, closed: Boolean })], default: undefined },
+  relinkAt: Date, // a new link replaced one that the patient may already have
   linkSent: { type: sub({ at: Date, by: text, how: text }), default: undefined },
   spareAskedAt: Date,
   startedAt: Date,

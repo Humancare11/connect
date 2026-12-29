@@ -22,6 +22,14 @@ const calls = (side) => {
     // The approved doctors that the Appointments pages use too.
     doctors: () => api.get("/api/doctor/approved", cfg).then((r) => r.data),
     partners: () => get("/partners"),
+    // The link and PIN of a video visit. Asked for only when somebody opens or sends them, and never kept.
+    pins: (id) => post(`/cases/${encodeURIComponent(id)}/pins`),
+    links: (body) => post("/links/search", body),
+    live: (ids) => post("/links/live/search", { ids }),
+    // The existing Direct Video API makes, extends and closes a room. The PINs in its answer are not used here.
+    makeRoom: ({ doctorId, note }) => api.post("/api/direct-video-room", { note, expiresInHours: 72, ...(doctorId ? { doctorId } : {}) }, cfg).then((r) => r.data.room.roomId),
+    longerRoom: (room) => api.post(`/api/direct-video-room/${encodeURIComponent(room)}/extend`, { extraHours: 72 }, cfg),
+    closeRoom: (room) => api.post(`/api/direct-video-room/${encodeURIComponent(room)}/close`, {}, cfg),
   };
 };
 export const portalApi = { partner: calls("partner"), team: calls("team") };

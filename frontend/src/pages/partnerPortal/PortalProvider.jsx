@@ -28,16 +28,18 @@ export default function PortalProvider({ side, me, children }) {
     return () => { clearInterval(t); names.forEach((n) => window.removeEventListener(n, mark)); };
   }, [client, side]);
 
-  // Does one action on a case. True when it was saved.
-  const run = useCallback(async (id, action, data, done) => {
+  // Does one action on a case. True when it was saved. `failed` gets the error, if somebody needs it.
+  const run = useCallback(async (id, action, data, done, failed) => {
     try {
       const c = await api.act(id, action, data || {});
       client.setQueryData(['partner-portal', side, 'case', id], c);
       client.invalidateQueries({ queryKey: ['partner-portal', side, 'list'] });
       client.invalidateQueries({ queryKey: ['partner-portal', side, 'bills'] });
+      client.invalidateQueries({ queryKey: ['partner-portal', side, 'links'] });
       if (done) say(done);
       return true;
     } catch (e) {
+      failed?.(e);
       say(reason(e, 'That did not save. Check your internet and try again.'), true);
       if (e?.response?.status === 409) client.invalidateQueries({ queryKey: ['partner-portal', side] }); // show the case as it is now
       return false;
@@ -46,7 +48,7 @@ export default function PortalProvider({ side, me, children }) {
 
   const value = useMemo(() => {
     const base = CONFIG.base[side], team = side === 'team';
-    const to = { home: base, add: base + (team ? '/new' : '/submit-case'), bills: base + (team ? '/bills' : '/billing'), one: (c) => `${base}${team ? '' : '/cases'}/${c.id}` };
+    const to = { home: base, add: base + (team ? '/new' : '/submit-case'), bills: base + (team ? '/bills' : '/billing'), links: base + '/links', one: (c) => `${base}${team ? '' : '/cases'}/${c.id}` };
     // The new tab opens at once, because a browser blocks one that opens later.
     const openUrl = async (get, wrong) => {
       const tab = window.open('', '_blank');

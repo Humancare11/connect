@@ -3,8 +3,9 @@
 // team notes, unsent reports, files only the team can see, staff names, or the team's own history lines.
 const { createHash } = require("node:crypto");
 const { doctorEmailEnabled } = require("./switches");
-const { stageOf, isTracked, todo, chatOf, oldHistory, saidPaid } = require("./flow");
+const { stageOf, isTracked, todo, chatOf, oldHistory, saidPaid, oldOpen } = require("./flow");
 const { kindOf } = require("./services");
+const { hasVideo, linkOf, currentRoom, madeFrom } = require("./videoRooms");
 const { countryCode, countryName, needsPharmacy, validZone } = require("./places");
 
 const TEAM_NAME = "Humancare";
@@ -35,8 +36,21 @@ function doctorEmail(p, stage) {
   return p.told?.state || "";
 }
 
+// The video link of a case, or null when the video switch is off or it is no video visit. `from`: from when a link can be
+// made. A partner gets no PIN and nothing about old rooms.
+function videoView(c, team, stage, rooms) {
+  if (!hasVideo(c)) return null;
+  const p = c.portal || {}, now = currentRoom(p), info = now && rooms?.get(now.roomId);
+  return {
+    from: p.offer && ["approved", "ready", "live"].includes(stage) ? madeFrom(p.offer.at) : 0,
+    changed: Boolean(p.relinkAt) && !p.linkSent,
+    room: info ? { state: info.state, made: info.made, until: info.until, ...(team ? { id: now.roomId } : {}) } : null,
+    ...(team ? { old: oldOpen(c, rooms).map((r) => ({ id: r.roomId, made: rooms.get(r.roomId).made, until: rooms.get(r.roomId).until })) } : {}),
+  };
+}
+
 // The fields a list row needs. The case page adds the rest.
-function rowView(c, side, { invoice, partner }) {
+function rowView(c, side, { invoice, partner, rooms }) {
   const p = c.portal || {}, team = side === "team", stage = stageOf(c, invoice);
   const code = p.countryCode || countryCode(c.location?.country);
   const place = c.location || {}, video = kindOf(c.serviceType) === "video";
@@ -48,7 +62,7 @@ function rowView(c, side, { invoice, partner }) {
     id: String(c._id),
     no: c.caseNumber,
     stage: !team && stage === "check" ? "report" : stage, // a partner does not hear about a report before it is sent
-    todo: todo(c, side, stage),
+    todo: todo(c, side, stage, rooms),
     old: !isTracked(c), // made or moved by the old pages: some parts can be empty
     waiting: ms(p.spareAskedAt) || Math.max(...last),
     at: ms(c.createdAt),
@@ -67,7 +81,8 @@ function rowView(c, side, { invoice, partner }) {
     } : null,
     // An old case has a doctor's name but no offer.
     doctor: o?.doctor || c.assignedDoctor?.name || "",
-    link: video ? c.videoLink || "" : "",
+    link: video ? (currentRoom(p) ? linkOf(currentRoom(p).roomId) : c.videoLink || "") : "",
+    video: videoView(c, team, stage, rooms),
     linkSent: p.linkSent ? { at: ms(p.linkSent.at), how: p.linkSent.how } : null,
     spareAsked: ms(p.spareAskedAt),
     reported: Boolean(p.report?.sentAt),
