@@ -1,0 +1,406 @@
+// The life of a partner case, in one place: the steps, who may do what, and what each side has to do next.
+//   sent -> offer -> approved -> ready -> live -> report -> check -> done -> billed -> paid      (or cancelled)
+// The old `status` is kept in step, so the old pages keep working. Bills are in bills.js.
+const { randomBytes } = require("node:crypto");
+const { cleanText } = require("../../utils/partnerCaseHelpers");
+const { ALLOWED_CURRENCIES, MAX_AMOUNT_CENTS } = require("../../utils/manualInvoiceValidation");
+const { kindOf } = require("./services");
+const { validZone } = require("./places");
+
+// An answer for the person who pressed the button. `msg` is shown as it is.
+class FlowError extends Error {
+  constructor(status, code, msg) {
+    super(msg);
+    this.status = status;
+    this.code = code;
+  }
+}
+const bad = (msg) => new FlowError(400, "invalid", msg);
+const wrongStep = () => new FlowError(409, "wrong_step", "This case has changed since you opened it. Please check it again.");
+
+const STATUS_OF = {
+  sent: "submitted", offer: "submitted", approved: "assigned", ready: "assigned", live: "in-progress",
+  report: "completed", check: "completed", done: "completed", billed: "invoiced", paid: "invoiced", cancelled: "cancelled",
+};
+// A case the old pages made or moved: the step that fits its status best.
+const STAGE_OF_STATUS = { submitted: "sent", assigned: "ready", "in-progress": "live", completed: "done", invoiced: "billed", cancelled: "cancelled" };
+
+// True when the new dashboard knows this case's step (and the old pages have not moved it since).
+const isTracked = (c) => Boolean(c.portal?.stage) && STATUS_OF[c.portal.stage] === c.status;
+
+// `invoice` is the case's ManualInvoice. It alone decides "paid", wherever it was marked.
+function stageOf(c, invoice) {
+  const stage = isTracked(c) ? c.portal.stage : STAGE_OF_STATUS[c.status] || "sent";
+  return stage === "billed" || stage === "paid" ? (invoice?.status === "paid" ? "paid" : "billed") : stage;
+}
+
+const money = (cents, currency = "usd") =>
+  new Intl.NumberFormat("en-US", { style: "currency", currency: String(currency || "usd").toUpperCase(), minimumFractionDigits: cents % 100 ? 2 : 0 }).format((cents || 0) / 100);
+
+// Like cleanText, but keeps line breaks.
+const cleanLines = (value, max) =>
+  // eslint-disable-next-line no-control-regex
+  String(value ?? "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, " ").trim().slice(0, max);
+
+const wholeCents = (value, msg) => {
+  if (!Number.isInteger(value) || value <= 0 || value > MAX_AMOUNT_CENTS) throw bad(msg);
+  return value;
+};
+
+// We bill partners in US dollars, euros and pounds only.
+function currencyOf(partner) {
+  const currency = String(partner?.billingCurrency || "usd").toLowerCase();
+  if (!ALLOWED_CURRENCIES.includes(currency)) {
+    throw new FlowError(409, "currency", `${partner.companyName} is set to ${currency.toUpperCase()}. Partner bills can only be in USD, EUR or GBP. Ask a Super Admin to change the company's currency.`);
+  }
+  return currency;
+}
+
+const chatOf = (c) => (c.messages || []).filter((m) => m.authorRole !== "system");
+const isOver = (stage) => stage === "paid" || stage === "cancelled";
+
+// What this side has to do next, or null. A lower `rank` is more pressing.
+function todo(c, side, stage) {
+  const p = c.portal || {}, last = chatOf(c).at(-1);
+  if (side === "partner") {
+    if (stage === "offer" && p.offer) return { id: "offer", rank: 1 };
+    if (p.more?.state === "asked" && stage === "done") return { id: "more", rank: 2 };
+    if (last?.authorRole === "admin" && last.ask) return { id: "answer", rank: 3 };
+    if (p.report && !p.report.seen) return { id: "report", rank: 4 };
+    return null;
+  }
+  if (p.spareAskedAt && ["ready", "live"].includes(stage)) return { id: "spare", rank: 0 };
+  if (stage === "sent") return { id: "find", rank: c.urgency === "emergency" ? 0 : c.urgency === "urgent" ? 1 : 2 };
+  if (stage === "approved") return { id: "open", rank: 1 };
+  if (stage === "check") return { id: "check", rank: 2 };
+  // A note written on the form came with the case and needs no answer of its own.
+  const asked = last?.authorRole === "partner" && new Date(last.createdAt) > new Date(c.createdAt);
+  if (asked && !isOver(stage) && !(stage === "billed" && !c.invoice)) return { id: "answer", rank: 3 };
+  // An old case that was finished before the new dashboard is not put on the list.
+  if (stage === "done" && isTracked(c) && p.more?.state !== "asked") return { id: "bill", rank: 5 };
+  return null;
+}
+
+/* ── Actions ──────────────────────────────────────────────────────────────
+   Each one gets { doc, p, me, d, partner, at, side, log, move }: the case (changed in place), its portal part, who is
+   asking, what they sent, the company, and the time. `from` lists the steps it is allowed on; `by` who may do it. */
+const reason = (d, max = 200) => {
+  const text = cleanText(d.text, max);
+  if (!text) throw bad("Please write a reason.");
+  return text;
+};
+
+// Files the caller uploaded through the portal: only keys from this company's own folder (or the team's) are accepted.
+function filesFrom(list, { side, partner, max = 20 }) {
+  if (!Array.isArray(list) || list.length > max) throw bad(`You can add up to ${max} files at once.`);
+  const folder = side === "team" ? "team" : String(partner._id);
+  return list.map((f) => {
+    const key = String(f?.key || "");
+    const start = `partner-cases/${folder}/`;
+    if (!key.startsWith(start) || !/^[A-Za-z0-9][\w.-]{0,200}$/.test(key.slice(start.length))) throw bad("This file was not uploaded here. Please add it again.");
+    return { key, name: cleanText(f.name, 255) || "Document", type: cleanText(f.type, 100), size: cleanText(f.size, 40) };
+  });
+}
+function addDocs({ doc, p, me, side, at }, files, extra) {
+  const known = new Set((p.docs || []).map((x) => x.key));
+  const fresh = files.filter((f) => !known.has(f.key));
+  p.docs = [...(p.docs || []), ...fresh.map((f) => ({ ...f, kind: "other", by: me.name, side, at, ...extra }))];
+  return showOnOldPages(doc, p) && fresh;
+}
+// The old pages show `attachments` to the partner, so only files the partner may see are copied there.
+function showOnOldPages(doc, p) {
+  const there = new Set((doc.attachments || []).map((x) => x.key));
+  for (const x of p.docs || []) if (!x.draft && x.see?.includes("partner") && !there.has(x.key)) doc.attachments.push({ name: x.name, key: x.key, type: x.type, size: x.size });
+  return true;
+}
+const sameJustNow = (last, text, id, at) => last && last.text === text && String(last.byId) === String(id) && at - new Date(last.at) < 5000;
+
+function videoLinkFrom(value) {
+  let url;
+  try { url = new URL(cleanText(value, 1000)); } catch { /* checked below */ }
+  if (url?.protocol !== "https:") throw bad("Paste the full video link. It starts with https://");
+  return url.href;
+}
+
+const BOTH = ["partner", "team"], TEAM = ["team"], PARTNER = ["partner"];
+const BEFORE_BILL = ["sent", "offer", "approved", "ready", "live", "report", "check", "done"];
+const ALWAYS = [...BEFORE_BILL, "billed", "paid", "cancelled"];
+
+const ACTIONS = {
+  // Team: a doctor, a time and a price. If the partner already approved this much, they are not asked again.
+  offer: {
+    by: TEAM, from: ["sent", "offer", "approved", "ready"],
+    run({ doc, p, d, at, partner, log, move, doctor }) {
+      const currency = currencyOf(partner), kind = kindOf(doc.serviceType);
+      const name = doctor ? doctor.name : cleanText(d.doctor, 120);
+      if (name.length < 3) throw bad("Choose the doctor.");
+      const when = new Date(Number(d.at));
+      if (!(when > at)) throw bad("Choose a time that is still to come.");
+      const feeCents = wholeCents(d.fee, "Type the price.");
+      const costCents = d.cost || 0;
+      if (!Number.isInteger(costCents) || costCents < 0 || costCents > MAX_AMOUNT_CENTS) throw bad("Check what we pay the doctor.");
+      const place = kind === "clinic" ? cleanText(d.place, 300) : "";
+      if (kind === "clinic" && place.length < 5) throw bad("Type the clinic and address.");
+      if (!p.zone) {
+        if (!validZone(d.zone)) throw bad("Choose the time zone of the patient.");
+        p.zone = d.zone;
+      }
+      const next = { doctorId: doctor?._id || null, doctor: name, field: doctor?.field || "Doctor", languages: doctor?.languages.join(", ") || "", at: when, feeCents, costCents, currency, place, note: cleanText(d.note, 200) };
+      const old = p.offer?.toObject?.() || p.offer;
+      if (old && Object.keys(next).every((k) => String(old[k]) === String(next[k]))) return; // pressed twice
+      const covered = Boolean(p.gop) && p.gop.currency === currency && feeCents <= p.gop.limitCents;
+      p.offer = { ...next, id: randomBytes(6).toString("hex") };
+      p.again = "";
+      if (!covered) p.gop = undefined;
+      doc.videoLink = ""; // the visit is confirmed again, with its link
+      p.linkSent = undefined;
+      p.spareAskedAt = undefined;
+      doc.assignedDoctor = covered ? next.doctorId : null;
+      log(covered ? `Changed to ${name}. The price is still inside your approval` : `Found ${name} for ${money(feeCents, currency)}`);
+      move(covered ? "approved" : "offer");
+    },
+  },
+  // Partner: the guarantee of payment (GOP)
+  approve: {
+    by: PARTNER, from: ["offer"],
+    run(x) {
+      const { doc, p, d, me, at, log, move } = x;
+      if (!p.offer) throw wrongStep();
+      if (d.offer !== p.offer.id) throw new FlowError(409, "offer_changed", "The offer changed while you were reading it. Please look at it again.");
+      const limitCents = wholeCents(d.limit, "Type the amount.");
+      if (limitCents < p.offer.feeCents) throw bad(`The limit must be ${money(p.offer.feeCents, p.offer.currency)} or more.`);
+      p.gop = { limitCents, currency: p.offer.currency, ref: cleanText(d.ref, 60), by: me.name, byId: me.id, at };
+      if (d.files?.length) addDocs(x, filesFrom(d.files, { ...x, max: 1 }), { see: ["partner"] });
+      doc.assignedDoctor = p.offer.doctorId || null;
+      log(`Approved up to ${money(limitCents, p.offer.currency)}`);
+      move("approved");
+    },
+  },
+  again: {
+    by: PARTNER, from: ["offer"],
+    run({ p, d, log, move }) {
+      if (d.offer !== p.offer?.id) throw new FlowError(409, "offer_changed", "The offer changed while you were reading it. Please look at it again.");
+      p.again = reason(d);
+      p.lastOffer = p.offer;
+      p.offer = undefined;
+      log(`Asked for another option: ${p.again}`);
+      move("sent");
+    },
+  },
+  cancel: {
+    by: BOTH, from: { partner: ["sent", "offer", "approved", "ready"], team: ["sent", "offer", "approved", "ready", "live"] },
+    run({ p, d, log, move }) {
+      p.cancelled = reason(d);
+      log(`Cancelled the case: ${p.cancelled}`);
+      move("cancelled");
+    },
+  },
+  // Team: the visit is booked. Until video links are made from the case, a video visit needs the link the team uses today.
+  open: {
+    by: TEAM, from: ["approved"],
+    run({ doc, d, log, move }) {
+      const video = kindOf(doc.serviceType) === "video";
+      if (video) doc.videoLink = videoLinkFrom(d.videoLink);
+      log(video ? "Added the video link. The visit is booked" : "Confirmed the visit");
+      move("ready");
+    },
+  },
+  link: {
+    by: TEAM, from: ["ready", "live"],
+    run({ doc, p, d, log }) {
+      if (kindOf(doc.serviceType) !== "video") throw bad("This is not a video visit.");
+      const link = videoLinkFrom(d.videoLink);
+      if (link === doc.videoLink && !p.spareAskedAt) return;
+      doc.videoLink = link;
+      p.spareAskedAt = undefined;
+      p.linkSent = undefined;
+      log("Changed the video link");
+    },
+  },
+  linkSent: {
+    by: BOTH, from: ["ready", "live"],
+    run({ doc, p, d, me, at, log }) {
+      if (kindOf(doc.serviceType) !== "video" || !doc.videoLink) throw wrongStep();
+      const how = ["WhatsApp", "email", "copied"].includes(d.how) ? d.how : "copied";
+      p.linkSent = { at, by: me.name, how };
+      log(how === "copied" ? "Copied the patient’s link" : `Sent the patient their link (${how})`);
+    },
+  },
+  // "The video does not open? Tell us" only tells the team.
+  askSpare: {
+    by: PARTNER, from: ["ready", "live"],
+    run({ doc, p, at, log }) {
+      if (kindOf(doc.serviceType) !== "video") throw wrongStep();
+      if (p.spareAskedAt) return;
+      p.spareAskedAt = at;
+      log("Said the video link does not work");
+    },
+  },
+  start: { by: TEAM, from: ["ready"], run({ p, at, log, move }) { p.startedAt = at; log("The visit started"); move("live"); } },
+  finish: { by: TEAM, from: ["live"], run({ p, at, log, move }) { p.finishedAt = at; p.spareAskedAt = undefined; log("The visit is finished"); move("report"); } },
+  // Team: adds the report that the doctor sent. The partner does not see it before `release`.
+  sign: {
+    by: TEAM, from: ["report"],
+    run(x) {
+      const { p, d, me, at, log, move } = x;
+      const found = cleanLines(d.found, 3000), advice = cleanLines(d.advice, 3000);
+      if (found.length < 5 || advice.length < 5) throw bad("Fill in what the doctor found and advised.");
+      if (!["file", "none"].includes(d.rx)) throw bad("Choose if there is a prescription.");
+      const paper = filesFrom(d.paper || [], { ...x, max: 1 }), rx = filesFrom(d.prescription || [], { ...x, max: 1 });
+      const drafts = (p.docs || []).filter((f) => f.draft);
+      const keep = d.rx === "file" && !rx.length ? drafts.filter((f) => f.kind === "prescription") : [];
+      if (!paper.length) throw bad("Add the report that the doctor signed.");
+      if (d.rx === "file" && !rx.length && !keep.length) throw bad("Add the prescription copy.");
+      p.docs = [...(p.docs || []).filter((f) => !f.draft), ...keep];
+      if (d.rx === "file") addDocs(x, rx, { kind: "prescription", draft: true });
+      addDocs(x, paper, { kind: "report", draft: true });
+      p.draft = { found, advice, medicines: cleanLines(d.medicines, 2000), rx: d.rx, by: me.name, at };
+      p.sentBack = "";
+      log("Added the report that the doctor sent", { team: true });
+      move("check");
+    },
+  },
+  sendBack: {
+    by: TEAM, from: ["check"],
+    run({ p, d, log, move }) { p.sentBack = reason(d); log(`The report needs a change: ${p.sentBack}`, { team: true }); move("report"); },
+  },
+  release: {
+    by: TEAM, from: ["check"],
+    run({ doc, p, at, log, move }) {
+      if (!p.draft) throw wrongStep();
+      const draft = p.draft.toObject?.() || p.draft;
+      p.report = { ...draft, sentAt: at, seen: false };
+      p.draft = undefined;
+      p.docs = (p.docs || []).map((f) => { const x = f.toObject?.() || f; return x.draft ? { ...x, draft: undefined, see: ["partner"] } : x; });
+      showOnOldPages(doc, p);
+      log("Checked the medical report and sent it");
+      move("done");
+    },
+  },
+  seeReport: { by: PARTNER, from: ALWAYS, run({ p }) { if (p.report && !p.report.seen) p.report.seen = true; } },
+  // The visit cost more than approved: ask before billing.
+  askMore: {
+    by: TEAM, from: ["done"],
+    run({ p, d, partner, log }) {
+      if (p.more?.state === "asked") throw new FlowError(409, "already_asked", "We already asked the partner. Please wait for the answer.");
+      const currency = p.gop?.currency || currencyOf(partner);
+      const amountCents = wholeCents(d.amount, "Type the amount.");
+      if (p.gop && amountCents <= p.gop.limitCents) throw bad("The partner already approved this amount. You can send the bill.");
+      const why = cleanText(d.why, 160).replace(/[.\s]+$/, "");
+      if (why.length < 5) throw bad("The partner needs a reason.");
+      p.more = { amountCents, currency, why, state: "asked", answer: "" };
+      log(p.gop ? `Asked to approve ${money(amountCents, currency)} instead of ${money(p.gop.limitCents, currency)}: ${why}` : `Asked to approve ${money(amountCents, currency)}: ${why}`);
+    },
+  },
+  approveMore: {
+    by: PARTNER, from: ["done"],
+    run({ p, d, me, at, log }) {
+      if (p.more?.state !== "asked") throw wrongStep();
+      if (d.amount !== p.more.amountCents) throw new FlowError(409, "offer_changed", "The price changed while you were reading it. Please look at it again.");
+      p.gop = { ref: p.gop?.ref || "", limitCents: p.more.amountCents, currency: p.more.currency, by: me.name, byId: me.id, at };
+      p.more.state = "yes";
+      log(`Approved ${money(p.more.amountCents, p.more.currency)}`);
+    },
+  },
+  refuseMore: {
+    by: PARTNER, from: ["done"],
+    run({ p, d, log }) {
+      if (p.more?.state !== "asked") throw wrongStep();
+      p.more.answer = reason(d);
+      p.more.state = "no";
+      log(`Did not approve the higher price: ${p.more.answer}`);
+    },
+  },
+  message: {
+    by: BOTH, from: ALWAYS,
+    run({ doc, d, me, side, at }) {
+      const body = cleanLines(d.text, 1000);
+      if (!body) throw bad("Write a message first.");
+      const last = chatOf(doc).at(-1);
+      if (sameJustNow(last && { text: last.body, byId: last.authorId, at: last.createdAt }, body, me.id, at)) return;
+      doc.messages.push({ body, authorId: me.id, authorName: me.name, authorRole: side === "team" ? "admin" : "partner", createdAt: at, ...(side === "team" && d.ask === true ? { ask: true } : {}) });
+    },
+  },
+  note: {
+    by: TEAM, from: ALWAYS,
+    run({ p, d, me, at }) {
+      const text = cleanText(d.text, 500);
+      if (!text) throw bad("Write a note first.");
+      if (sameJustNow(p.notes?.at(-1), text, me.id, at)) return;
+      p.notes = [...(p.notes || []), { at, who: me.name, byId: me.id, text }];
+    },
+  },
+  addDocs: {
+    by: BOTH, from: ALWAYS,
+    run(x) {
+      const { d, side, log } = x;
+      const files = filesFrom(d.files, x);
+      if (!files.length) throw bad("Choose a file first.");
+      const see = side === "partner" || d.see === true ? ["partner"] : [];
+      const added = addDocs(x, files, { see });
+      if (added.length) log(`Added ${added.length === 1 ? added[0].name : `${added.length} documents`}`, { team: side === "team" && !see.length });
+    },
+  },
+  removeDoc: {
+    by: TEAM, from: ALWAYS,
+    run({ doc, p, d, log, docId }) {
+      const known = [...(p.docs || []), ...doc.attachments];
+      const hit = known.find((f) => f.key && docId(f.key) === d.id);
+      if (!hit) return;
+      if (hit.draft) throw bad("This file belongs to the report. Ask for a change to replace it.");
+      const { key, name } = hit;
+      p.docs = (p.docs || []).filter((f) => f.key !== key);
+      doc.attachments = doc.attachments.filter((f) => f.key !== key);
+      log(`Removed ${name}`, { team: true });
+    },
+  },
+  edit: {
+    by: BOTH, from: BEFORE_BILL,
+    run({ doc, p, d, log }) {
+      const before = JSON.stringify([doc.patient, doc.location, p.ref, p.email]);
+      const put = (key, max, save) => { if (typeof d[key] === "string") save(cleanText(d[key], max)); };
+      if (d.email && !/^\S+@\S+\.\S{2,}$/.test(String(d.email).trim())) throw bad("This email does not look right.");
+      put("phone", 40, (v) => { doc.patient.phone = v; });
+      put("language", 60, (v) => { doc.patient.language = v; });
+      put("policy", 100, (v) => { doc.patient.policyId = v; });
+      put("address", 160, (v) => { doc.location.address = v; });
+      put("pharmacy", 200, (v) => { doc.location.pharmacyAddress = v; });
+      put("ref", 60, (v) => { p.ref = v; });
+      put("email", 120, (v) => { p.email = v.toLowerCase(); });
+      if (JSON.stringify([doc.patient, doc.location, p.ref, p.email]) !== before) log("Changed the patient details");
+    },
+  },
+};
+
+// Checks who is asking and the step, then changes `doc`. Throws a FlowError when it is not allowed.
+function applyAction({ doc, invoice, partner, side, me, action, data = {}, doctor = null, docId, at = new Date() }) {
+  if (doc.source === "white-label") throw new FlowError(409, "white_label_case", "This is a white label booking. Use its own page.");
+  const rule = Object.hasOwn(ACTIONS, action) ? ACTIONS[action] : null;
+  if (!rule) throw bad("Unknown action.");
+  if (!rule.by.includes(side)) throw new FlowError(403, "not_allowed", "You cannot do this.");
+  const stage = stageOf(doc, invoice);
+  if (!(Array.isArray(rule.from) ? rule.from : rule.from[side]).includes(stage)) throw wrongStep();
+  if (doc.portal?.billing) throw new FlowError(409, "busy", "The bill is being made. Please try again in a moment.");
+
+  if (!doc.portal) doc.portal = {};
+  const p = doc.portal;
+  p.stage = stage;
+  if (!p.log?.length) p.log = oldHistory(doc);
+  const log = (text, { team = false } = {}) => { p.log = [...p.log, { at, who: me.name, byId: me.id, side, action, text, team }]; };
+  const move = (to) => {
+    p.stage = to;
+    const status = STATUS_OF[to];
+    if (doc.status === status) return;
+    doc.status = status;
+    doc.statusHistory.push({ status, at, byId: me.id, byName: me.name, byRole: side === "team" ? me.role || "admin" : "partner" });
+  };
+  rule.run({ doc, p, me, d: data && typeof data === "object" ? data : {}, partner, at, side, log, move, doctor, docId });
+  p.rev = (p.rev || 0) + 1;
+}
+
+// The history of a case the old pages made, in the new words.
+const OLD_WORDS = { submitted: "Sent the case", assigned: "The visit is booked", "in-progress": "The visit started", completed: "The visit is finished", invoiced: "The bill was sent", cancelled: "Cancelled the case" };
+const oldHistory = (c) =>
+  (c.statusHistory || []).map((h) => ({ at: h.at, who: h.byName || "", byId: h.byId, side: h.byRole === "partner" ? "partner" : "team", action: "old", text: OLD_WORDS[h.status] || h.status, team: false }));
+
+module.exports = { FlowError, bad, wrongStep, STATUS_OF, stageOf, isTracked, isOver, todo, chatOf, money, cleanLines, wholeCents, currencyOf, filesFrom, applyAction, oldHistory, ACTIONS };

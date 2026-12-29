@@ -65,6 +65,13 @@ async function startPartnerApi() {
       try { json = JSON.parse(text); } catch { /* not JSON */ }
       return { status: res.status, body: json, text, headers: res.headers };
     },
+    async upload(path, form, token) {
+      const res = await fetch(`${base}${path}`, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: form });
+      const text = await res.text();
+      let json = null;
+      try { json = JSON.parse(text); } catch { /* not JSON */ }
+      return { status: res.status, body: json, text };
+    },
     async stop() {
       await new Promise((resolve) => server.close(resolve));
       await mongoose.disconnect();

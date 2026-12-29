@@ -6,6 +6,8 @@
 // internal/admin-only fields (adminNotes, assignedBy, linkedAppointment, raw
 // refs, __v, ...) can never leak to a Partner response.
 
+const { kindOf } = require("../services/partnerPortal/services");
+
 const MAX = {
   short: 200,
   medium: 500,
@@ -159,9 +161,9 @@ function serializeCaseForPartner(doc) {
       ? c.attachments.map((a) => ({ name: a.name, key: a.key, type: a.type, size: a.size }))
       : [],
     assignedDoctorName,
-    // The video consultation link is only relevant for teleconsultations —
+    // The video consultation link is only relevant for video visits —
     // never expose it for house-call / in-clinic cases.
-    videoLink: c.serviceType === "teleconsultation" ? c.videoLink || "" : "",
+    videoLink: kindOf(c.serviceType) === "video" ? c.videoLink || "" : "",
     amountCents: typeof c.amountCents === "number" ? c.amountCents : null,
     currency: c.currency || "usd",
     hasInvoice: Boolean(c.invoice),

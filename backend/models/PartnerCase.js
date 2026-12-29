@@ -1,4 +1,6 @@
 const mongoose = require("mongoose");
+const { portalSchema } = require("./partnerCasePortal");
+const { PORTAL_ONLY_SERVICES } = require("../services/partnerPortal/services");
 
 // A care case submitted by a Partner Company through the Partner Dashboard.
 // Deliberately its own collection — it is neither a patient-booked
@@ -32,6 +34,8 @@ const messageSchema = new mongoose.Schema(
     authorName: { type: String, default: "" },
     authorRole: { type: String, enum: ["partner", "admin", "system"], required: true },
     createdAt: { type: Date, default: Date.now },
+    // New partner dashboard: the team ticked "I need an answer".
+    ask: { type: Boolean, default: undefined },
   },
   { _id: true }
 );
@@ -67,8 +71,12 @@ const partnerCaseSchema = new mongoose.Schema(
     // ── Partner-authored content ──
     serviceType: {
       type: String,
-      enum: ["teleconsultation", "house-call", "in-clinic"],
+      enum: ["teleconsultation", "house-call", "in-clinic", ...PORTAL_ONLY_SERVICES],
       required: true,
+      validate: {
+        validator(value) { return !(this?.source === "white-label" && PORTAL_ONLY_SERVICES.includes(value)); },
+        message: "This service is not available for white label.",
+      },
     },
     urgency: {
       type: String,
@@ -125,6 +133,9 @@ const partnerCaseSchema = new mongoose.Schema(
     externalId: { type: String, default: "" },
     policyNumber: { type: String, default: "" },
 
+    // The new partner dashboard (models/partnerCasePortal.js). Absent on old-form and white label cases.
+    portal: { type: portalSchema, default: undefined },
+
     // ── Shared ──
     messages: { type: [messageSchema], default: [] },
     statusHistory: { type: [statusHistorySchema], default: [] },
@@ -139,6 +150,8 @@ partnerCaseSchema.index({ partner: 1, status: 1 });
 partnerCaseSchema.index({ partner: 1, source: 1, status: 1, createdAt: -1 });
 partnerCaseSchema.index({ partner: 1, externalId: 1 });
 partnerCaseSchema.index({ partner: 1, source: 1, createdAt: -1 });
+// New partner dashboard: the same form sent twice makes one case.
+partnerCaseSchema.index({ partner: 1, "portal.requestId": 1 }, { unique: true, partialFilterExpression: { "portal.requestId": { $type: "string" } } });
 
 partnerCaseSchema.statics.CASE_STATUSES = CASE_STATUSES;
 

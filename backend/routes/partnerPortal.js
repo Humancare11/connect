@@ -2,6 +2,7 @@
 // company checks, so every route here already has req.user and req.partnerId.
 const express = require("express");
 const { portalEnabled, videoEnabled } = require("../services/partnerPortal/switches");
+const { addCaseRoutes } = require("../services/partnerPortal/http");
 
 const router = express.Router();
 
@@ -10,5 +11,7 @@ router.get("/config", (req, res) => {
   res.set("Cache-Control", "no-store");
   res.json({ enabled: portalEnabled(), video: videoEnabled() });
 });
+
+addCaseRoutes(router, (req) => ({ side: "partner", partnerId: String(req.partnerId), id: req.user.id, name: req.partnerName || "Partner", role: "partner" }));
 
 module.exports = router;
