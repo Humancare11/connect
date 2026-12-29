@@ -4,14 +4,14 @@ const { test, describe, before, after, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 const { startPartnerApi } = require("./helpers/partnerApi");
 
-const NAMES = ["PARTNER_PORTAL_V2", "PARTNER_PORTAL_VIDEO", "PARTNER_CASE_ADMIN_EMAIL"];
+const NAMES = ["PARTNER_PORTAL_V2", "PARTNER_PORTAL_VIDEO", "PARTNER_CASE_ADMIN_EMAIL", "PARTNER_CASE_DOCTOR_EMAIL"];
 const setAll = (value) => NAMES.forEach((name) => { if (value === undefined) delete process.env[name]; else process.env[name] = value; });
 const saved = Object.fromEntries(NAMES.map((name) => [name, process.env[name]]));
 
 const PARTNER_URL = "/api/partner/portal/config";
 const ADMIN_URL = "/api/admin/partner-cases/portal/config";
 const PARTNER_OFF = { enabled: false, video: false };
-const ADMIN_OFF = { enabled: false, video: false, caseAdminEmail: false };
+const ADMIN_OFF = { enabled: false, video: false, caseAdminEmail: false, doctorEmail: false };
 
 describe("partner dashboard switches", () => {
   let api, partner, admin;
@@ -41,7 +41,7 @@ describe("partner dashboard switches", () => {
 
   test("true turns them on, in any case and with spaces, without a restart", async () => {
     setAll(" True ");
-    assert.deepEqual(await read(), [{ enabled: true, video: true }, { enabled: true, video: true, caseAdminEmail: true }]);
+    assert.deepEqual(await read(), [{ enabled: true, video: true }, { enabled: true, video: true, caseAdminEmail: true, doctorEmail: true }]);
     setAll(undefined);
     assert.deepEqual(await read(), [PARTNER_OFF, ADMIN_OFF]);
   });
@@ -54,6 +54,9 @@ describe("partner dashboard switches", () => {
   test("the admin email switch works on its own, and partners are not told about it", async () => {
     process.env.PARTNER_CASE_ADMIN_EMAIL = "true";
     assert.deepEqual(await read(), [PARTNER_OFF, { ...ADMIN_OFF, caseAdminEmail: true }]);
+    process.env.PARTNER_CASE_ADMIN_EMAIL = "";
+    process.env.PARTNER_CASE_DOCTOR_EMAIL = "true";
+    assert.deepEqual(await read(), [PARTNER_OFF, { ...ADMIN_OFF, doctorEmail: true }]);
   });
 
   test("the answer is never cached", async () => {

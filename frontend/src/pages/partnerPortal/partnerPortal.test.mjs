@@ -6,7 +6,7 @@ import { fromCents, missingText, money, onlyAmount, toCents } from "./config.js"
 import { EMPTY, faults, toServer } from "./newCaseForm.js";
 import { casesCsvText } from "./papers.js";
 import { birthDate, COUNTRIES, joinPhone, moment, placeText, splitPhone, statesOf } from "./places.js";
-import { button, status, stepsDone } from "./status.js";
+import { button, status, steps } from "./status.js";
 
 const good = { ...EMPTY, name: "Asha Patel", gender: "Female", day: "4", month: "5", year: "1990", dial: "IN", phone: "098200 00000", email: "a@x.example", problem: "High fever.", country: "IN", state: "Goa", zone: "Asia/Kolkata", agree: true };
 const row = (extra) => ({ no: "HC-1", ref: "", stage: "sent", todo: null, service: "teleconsultation", urgency: "routine", problem: "", partner: "Co", patient: { name: "A", dob: "" }, place: { code: "IN", country: "India", state: "Goa", city: "", zone: "Asia/Kolkata" }, missing: [], at: 0, doctor: "", offer: null, gop: null, bill: null, more: null, link: "", linkSent: null, reported: false, spareAsked: 0, ...extra });
@@ -63,7 +63,6 @@ test("dates, clocks and phone numbers", () => {
 
 test("words and buttons, also for old cases", () => {
   assert.equal(status(row({ stage: "billed" }), "partner").text, "Finished"); // an old bill that is not linked
-  assert.equal(stepsDone(row({ stage: "billed" })), 6);
   assert.equal(status(row({ stage: "done" }), "partner").text, "Visit finished");
   assert.equal(status(row({ stage: "done", reported: true }), "partner").text, "Report ready");
   assert.equal(status(row({ stage: "billed", bill: {} }), "partner").text, "Bill to pay");
@@ -72,6 +71,20 @@ test("words and buttons, also for old cases", () => {
   assert.equal(button(row({ stage: "ready" }), "partner").text, "Open");
   assert.equal(status(row({ stage: "ready", spareAsked: 5 }), "team").text, "Link not working");
   assert.equal(missingText(row({ missing: ["pharmacy", "email"] })), "pharmacy, email");
+});
+
+test("the report is a step only when there is one", () => {
+  const at = (x, side = "partner") => { const s = steps(row(x), side); return `${s.done}/${s.names.length}${s.names.includes("Report") ? " report" : ""}`; };
+  assert.equal(at({ stage: "ready" }), "3/5");
+  assert.equal(at({ stage: "report" }), "4/5");
+  assert.equal(at({ stage: "check" }, "team"), "4/6 report");
+  assert.equal(at({ stage: "done", reported: true }), "5/6 report");
+  assert.equal(at({ stage: "billed", bill: {} }), "4/5");
+  assert.equal(at({ stage: "billed", bill: {}, reported: true }), "5/6 report");
+  assert.equal(at({ stage: "paid", bill: {} }), "5/5");
+  assert.equal(at({ stage: "billed" }), "5/5"); // an old bill that is not linked
+  assert.deepEqual(["partner", "team"].map((side) => status(row({ stage: "report" }), side).text), ["Visit finished", "Visit finished"]);
+  assert.equal(status(row({ stage: "report", more: { state: "asked" } }), "partner").text, "Please approve");
 });
 
 test("Excel list: no formulas, quotes kept, and doctor pay only for the team", () => {

@@ -14,7 +14,7 @@ export default function ReportForm({ c, onClose }) {
   const oldRx = c.docs.find((d) => d.draft && d.kind === 'prescription');
   const e = {
     found: f.found.trim().length < 5 && 'Please fill this in', advice: f.advice.trim().length < 5 && 'Please fill this in',
-    rx: !f.rx ? 'Choose one' : f.rx === 'file' && !rx && !oldRx && 'Add the prescription copy or a screenshot. The case cannot finish without it',
+    rx: !f.rx ? 'Choose one' : f.rx === 'file' && !rx && !oldRx && 'Add the prescription copy or a screenshot',
     paper: !paper && 'Add the report that the doctor signed',
   };
   const err = (k) => (tried ? e[k] || undefined : undefined);
@@ -22,7 +22,7 @@ export default function ReportForm({ c, onClose }) {
     setTried(true);
     if (Object.values(e).some(Boolean)) return;
     const saved = await upload([paper, ...(f.rx === 'file' && rx ? [rx] : [])]);
-    if (saved) await run(c.id, 'sign', { ...f, paper: [saved[0]], prescription: saved.slice(1) }, 'Report added. Please check it');
+    if (saved && await run(c.id, 'sign', { ...f, paper: [saved[0]], prescription: saved.slice(1) }, 'Report added. Please check it')) onClose();
   };
   return (
     <>
@@ -36,7 +36,7 @@ export default function ReportForm({ c, onClose }) {
           {f.rx !== 'file' && err('rx') && <small>{err('rx')}</small>}</div>
         <FileField label="The report that the doctor signed" name={paper?.name} onPick={setPaper} error={err('paper')} />
       </div>
-      <div className="hp-line"><Do className="hp-button is-big" onDo={send}>Add this report</Do>{onClose && <button type="button" className="hp-button is-plain is-big" onClick={onClose}>Go back</button>}</div>
+      <div className="hp-line"><Do className="hp-button is-big" onDo={send}>Add this report</Do><button type="button" className="hp-button is-plain is-big" onClick={onClose}>Go back</button></div>
     </>
   );
 }

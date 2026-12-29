@@ -1,5 +1,7 @@
 // The life of a partner case, in one place: the steps, who may do what, and what each side has to do next.
 //   sent -> offer -> approved -> ready -> live -> report -> check -> done -> billed -> paid      (or cancelled)
+// The medical report is optional. "report" means: the visit is finished and no report is sent. The bill can go out from
+// report, check or done, and a report can still be added, checked and sent when the case is billed or paid.
 // The old `status` is kept in step, so the old pages keep working. Bills are in bills.js.
 const { randomBytes } = require("node:crypto");
 const { cleanText } = require("../../utils/partnerCaseHelpers");
@@ -60,6 +62,9 @@ function currencyOf(partner) {
 const isBilling = (p, at = new Date()) => Boolean(p?.billing) && at - new Date(p.billing.at) < 12e4;
 
 const chatOf = (c) => (c.messages || []).filter((m) => m.authorRole !== "system");
+// After the visit and before the bill
+const TO_BILL = ["report", "check", "done"];
+const toCheck = (p) => Boolean(p?.draft?.at) && !p.sentBack; // a report that our team still has to check
 const isOver = (stage) => stage === "paid" || stage === "cancelled";
 
 // What this side has to do next, or null.
@@ -67,7 +72,7 @@ function todo(c, side, stage) {
   const p = c.portal || {}, last = chatOf(c).at(-1);
   if (side === "partner") {
     if (stage === "offer" && p.offer) return { id: "offer" };
-    if (p.more?.state === "asked" && stage === "done") return { id: "more" };
+    if (p.more?.state === "asked" && TO_BILL.includes(stage)) return { id: "more" };
     if (last?.authorRole === "admin" && last.ask) return { id: "answer" };
     if (p.report && !p.report.seen) return { id: "report" };
     return null;
@@ -75,12 +80,12 @@ function todo(c, side, stage) {
   if (p.spareAskedAt && ["ready", "live"].includes(stage)) return { id: "spare" };
   if (stage === "sent") return { id: "find" };
   if (stage === "approved") return { id: "open" };
-  if (stage === "check") return { id: "check" };
+  if (toCheck(p) && stage !== "cancelled") return { id: "check" };
   // A note written on the form came with the case and needs no answer of its own.
   const asked = last?.authorRole === "partner" && new Date(last.createdAt) > new Date(c.createdAt);
   if (asked && !isOver(stage) && !(stage === "billed" && !c.invoice)) return { id: "answer" };
   // An old case that was finished before the new dashboard is not put on the list.
-  if (stage === "done" && isTracked(c) && p.more?.state !== "asked") return { id: "bill" };
+  if (TO_BILL.includes(stage) && isTracked(c) && p.more?.state !== "asked") return { id: "bill" };
   return null;
 }
 
@@ -251,11 +256,13 @@ const ACTIONS = {
   },
   start: { by: TEAM, from: ["ready"], run({ p, at, log, move }) { p.startedAt = at; log("The visit started"); move("live"); } },
   finish: { by: TEAM, from: ["live"], run({ p, at, log, move }) { p.finishedAt = at; p.spareAskedAt = undefined; log("The visit is finished"); move("report"); } },
-  // Team: adds the report that the doctor sent. The partner does not see it before `release`.
+  // Team: adds the report that the doctor sent. The partner does not see it before `release`. After the bill the step of
+  // the case stays as it is, so a late report changes nothing about the bill.
   sign: {
-    by: TEAM, from: ["report"],
+    by: TEAM, from: ["report", "done", "billed", "paid"],
     run(x) {
       const { p, d, me, at, log, move } = x;
+      if (p.report || toCheck(p)) throw wrongStep();
       const found = cleanLines(d.found, 3000), advice = cleanLines(d.advice, 3000);
       if (found.length < 5 || advice.length < 5) throw bad("Fill in what the doctor found and advised.");
       if (!["file", "none"].includes(d.rx)) throw bad("Choose if there is a prescription.");
@@ -270,30 +277,35 @@ const ACTIONS = {
       p.draft = { found, advice, medicines: cleanLines(d.medicines, 2000), rx: d.rx, by: me.name, at };
       p.sentBack = "";
       log("Added the report that the doctor sent", { team: true });
-      move("check");
+      if (TO_BILL.includes(p.stage)) move("check");
     },
   },
   sendBack: {
-    by: TEAM, from: ["check"],
-    run({ p, d, log, move }) { p.sentBack = reason(d); log(`The report needs a change: ${p.sentBack}`, { team: true }); move("report"); },
+    by: TEAM, from: ["check", "billed", "paid"],
+    run({ p, d, log, move }) {
+      if (!toCheck(p)) throw wrongStep();
+      p.sentBack = reason(d);
+      log(`The report needs a change: ${p.sentBack}`, { team: true });
+      if (p.stage === "check") move("report");
+    },
   },
   release: {
-    by: TEAM, from: ["check"],
+    by: TEAM, from: ["check", "billed", "paid"],
     run({ doc, p, at, log, move }) {
-      if (!p.draft) throw wrongStep();
+      if (!toCheck(p)) throw wrongStep();
       const draft = p.draft.toObject?.() || p.draft;
       p.report = { ...draft, sentAt: at, seen: false };
       p.draft = undefined;
       p.docs = (p.docs || []).map((f) => { const x = f.toObject?.() || f; return x.draft ? { ...x, draft: undefined, see: ["partner"] } : x; });
       showOnOldPages(doc, p);
       log("Checked the medical report and sent it");
-      move("done");
+      if (p.stage === "check") move("done");
     },
   },
   seeReport: { by: PARTNER, from: ALWAYS, run({ p }) { if (p.report && !p.report.seen) p.report.seen = true; } },
   // The visit cost more than approved: ask before billing.
   askMore: {
-    by: TEAM, from: ["done"],
+    by: TEAM, from: TO_BILL,
     run({ p, d, partner, log }) {
       if (p.more?.state === "asked") throw new FlowError(409, "already_asked", "We already asked the partner. Please wait for the answer.");
       const currency = p.gop?.currency || currencyOf(partner);
@@ -306,7 +318,7 @@ const ACTIONS = {
     },
   },
   approveMore: {
-    by: PARTNER, from: ["done"],
+    by: PARTNER, from: TO_BILL,
     run({ p, d, me, at, log }) {
       if (p.more?.state !== "asked") throw wrongStep();
       if (d.amount !== p.more.amountCents) throw new FlowError(409, "offer_changed", "The price changed while you were reading it. Please look at it again.");
@@ -316,7 +328,7 @@ const ACTIONS = {
     },
   },
   refuseMore: {
-    by: PARTNER, from: ["done"],
+    by: PARTNER, from: TO_BILL,
     run({ p, d, log }) {
       if (p.more?.state !== "asked") throw wrongStep();
       p.more.answer = reason(d);
@@ -326,7 +338,7 @@ const ACTIONS = {
   },
   // The last steps of a bill. Only bills.js runs them, after the invoice itself is saved.
   billed: {
-    by: TEAM, from: ["done", "billed"], internal: true,
+    by: TEAM, from: [...TO_BILL, "billed"], internal: true,
     run({ doc, d, log, move }) {
       if (doc.invoice) return;
       doc.invoice = d.invoice._id;
@@ -436,4 +448,4 @@ const OLD_WORDS = { submitted: "Sent the case", assigned: "The visit is booked",
 const oldHistory = (c) =>
   (c.statusHistory || []).map((h) => ({ at: h.at, who: h.byName || "", byId: h.byId, side: h.byRole === "partner" ? "partner" : "team", action: "old", text: OLD_WORDS[h.status] || h.status, team: false }));
 
-module.exports = { FlowError, bad, wrongStep, STATUS_OF, stageOf, isTracked, isOver, isBilling, todo, chatOf, money, cleanLines, wholeCents, currencyOf, filesFrom, applyAction, oldHistory, ACTIONS };
+module.exports = { FlowError, bad, wrongStep, STATUS_OF, stageOf, isTracked, isOver, TO_BILL, isBilling, todo, chatOf, money, cleanLines, wholeCents, currencyOf, filesFrom, applyAction, oldHistory, ACTIONS };

@@ -143,8 +143,24 @@ describe("partner dashboard in a real browser", { skip: skip || false }, () => {
   test("an old case without report, bill or price opens with clear text", async () => {
     const old = (status, extra) => api.PartnerCase.collection.insertOne({ caseNumber: `HC-OLD-${status}`, partner: api.partner._id, submittedBy: api.ids.meera, serviceType: "teleconsultation", urgency: "routine", status, patient: { name: "Olga Old" }, location: { country: "India" }, attachments: [], messages: [], statusHistory: [], createdAt: new Date(), updatedAt: new Date(), ...extra }).then((r) => String(r.insertedId));
     await opened(one(await old("invoiced"))); await see("The bill for this case is not on this page");
-    await opened(one(await old("completed"))); await see("There is no medical report on this page");
+    await opened(one(await old("completed"))); await see("The visit is finished"); assert.equal(await page.getByText(/report/i).count(), 0);
     await opened(one(await old("assigned", { videoLink: "https://old.example/v" }))); await see("Send Olga the link");
+  });
+
+  test("without a report, no page promises one or shows an empty one", async () => {
+    const id = await api.make({ name: "Rosa Quiet", stage: "live" });
+    const none = async (t) => { await opened(one(id)); await see(t); assert.equal(await page.getByText(/report/i).count(), 0, t); };
+    await none("is with the doctor now");
+    await api.act("team", id, "finish");
+    await none("The visit is finished");
+    await api.act("team", id, "sign", { found: "Hidden words", advice: "Rest and water", rx: "none", paper: [{ key: "partner-cases/team/late.pdf", name: "late.pdf" }] });
+    await none("The visit is finished");
+    await api.act("team", id, "bill", { amount: 9000 });
+    await none("Please pay the bill");
+    await api.act("team", id, "release");
+    await opened(one(id));
+    await see("The medical report is ready");
+    await see("Please pay the bill");
   });
 
   test("another company's case cannot be opened", async () => {

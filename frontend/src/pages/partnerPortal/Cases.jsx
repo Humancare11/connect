@@ -8,7 +8,7 @@ import { Do, Page, Pill } from './parts.jsx';
 import { ago, clock, dayText, placeText, timeIn } from './places.js';
 import { button } from './status.js';
 
-const HOW = [['Raise a case', 'Tell us who the patient is and what is wrong.'], ['Approve', 'We send you a doctor, a time and a price. You say yes.'], ['Visit', 'The patient sees the doctor by video, at the hotel or in a clinic.'], ['Report and bill', 'You get the medical report, then the bill.']];
+const HOW = [['Raise a case', 'Tell us who the patient is and what is wrong.'], ['Approve', 'We send you a doctor, a time and a price. You say yes.'], ['Visit', 'The patient sees the doctor by video, at the hotel or in a clinic.'], ['Bill', 'You get the bill after the visit. If there is a medical report, you get it here too.']];
 function HowItWorks() {
   const [hide, setHide] = useState(() => { try { return localStorage.getItem('hp-how') === 'hide'; } catch { return false; } });
   const set = (h) => { setHide(h); try { localStorage.setItem('hp-how', h ? 'hide' : ''); } catch { /* only for this visit */ } };

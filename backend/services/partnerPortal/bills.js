@@ -8,7 +8,7 @@ const Partner = require("../../models/Partner");
 const PartnerCase = require("../../models/PartnerCase");
 const { createManualInvoice, markManualInvoicePaid } = require("../../utils/manualInvoiceService");
 const { EMAIL_RE } = require("../../utils/manualInvoiceValidation");
-const { FlowError, wrongStep, applyAction, stageOf, isBilling, wholeCents, money } = require("./flow");
+const { FlowError, wrongStep, applyAction, stageOf, TO_BILL, isBilling, wholeCents, money } = require("./flow");
 const { billView, docId } = require("./view");
 const { serviceName } = require("./services");
 const { change, load, around, viewOf, INVOICE_FIELDS } = require("./cases");
@@ -20,7 +20,7 @@ const finishWith = (who, action, data) => (doc, { partner, invoice }) => applyAc
 
 // Checks that this case may be billed for this amount, and gives what the invoice says.
 function planBill(doc, { partner, invoice }, data) {
-  if (stageOf(doc, invoice) !== "done") throw wrongStep();
+  if (!TO_BILL.includes(stageOf(doc, invoice))) throw wrongStep();
   const p = doc.portal;
   if (isBilling(p)) throw new FlowError(409, "busy", "The bill is being made. Please try again in a moment.");
   const amountCents = wholeCents(data?.amount, "Type the amount.");

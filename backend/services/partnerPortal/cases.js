@@ -7,7 +7,7 @@ const Enrollment = require("../../models/Enrollment");
 const Doctor = require("../../models/Doctor");
 const { cleanText, cleanDate } = require("../../utils/partnerCaseHelpers");
 const { generatePartnerCaseNumber } = require("../../utils/idSequence");
-const { FlowError, bad, applyAction, stageOf, todo, isOver, filesFrom, cleanLines, oldHistory } = require("./flow");
+const { FlowError, bad, applyAction, stageOf, todo, isOver, TO_BILL, filesFrom, cleanLines, oldHistory } = require("./flow");
 const { planDoctorEmails, sendDoctorEmails } = require("../../utils/partnerCaseDoctorEmail");
 const { rowView, caseView, docId, docsFor } = require("./view");
 const { isService, kindOf, serviceName } = require("./services");
@@ -101,7 +101,7 @@ const TABS = {
   partner: { all: () => true, mine: partnerMain, open: (r) => !finished(r), done: finished },
   team: {
     mine: (r) => Boolean(r.todo),
-    wait: (r) => r.stage === "offer" || (r.stage === "billed" && Boolean(r.bill)) || (r.stage === "done" && r.more?.state === "asked"),
+    wait: (r) => r.stage === "offer" || (r.stage === "billed" && Boolean(r.bill)) || (TO_BILL.includes(r.stage) && r.more?.state === "asked"),
     visit: (r) => ["ready", "live"].includes(r.stage),
     done: finished,
     all: () => true,
@@ -111,7 +111,7 @@ const ROW_FIELDS = {
   caseNumber: 1, partner: 1, serviceType: 1, urgency: 1, status: 1, createdAt: 1, patient: 1, location: 1, videoLink: 1, invoice: 1, assignedDoctor: 1,
   // Only the end of the chat and history is needed to know who waits for whom.
   messages: { $slice: ["$messages", -8] }, statusHistory: { $slice: ["$statusHistory", -1] },
-  portal: { stage: 1, ref: 1, email: 1, countryCode: 1, zone: 1, offer: 1, gop: 1, more: 1, linkSent: 1, spareAskedAt: 1, report: { found: { $literal: "" }, seen: 1, sentAt: 1 }, log: { $slice: [{ $ifNull: ["$portal.log", []] }, -1] } },
+  portal: { stage: 1, ref: 1, email: 1, countryCode: 1, zone: 1, offer: 1, gop: 1, more: 1, linkSent: 1, spareAskedAt: 1, sentBack: 1, draft: { at: 1 }, report: { found: { $literal: "" }, seen: 1, sentAt: 1 }, log: { $slice: [{ $ifNull: ["$portal.log", []] }, -1] } },
 };
 
 // The rules for "to do" are in flow.js only, so the tabs, their numbers and the order are worked out here in the server

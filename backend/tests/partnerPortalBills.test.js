@@ -101,6 +101,68 @@ test("the amount: never above the approval, whole cents, and nothing without an 
   assert.equal(await ManualInvoice.countDocuments(), 1);
 });
 
+test("the bill goes out without a report, and a late report changes nothing about it", async () => {
+  const act = (id, action, data = {}) => team("POST", `/cases/${id}/act`, { action, data });
+  const ok = async (...x) => { const r = await act(...x); assert.equal(r.status, 200, `${x[1]}: ${r.text}`); return r.body; };
+  const sign = (name) => ({ found: "SECRET finding", advice: "Rest and water", rx: "none", paper: [{ key: `partner-cases/team/${name}.pdf`, name: `${name}-SECRET.pdf` }] });
+  const id = await finished();
+  await PartnerCase.updateOne({ _id: id }, { $set: { "portal.stage": "live", status: "in-progress" } });
+  await error(bill(id, 9000), 409, "wrong_step"); // the visit is not finished
+  assert.equal((await ok(id, "finish")).todo.id, "bill");
+
+  // A higher price is asked, refused and approved without a report too.
+  await error(bill(id, 12000), 409, "over_limit");
+  const ask = (amount) => ok(id, "askMore", { amount, why: "The visit was longer" }), say = (action, data) => partner("POST", `/cases/${id}/act`, { action, data });
+  assert.equal((await ask(12000)).todo, null);
+  const asked = (await partner("GET", `/cases/${id}`)).body;
+  assert.deepEqual([asked.stage, asked.todo.id, asked.report], ["report", "more", null]);
+  await error(bill(id, 9000), 409, "already_asked");
+  assert.equal((await say("refuseMore", { text: "Too much" })).status, 200);
+  await ask(11000);
+  assert.equal((await say("approveMore", { amount: 11000 })).status, 200);
+  const two = await Promise.all([bill(id, 11000), bill(id, 11000)]);
+  assert.equal(two.filter((r) => r.status === 200).length, 1);
+  assert.equal(await ManualInvoice.countDocuments(), 1);
+
+  // The report comes after the bill: the partner sees nothing of it before it is sent.
+  const money = async () => { const c = await PartnerCase.findById(id).lean(), i = await ManualInvoice.findOne().lean(); return JSON.stringify([c.status, c.amountCents, c.invoice, i.status, i.amountCents, i.paidAt, i.pdfKey]); };
+  const hidden = async (stage) => { for (const r of [await partner("GET", `/cases/${id}`), await partner("POST", "/cases/search", { tab: "all" })]) { assert.ok(!r.text.includes("SECRET"), stage); assert.equal((r.body.items?.[0] || r.body).stage, stage); } };
+  const before = await money();
+  let t = await ok(id, "sign", sign("one"));
+  assert.deepEqual([t.stage, t.todo.id], ["billed", "check"]);
+  assert.equal((await team("POST", "/cases/search", { tab: "mine" })).body.items[0].todo.id, "check");
+  await error(act(id, "sign", sign("again")), 409, "wrong_step");
+  await hidden("billed");
+  t = await ok(id, "sendBack", { text: "SECRET reason" });
+  assert.deepEqual([t.stage, t.todo], ["billed", null]);
+  await error(act(id, "release"), 409, "wrong_step");
+  assert.equal(await money(), before);
+  assert.equal((await paid(id)).body.stage, "paid");
+  const after = await money();
+  await ok(id, "sign", sign("two"));
+  await hidden("paid");
+  assert.equal((await ok(id, "release")).stage, "paid");
+  await error(act(id, "release"), 409, "wrong_step");
+  assert.equal(await money(), after);
+  const c = (await partner("GET", `/cases/${id}`)).body;
+  assert.deepEqual([c.stage, c.report.found, c.todo.id], ["paid", "SECRET finding", "report"]);
+  assert.equal((await say("seeReport")).status, 200);
+  assert.equal(await ManualInvoice.countDocuments(), 1);
+  assert.equal((await PartnerCase.findById(id).lean()).portal.stage, "paid");
+});
+
+test("the bill can also go out while a report waits to be checked, and that report can still be sent", async () => {
+  const id = await finished();
+  await PartnerCase.updateOne({ _id: id }, { $set: { "portal.stage": "report" } });
+  const act = (action, data = {}) => team("POST", `/cases/${id}/act`, { action, data });
+  assert.equal((await act("sign", { found: "All is well", advice: "Rest and water", rx: "none", paper: [{ key: "partner-cases/team/x.pdf", name: "x.pdf" }] })).body.stage, "check");
+  const p = (await partner("GET", `/cases/${id}`)).body;
+  assert.deepEqual([p.stage, p.report, p.docs], ["report", null, []]); // not even that a report is waiting
+  assert.equal((await bill(id, 9000)).body.stage, "billed");
+  assert.equal((await act("release")).body.stage, "billed");
+  assert.equal((await partner("GET", `/cases/${id}`)).body.report.found, "All is well");
+});
+
 test("the currency is the one the partner approved", async () => {
   const id = await finished(B, { portal: { stage: "done", gop: { limitCents: 5000, currency: "eur" }, log: [{ text: "x" }] } });
   assert.equal((await bill(id, 5000)).body.bill.currency, "eur");

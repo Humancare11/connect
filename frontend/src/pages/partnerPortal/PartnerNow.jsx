@@ -1,6 +1,6 @@
 // The box at the top of a case, as the partner sees it: what is happening, and the one thing to do.
 import { useEffect, useState } from 'react';
-import { CONFIG, fromCents, kind, missingText, money, onlyAmount, patientName, symbol, toCents } from './config.js';
+import { CONFIG, fromCents, kind, missingText, money, onlyAmount, patientName, symbol, toBill, toCents } from './config.js';
 import { usePortal } from './context.js';
 import { FileField } from './Docs.jsx';
 import { patientMessage, useWhen, where } from './message.js';
@@ -42,7 +42,6 @@ function More({ c }) {
 function Report({ c }) {
   const { download, openFile } = usePortal();
   const papers = c.docs.filter((d) => ['prescription', 'report'].includes(d.kind));
-  if (!c.report) return <><h2>The visit is finished</h2><p>There is no medical report on this page for this case. If you need it, write to us below.</p></>;
   return <><h2>The medical report is ready</h2><Facts rows={[['What the doctor found', c.report.found], ['What the doctor advised', c.report.advice], ['Medicines', c.report.medicines || (c.report.rx === 'none' ? 'No medicine was needed' : '')]]} /><div className="hp-line"><button type="button" className="hp-button is-big" onClick={() => download(reportPdf(c))}>Download the report</button>{papers.map((d) => <button type="button" key={d.id} className="hp-button is-plain is-big" onClick={() => openFile(c, d)}>{d.kind === 'prescription' ? 'Prescription' : 'Signed report'}</button>)}</div></>;
 }
 function Bill({ c }) {
@@ -52,7 +51,7 @@ function Bill({ c }) {
 
 export default function PartnerNow({ c }) {
   const { run } = usePortal();
-  const when = useWhen(), name = patientName(c), video = kind(c) === 'video', unseen = Boolean(c.report && !c.report.seen);
+  const when = useWhen(), name = patientName(c), video = kind(c) === 'video', unseen = Boolean(c.report && !c.report.seen), asked = toBill(c) && c.more?.state === 'asked';
   useEffect(() => { if (!unseen) return undefined; const t = setTimeout(() => run(c.id, 'seeReport'), 1500); return () => clearTimeout(t); }, [c.id, unseen, run]);
   const nothing = <p className="hp-calm">You have nothing to do now. News will show here.</p>;
   const need = c.missing.length > 0 && <p className="hp-warn">Still missing: {missingText(c)}. You can add it under “Patient”, with “Change”.</p>;
@@ -64,11 +63,10 @@ export default function PartnerNow({ c }) {
     case 'offer': return box(c.offer ? <Offer c={c} /> : <><h2>We are finding a doctor</h2>{nothing}</>);
     case 'approved': return box(<><h2>We are setting up the visit</h2><Facts rows={visit.slice(0, 2)} />{need || nothing}</>);
     case 'ready': return box(<><h2>The visit is booked{c.link && `. Send ${name} the link`}</h2><Facts rows={visit} />{c.link ? <><PatientLink c={c} text={patientMessage(c)} big />{wrong}</> : video ? <p className="hp-calm">We add the video link here soon.</p> : nothing}{need}</>);
-    case 'live': return box(<><h2>{name} is with the doctor now</h2><p>The medical report comes here after the visit.</p>{c.link && <><PatientLink c={c} text={patientMessage(c)} />{wrong}</>}</>);
-    case 'report': case 'check': return box(<><h2>The visit is finished</h2><p>The doctor writes the medical report, and we check it. It comes here soon.</p>{nothing}</>);
-    case 'done': case 'billed': case 'paid': return <>{c.stage === 'done' && c.more?.state === 'asked' && box(<More c={c} />, 'more')}
+    case 'live': return box(<><h2>{name} is with the doctor now</h2>{c.link && <><PatientLink c={c} text={patientMessage(c)} />{wrong}</>}</>);
+    case 'report': case 'done': case 'billed': case 'paid': return <>{asked ? box(<More c={c} />, 'more') : toBill(c) && !c.report && box(<><h2>The visit is finished</h2>{nothing}</>, 'end')}
       {c.bill ? box(<Bill c={c} />, 'bill') : c.stage === 'billed' && box(<><h2>This case is finished</h2><p>The bill for this case is not on this page. If you have a question about it, write to us below.</p></>, 'bill')}
-      {(c.report || c.stage === 'done') && box(<Report c={c} />, 'report')}</>;
+      {c.report && box(<Report c={c} />, 'report')}</>;
     default: return box(<><h2>This case is cancelled</h2>{c.cancelled && <p>{c.cancelled}</p>}<p>You do not pay anything.</p></>);
   }
 }

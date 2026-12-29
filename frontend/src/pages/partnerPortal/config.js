@@ -28,6 +28,8 @@ export const urgency = (id) => CONFIG.urgency.find((u) => u.id === id) || CONFIG
 export const kind = (c) => service(c.service).kind;
 export const needsPharmacy = (country) => CONFIG.pharmacyCountries.includes(country);
 export const isOver = (c) => ['paid', 'cancelled'].includes(c.stage);
+// After the visit and before the bill. The medical report is optional
+export const toBill = (c) => ['report', 'check', 'done'].includes(c.stage);
 export const missingText = (c) => c.missing.map((k) => ({ pharmacy: 'pharmacy', email: 'email' })[k]).join(', ');
 export const first = (name) => (name || '').trim().split(/\s+/)[0];
 export const patientName = (c) => first(c.patient.name) || 'The patient';

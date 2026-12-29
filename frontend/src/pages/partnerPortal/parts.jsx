@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { CONFIG } from './config.js';
 import { usePortal } from './context.js';
 import { agoText } from './places.js';
-import { status, STEPS, stepsDone } from './status.js';
+import { status, steps } from './status.js';
 
 // The page itself. The admin dashboard has its own <main>, so the team's pages are a <div> there.
 export function Page({ narrow, children }) {
@@ -62,7 +62,7 @@ export function Progress({ names, done }) {
 }
 export function Steps({ c }) {
   const { side } = usePortal();
-  return c.stage === 'cancelled' ? null : <Progress names={STEPS[side]} done={stepsDone(c)} />;
+  return c.stage === 'cancelled' ? null : <Progress {...steps(c, side)} />;
 }
 
 // The chat between the partner and our team

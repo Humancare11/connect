@@ -74,7 +74,7 @@ export default function NewCase() {
           <Field label="Gender" size={4} {...wrap('gender')}><select value={f.gender} onChange={on('gender')} {...bad('gender')}><option value="" disabled>Choose</option><option>Female</option><option>Male</option><option>Other</option><option>Not stated</option></select></Field>
           <div className={'hp-field is-6' + (errors.birth ? ' is-bad' : '')} role="group" aria-label="Date of birth"><span>Date of birth</span><BirthDate value={f} onChange={set} bad={!!errors.birth} />{errors.birth && <small>{errors.birth}</small>}</div>
           <div className={'hp-field is-6' + (errors.phone ? ' is-bad' : '')} role="group" aria-label="Phone"><span>Phone</span><Phone dial={f.dial} number={f.phone} onChange={set} bad={!!errors.phone} />{errors.phone && <small>{errors.phone}</small>}</div>
-          <Field label="Email, for the prescription and report" size={8} {...wrap('email')}><input type="email" value={f.email} onChange={on('email')} autoComplete="off" maxLength={120} {...bad('email')} /></Field>
+          <Field label="Email" size={8} {...wrap('email')}><input type="email" value={f.email} onChange={on('email')} autoComplete="off" maxLength={120} {...bad('email')} /></Field>
           <Field label="Language" size={4}><select value={f.language} onChange={on('language')}>{LANGS.map((l) => <option key={l}>{l}</option>)}</select></Field>
         </fieldset>}
 

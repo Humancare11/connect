@@ -46,7 +46,7 @@ function rowView(c, side, { invoice, partner }) {
   return {
     id: String(c._id),
     no: c.caseNumber,
-    stage,
+    stage: !team && stage === "check" ? "report" : stage, // a partner does not hear about a report before it is sent
     todo: todo(c, side, stage),
     old: !isTracked(c), // made or moved by the old pages: some parts can be empty
     waiting: ms(p.spareAskedAt) || Math.max(...last),

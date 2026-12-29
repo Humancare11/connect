@@ -112,13 +112,14 @@ describe("partner cases for our team, in a real browser", { skip: skip || false 
     await button("Yes, it started").click();
     await button("Yes, it is finished").click();
 
-    await button("Add it here").click();
+    await page.getByRole("heading", { name: "Send the bill" }).waitFor(); // no report is needed for it
+    await button("Add the report").click();
     await button("Add this report").click();
     await see("Add the report that the doctor signed");
     await page.getByLabel("What the doctor found").fill("A viral fever.");
     await page.getByLabel("What the doctor advised").fill("Rest and water.");
     await page.getByText("There is a prescription", { exact: true }).click();
-    const files = page.locator('.hp-now input[type="file"]');
+    const files = page.locator('.hp-main input[type="file"]');
     await files.nth(0).setInputFiles(pdf("rx.pdf"));
     await files.nth(1).setInputFiles(pdf("signed.pdf"));
     await button("Add this report").click();
@@ -128,8 +129,8 @@ describe("partner cases for our team, in a real browser", { skip: skip || false 
     await page.getByLabel("What should the doctor change?").fill("The copy is not clear");
     await button("Save").click();
     await see("The doctor must change: The copy is not clear");
-    await button("Add it here").click();
-    await page.locator('.hp-now input[type="file"]').nth(1).setInputFiles(pdf("signed2.pdf")); // the texts and the prescription are still there
+    await button("Add the report").click();
+    await page.locator('.hp-main input[type="file"]').nth(1).setInputFiles(pdf("signed2.pdf")); // the texts and the prescription are still there
     await button("Add this report").click();
     await button("It is right. Send it").click();
     await page.getByRole("heading", { name: "Send the bill" }).waitFor();
@@ -164,6 +165,29 @@ describe("partner cases for our team, in a real browser", { skip: skip || false 
     const c = await saved(id);
     assert.equal(c.portal.stage, "paid");
     assert.equal(c.portal.log.at(-1).who, "Asha Admin");
+  });
+
+  test("a bill without a report, and the report after it", async () => {
+    const id = await api.make({ name: "Rosa Noreport", stage: "report" });
+    await opened(`${LIST}/${id}`);
+    assert.equal(await page.locator(".hp-steps li", { hasText: "Report" }).count(), 0);
+    await button("Add the report").click();
+    await page.getByLabel("What the doctor found").fill("A viral fever.");
+    await button("Send bill for $90").click();
+    await see("Waiting for payment");
+    assert.equal(await page.getByLabel("What the doctor found").inputValue(), "A viral fever."); // still there
+    await page.getByLabel("What the doctor advised").fill("Rest and water.");
+    await page.getByText("No medicine was needed", { exact: true }).click();
+    await page.locator('.hp-main input[type="file"]').first().setInputFiles(pdf("signed.pdf"));
+    await button("Add this report").click();
+    await see("Check the report, then send it");
+    await button("Mark as paid").click();
+    await see("Finished and paid");
+    await button("It is right. Send it").click();
+    await page.getByText("Check the report, then send it").waitFor({ state: "detached" });
+    const c = await saved(id);
+    assert.equal(c.portal.stage, "paid");
+    assert.equal(c.portal.report.found, "A viral fever.");
   });
 
   test("notes for the team, and a message that needs an answer", async () => {

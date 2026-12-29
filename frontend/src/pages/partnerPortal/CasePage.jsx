@@ -44,14 +44,15 @@ function OneCase(props) {
   const [cancel, setCancel] = useState(false);
   const team = side === 'team', place = placeText(c.place);
   const can = ['sent', 'offer', 'approved', 'ready', ...(team ? ['live'] : [])].includes(c.stage);
-  const end = ['done', 'billed', 'paid'].includes(c.stage) ? 'end' : c.stage;
+  // One box for everything after the visit, so what somebody is typing there stays when the step changes
+  const box = ['report', 'check', 'done', 'billed', 'paid'].includes(c.stage) ? 'after' : c.stage;
   return (
     <Page>
       <div className="hp-top"><p className="hp-back"><Link to={to.home}>Back to all cases</Link></p>
         <h1>{c.patient.name || c.no} <Pill c={c} /></h1><p>{service(c.service).name}{place && ` in ${place}`}{c.urgency !== 'routine' && <b className="hp-red">, {urgency(c.urgency).name.toLowerCase()}</b>}. Case <span className="hp-no">{c.no}</span>{team && c.partner && `, from ${c.partner}`}.</p></div>
       <Steps c={c} />
       <div className="hp-cols">
-        <div><Now key={team ? c.stage : end} c={c} /><Talk c={c} />{team && <Notes c={c} />}</div>
+        <div><Now key={box} c={c} /><Talk c={c} />{team && <Notes c={c} />}</div>
         <div><Details c={c} /><Docs c={c} /><Story c={c} />
           {can && (cancel ? <section className="hp-card"><Ask open label="Why do you want to cancel?" hint="" quick={['The patient feels better', 'The patient went to a hospital', 'Sent by mistake']} button="Cancel the case" onClose={() => setCancel(false)} onSend={async (text) => { if (await run(c.id, 'cancel', { text }, 'The case is cancelled')) setCancel(false); }} /></section> : <button type="button" className="hp-link" onClick={() => setCancel(true)}>Cancel this case</button>)}</div>
       </div>

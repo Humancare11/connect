@@ -105,10 +105,12 @@ function Check({ c }) {
       <p className="hp-note">It goes to {c.partner}.</p></>
   );
 }
-function Waiting({ c }) {
+// The report is optional, and can also come after the bill
+function Report({ c }) {
   const [add, setAdd] = useState(false);
-  return add ? <><h2>Add the doctor’s report</h2><ReportForm c={c} onClose={() => setAdd(false)} /></>
-    : <><h2>Waiting for the doctor’s report</h2><p>{c.doctor || 'The doctor'} sends us the signed report and a copy of the prescription.</p>{c.sentBack && <p className="hp-warn">The doctor must change: {c.sentBack}</p>}<p className="hp-note">Did the doctor send it? <button type="button" className="hp-link" onClick={() => setAdd(true)}>Add it here</button></p></>;
+  if (c.draft && !c.sentBack) return <Check c={c} />;
+  return <><h2>Add the report</h2>{c.sentBack && <p className="hp-warn">The doctor must change: {c.sentBack}</p>}
+    {add ? <ReportForm c={c} onClose={() => setAdd(false)} /> : <><p>You do not need it for the bill. You can add it now, or after the bill is sent or paid.</p><button type="button" className="hp-button is-plain" onClick={() => setAdd(true)}>Add the report</button></>}</>;
 }
 function BillForm({ c, costs }) {
   const { run } = usePortal(), g = c.gop, currency = g?.currency || c.currency;
@@ -146,6 +148,7 @@ export default function TeamNow({ c }) {
   const pays = c.bill || (c.offer && { amount: c.offer.fee, currency: c.offer.currency }), cost = c.offer?.cost, same = pays && c.offer && pays.currency === c.offer.currency;
   const kept = [pays && ['Partner pays', money(pays.amount, pays.currency)], c.offer && ['We pay the doctor', cost ? money(cost, c.offer.currency) : 'Not filled in'], same && cost > 0 && ['We keep', money(pays.amount - cost, pays.currency)]];
   const box = (x) => <section className="hp-card hp-now">{x}</section>;
+  const after = (bill) => <>{box(bill)}{!c.report && <section className="hp-card"><Report c={c} /></section>}</>;
   if (change) return box(<><h2>Change the visit</h2><OfferForm c={c} onClose={() => setChange(false)} /></>);
   switch (c.stage) {
     case 'sent': return box(<><h2>{c.again ? 'Find another option' : 'Find a doctor'}</h2>{c.again && <p className="hp-warn">The partner asked for: {c.again}</p>}<p>{name} asked for {c.want ? `${exactText(c.want, c.place.zone || CONFIG.homeZone).replace('on ', '')}, their time` : c.wantText || 'a visit as soon as possible'}.</p><OfferForm c={c} /></>);
@@ -153,10 +156,8 @@ export default function TeamNow({ c }) {
     case 'approved': return box(<><h2>The partner approved. {video ? 'Add the video link' : 'Confirm the visit'}</h2><Facts rows={[...visit, c.gop && ['Approved', `Up to ${money(c.gop.limit, c.gop.currency)} by ${c.gop.by}`], ['GOP number', c.gop?.ref]]} /><DoctorEmail c={c} />{video ? <LinkForm c={c} action="open" label="Add the video link" done="Saved. The partner can send the link" /> : <Do className="hp-button is-big" onDo={() => run(c.id, 'open', {}, 'Confirmed. The partner can see it')}>{k === 'house' ? 'The doctor said yes' : 'The clinic said yes'}</Do>}<p className="hp-note">{edit}</p></>);
     case 'ready': return box(<><h2>{c.spareAsked > 0 ? 'Change the video link' : 'The visit is booked'}</h2>{c.spareAsked > 0 && <p className="hp-warn">The partner said that the video link does not work.</p>}<Facts rows={visit} /><DoctorEmail c={c} />{video && <Links c={c} key={c.link} />}<div className="hp-after"><p>Has the visit started?</p><Do className="hp-button is-plain" onDo={() => run(c.id, 'start', {}, 'Visit started')}>Yes, it started</Do></div><p className="hp-note">{edit}</p></>);
     case 'live': return box(<><h2>The visit is going on</h2>{c.spareAsked > 0 && <p className="hp-warn">The partner said that the video link does not work.</p>}<Facts rows={visit} />{video && <Links c={c} key={c.link} />}<div className="hp-after"><p>Is the visit finished?</p><Do onDo={() => run(c.id, 'finish', {}, 'Visit finished')}>Yes, it is finished</Do></div></>);
-    case 'report': return box(<Waiting c={c} />);
-    case 'check': return box(<Check c={c} />);
-    case 'done': return box(<BillForm c={c} costs={cost > 0 && [['We pay the doctor', money(cost, c.offer.currency)]]} key={`${c.gop?.limit} ${c.more?.state}`} />);
-    case 'billed': case 'paid': return box(<><h2>{c.bill ? (c.stage === 'paid' ? 'Finished and paid' : 'Waiting for payment') : 'This case is finished'}</h2>{!c.bill && <p>It was billed before the new dashboard. No bill is linked to it.</p>}<Facts rows={[c.bill && ['Bill', c.bill.no], c.bill?.due > 0 && c.stage === 'billed' && ['Pay by', dateText(dayIn(c.bill.due, CONFIG.homeZone))], ...kept]} />
+    case 'report': case 'check': case 'done': return after(<BillForm c={c} costs={cost > 0 && [['We pay the doctor', money(cost, c.offer.currency)]]} key={`${c.gop?.limit} ${c.more?.state}`} />);
+    case 'billed': case 'paid': return after(<><h2>{c.bill ? (c.stage === 'paid' ? 'Finished and paid' : 'Waiting for payment') : 'This case is finished'}</h2>{!c.bill && <p>It was billed before the new dashboard. No bill is linked to it.</p>}<Facts rows={[c.bill && ['Bill', c.bill.no], c.bill?.due > 0 && c.stage === 'billed' && ['Pay by', dateText(dayIn(c.bill.due, CONFIG.homeZone))], ...kept]} />
       {c.bill && <div className="hp-line">{c.stage === 'billed' && <Do className="hp-button is-big" onDo={() => run(c.id, 'paid', {}, 'Marked as paid')}>Mark as paid</Do>}<Do className={'hp-button is-plain' + (c.stage === 'billed' ? ' is-big' : '')} onDo={() => openUrl(() => api.billUrl(c.bill.id), 'The bill did not open. Try again.')}>Download the bill</Do></div>}</>);
     default: return box(<><h2>This case is cancelled</h2>{c.cancelled && <p>{c.cancelled}</p>}<DoctorEmail c={c} /></>);
   }
