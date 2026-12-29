@@ -8,9 +8,10 @@ const Doctor = require("../../models/Doctor");
 const { cleanText, cleanDate } = require("../../utils/partnerCaseHelpers");
 const { generatePartnerCaseNumber } = require("../../utils/idSequence");
 const { FlowError, bad, applyAction, stageOf, todo, isOver, filesFrom, cleanLines, oldHistory } = require("./flow");
+const { planDoctorEmails, sendDoctorEmails } = require("../../utils/partnerCaseDoctorEmail");
 const { rowView, caseView, docId, docsFor } = require("./view");
 const { isService, kindOf, serviceName } = require("./services");
-const { countryName, countryCode, validZone, dayAndTime } = require("./places");
+const { countryName, validZone, dayAndTime } = require("./places");
 
 const PARTNER_FIELDS = "companyName status billingCurrency contactPersonName contactEmail address country kind whiteLabel.enabled";
 const INVOICE_FIELDS = "invoiceNumber amountCents currency status dueDate paidAt createdAt updatedAt";
@@ -69,26 +70,22 @@ async function change(who, id, run) {
 
 async function act(who, id, action, data) {
   const doctor = who.side === "team" && action === "offer" && data?.doctorId ? await approvedDoctor(data.doctorId) : null;
-  const doc = await change(who, id, (d, { partner, invoice }) => applyAction({ doc: d, invoice, partner, side: who.side, me: who, action, data, doctor, docId }));
+  let mails = [];
+  const doc = await change(who, id, (d, { partner, invoice }) => {
+    const before = d.portal?.offer?.id;
+    applyAction({ doc: d, invoice, partner, side: who.side, me: who, action, data, doctor, docId });
+    mails = planDoctorEmails(d, action, { before, doctor });
+  });
+  if (mails.length) void sendDoctorEmails(doc.toObject(), mails);
   return { doc, view: await viewOf(who, doc) };
 }
 
-/* ── Doctors and companies, for the team's lists ── */
-const doctorView = (e) => ({ _id: e.doctorId._id, name: e.doctorId.name, field: e.specialization || "Doctor", country: e.country || "", languages: (e.languagesKnown || []).filter(Boolean) });
-const DOCTOR_FIELDS = "doctorId specialization country languagesKnown";
+/* ── Doctors and companies ── */
 async function approvedDoctor(id) {
   if (!mongoose.isValidObjectId(id)) throw bad("Choose the doctor.");
-  const e = await Enrollment.findOne({ doctorId: id, approvalStatus: "approved" }).select(DOCTOR_FIELDS).populate("doctorId", "name accountDisabled").lean();
+  const e = await Enrollment.findOne({ doctorId: id, approvalStatus: "approved" }).select("doctorId specialization languagesKnown email").populate("doctorId", "name email accountDisabled").lean();
   if (!e?.doctorId || e.doctorId.accountDisabled) throw bad("This doctor is not available. Choose another one.");
-  return doctorView(e);
-}
-async function listDoctors() {
-  const all = await Enrollment.find({ approvalStatus: "approved" }).select(DOCTOR_FIELDS).populate("doctorId", "name accountDisabled").lean();
-  return all
-    .filter((e) => e.doctorId && !e.doctorId.accountDisabled)
-    .map(doctorView)
-    .map(({ _id, country, ...d }) => ({ id: String(_id), ...d, code: countryCode(country) || (countryName(country) ? country : "") }))
-    .sort((x, y) => x.name.localeCompare(y.name));
+  return { _id: e.doctorId._id, name: e.doctorId.name, email: e.email || e.doctorId.email || "", field: e.specialization || "Doctor", languages: (e.languagesKnown || []).filter(Boolean) };
 }
 async function listPartners() {
   const all = await Partner.find({ $and: [{ status: "active" }, Partner.STANDARD_FILTER] }).select("companyName billingCurrency").sort({ companyName: 1 }).lean();
@@ -241,4 +238,4 @@ async function fileOf(who, id, fileId) {
   return { key: hit.key, name: hit.name };
 }
 
-module.exports = { getCase, act, listCases, createCase, fileOf, listDoctors, listPartners, change, load, around, viewOf, stageOf, todo, oldHistory, INVOICE_FIELDS, PARTNER_FIELDS };
+module.exports = { getCase, act, listCases, createCase, fileOf, listPartners, change, load, around, viewOf, stageOf, todo, oldHistory, INVOICE_FIELDS, PARTNER_FIELDS };

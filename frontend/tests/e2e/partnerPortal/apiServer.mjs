@@ -30,6 +30,9 @@ export async function startApiServer() {
   void Appointment;
   const User = load("models/User.js"), Partner = load("models/Partner.js"), PartnerCase = load("models/PartnerCase.js"), ManualInvoice = load("models/ManualInvoice.js");
   load("utils/uploadStorage.js").storeUploadInS3 = async (file, owner) => ({ key: `${owner.folderKey}/${file.filename}` });
+  load("utils/uploadStorage.js").getUploadBuffer = async () => Buffer.from("%PDF-1.4\n%%EOF");
+  const mails = [];
+  load("utils/sendEmail.js").sendBookingNotificationEmail = async (to, payload) => { mails.push({ to, payload }); };
   const service = load("services/partnerPortal/cases.js"), bills = load("services/partnerPortal/bills.js");
   await Promise.all([PartnerCase.init(), ManualInvoice.init()]);
 
@@ -45,7 +48,7 @@ export async function startApiServer() {
   const doctors = {};
   for (const [name, field, country, languagesKnown] of [["Dr. Anita Rao", "General medicine", "India", ["English", "Hindi"]], ["Dr. John Smith", "Family medicine", "United States", ["English"]], ["Dr. Li Wei", "Travel medicine", "Singapore", ["English", "Chinese"]]]) {
     const d = await Doctor.collection.insertOne({ name, email: `${name.replace(/\W/g, "")}@x.example`.toLowerCase(), password });
-    await Enrollment.collection.insertOne({ doctorId: d.insertedId, approvalStatus: "approved", specialization: field, country, languagesKnown, firstName: name });
+    await Enrollment.collection.insertOne({ doctorId: d.insertedId, approvalStatus: "approved", specialization: field, country, languagesKnown, firstName: name.split(" ")[1], surname: name.split(" ")[2] });
     doctors[name] = String(d.insertedId);
   }
 
@@ -81,6 +84,7 @@ export async function startApiServer() {
   app.use(cookieParser());
   app.use("/api/auth", load("routes/auth.js"));
   app.use("/api/partner", load("routes/partner.js"));
+  app.use("/api/doctor", load("routes/doctorAuth.js"));
   app.use("/api/admin/partner-cases", load("routes/adminPartnerCases.js"));
   app.use("/api/admin/manual-invoices", load("routes/manualInvoices.js"));
   // Everything else the pages ask for (counts, prices...) gets an empty answer.
@@ -88,7 +92,7 @@ export async function startApiServer() {
   const server = http.createServer(app);
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   return {
-    url: `http://127.0.0.1:${server.address().port}`, make, act, partner, other, doctors, PartnerCase, ManualInvoice, Partner, HOUR, DAY, ids: { meera: meera._id, riya: riya._id },
+    url: `http://127.0.0.1:${server.address().port}`, make, act, mails, partner, other, doctors, PartnerCase, ManualInvoice, Partner, HOUR, DAY, ids: { meera: meera._id, riya: riya._id },
     async close() { await new Promise((resolve) => server.close(resolve)); await mongoose.disconnect(); await mongod.stop(); },
   };
 }

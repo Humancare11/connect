@@ -19,7 +19,10 @@ const { generatePartnerCaseNumber } = require("../utils/idSequence");
 const { notifyAdminPartnerCaseCreated, notifyAdminPartnerCaseActivity } = require("../utils/adminNotifications");
 const { emailAdminsPartnerCase } = require("../utils/partnerCaseEmail");
 
-// Every route in this router is authenticated as a Partner account AND scoped
+// The reports shared with the doctor of a case. The only routes here that are not for partners: they need a doctor's login.
+router.use("/doctor", require("./partnerCaseDoctor"));
+
+// Every other route in this router is authenticated as a Partner account AND scoped
 // to that account's active Partner Company (req.partnerId).
 router.use(verifyPartnerToken, partnerOnly, attachPartnerCompany);
 

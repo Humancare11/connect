@@ -6,11 +6,11 @@ import { createRequire } from "node:module";
 import { findBrowser } from "../adminAppointments/helpers.mjs";
 
 const require = createRequire(import.meta.url);
-let chromium, createServer, startApiServer, startSite, signIn, BROWSER_ARGS, skip = "";
+let chromium, createServer, startApiServer, startSite, signIn, PASSWORD, BROWSER_ARGS, skip = "";
 try {
   ({ chromium } = require("playwright-core"));
   ({ createServer } = await import("vite"));
-  ({ startApiServer } = await import("./apiServer.mjs"));
+  ({ startApiServer, PASSWORD } = await import("./apiServer.mjs"));
   ({ startSite, signIn, BROWSER_ARGS } = await import("./site.mjs"));
   if (!findBrowser()) skip = "no Chromium found (npx playwright install chromium, or set CHROME_PATH)";
 } catch (error) { skip = `missing dependency: ${String(error.message).split("\n")[0]}`; }
@@ -58,8 +58,28 @@ describe("partner cases for our team, in a real browser", { skip: skip || false 
     await button("Send to the partner").click();
     await see("Choose the doctor");
     await see("Type the price");
-    await page.getByRole("combobox", { name: /^Doctor/ }).selectOption({ label: "Dr. Anita Rao, General medicine" });
     await page.getByLabel(/^Price for the partner/).fill("90");
+    await page.getByLabel(/^Note for the partner/).fill("She speaks Hindi");
+    // The full page with the doctors. What was typed is still there afterwards, and nothing is saved by Assign.
+    await page.locator(".hp-now").getByRole("link", { name: "Find a doctor" }).click();
+    await page.getByRole("heading", { name: "Our approved doctors" }).waitFor();
+    const top = await page.locator(".aad-appt-bar").innerText();
+    assert.ok(top.includes("Sofia Rossi") && top.includes("High fever") && top.includes("Goa"));
+    for (const word of ["151", "patient@", "Palm Grove", "1980"]) assert.ok(!top.includes(word), word);
+    assert.match(await page.locator(".aad-doctor-row").nth(1).innerText(), /Dr\. Anita Rao[\s\S]*dranitarao@x\.example[\s\S]*General medicine[\s\S]*India/); // her country is on top
+    await page.getByLabel(/^Search doctors/).fill("travel");
+    assert.equal(await page.getByRole("button", { name: /^Assign / }).count(), 1);
+    await page.getByLabel(/^Search doctors/).fill("");
+    await button("Assign Dr. John Smith").click();
+    await see("Dr. John Smith, Family medicine");
+    assert.equal((await saved(id)).portal.offer, undefined);
+    await page.locator(".hp-now").getByRole("link", { name: "Change the doctor" }).click();
+    await button("Assigned Dr. John Smith").waitFor();
+    await button("Assign Dr. Anita Rao").click();
+    await see("Dr. Anita Rao, General medicine");
+    assert.equal(await page.getByLabel(/^Price for the partner/).inputValue(), "90");
+    assert.equal(await page.getByLabel(/^Note for the partner/).inputValue(), "She speaks Hindi");
+    assert.equal(await page.getByText("Which files may the doctor open?").count(), 0); // doctor emails are off
     await page.getByLabel(/^We pay the doctor/).fill("55.50");
     await see("We keep $34.50.");
     await button("Send to the partner").dblclick();
@@ -197,6 +217,50 @@ describe("partner cases for our team, in a real browser", { skip: skip || false 
     await page.getByRole("button", { name: /^All/ }).click();
     await see("Nina Notes");
     assert.equal(await page.getByText("Wanda White").count(), 0);
+  });
+
+  test("doctor emails: files are ticked, and only that doctor opens them, after the normal login", async () => {
+    process.env.PARTNER_CASE_DOCTOR_EMAIL = "true";
+    const doctor = await browser.newContext({ baseURL: site.url, reducedMotion: "reduce", acceptDownloads: true });
+    try {
+      const id = await api.make({ name: "Dora Docs", files: [{ key: `partner-cases/${api.partner._id}/dora-docs-scan.pdf`, name: "dora-docs-scan.pdf" }] });
+      await opened(`${LIST}/${id}`);
+      await button("Another doctor (type the name)").click();
+      await page.getByLabel("Doctor’s name").fill("Dr. Typed Person");
+      await see("We have no email for this doctor");
+      await page.locator(".hp-now").getByRole("link", { name: "Find a doctor" }).click();
+      await button("Assign Dr. Li Wei").click();
+      await see("Check that the file does not show the patient's name or contact details.");
+      const tick = page.getByRole("checkbox", { name: "dora-docs-scan.pdf" });
+      assert.equal(await tick.isChecked(), false);
+      await tick.check();
+      await page.getByLabel(/^Price for the partner/).fill("90");
+      await button("Send to the partner").click();
+      await see("We sent Dr. Li Wei an email.");
+      assert.deepEqual(api.mails.map((m) => m.to), ["drliwei@x.example"]);
+
+      const link = new URL(api.mails[0].payload.ctaUrl).pathname, his = await doctor.newPage();
+      his.on("pageerror", (e) => errors.push(e.message));
+      await his.goto(link);
+      await his.waitForURL("**/doctor-login");
+      await his.locator('input[type="email"]').last().fill("drliwei@x.example");
+      await his.locator('input[type="password"]').last().fill(PASSWORD);
+      await his.locator('input[type="password"]').last().press("Enter");
+      await his.waitForURL(`**${link}`);
+      const [file] = await Promise.all([his.waitForEvent("download"), his.getByRole("button", { name: "Report 1" }).click()]);
+      assert.match(file.suggestedFilename(), /^\S+ Report 1\.pdf$/);
+      assert.equal(await his.getByText("dora", { exact: false }).count(), 0);
+
+      // A typed doctor takes over: the first one is told, and their link stops.
+      await page.getByRole("button", { name: "Change the doctor, time or price" }).click();
+      await button("Another doctor (type the name)").click();
+      await page.getByLabel("Doctor’s name").fill("Dr. Typed Person");
+      await button("Send to the partner").click();
+      await see("No email was sent to Dr. Typed Person");
+      await his.reload();
+      await his.getByText("You cannot open these reports").waitFor();
+      assert.equal(api.mails.length, 2);
+    } finally { delete process.env.PARTNER_CASE_DOCTOR_EMAIL; await doctor.close(); }
   });
 
   test("no page had an error", () => assert.deepEqual(errors, []));

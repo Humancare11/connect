@@ -19,7 +19,8 @@ const calls = (side) => {
     billPaid: (id) => post(`/bills/${encodeURIComponent(id)}/paid`),
     // The downloads that both sides already had. A partner's one opens only bills of its own company.
     billUrl: (id) => api.get(`${side === "team" ? "/api/admin/manual-invoices" : "/api/partner/invoices"}/${encodeURIComponent(id)}/download`, cfg).then((r) => r.data),
-    doctors: () => get("/doctors"),
+    // The approved doctors that the Appointments pages use too.
+    doctors: () => api.get("/api/doctor/approved", cfg).then((r) => r.data),
     partners: () => get("/partners"),
   };
 };

@@ -2,6 +2,7 @@
 // the database is not sent to anybody until it is added here. A partner never gets: what we pay the doctor, our profit,
 // team notes, unsent reports, files only the team can see, staff names, or the team's own history lines.
 const { createHash } = require("node:crypto");
+const { doctorEmailEnabled } = require("./switches");
 const { stageOf, isTracked, todo, chatOf, oldHistory } = require("./flow");
 const { kindOf } = require("./services");
 const { countryCode, countryName, needsPharmacy, validZone } = require("./places");
@@ -22,6 +23,16 @@ function allDocs(c) {
 }
 const partnerMaySee = (d) => !d.draft && Boolean(d.see?.includes("partner"));
 const docsFor = (c, side) => (side === "team" ? allDocs(c) : allDocs(c).filter(partnerMaySee));
+
+// The files that the doctor of the offer may open. A file that was removed from the case is gone here too.
+const sharedDocs = (c) => { const docs = allDocs(c).filter((d) => !d.draft); return (c.portal?.offer?.share || []).map((key) => docs.find((d) => d.key === key)).filter(Boolean); };
+
+// Did the doctor get an email? "sent", "none" (we have no email), "failed", or "" when emails are off or not needed yet.
+function doctorEmail(p, stage) {
+  if (!doctorEmailEnabled() || !["offer", "approved", "ready", "cancelled"].includes(stage)) return "";
+  if (p.offer && !p.offer.doctorId) return "none";
+  return p.told?.state || "";
+}
 
 // The fields a list row needs. The case page adds the rest.
 function rowView(c, side, { invoice, partner }) {
@@ -51,7 +62,7 @@ function rowView(c, side, { invoice, partner }) {
     missing: open && isTracked(c) ? [needsPharmacy(code) && !pharmacy && "pharmacy", !p.email && "email"].filter(Boolean) : [],
     offer: o ? {
       id: o.id, doctor: o.doctor, field: o.field, at: ms(o.at), fee: o.feeCents, currency: o.currency, place: o.place || "", note: o.note || "",
-      ...(team ? { doctorId: o.doctorId ? String(o.doctorId) : "", cost: o.costCents || 0 } : {}),
+      ...(team ? { doctorId: o.doctorId ? String(o.doctorId) : "", cost: o.costCents || 0, languages: o.languages || "", share: (o.share || []).map(docId) } : {}),
     } : null,
     // An old case has a doctor's name but no offer.
     doctor: o?.doctor || c.assignedDoctor?.name || "",
@@ -94,13 +105,14 @@ function caseView(c, side, x) {
     docs: docsFor(c, side).map((d) => ({ id: docId(d.key), name: d.name || "Document", kind: d.kind || "other", by: d.side === "team" && !team ? TEAM_NAME : d.by || row.partner, side: d.side, at: ms(d.at), ...(team ? { draft: Boolean(d.draft), see: partnerMaySee(d) } : {}) })),
     log,
     ...(team ? {
-      lastOffer: p.lastOffer ? { doctorId: p.lastOffer.doctorId ? String(p.lastOffer.doctorId) : "", doctor: p.lastOffer.doctor, at: ms(p.lastOffer.at), fee: p.lastOffer.feeCents, cost: p.lastOffer.costCents || 0, currency: p.lastOffer.currency, place: p.lastOffer.place || "", note: p.lastOffer.note || "" } : null,
+      lastOffer: p.lastOffer ? { doctorId: p.lastOffer.doctorId ? String(p.lastOffer.doctorId) : "", doctor: p.lastOffer.doctor, field: p.lastOffer.field, languages: p.lastOffer.languages || "", at: ms(p.lastOffer.at), fee: p.lastOffer.feeCents, cost: p.lastOffer.costCents || 0, currency: p.lastOffer.currency, place: p.lastOffer.place || "", note: p.lastOffer.note || "" } : null,
       draft: p.draft?.found ? { ...reportView(p.draft), by: p.draft.by } : null,
       sentBack: p.sentBack || "",
+      doctorEmail: doctorEmail(p, row.stage),
       notes: [...(c.adminNotes ? [{ at: 0, who: "", text: c.adminNotes }] : []), ...(p.notes || []).map((n) => ({ at: ms(n.at), who: n.who, text: n.text }))],
       currency: String(x.partner?.billingCurrency || "usd").toLowerCase(),
     } : {}),
   };
 }
 
-module.exports = { rowView, caseView, billView, docId, docsFor, allDocs, TEAM_NAME };
+module.exports = { rowView, caseView, billView, docId, docsFor, sharedDocs, TEAM_NAME };

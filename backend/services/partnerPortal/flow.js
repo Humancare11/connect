@@ -133,7 +133,7 @@ const ACTIONS = {
   // Team: a doctor, a time and a price. If the partner already approved this much, they are not asked again.
   offer: {
     by: TEAM, from: ["sent", "offer", "approved", "ready"],
-    run({ doc, p, d, at, partner, log, move, doctor }) {
+    run({ doc, p, d, at, partner, log, move, doctor, docId }) {
       const currency = currencyOf(partner), kind = kindOf(doc.serviceType);
       const name = doctor ? doctor.name : cleanText(d.doctor, 120);
       if (name.length < 3) throw bad("Choose the doctor.");
@@ -148,11 +148,21 @@ const ACTIONS = {
         if (!validZone(d.zone)) throw bad("Choose the time zone of the patient.");
         p.zone = d.zone;
       }
+      // The files this doctor may open. A typed doctor has no login.
+      const files = new Map([...(p.docs || []).filter((f) => !f.draft), ...(doc.attachments || [])].filter((f) => f.key).map((f) => [docId(f.key), f.key]));
+      const share = doctor && Array.isArray(d.share) ? [...new Set(d.share.map((x) => files.get(String(x))))] : [];
+      if (share.includes(undefined)) throw bad("One of the files is no longer on this case. Please check the files again.");
       const next = { doctorId: doctor?._id || null, doctor: name, field: doctor?.field || "Doctor", languages: doctor?.languages.join(", ") || "", at: when, feeCents, costCents, currency, place, note: cleanText(d.note, 200) };
       const old = p.offer?.toObject?.() || p.offer;
-      if (old && Object.keys(next).every((k) => String(old[k]) === String(next[k]))) return; // pressed twice
+      if (old && Object.keys(next).every((k) => String(old[k]) === String(next[k]))) {
+        // Pressed twice, or only other files: the visit stays as it is.
+        if (String(old.share || []) === String(share)) return;
+        p.offer.share = share;
+        log("Changed the files the doctor may open", { team: true });
+        return;
+      }
       const covered = Boolean(p.gop) && p.gop.currency === currency && feeCents <= p.gop.limitCents;
-      p.offer = { ...next, id: randomBytes(6).toString("hex") };
+      p.offer = { ...next, share, id: randomBytes(6).toString("hex") };
       p.again = "";
       if (!covered) p.gop = undefined;
       doc.videoLink = ""; // the visit is confirmed again, with its link

@@ -1,47 +1,61 @@
 // The box at the top of a case, as our own team sees it: the next thing to do. Partners never see this part.
-import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { CONFIG, fromCents, kind, missingText, money, needsPharmacy, onlyAmount, patientName, symbol, toCents } from './config.js';
 import { usePortal } from './context.js';
 import { patientMessage, useWhen, where } from './message.js';
+import { dropDraft, keepDraft, readDraft } from './offerDraft.js';
 import { reportPdf } from './papers.js';
 import { Ask, Copy, Do, Facts, Field, PatientLink } from './parts.jsx';
-import { clock, countryName, dateText, dayIn, dayText, exactText, moment, timeIn, townOf, zoneCity, zoneFor } from './places.js';
+import { clock, dateText, dayIn, dayText, exactText, moment, timeIn, townOf, zoneCity, zoneFor } from './places.js';
 import ReportForm from './ReportForm.jsx';
+import { useSwitches } from './switchContext.js';
 
 const ALL_ZONES = Intl.supportedValuesOf?.('timeZone') || [CONFIG.homeZone, 'UTC'];
 // A Direct Video link asks for a PIN. The PIN is not saved in the case and is not in the patient's message.
 const PinNote = ({ link }) => (/\/direct-video-call\//i.test(link) ? <p className="hp-warn">This link needs a PIN. Send the patient PIN to the patient separately. It is not in the message, and the partner does not see it.</p> : null);
 const isLink = (v) => /^https:\/\/\S+\.\S+/.test(v.trim());
 
+// Which files the doctor may open. Only for a doctor of our list: the link in the email needs the doctor's own login.
+function Share({ c, value, onChange }) {
+  const { openFile } = usePortal(), docs = c.docs.filter((d) => !d.draft);
+  return (
+    <div className="hp-field is-wide" role="group" aria-label="Which files may the doctor open?"><span>Which files may the doctor open?</span>
+      {docs.length ? docs.map((d) => <div className="hp-line" key={d.id}><label className="hp-tick"><input type="checkbox" checked={value.includes(d.id)} onChange={(e) => onChange(e.target.checked ? [...value, d.id] : value.filter((x) => x !== d.id))} />{d.name}</label><button type="button" className="hp-link" onClick={() => openFile(c, d)} aria-label={`Open ${d.name}`}>Open</button></div>) : <small>There are no files on this case.</small>}
+      {docs.length > 0 && <small>Check that the file does not show the patient's name or contact details.</small>}</div>
+  );
+}
 function OfferForm({ c, onClose }) {
-  const { api, run, now } = usePortal();
-  const { data: doctors = [] } = useQuery({ queryKey: ['partner-portal', 'team', 'doctors'], queryFn: api.doctors });
+  const { run, now, to } = usePortal(), { doctorEmail } = useSwitches();
   const o = c.offer || c.lastOffer, k = kind(c), city = townOf(c.place) || c.place.country || 'the patient’s place', currency = c.currency, sign = symbol(currency);
   const soon = Math.ceil((now + 36e5) / 18e5) * 18e5; // the next half hour, one hour from now
   const start = o?.at > now ? o.at : c.want > now ? c.want : soon;
-  const [z, setZ] = useState(() => c.place.zone || (c.place.code ? zoneFor(c.place.code, c.place.state, c.place.city) : CONFIG.homeZone));
-  const [f, setF] = useState(() => ({ doctorId: o?.doctorId || (o ? 'other' : ''), other: o && !o.doctorId ? o.doctor : '', date: dayIn(start, z), time: timeIn(start, z), fee: o ? fromCents(o.fee) : '', cost: o?.cost ? fromCents(o.cost) : '', place: o?.place || '', note: o?.note || '' }));
+  const [z, setZ] = useState(() => readDraft(c.id)?.z || c.place.zone || (c.place.code ? zoneFor(c.place.code, c.place.state, c.place.city) : CONFIG.homeZone));
+  const [f, setF] = useState(() => ({
+    doctorId: o?.doctorId || '', doctor: o?.doctor || '', field: o?.field || '', languages: o?.languages || '', typed: Boolean(o && !o.doctorId), other: o && !o.doctorId ? o.doctor : '', share: c.offer?.share || [],
+    date: dayIn(start, z), time: timeIn(start, z), fee: o ? fromCents(o.fee) : '', cost: o?.cost ? fromCents(o.cost) : '', place: o?.place || '', note: o?.note || '', ...readDraft(c.id)?.f,
+  }));
+  useEffect(() => dropDraft(c.id), [c.id]); // it is in the boxes now
   const [tried, setTried] = useState(false);
   const set = (x) => setF({ ...f, ...x }), text = (key) => (ev) => set({ [key]: ev.target.value });
-  const speaks = (d) => !c.patient.language || !d.languages.length || d.languages.some((l) => l.toLowerCase() === c.patient.language.toLowerCase());
-  const list = [...doctors].sort((a, b) => speaks(b) - speaks(a)), near = list.filter((d) => c.place.code && d.code === c.place.code), far = list.filter((d) => !near.includes(d));
-  const d = doctors.find((x) => x.id === f.doctorId);
+  const other = !f.typed && f.languages && c.patient.language && !f.languages.toLowerCase().split(', ').includes(c.patient.language.toLowerCase());
   const at = f.date && f.time ? moment(f.date, f.time, z) : 0, fee = toCents(f.fee), cost = f.cost ? toCents(f.cost) : 0, covered = c.gop && c.gop.currency === currency && fee > 0 && fee <= c.gop.limit;
-  const e = { doctor: (!f.doctorId || (f.doctorId === 'other' && f.other.trim().length < 3)) && 'Choose the doctor', at: !(at > now) && 'Choose a time that is still to come', fee: !(fee > 0) && 'Type the price', cost: Number.isNaN(cost) && 'Check this amount', place: k === 'clinic' && f.place.trim().length < 5 && 'Type the clinic and address' };
+  const e = { doctor: (f.typed ? f.other.trim().length < 3 : !f.doctorId) && 'Choose the doctor', at: !(at > now) && 'Choose a time that is still to come', fee: !(fee > 0) && 'Type the price', cost: Number.isNaN(cost) && 'Check this amount', place: k === 'clinic' && f.place.trim().length < 5 && 'Type the clinic and address' };
   const err = (x) => (tried ? e[x] || undefined : undefined);
   const send = async () => {
     setTried(true);
     if (Object.values(e).some(Boolean)) return;
-    if (await run(c.id, 'offer', { doctorId: f.doctorId === 'other' ? '' : f.doctorId, doctor: f.other.trim(), at, zone: z, fee, cost, place: f.place.trim(), note: f.note.trim() }, covered ? 'Saved' : `Sent to ${c.partner}`)) onClose?.();
+    if (await run(c.id, 'offer', { doctorId: f.typed ? '' : f.doctorId, doctor: f.other.trim(), share: f.typed ? [] : f.share, at, zone: z, fee, cost, place: f.place.trim(), note: f.note.trim() }, covered ? 'Saved' : `Sent to ${c.partner}`)) onClose?.();
   };
-  const option = (x) => <option key={x.id} value={x.id}>{x.name}, {x.field}</option>;
+  const find = <Link className="hp-button is-plain" to={`${to.one(c)}/doctor`} onClick={() => keepDraft(c.id, { f, z })}>{f.typed || !f.doctorId ? 'Find a doctor' : 'Change the doctor'}</Link>;
   const keep = fee > 0 && f.cost && cost >= 0 ? (fee >= cost ? `We keep ${money(fee - cost, currency)}. ` : `We lose ${money(cost - fee, currency)}. `) : '';
   return (
     <>
       <div className="hp-form is-small">
-        <Field label="Doctor" wide error={err('doctor')} help={d && !speaks(d) ? `This doctor does not speak ${c.patient.language}` : undefined}><select value={f.doctorId} onChange={text('doctorId')}><option value="" disabled>Choose a doctor</option>{near.length > 0 && <optgroup label={`In ${countryName(c.place.code)}`}>{near.map(option)}</optgroup>}{far.length > 0 && <optgroup label={near.length ? 'Other countries' : 'Our doctors'}>{far.map(option)}</optgroup>}{f.doctorId && f.doctorId !== 'other' && !d && <option value={f.doctorId}>{o?.doctor}</option>}<option value="other">Another doctor (type the name)</option></select></Field>
-        {f.doctorId === 'other' && <Field label="Doctor’s name" wide><input value={f.other} onChange={text('other')} maxLength={120} /></Field>}
+        <div className={'hp-field is-wide' + (err('doctor') ? ' is-bad' : '')} role="group" aria-label="Doctor"><span>Doctor</span>
+          {f.typed ? <input aria-label="Doctor’s name" value={f.other} onChange={text('other')} maxLength={120} /> : f.doctorId && <b>{f.doctor}{f.field && `, ${f.field}`}</b>}
+          <div className="hp-line">{find}<button type="button" className="hp-link" onClick={() => set({ typed: !f.typed })}>{f.typed ? 'Use a doctor from our list' : 'Another doctor (type the name)'}</button></div>
+          {(err('doctor') || other) && <small>{err('doctor') || `This doctor does not speak ${c.patient.language}`}</small>}</div>
         <Field label="Day" error={err('at')}><input type="date" value={f.date} min={dayIn(now, z)} onChange={text('date')} /></Field>
         <Field label={`Time in ${city}`} help={at ? `${clock(timeIn(at, CONFIG.homeZone))} ${dayText(at, CONFIG.homeZone)}, ${CONFIG.homeZoneName}` : undefined}><input type="time" value={f.time} onChange={text('time')} /></Field>
         {!c.place.zone && <Field label="Time zone of the patient" wide help="This case has no time zone yet"><select value={z} onChange={(ev) => setZ(ev.target.value)}>{[...new Set([z, ...ALL_ZONES])].map((x) => <option key={x} value={x}>{zoneCity(x)} ({x.split('/')[0]})</option>)}</select></Field>}
@@ -49,9 +63,10 @@ function OfferForm({ c, onClose }) {
         <Field label={`Price for the partner (${sign})`} error={err('fee')}><input inputMode="decimal" value={f.fee} onChange={(ev) => set({ fee: onlyAmount(ev.target.value) })} /></Field>
         <Field label={`We pay the doctor (${sign})`} error={err('cost')} help={`${keep}The partner does not see this`}><input inputMode="decimal" value={f.cost} onChange={(ev) => set({ cost: onlyAmount(ev.target.value) })} /></Field>
         <Field label="Note for the partner" optional wide><input value={f.note} onChange={text('note')} maxLength={200} /></Field>
+        {doctorEmail && !f.typed && f.doctorId && <Share c={c} value={f.share} onChange={(share) => set({ share })} />}
       </div>
       <div className="hp-line"><Do className="hp-button is-big" onDo={send}>{covered ? 'Save the change' : 'Send to the partner'}</Do>{onClose && <button type="button" className="hp-button is-plain is-big" onClick={onClose}>Go back</button>}</div>
-      <p className="hp-note">{covered ? `The partner approved up to ${money(c.gop.limit, c.gop.currency)}, so they do not have to approve again.` : 'The partner must approve before the visit.'}</p>
+      <p className="hp-note">{covered ? `The partner approved up to ${money(c.gop.limit, c.gop.currency)}, so they do not have to approve again.` : 'The partner must approve before the visit.'}{doctorEmail && (f.typed ? ' We have no email for this doctor, so please tell them yourself.' : f.doctorId ? ' We also send the doctor an email.' : '')}</p>
     </>
   );
 }
@@ -114,9 +129,17 @@ function BillForm({ c, costs }) {
   );
 }
 
+// Was the doctor told? The email itself is sent by the server.
+function DoctorEmail({ c }) {
+  const who = c.doctor || 'the doctor';
+  if (c.doctorEmail === 'sent') return <p className="hp-note">We sent {who} an email.</p>;
+  if (c.doctorEmail === 'none') return <p className="hp-warn">No email was sent to {who}, because we have no email for them. Please tell them yourself.</p>;
+  return c.doctorEmail === 'failed' ? <p className="hp-warn">The email to {who} did not go out. Please tell them yourself.</p> : null;
+}
+
 export default function TeamNow({ c }) {
   const { run, openUrl, api } = usePortal();
-  const when = useWhen(), [change, setChange] = useState(false);
+  const when = useWhen(), [change, setChange] = useState(() => c.stage !== 'sent' && Boolean(readDraft(c.id)));
   const k = kind(c), video = k === 'video', name = patientName(c);
   const edit = <button type="button" className="hp-link" onClick={() => setChange(true)}>Change the doctor, time or price</button>;
   const visit = [['Doctor', c.doctor], ['When', when(c)], !video && where(c), needsPharmacy(c.place.code) && ['Pharmacy', c.place.pharmacy || 'Not chosen yet']];
@@ -126,15 +149,15 @@ export default function TeamNow({ c }) {
   if (change) return box(<><h2>Change the visit</h2><OfferForm c={c} onClose={() => setChange(false)} /></>);
   switch (c.stage) {
     case 'sent': return box(<><h2>{c.again ? 'Find another option' : 'Find a doctor'}</h2>{c.again && <p className="hp-warn">The partner asked for: {c.again}</p>}<p>{name} asked for {c.want ? `${exactText(c.want, c.place.zone || CONFIG.homeZone).replace('on ', '')}, their time` : c.wantText || 'a visit as soon as possible'}.</p><OfferForm c={c} /></>);
-    case 'offer': return box(<><h2>Waiting for the partner to approve</h2><Facts rows={[...visit, ...kept]} /><p className="hp-note">{edit}</p></>);
-    case 'approved': return box(<><h2>The partner approved. {video ? 'Add the video link' : 'Confirm the visit'}</h2><Facts rows={[...visit, c.gop && ['Approved', `Up to ${money(c.gop.limit, c.gop.currency)} by ${c.gop.by}`], ['GOP number', c.gop?.ref]]} />{video ? <LinkForm c={c} action="open" label="Add the video link" done="Saved. The partner can send the link" /> : <Do className="hp-button is-big" onDo={() => run(c.id, 'open', {}, 'Confirmed. The partner can see it')}>{k === 'house' ? 'The doctor said yes' : 'The clinic said yes'}</Do>}<p className="hp-note">{edit}</p></>);
-    case 'ready': return box(<><h2>{c.spareAsked > 0 ? 'Change the video link' : 'The visit is booked'}</h2>{c.spareAsked > 0 && <p className="hp-warn">The partner said that the video link does not work.</p>}<Facts rows={visit} />{video && <Links c={c} key={c.link} />}<div className="hp-after"><p>Has the visit started?</p><Do className="hp-button is-plain" onDo={() => run(c.id, 'start', {}, 'Visit started')}>Yes, it started</Do></div><p className="hp-note">{edit}</p></>);
+    case 'offer': return box(<><h2>Waiting for the partner to approve</h2><Facts rows={[...visit, ...kept]} /><DoctorEmail c={c} /><p className="hp-note">{edit}</p></>);
+    case 'approved': return box(<><h2>The partner approved. {video ? 'Add the video link' : 'Confirm the visit'}</h2><Facts rows={[...visit, c.gop && ['Approved', `Up to ${money(c.gop.limit, c.gop.currency)} by ${c.gop.by}`], ['GOP number', c.gop?.ref]]} /><DoctorEmail c={c} />{video ? <LinkForm c={c} action="open" label="Add the video link" done="Saved. The partner can send the link" /> : <Do className="hp-button is-big" onDo={() => run(c.id, 'open', {}, 'Confirmed. The partner can see it')}>{k === 'house' ? 'The doctor said yes' : 'The clinic said yes'}</Do>}<p className="hp-note">{edit}</p></>);
+    case 'ready': return box(<><h2>{c.spareAsked > 0 ? 'Change the video link' : 'The visit is booked'}</h2>{c.spareAsked > 0 && <p className="hp-warn">The partner said that the video link does not work.</p>}<Facts rows={visit} /><DoctorEmail c={c} />{video && <Links c={c} key={c.link} />}<div className="hp-after"><p>Has the visit started?</p><Do className="hp-button is-plain" onDo={() => run(c.id, 'start', {}, 'Visit started')}>Yes, it started</Do></div><p className="hp-note">{edit}</p></>);
     case 'live': return box(<><h2>The visit is going on</h2>{c.spareAsked > 0 && <p className="hp-warn">The partner said that the video link does not work.</p>}<Facts rows={visit} />{video && <Links c={c} key={c.link} />}<div className="hp-after"><p>Is the visit finished?</p><Do onDo={() => run(c.id, 'finish', {}, 'Visit finished')}>Yes, it is finished</Do></div></>);
     case 'report': return box(<Waiting c={c} />);
     case 'check': return box(<Check c={c} />);
     case 'done': return box(<BillForm c={c} costs={cost > 0 && [['We pay the doctor', money(cost, c.offer.currency)]]} key={`${c.gop?.limit} ${c.more?.state}`} />);
     case 'billed': case 'paid': return box(<><h2>{c.bill ? (c.stage === 'paid' ? 'Finished and paid' : 'Waiting for payment') : 'This case is finished'}</h2>{!c.bill && <p>It was billed before the new dashboard. No bill is linked to it.</p>}<Facts rows={[c.bill && ['Bill', c.bill.no], c.bill?.due > 0 && c.stage === 'billed' && ['Pay by', dateText(dayIn(c.bill.due, CONFIG.homeZone))], ...kept]} />
       {c.bill && <div className="hp-line">{c.stage === 'billed' && <Do className="hp-button is-big" onDo={() => run(c.id, 'paid', {}, 'Marked as paid')}>Mark as paid</Do>}<Do className={'hp-button is-plain' + (c.stage === 'billed' ? ' is-big' : '')} onDo={() => openUrl(() => api.billUrl(c.bill.id), 'The bill did not open. Try again.')}>Download the bill</Do></div>}</>);
-    default: return box(<><h2>This case is cancelled</h2>{c.cancelled && <p>{c.cancelled}</p>}</>);
+    default: return box(<><h2>This case is cancelled</h2>{c.cancelled && <p>{c.cancelled}</p>}<DoctorEmail c={c} /></>);
   }
 }

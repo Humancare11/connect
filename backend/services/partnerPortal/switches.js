@@ -7,5 +7,7 @@ const portalEnabled = () => isTrue(process.env.PARTNER_PORTAL_V2);
 const videoEnabled = () => portalEnabled() && isTrue(process.env.PARTNER_PORTAL_VIDEO);
 // Independent of the dashboard switch: it also covers cases sent with the old form.
 const caseAdminEmailEnabled = () => isTrue(process.env.PARTNER_CASE_ADMIN_EMAIL);
+// Emails to the doctor of a case.
+const doctorEmailEnabled = () => isTrue(process.env.PARTNER_CASE_DOCTOR_EMAIL);
 
-module.exports = { portalEnabled, videoEnabled, caseAdminEmailEnabled };
+module.exports = { portalEnabled, videoEnabled, caseAdminEmailEnabled, doctorEmailEnabled };

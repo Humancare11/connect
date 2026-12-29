@@ -62,7 +62,7 @@ async function to(stage, extra) {
 test("switched off, every portal route except /config answers 404", async () => {
   process.env.PARTNER_PORTAL_V2 = "";
   try {
-    for (const r of [await partner("POST", "/cases/search", {}), await partner("POST", "/cases", form()), await team("POST", "/cases/search", {}), await team("GET", "/doctors")]) assert.equal(r.status, 404);
+    for (const r of [await partner("POST", "/cases/search", {}), await partner("POST", "/cases", form()), await team("POST", "/cases/search", {}), await team("GET", "/partners")]) assert.equal(r.status, 404);
     assert.equal((await partner("GET", "/config")).body.enabled, false);
     assert.equal(await PartnerCase.countDocuments(), 0);
   } finally { process.env.PARTNER_PORTAL_V2 = "true"; }
@@ -386,10 +386,4 @@ test("upload: type is checked, the file goes in the caller's own folder", async 
   assert.ok(t.body.key.startsWith("partner-cases/team/"));
   const c = await add({ files: [good.body] });
   assert.equal(c.docs[0].name, "Rapport médical.pdf");
-});
-
-test("doctors for the team: approved only, and no private fields", async () => {
-  const r = await team("GET", "/doctors");
-  assert.deepEqual(r.body, [{ id: String(doctorId), name: "Dr. Anita Rao", field: "General medicine", languages: ["English", "Hindi"], code: "IN" }]);
-  assert.equal((await partner("GET", "/doctors")).status, 404);
 });

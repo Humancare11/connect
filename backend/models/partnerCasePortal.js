@@ -22,6 +22,7 @@ const offer = sub({
   currency: text,
   place: text,
   note: text,
+  share: { type: [String], default: undefined }, // keys of the files this doctor may open: team only
 });
 const report = sub({
   found: text,
@@ -47,6 +48,7 @@ const portalSchema = sub({
   addedByTeam: Boolean,
   offer: { type: offer, default: undefined },
   lastOffer: { type: offer, default: undefined }, // team only
+  told: { type: sub({ doctorId: id, visitAt: Date, confirmed: Boolean, state: { type: String, enum: ["sent", "none", "failed"] } }), default: undefined }, // the doctor we emailed: team only
   again: text,
   gop: { type: sub({ limitCents: cents, currency: text, ref: text, by: text, byId: id, at: Date }), default: undefined },
   more: { type: sub({ amountCents: cents, currency: text, why: text, state: { type: String, enum: ["asked", "yes", "no"] }, answer: text }), default: undefined },
