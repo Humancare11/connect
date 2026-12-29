@@ -9,6 +9,8 @@ const { verifyAdminToken, adminOnly } = require("../middleware/verifyToken");
 const { createS3PresignedGetUrl, DEFAULT_EXPIRY_SECONDS } = require("../utils/s3PresignedUrl");
 const { ALLOWED_TRANSITIONS, cleanText } = require("../utils/partnerCaseHelpers");
 const { kindOf } = require("../services/partnerPortal/services");
+const { portalEnabled } = require("../services/partnerPortal/switches");
+const { isTracked } = require("../services/partnerPortal/flow");
 
 // Admin + Super Admin only. These endpoints return the FULL case document
 // (including adminNotes and billing) — never reuse the partner serializer here.
@@ -136,13 +138,24 @@ function blockWhiteLabelCase(req, res, next) {
   });
 }
 
+// While the new partner dashboard is on, a case that it follows moves only there: these old routes know nothing about the
+// partner's approval, the report check or the approved amount. Old cases and white label bookings are not touched by this.
+function blockPortalCase(req, res, next) {
+  const doc = req.partnerCase;
+  if (!portalEnabled() || doc.source === "white-label" || !isTracked(doc)) return next();
+  return res.status(409).json({
+    code: "portal_case",
+    msg: "This case is in the new partner dashboard. Open it under Partner Cases and use the buttons there.",
+  });
+}
+
 // GET /api/admin/partner-cases/:id
 router.get("/:id", loadCase, (req, res) => {
   res.json(req.partnerCase);
 });
 
 // PATCH /api/admin/partner-cases/:id/status — advance through the flow
-router.patch("/:id/status", loadCase, blockWhiteLabelCase, async (req, res) => {
+router.patch("/:id/status", loadCase, blockWhiteLabelCase, blockPortalCase, async (req, res) => {
   try {
     const doc = req.partnerCase;
     const next = req.body.status;
@@ -170,7 +183,7 @@ router.patch("/:id/status", loadCase, blockWhiteLabelCase, async (req, res) => {
 });
 
 // PATCH /api/admin/partner-cases/:id/assign — assign a doctor
-router.patch("/:id/assign", loadCase, blockWhiteLabelCase, async (req, res) => {
+router.patch("/:id/assign", loadCase, blockWhiteLabelCase, blockPortalCase, async (req, res) => {
   try {
     const doc = req.partnerCase;
     const { doctorId } = req.body;
@@ -208,7 +221,7 @@ router.patch("/:id/assign", loadCase, blockWhiteLabelCase, async (req, res) => {
 });
 
 // PATCH /api/admin/partner-cases/:id/billing — set amount / currency
-router.patch("/:id/billing", loadCase, async (req, res) => {
+router.patch("/:id/billing", loadCase, blockPortalCase, async (req, res) => {
   try {
     const doc = req.partnerCase;
     const amountCents = Number(req.body.amountCents);

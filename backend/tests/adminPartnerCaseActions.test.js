@@ -129,4 +129,55 @@ describe("admin actions on partner cases today", () => {
     const done = await stored({ source: "white-label", status: "completed" });
     assert.equal((await act("PATCH", `/${done._id}/status`, { status: "invoiced" })).status, 200);
   });
+
+  describe("with the new partner dashboard switched on", () => {
+    const old = process.env.PARTNER_PORTAL_V2;
+    beforeEach(() => { process.env.PARTNER_PORTAL_V2 = "true"; });
+    after(() => { if (old === undefined) delete process.env.PARTNER_PORTAL_V2; else process.env.PARTNER_PORTAL_V2 = old; });
+    const tries = () => [["status", { status: "cancelled" }], ["status", { status: "assigned" }], ["status", { status: "invoiced" }], ["assign", { doctorId }], ["billing", { amountCents: 100 }]];
+    const same = async (id, run) => {
+      const before = await PartnerCase.findById(id).lean();
+      await run();
+      assert.deepEqual(await PartnerCase.findById(id).lean(), before);
+    };
+
+    test("a case that it follows is refused on every step, and nothing changes", async () => {
+      const steps = { sent: "submitted", offer: "submitted", approved: "assigned", ready: "assigned", live: "in-progress", report: "completed", check: "completed", done: "completed", billed: "invoiced", paid: "invoiced", cancelled: "cancelled" };
+      for (const [stage, status] of Object.entries(steps)) {
+        const { _id } = await stored({ status, portal: { stage, rev: 1 } });
+        await same(_id, async () => {
+          for (const [action, body] of tries()) {
+            const res = await act("PATCH", `/${_id}/${action}`, body);
+            assert.deepEqual([res.status, res.body.code], [409, "portal_case"], `${stage} ${action}`);
+            assert.match(res.body.msg, /new partner dashboard/);
+          }
+        });
+      }
+      // Notes and messages of the old page still work.
+      const { _id } = await stored({ portal: { stage: "sent" } });
+      assert.equal((await act("PATCH", `/${_id}/notes`, { adminNotes: "x" })).status, 200);
+      assert.equal((await act("POST", `/${_id}/messages`, { body: "Hello" })).status, 201);
+    });
+
+    test("old cases, and cases that the old pages moved on, work as before", async () => {
+      const plain = await stored();
+      assert.equal((await act("PATCH", `/${plain._id}/assign`, { doctorId })).body.status, "assigned");
+      assert.equal((await act("PATCH", `/${plain._id}/billing`, { amountCents: 100 })).status, 200);
+      const moved = await stored({ status: "in-progress", portal: { stage: "offer" } });
+      assert.equal((await act("PATCH", `/${moved._id}/status`, { status: "completed" })).status, 200);
+    });
+
+    test("white label works as before: its own message, billing, and completed to invoiced", async () => {
+      const wl = await stored({ source: "white-label", status: "completed" });
+      assert.equal((await act("PATCH", `/${wl._id}/assign`, { doctorId })).body.code, "white_label_case");
+      assert.equal((await act("PATCH", `/${wl._id}/billing`, { amountCents: 100 })).status, 200);
+      assert.equal((await act("PATCH", `/${wl._id}/status`, { status: "invoiced" })).status, 200);
+    });
+
+    test("switched off again, the old pages can move any case", async () => {
+      process.env.PARTNER_PORTAL_V2 = "";
+      const { _id } = await stored({ portal: { stage: "offer" } });
+      assert.equal((await act("PATCH", `/${_id}/assign`, { doctorId })).status, 200);
+    });
+  });
 });
