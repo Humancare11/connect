@@ -1,0 +1,76 @@
+// The logic of the partner dashboard that needs no browser. Run: node --test src/pages/partnerPortal/partnerPortal.test.mjs
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { fromCents, missingText, money, onlyAmount, toCents } from "./config.js";
+import { EMPTY, faults, toServer } from "./newCaseForm.js";
+import { casesCsvText } from "./papers.js";
+import { birthDate, COUNTRIES, joinPhone, moment, placeText, splitPhone, statesOf } from "./places.js";
+import { button, status, stepsDone } from "./status.js";
+
+const good = { ...EMPTY, name: "Asha Patel", gender: "Female", day: "4", month: "5", year: "1990", dial: "IN", phone: "098200 00000", email: "a@x.example", problem: "High fever.", country: "IN", state: "Goa", zone: "Asia/Kolkata", agree: true };
+const row = (extra) => ({ no: "HC-1", ref: "", stage: "sent", todo: null, service: "teleconsultation", urgency: "routine", problem: "", partner: "Co", patient: { name: "A", dob: "" }, place: { code: "IN", country: "India", state: "Goa", city: "", zone: "Asia/Kolkata" }, missing: [], at: 0, doctor: "", offer: null, gop: null, bill: null, more: null, link: "", linkSent: null, reported: false, spareAsked: 0, ...extra });
+
+test("amounts are whole cents", () => {
+  assert.equal(toCents("90"), 9000);
+  assert.equal(toCents("19.99"), 1999);
+  for (const wrong of ["", "1.999", "-5", "1e3", "abc", "."]) assert.ok(Number.isNaN(toCents(wrong)), wrong);
+  assert.equal(fromCents(9050), "90.50");
+  assert.equal(fromCents(9000), "90");
+  assert.equal(onlyAmount("1,250.5 usd"), "1250.5");
+  assert.equal(money(9000, "usd"), "$90");
+  assert.equal(money(9050, "eur"), "€90.50");
+});
+
+test("form: each box is checked, and a good form passes", () => {
+  assert.deepEqual(faults(good, false), {});
+  assert.equal(faults(good, true).partner, "Choose the partner");
+  const wrong = { name: "A", gender: "", day: "", phone: "", dial: "", email: "x", problem: "..", country: "", agree: false };
+  assert.deepEqual(Object.keys(faults({ ...good, ...wrong }, false)).sort(), ["agree", "birth", "country", "email", "gender", "name", "phone", "problem"]);
+  assert.ok(faults({ ...good, service: "house-call" }, false).address);
+  assert.ok(faults({ ...good, service: "in-clinic" }, false).city);
+  assert.ok(faults({ ...good, country: "US", state: "Texas" }, false).pharmacy);
+  assert.ok(!faults({ ...good, country: "US", state: "Texas", pharmacyBy: "later" }, false).pharmacy);
+  assert.ok(faults({ ...good, when: "pick", date: "2020-01-01", time: "10:00" }, false).when);
+  assert.equal(faults({ ...good, country: "SG", state: "" }, false).state, undefined); // no states there
+});
+
+test("form: what the server gets", () => {
+  const out = toServer({ ...good, when: "pick", date: "2030-01-31", time: "16:00" }, "id", []);
+  assert.equal(out.at, Date.UTC(2030, 0, 31, 10, 30));
+  assert.equal(out.dob, "1990-05-04");
+  assert.equal(out.phone, "+91 98200 00000");
+  assert.equal(toServer({ ...good, country: "US", pharmacyBy: "later", pharmacy: "typed before" }, "id", []).pharmacy, "");
+});
+
+test("dates, clocks and phone numbers", () => {
+  assert.equal(birthDate({ day: "31", month: "2", year: "1990" }), "");
+  assert.equal(moment("2030-07-01", "09:00", "America/New_York"), Date.UTC(2030, 6, 1, 13));
+  assert.equal(moment("2030-01-01", "09:00", "America/New_York"), Date.UTC(2030, 0, 1, 14));
+  assert.deepEqual(splitPhone("+91 98200 00000"), { dial: "IN", phone: "98200 00000" });
+  assert.equal(joinPhone("IT", "06 1234"), "+39 06 1234");
+  assert.ok(COUNTRIES.length > 180 && COUNTRIES.every((c) => c.name));
+  assert.ok(statesOf("IN").includes("Goa"));
+  assert.equal(placeText({ code: "", country: "Somewhere", state: "", city: "Town" }), "Town, Somewhere");
+});
+
+test("words and buttons, also for old cases", () => {
+  assert.equal(status(row({ stage: "billed" }), "partner").text, "Finished"); // an old bill that is not linked
+  assert.equal(stepsDone(row({ stage: "billed" })), 6);
+  assert.equal(status(row({ stage: "done" }), "partner").text, "Visit finished");
+  assert.equal(status(row({ stage: "done", reported: true }), "partner").text, "Report ready");
+  assert.equal(status(row({ stage: "billed", bill: {} }), "partner").text, "Bill to pay");
+  assert.equal(button(row({ stage: "billed", bill: {} }), "partner").text, "View bill");
+  assert.equal(button(row({ stage: "ready", link: "https://x" }), "partner").text, "Send link");
+  assert.equal(button(row({ stage: "ready" }), "partner").text, "Open");
+  assert.equal(status(row({ stage: "ready", spareAsked: 5 }), "team").text, "Link not working");
+  assert.equal(missingText(row({ missing: ["pharmacy", "email"] })), "pharmacy, email");
+});
+
+test("Excel list: no formulas, quotes kept, and doctor pay only for the team", () => {
+  const list = [row({ patient: { name: "=HYPERLINK(\"x\")", dob: "" }, ref: "-1+1", problem: "a, \"b\"", offer: { at: 0, fee: 9000, cost: 5500, currency: "usd" }, gop: { limit: 9000, currency: "usd" } })];
+  const partner = casesCsvText(list, "partner"), team = casesCsvText(list, "team");
+  assert.ok(partner.includes("\"'=HYPERLINK(\"\"x\"\")\""));
+  assert.ok(partner.includes("'-1+1"));
+  assert.ok(!partner.includes("55") && !partner.includes("Doctor cost"));
+  assert.ok(team.includes("Doctor cost") && team.includes(",55,"));
+});

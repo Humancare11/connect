@@ -1745,9 +1745,9 @@ export function AppLayout() {
                   path="/partner-dashboard/submit-case"
                   element={
                     <PartnerPrivateRoute>
-                      <PartnerLayout>
-                        <PartnerSubmitCare />
-                      </PartnerLayout>
+                      <PortalSwitch side="partner" old={<PartnerLayout><PartnerSubmitCare /></PartnerLayout>}>
+                        <PartnerPortal page="new" />
+                      </PortalSwitch>
                     </PartnerPrivateRoute>
                   }
                 />

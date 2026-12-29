@@ -17,6 +17,7 @@ const {
 } = require("../utils/partnerCaseHelpers");
 const { generatePartnerCaseNumber } = require("../utils/idSequence");
 const { notifyAdminPartnerCaseCreated, notifyAdminPartnerCaseActivity } = require("../utils/adminNotifications");
+const { emailAdminsPartnerCase } = require("../utils/partnerCaseEmail");
 
 // Every route in this router is authenticated as a Partner account AND scoped
 // to that account's active Partner Company (req.partnerId).
@@ -166,6 +167,8 @@ router.post("/cases", async (req, res) => {
     res.status(201).json(serializeCaseForPartner(created));
     // In-app admin notification, after the response: never throws, deduplicated per case.
     void notifyAdminPartnerCaseCreated({ partnerCase: created, partnerId: req.partnerId });
+    // Email to every admin, only with PARTNER_CASE_ADMIN_EMAIL=true. Never throws, once per case.
+    void emailAdminsPartnerCase({ partnerCase: created });
   } catch (err) {
     console.error("partner create case error:", err);
     res.status(500).json({ msg: "Server error." });

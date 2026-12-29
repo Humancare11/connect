@@ -149,6 +149,7 @@
 /* ── Added for this site ───────────────────────────────────────────────────
    App.css gives p, span, label, td, th, li, a and headings their own font, and <section> its own layer. */
 .hp :where(p, span, label, td, th, li, a, b, h1, h2, h3, input, button, select, textarea) { font-family: inherit; }
+.hp .is-credit { grid-column: 1 / -1; font-size: 14px; }
 .hp :where(section) { position: static; z-index: auto; }
 /* "Log out" is on phones too. */
 @media (max-width: 1000px) { .hp button.hp-out { display: inline-block; } }

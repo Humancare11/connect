@@ -5,6 +5,7 @@ const { uploadLimiter } = require("../../middleware/rateLimiters");
 const { createS3PresignedGetUrl } = require("../../utils/s3PresignedUrl");
 const uploadStorage = require("../../utils/uploadStorage");
 const { notifyAdminPartnerCaseCreated, notifyAdminPartnerCaseActivity } = require("../../utils/adminNotifications");
+const { emailAdminsPartnerCase } = require("../../utils/partnerCaseEmail");
 const { portalEnabled } = require("./switches");
 const { FlowError } = require("./flow");
 const cases = require("./cases");
@@ -38,7 +39,10 @@ function addCaseRoutes(router, whoOf) {
   router.post("/cases", handle("create", async (req, res) => {
     const who = whoOf(req), { doc, view, created } = await cases.createCase(who, req.body);
     res.status(created ? 201 : 200).json(view);
-    if (created && who.side === "partner") void notifyAdminPartnerCaseCreated({ partnerCase: doc, partnerId: who.partnerId });
+    if (created && who.side === "partner") {
+      void notifyAdminPartnerCaseCreated({ partnerCase: doc, partnerId: who.partnerId });
+      void emailAdminsPartnerCase({ partnerCase: doc });
+    }
   }));
 
   router.get("/cases/:id", handle("open", async (req, res) => res.json(await cases.getCase(whoOf(req), req.params.id))));

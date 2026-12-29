@@ -135,6 +135,8 @@ const partnerCaseSchema = new mongoose.Schema(
 
     // The new partner dashboard (models/partnerCasePortal.js). Absent on old-form and white label cases.
     portal: { type: portalSchema, default: undefined },
+    // When the admins got the "new case" email (utils/partnerCaseEmail.js), so that it is sent once.
+    adminEmailedAt: { type: Date },
 
     // ── Shared ──
     messages: { type: [messageSchema], default: [] },

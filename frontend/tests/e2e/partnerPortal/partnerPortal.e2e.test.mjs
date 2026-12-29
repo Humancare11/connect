@@ -160,13 +160,65 @@ describe("partner dashboard in a real browser", { skip: skip || false }, () => {
   test("phone: nothing is wider than the screen, and Log out is there and works", async () => {
     const phone = await signIn(browser, site.url, "meera@x.example", { viewport: { width: 390, height: 844 } });
     const p = watch(await phone.newPage());
-    for (const path of ["/partner-dashboard", one(await api.make({ name: "Bartholomew Featherstonehaugh", stage: "offer" }))]) {
+    for (const path of ["/partner-dashboard", "/partner-dashboard/submit-case", one(await api.make({ name: "Bartholomew Featherstonehaugh", stage: "offer" }))]) {
       await p.goto(path); await p.waitForSelector(".hp-card");
       assert.ok((await p.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, path);
     }
     await p.getByRole("button", { name: "Log out" }).click();
     await p.waitForURL("**/partner-login");
     await phone.close();
+  });
+
+  test("raise a case: five steps, Back, a failed send, and one case after two presses", async () => {
+    const before = await api.PartnerCase.countDocuments();
+    await opened("/partner-dashboard/submit-case?step=4"); // a later step cannot be opened first
+    await see("Who is the patient?");
+    await button("Next").click();
+    await see("Type the patient’s name");
+    await page.getByLabel("Full name").fill("Nora New");
+    await page.getByLabel("Gender").selectOption("Female");
+    await page.getByLabel("Day of birth").selectOption("4");
+    await page.getByLabel("Month of birth").selectOption("5");
+    await page.getByLabel("Year of birth").selectOption("1990");
+    await page.getByLabel("Phone number").fill("+91 98200 00000");
+    await page.getByLabel(/^Email/).fill("nora@x.example");
+    await button("Next").click();
+    await page.getByText("House call", { exact: true }).click();
+    await page.getByLabel("What is wrong?").fill("High fever.");
+    await button("Next").click();
+    await page.getByRole("combobox", { name: "Country", exact: true }).selectOption("IN");
+    await page.getByRole("combobox", { name: "State", exact: true }).selectOption("Goa");
+    await page.getByRole("combobox", { name: "City" }).fill("Candol");
+    await page.getByRole("option", { name: "Candolim" }).click();
+    await page.getByLabel("Hotel or street address").fill("Palm Grove Hotel");
+    await see("GeoNames");
+    await button("Next").click();
+    await page.getByRole("heading", { name: "Papers" }).waitFor();
+    assert.equal(await page.getByText(/passport/i).count(), 0);
+    await page.goBack();
+    await see("Where and when?");
+    assert.equal(await page.getByLabel("Hotel or street address").inputValue(), "Palm Grove Hotel");
+    await button("Next").click();
+    await page.locator('input[type="file"]').setInputFiles({ name: "gop.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n%%EOF") });
+    await page.getByLabel(/^Anything else/).fill("Room 12");
+    await button("Next").click();
+    await see("Is everything right?");
+    await button("Send this case").click();
+    await see("Tick this box to go on");
+    await page.getByRole("checkbox").check();
+    await page.route("**/portal/cases", (r) => r.abort());
+    await button("Send this case").click();
+    await see("The case was not sent.");
+    await page.unroute("**/portal/cases");
+    await button("Send this case").dblclick();
+    await see("We are finding a doctor");
+    assert.equal(await api.PartnerCase.countDocuments(), before + 1);
+    const doc = await api.PartnerCase.findOne({ "patient.name": "Nora New" }).lean();
+    assert.equal(doc.location.city, "Candolim");
+    assert.equal(doc.attachments[0].name, "gop.pdf");
+    // The next form is empty again.
+    await page.getByRole("link", { name: "Raise a case" }).first().click();
+    assert.equal(await page.getByLabel("Full name").inputValue(), "");
   });
 
   test("no page had an error", () => assert.deepEqual(errors, []));

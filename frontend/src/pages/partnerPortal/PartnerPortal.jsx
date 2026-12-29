@@ -4,12 +4,13 @@ import { usePartner } from '../../context/PartnerContext';
 import CasePage from './CasePage.jsx';
 import Cases from './Cases.jsx';
 import Frame from './Frame.jsx';
+import NewCase from './NewCase.jsx';
 import PartnerNow from './PartnerNow.jsx';
 import { myZone } from './places.js';
 import PortalProvider from './PortalProvider.jsx';
 
-const PAGES = { cases: <Cases />, case: <CasePage Now={PartnerNow} /> };
-const NAMES = { cases: 'Cases', case: 'Case' };
+const PAGES = { cases: <Cases />, case: <CasePage Now={PartnerNow} />, new: <NewCase /> };
+const NAMES = { cases: 'Cases', case: 'Case', new: 'New case' };
 
 // The new partner dashboard. `page` comes from the address, see App.jsx.
 export default function PartnerPortal({ page }) {
