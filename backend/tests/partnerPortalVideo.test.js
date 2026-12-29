@@ -1,7 +1,6 @@
 // Video links of partner cases, over real HTTP with the REAL and unchanged Direct Video routes. In-memory MongoDB only.
 const assert = require("node:assert/strict");
 const { test, before, after, beforeEach } = require("node:test");
-const mongoose = require("mongoose");
 const { startPartnerApi } = require("./helpers/partnerApi");
 
 process.env.PARTNER_PORTAL_V2 = "true";

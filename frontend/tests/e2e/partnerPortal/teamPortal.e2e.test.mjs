@@ -24,7 +24,8 @@ describe("partner cases for our team, in a real browser", { skip: skip || false 
   const errors = [];
   const button = (name) => page.getByRole("button", { name, exact: true });
   const see = (t) => page.getByText(t, { exact: false }).first().waitFor();
-  const opened = async (p) => { await page.goto(p); await page.waitForSelector(".hp-card"); };
+  const loaded = () => page.waitForSelector(".hp-card", { timeout: 60000 }); // the whole site loads again, which is slow on a busy computer
+  const opened = async (p) => { await page.goto(p); await loaded(); };
   const saved = (id) => api.PartnerCase.findById(id).lean();
 
   before(async () => {
@@ -91,7 +92,7 @@ describe("partner cases for our team, in a real browser", { skip: skip || false 
     assert.equal(c.portal.log.at(-1).who, "Asha Admin"); // the name, not the login email
 
     await api.act("partner", id, "approve", { offer: c.portal.offer.id, limit: 9000 });
-    await page.reload();
+    await page.reload(); await loaded();
     await see("The partner approved. Add the video link");
     await page.getByLabel(/^Video link/).fill("video.example/room");
     await button("Add the video link").click();
@@ -100,7 +101,7 @@ describe("partner cases for our team, in a real browser", { skip: skip || false 
     await button("Add the video link").click();
     await see("The visit is booked");
     await api.act("partner", id, "askSpare", {});
-    await page.reload();
+    await page.reload(); await loaded();
     await see("The partner said that the video link does not work.");
     assert.equal(await page.getByText("This link needs a PIN").count(), 0);
     await page.getByLabel(/^Video link/).fill(DIRECT);
@@ -133,7 +134,7 @@ describe("partner cases for our team, in a real browser", { skip: skip || false 
     await page.locator('.hp-main input[type="file"]').nth(1).setInputFiles(pdf("signed2.pdf")); // the texts and the prescription are still there
     await button("Add this report").click();
     await button("It is right. Send it").click();
-    await page.getByRole("heading", { name: "Send the bill" }).waitFor();
+    await page.getByText("Checked the medical report and sent it").waitFor({ state: "attached" }); // in the (folded) history only after the save; "Send the bill" was already there
     c = await saved(id);
     assert.equal(c.status, "completed");
     assert.deepEqual(c.attachments.map((a) => a.name).sort(), ["rx.pdf", "signed2.pdf"]);
@@ -150,7 +151,7 @@ describe("partner cases for our team, in a real browser", { skip: skip || false 
     await button("Ask the partner to approve $120").click();
     await see("Waiting for the partner");
     await api.act("partner", id, "approveMore", { amount: 12000 });
-    await page.reload();
+    await page.reload(); await loaded();
     await button("Send bill for $120").dblclick();
     await see("Waiting for payment");
     assert.equal(await api.ManualInvoice.countDocuments(), 1);
