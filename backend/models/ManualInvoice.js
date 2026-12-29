@@ -65,6 +65,8 @@ const manualInvoiceSchema = new mongoose.Schema(
     // everything else is "b2b".
     customerType: { type: String, enum: ["b2c", "b2b"], default: "b2b" },
     paymentLink: { type: mongoose.Schema.Types.ObjectId, ref: "PaymentLink", default: null },
+    // The partner case this invoice bills (services/partnerPortal/bills.js). Not set on any other invoice.
+    partnerCase: { type: mongoose.Schema.Types.ObjectId, ref: "PartnerCase" },
     // Stripe PaymentIntent id once a payment-link invoice has been paid.
     gatewayReference: { type: String, default: "" },
   },
@@ -78,6 +80,11 @@ manualInvoiceSchema.index({ source: 1, createdAt: -1 });
 manualInvoiceSchema.index(
   { paymentLink: 1 },
   { unique: true, partialFilterExpression: { paymentLink: { $type: "objectId" } } }
+);
+// One bill per partner case.
+manualInvoiceSchema.index(
+  { partnerCase: 1 },
+  { unique: true, partialFilterExpression: { partnerCase: { $type: "objectId" } } }
 );
 manualInvoiceSchema.index({ status: 1, createdAt: -1 });
 

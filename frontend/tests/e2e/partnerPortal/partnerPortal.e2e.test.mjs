@@ -160,7 +160,7 @@ describe("partner dashboard in a real browser", { skip: skip || false }, () => {
   test("phone: nothing is wider than the screen, and Log out is there and works", async () => {
     const phone = await signIn(browser, site.url, "meera@x.example", { viewport: { width: 390, height: 844 } });
     const p = watch(await phone.newPage());
-    for (const path of ["/partner-dashboard", "/partner-dashboard/submit-case", one(await api.make({ name: "Bartholomew Featherstonehaugh", stage: "offer" }))]) {
+    for (const path of ["/partner-dashboard", "/partner-dashboard/billing", "/partner-dashboard/submit-case", one(await api.make({ name: "Bartholomew Featherstonehaugh", stage: "offer" }))]) {
       await p.goto(path); await p.waitForSelector(".hp-card");
       assert.ok((await p.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, path);
     }
@@ -219,6 +219,28 @@ describe("partner dashboard in a real browser", { skip: skip || false }, () => {
     // The next form is empty again.
     await page.getByRole("link", { name: "Raise a case" }).first().click();
     assert.equal(await page.getByLabel("Full name").inputValue(), "");
+  });
+
+  test("bills: view, download, no way to pay or to mark as paid, and Paid when our team says so", async () => {
+    const id = await api.make({ name: "David Brown", stage: "done" });
+    const c = await api.act("team", id, "bill", { amount: 6550 });
+    await api.ManualInvoice.create({ invoiceNumber: "OLD-7", partner: api.partner._id, clientName: "x", clientEmail: "x@x.example", amountCents: 1000, currency: "eur", pdfKey: "k", createdBy: api.ids.riya, items: [{ description: "Monthly fee", quantity: 1, rate: 10, amountCents: 1000 }] });
+    await opened("/partner-dashboard/billing");
+    await see("You still have to pay");
+    await see("$65.50 and €10");
+    await see("Monthly fee");
+    assert.equal(await page.getByRole("button", { name: /pay|paid/i }).count(), 0);
+    await context.route("**://*.amazonaws.com/**", (r) => r.fulfill({ status: 200, contentType: "text/plain", body: "the bill" }));
+    const [file] = await Promise.all([context.waitForEvent("page"), page.locator("tr", { hasText: "David Brown" }).getByRole("button", { name: "Download" }).click()]);
+    await file.getByText("the bill").waitFor();
+    assert.ok(file.url().includes(`${c.bill.no}.pdf`));
+    await file.close();
+    await page.getByRole("link", { name: "David Brown" }).click();
+    await see("Please pay the bill");
+    await button("Download the bill").waitFor();
+    await api.ManualInvoice.updateOne({ _id: c.bill.id }, { status: "paid", paidAt: new Date() });
+    await page.reload();
+    await see("The bill is paid");
   });
 
   test("no page had an error", () => assert.deepEqual(errors, []));

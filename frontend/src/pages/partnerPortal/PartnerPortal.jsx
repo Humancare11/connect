@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { usePartner } from '../../context/PartnerContext';
+import Bills from './Bills.jsx';
 import CasePage from './CasePage.jsx';
 import Cases from './Cases.jsx';
 import Frame from './Frame.jsx';
@@ -9,8 +10,8 @@ import PartnerNow from './PartnerNow.jsx';
 import { myZone } from './places.js';
 import PortalProvider from './PortalProvider.jsx';
 
-const PAGES = { cases: <Cases />, case: <CasePage Now={PartnerNow} />, new: <NewCase /> };
-const NAMES = { cases: 'Cases', case: 'Case', new: 'New case' };
+const PAGES = { cases: <Cases />, case: <CasePage Now={PartnerNow} />, new: <NewCase />, bills: <Bills /> };
+const NAMES = { cases: 'Cases', case: 'Case', new: 'New case', bills: 'Bills' };
 
 // The new partner dashboard. `page` comes from the address, see App.jsx.
 export default function PartnerPortal({ page }) {

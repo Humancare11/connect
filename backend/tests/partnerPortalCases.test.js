@@ -131,10 +131,11 @@ test("the whole way from a new case to the report, with the old status kept in s
 
 test("a step cannot be skipped or done by the wrong side", async () => {
   const c = await add();
-  for (const action of ["open", "start", "finish", "sign", "release", "askMore"]) assert.equal((await act("team", c.id, action, {})).body.code, "wrong_step", action);
-  for (const action of ["offer", "open", "start", "sign", "release", "askMore", "note", "removeDoc"]) assert.equal((await act("partner", c.id, action, offerData())).status, 403, action);
+  for (const action of ["open", "start", "finish", "sign", "release", "askMore", "paid"]) assert.equal((await act("team", c.id, action, {})).body.code, "wrong_step", action);
+  for (const action of ["offer", "open", "start", "sign", "release", "askMore", "note", "removeDoc", "bill", "paid"]) assert.equal((await act("partner", c.id, action, offerData())).status, 403, action);
   for (const action of ["approve", "again", "askSpare", "approveMore", "seeReport"]) assert.equal((await act("team", c.id, action, {})).status, 403, action);
-  for (const action of ["toString", "constructor", "", "bill"]) assert.equal((await act("team", c.id, action, {})).status, 400, action);
+  for (const action of ["toString", "constructor", "", "billed"]) assert.equal((await act("team", c.id, action, {})).status, 400, action);
+  assert.equal((await act("team", c.id, "bill", { amount: 9000 })).body.code, "wrong_step");
   assert.equal((await api.call("POST", `/api/admin/partner-cases/portal/cases/${c.id}/act`, { token: A.token, body: { action: "note", data: { text: "x" } } })).status, 403);
 });
 

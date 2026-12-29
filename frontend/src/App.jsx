@@ -1776,9 +1776,9 @@ export function AppLayout() {
                   path="/partner-dashboard/billing"
                   element={
                     <PartnerPrivateRoute>
-                      <PartnerLayout>
-                        <PartnerBilling />
-                      </PartnerLayout>
+                      <PortalSwitch side="partner" old={<PartnerLayout><PartnerBilling /></PartnerLayout>}>
+                        <PartnerPortal page="bills" />
+                      </PortalSwitch>
                     </PartnerPrivateRoute>
                   }
                 />

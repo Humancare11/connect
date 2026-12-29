@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { Navigate, useParams } from 'react-router-dom';
 import { useAdmin } from '../../context/AdminContext';
+import Bills from './Bills.jsx';
 import CasePage, { useCase } from './CasePage.jsx';
 import Cases from './Cases.jsx';
 import { CONFIG } from './config.js';
@@ -10,7 +11,7 @@ import PortalProvider from './PortalProvider.jsx';
 import { useSwitches } from './switchContext.js';
 import TeamNow from './TeamNow.jsx';
 
-const PAGES = { cases: <Cases />, new: <NewCase /> };
+const PAGES = { cases: <Cases />, new: <NewCase />, bills: <Bills /> };
 // White label bookings open at the same address (their notifications link here). They keep the old page.
 function One({ id }) {
   const { old } = useSwitches(), { data, error } = useCase(id);
@@ -19,7 +20,7 @@ function One({ id }) {
   return <Frame><CasePage Now={TeamNow} /></Frame>;
 }
 
-// Our team's side, inside the admin dashboard. One address has the list, the other /new or one case.
+// Our team's side, inside the admin dashboard. One address has the list, the other /new, /bills or one case.
 export default function TeamPortal() {
   const { admin } = useAdmin(), { id } = useParams();
   const me = useMemo(() => ({ company: 'Humancare', name: admin?.name || admin?.email || 'Admin', zone: CONFIG.homeZone }), [admin]);

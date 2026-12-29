@@ -161,3 +161,4 @@
   .hp-filter input { width: 100%; }
   .hp-table, .hp-table tbody { display: block; } .hp-table thead { display: none; } .hp-table tr { display: grid; gap: 7px; padding: 18px; border-bottom: 1px solid var(--line); } .hp-table tr:last-child { border-bottom: 0; } .hp .hp-table td { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 0 12px; padding: 0; border: 0; } .hp-table td[data-l]::before { content: attr(data-l); color: var(--soft); font-size: 16px; grid-row: span 2; } .hp .hp-table td:first-child { display: block; padding-bottom: 4px; } .hp-table td small { grid-column: 2; } .hp .hp-table .is-do { display: flex; gap: 8px; padding-top: 8px; } .hp-table .is-do .hp-button { flex: 1; } .hp-table .is-do .hp-button + .hp-button { margin: 0; }
 }
+.hp-table td > .hp-pill { justify-self: start; }

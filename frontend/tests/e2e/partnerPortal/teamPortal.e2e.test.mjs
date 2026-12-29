@@ -108,10 +108,38 @@ describe("partner cases for our team, in a real browser", { skip: skip || false 
     await page.locator('.hp-now input[type="file"]').nth(1).setInputFiles(pdf("signed2.pdf")); // the texts and the prescription are still there
     await button("Add this report").click();
     await button("It is right. Send it").click();
-    await see("The report is sent");
+    await page.getByRole("heading", { name: "Send the bill" }).waitFor();
     c = await saved(id);
     assert.equal(c.status, "completed");
     assert.deepEqual(c.attachments.map((a) => a.name).sort(), ["rx.pdf", "signed2.pdf"]);
+  });
+
+  test("the bill: a higher price is asked first, then it is sent and marked as paid", async () => {
+    const id = await api.make({ name: "David Brown", stage: "done" });
+    await opened(`${LIST}/${id}`);
+    await page.getByRole("heading", { name: "Send the bill" }).waitFor();
+    await page.getByLabel(/^Amount/).fill("120");
+    await button("Ask the partner to approve $120").click();
+    await see("The partner needs a reason");
+    await page.getByLabel(/^Why did it cost more/).fill("The visit was longer");
+    await button("Ask the partner to approve $120").click();
+    await see("Waiting for the partner");
+    await api.act("partner", id, "approveMore", { amount: 12000 });
+    await page.reload();
+    await button("Send bill for $120").dblclick();
+    await see("Waiting for payment");
+    assert.equal(await api.ManualInvoice.countDocuments(), 1);
+    await see("We keep");
+    await page.getByRole("link", { name: "Bills" }).click();
+    await see("Partners still have to pay");
+    await see("$65"); // what we keep
+    await page.locator("tr", { hasText: "David Brown" }).getByRole("button", { name: "Mark as paid" }).click();
+    await see("Everything is paid.");
+    assert.equal(await button("Mark as paid").count(), 0);
+    assert.equal((await api.ManualInvoice.findOne().lean()).status, "paid");
+    const c = await saved(id);
+    assert.equal(c.portal.stage, "paid");
+    assert.equal(c.portal.log.at(-1).who, "Asha Admin");
   });
 
   test("notes for the team, and a message that needs an answer", async () => {
@@ -146,6 +174,7 @@ describe("partner cases for our team, in a real browser", { skip: skip || false 
     await page.getByRole("combobox", { name: "Country", exact: true }).selectOption("IN");
     await page.getByRole("combobox", { name: "State", exact: true }).selectOption("Goa");
     await button("Next").click();
+    await page.getByRole("heading", { name: "Papers" }).waitFor();
     await button("Next").click();
     await page.getByRole("checkbox").check();
     await button("Add this case").click();

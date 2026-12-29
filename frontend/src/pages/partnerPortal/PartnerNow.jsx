@@ -7,7 +7,6 @@ import { patientMessage, useWhen, where } from './message.js';
 import { reportPdf } from './papers.js';
 import { Ask, Do, Facts, Field, PatientLink } from './parts.jsx';
 import { dateText, dayIn } from './places.js';
-import { partnerApi } from '../../api/partnerApi';
 
 function Offer({ c }) {
   const { run, say, upload } = usePortal();
@@ -47,8 +46,8 @@ function Report({ c }) {
   return <><h2>The medical report is ready</h2><Facts rows={[['What the doctor found', c.report.found], ['What the doctor advised', c.report.advice], ['Medicines', c.report.medicines || (c.report.rx === 'none' ? 'No medicine was needed' : '')]]} /><div className="hp-line"><button type="button" className="hp-button is-big" onClick={() => download(reportPdf(c))}>Download the report</button>{papers.map((d) => <button type="button" key={d.id} className="hp-button is-plain is-big" onClick={() => openFile(c, d)}>{d.kind === 'prescription' ? 'Prescription' : 'Signed report'}</button>)}</div></>;
 }
 function Bill({ c }) {
-  const { openUrl } = usePortal(), b = c.bill, date = (ts) => ts && dateText(dayIn(ts, CONFIG.homeZone));
-  return <><h2>{b.paidAt ? 'The bill is paid' : 'Please pay the bill'}</h2><Facts rows={[['Bill', b.no], ['Amount', <b className="hp-price">{money(b.amount, b.currency)}</b>], b.paidAt ? ['Paid on', date(b.paidAt)] : ['Pay by', date(b.due)]]} /><div className="hp-line"><Do className={'hp-button is-plain' + (b.paidAt ? '' : ' is-big')} onDo={() => openUrl(() => partnerApi.invoiceDownloadUrl(b.id), 'The bill did not open. Try again.')}>Download the bill</Do></div></>;
+  const { openUrl, api } = usePortal(), b = c.bill, date = (ts) => ts && dateText(dayIn(ts, CONFIG.homeZone));
+  return <><h2>{b.paidAt ? 'The bill is paid' : 'Please pay the bill'}</h2><Facts rows={[['Bill', b.no], ['Amount', <b className="hp-price">{money(b.amount, b.currency)}</b>], b.paidAt ? ['Paid on', date(b.paidAt)] : ['Pay by', date(b.due)]]} /><div className="hp-line"><Do className={'hp-button is-plain' + (b.paidAt ? '' : ' is-big')} onDo={() => openUrl(() => api.billUrl(b.id), 'The bill did not open. Try again.')}>Download the bill</Do></div></>;
 }
 
 export default function PartnerNow({ c }) {

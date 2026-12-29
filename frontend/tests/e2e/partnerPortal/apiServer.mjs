@@ -30,8 +30,8 @@ export async function startApiServer() {
   void Appointment;
   const User = load("models/User.js"), Partner = load("models/Partner.js"), PartnerCase = load("models/PartnerCase.js"), ManualInvoice = load("models/ManualInvoice.js");
   load("utils/uploadStorage.js").storeUploadInS3 = async (file, owner) => ({ key: `${owner.folderKey}/${file.filename}` });
-  const service = load("services/partnerPortal/cases.js");
-  await PartnerCase.init();
+  const service = load("services/partnerPortal/cases.js"), bills = load("services/partnerPortal/bills.js");
+  await Promise.all([PartnerCase.init(), ManualInvoice.init()]);
 
   const password = await bcrypt.hash(PASSWORD, 8), by = new mongoose.Types.ObjectId();
   const partner = await Partner.create({ partnerCode: "SMP-1", companyName: "Sample Assistance", slug: "sample-assistance", status: "active", contactPersonName: "Meera Nair", contactEmail: "bills@x.example", createdBy: by });
@@ -74,7 +74,7 @@ export async function startApiServer() {
     for (const s of STAGES.slice(0, STAGES.indexOf(stage) + 1)) await steps[s]();
     return id;
   }
-  const act = async (side, id, action, data) => (await service.act(side === "team" ? asTeam : asPartner, id, action, data)).view;
+  const act = async (side, id, action, data) => (await (action === "bill" ? bills.sendBill(asTeam, id, data) : service.act(side === "team" ? asTeam : asPartner, id, action, data))).view;
 
   const app = express();
   app.use(express.json());
@@ -82,6 +82,7 @@ export async function startApiServer() {
   app.use("/api/auth", load("routes/auth.js"));
   app.use("/api/partner", load("routes/partner.js"));
   app.use("/api/admin/partner-cases", load("routes/adminPartnerCases.js"));
+  app.use("/api/admin/manual-invoices", load("routes/manualInvoices.js"));
   // Everything else the pages ask for (counts, prices...) gets an empty answer.
   app.use("/api", (req, res) => res.json(/unread-count/.test(req.path) ? { count: 0 } : []));
   const server = http.createServer(app);

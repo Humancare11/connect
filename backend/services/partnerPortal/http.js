@@ -9,6 +9,7 @@ const { emailAdminsPartnerCase } = require("../../utils/partnerCaseEmail");
 const { portalEnabled } = require("./switches");
 const { FlowError } = require("./flow");
 const cases = require("./cases");
+const bills = require("./bills");
 
 // Every portal route except /config answers only while the dashboard is switched on.
 const onlyWhenOn = (req, res, next) => (portalEnabled() ? next() : res.status(404).json({ code: "portal_off", msg: "Not found." }));
@@ -49,7 +50,9 @@ function addCaseRoutes(router, whoOf) {
 
   router.post("/cases/:id/act", handle("act", async (req, res) => {
     const who = whoOf(req), action = String(req.body?.action || "");
-    const { doc, view } = await cases.act(who, req.params.id, action, req.body?.data);
+    const { doc, view } = action === "bill" ? await bills.sendBill(who, req.params.id, req.body?.data)
+      : action === "paid" ? await bills.markCasePaid(who, req.params.id)
+        : await cases.act(who, req.params.id, action, req.body?.data);
     res.json(view);
     // The same in-app alerts as the old pages. Never throw, and one alert per case or message.
     if (who.side === "partner" && action === "cancel") void notifyAdminPartnerCaseActivity({ partnerCase: doc, partnerId: who.partnerId, action: "cancelled" });
@@ -61,6 +64,8 @@ function addCaseRoutes(router, whoOf) {
     const signed = await createS3PresignedGetUrl(key, { expiresIn: 300 });
     res.json({ url: signed.url, name, expiresAt: signed.expiresAt });
   }));
+
+  router.get("/bills", handle("bills", async (req, res) => res.json(await bills.listBills(whoOf(req)))));
 
   // One file, checked by its content, saved in the caller's own private folder. It is on a case only after an action.
   router.post("/files", uploadLimiter, takeFile, handle("upload", async (req, res) => {

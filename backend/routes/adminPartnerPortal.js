@@ -2,6 +2,7 @@
 // its admin check, so every route here is admin and super admin only.
 const express = require("express");
 const { portalEnabled, videoEnabled, caseAdminEmailEnabled } = require("../services/partnerPortal/switches");
+const { markPaid, listBills } = require("../services/partnerPortal/bills");
 const { addCaseRoutes, handle } = require("../services/partnerPortal/http");
 const User = require("../models/User");
 const { listDoctors, listPartners } = require("../services/partnerPortal/cases");
@@ -27,5 +28,12 @@ addCaseRoutes(router, (req) => ({ side: "team", id: req.user.id, name: req.admin
 // For the forms: approved doctors, and active companies that use the partner dashboard (never white label).
 router.get("/doctors", handle("doctors", async (req, res) => res.json(await listDoctors())));
 router.get("/partners", handle("partners", async (req, res) => res.json(await listPartners())));
+
+// A bill on the Bills page, with or without a case.
+router.post("/bills/:id/paid", handle("paid", async (req, res) => {
+  const who = { side: "team", id: req.user.id, name: req.adminName || req.user.email || "Admin", role: req.user.role };
+  await markPaid(who, req.params.id);
+  res.json(await listBills(who));
+}));
 
 module.exports = router;

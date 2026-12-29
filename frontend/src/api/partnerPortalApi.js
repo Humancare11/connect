@@ -15,6 +15,10 @@ const calls = (side) => {
     act: (id, action, data) => post(`/cases/${encodeURIComponent(id)}/act`, { action, data }),
     file: (id, file) => get(`/cases/${encodeURIComponent(id)}/files/${encodeURIComponent(file)}`),
     upload: (file) => { const form = new FormData(); form.append("file", file); return post("/files", form); },
+    bills: () => get("/bills"),
+    billPaid: (id) => post(`/bills/${encodeURIComponent(id)}/paid`),
+    // The downloads that both sides already had. A partner's one opens only bills of its own company.
+    billUrl: (id) => api.get(`${side === "team" ? "/api/admin/manual-invoices" : "/api/partner/invoices"}/${encodeURIComponent(id)}/download`, cfg).then((r) => r.data),
     doctors: () => get("/doctors"),
     partners: () => get("/partners"),
   };

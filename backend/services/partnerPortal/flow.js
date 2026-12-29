@@ -56,6 +56,9 @@ function currencyOf(partner) {
   return currency;
 }
 
+// A bill is being made right now. After two minutes the server that was making it must have stopped.
+const isBilling = (p, at = new Date()) => Boolean(p?.billing) && at - new Date(p.billing.at) < 12e4;
+
 const chatOf = (c) => (c.messages || []).filter((m) => m.authorRole !== "system");
 const isOver = (stage) => stage === "paid" || stage === "cancelled";
 
@@ -311,6 +314,26 @@ const ACTIONS = {
       log(`Did not approve the higher price: ${p.more.answer}`);
     },
   },
+  // The last steps of a bill. Only bills.js runs them, after the invoice itself is saved.
+  billed: {
+    by: TEAM, from: ["done", "billed"], internal: true,
+    run({ doc, d, log, move }) {
+      if (doc.invoice) return;
+      doc.invoice = d.invoice._id;
+      doc.amountCents = d.invoice.amountCents;
+      doc.currency = d.invoice.currency;
+      log(`Sent bill ${d.invoice.invoiceNumber} for ${money(d.invoice.amountCents, d.invoice.currency)}`);
+      move("billed");
+    },
+  },
+  paid: {
+    by: TEAM, from: ["billed", "paid"], internal: true,
+    run({ p, invoice, log, move }) {
+      if (p.log.some((l) => l.action === "paid")) return;
+      log(`Bill ${invoice.invoiceNumber} is paid`);
+      move("paid");
+    },
+  },
   message: {
     by: BOTH, from: ALWAYS,
     run({ doc, d, me, side, at }) {
@@ -373,14 +396,14 @@ const ACTIONS = {
 };
 
 // Checks who is asking and the step, then changes `doc`. Throws a FlowError when it is not allowed.
-function applyAction({ doc, invoice, partner, side, me, action, data = {}, doctor = null, docId, at = new Date() }) {
+function applyAction({ doc, invoice, partner, side, me, action, data = {}, doctor = null, docId, internal = false, at = new Date() }) {
   if (doc.source === "white-label") throw new FlowError(409, "white_label_case", "This is a white label booking. Use its own page.");
   const rule = Object.hasOwn(ACTIONS, action) ? ACTIONS[action] : null;
-  if (!rule) throw bad("Unknown action.");
+  if (!rule || (rule.internal && !internal)) throw bad("Unknown action.");
   if (!rule.by.includes(side)) throw new FlowError(403, "not_allowed", "You cannot do this.");
   const stage = stageOf(doc, invoice);
   if (!(Array.isArray(rule.from) ? rule.from : rule.from[side]).includes(stage)) throw wrongStep();
-  if (doc.portal?.billing) throw new FlowError(409, "busy", "The bill is being made. Please try again in a moment.");
+  if (isBilling(doc.portal, at)) throw new FlowError(409, "busy", "The bill is being made. Please try again in a moment.");
 
   if (!doc.portal) doc.portal = {};
   const p = doc.portal;
@@ -394,7 +417,7 @@ function applyAction({ doc, invoice, partner, side, me, action, data = {}, docto
     doc.status = status;
     doc.statusHistory.push({ status, at, byId: me.id, byName: me.name, byRole: side === "team" ? me.role || "admin" : "partner" });
   };
-  rule.run({ doc, p, me, d: data && typeof data === "object" ? data : {}, partner, at, side, log, move, doctor, docId });
+  rule.run({ doc, p, invoice, me, d: data && typeof data === "object" ? data : {}, partner, at, side, log, move, doctor, docId });
   p.rev = (p.rev || 0) + 1;
 }
 
@@ -403,4 +426,4 @@ const OLD_WORDS = { submitted: "Sent the case", assigned: "The visit is booked",
 const oldHistory = (c) =>
   (c.statusHistory || []).map((h) => ({ at: h.at, who: h.byName || "", byId: h.byId, side: h.byRole === "partner" ? "partner" : "team", action: "old", text: OLD_WORDS[h.status] || h.status, team: false }));
 
-module.exports = { FlowError, bad, wrongStep, STATUS_OF, stageOf, isTracked, isOver, todo, chatOf, money, cleanLines, wholeCents, currencyOf, filesFrom, applyAction, oldHistory, ACTIONS };
+module.exports = { FlowError, bad, wrongStep, STATUS_OF, stageOf, isTracked, isOver, isBilling, todo, chatOf, money, cleanLines, wholeCents, currencyOf, filesFrom, applyAction, oldHistory, ACTIONS };

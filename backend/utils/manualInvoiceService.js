@@ -119,6 +119,7 @@ async function createManualInvoice({
   source = "manual",
   paymentLink = null,
   customerType = "b2b",
+  partnerCase,
 }) {
   const invoiceNumber = await nextInvoiceNumber();
   const issuedAt = new Date();
@@ -171,6 +172,7 @@ async function createManualInvoice({
     source,
     paymentLink,
     customerType,
+    partnerCase,
   });
 
   // No email is sent automatically. The invoice and its PDF exist and are
