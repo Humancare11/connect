@@ -347,3 +347,5 @@ router.use((err, req, res, next) => {
 });
 
 module.exports = router;
+// The new partner dashboard stores its files in its own folder but with the same checks (services/partnerPortal/http.js).
+module.exports.fileChecks = { upload, validateUploadedFile, generateStoredFilename };

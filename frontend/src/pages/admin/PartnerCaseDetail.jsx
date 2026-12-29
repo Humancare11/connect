@@ -8,7 +8,8 @@ import adminPartnerApi from "../../api/adminPartnerApi";
 import {
   STATUS_META,
   URGENCY_META,
-  SERVICE_META,
+  serviceLabel,
+  isVideoService,
   statusLabel,
   formatMoney,
 } from "../partner/caseConstants";
@@ -152,7 +153,7 @@ export default function AdminPartnerCaseDetail() {
           </h1>
           <p className="pt-page-sub">
             {c.partner?.companyName} ({c.partner?.partnerCode}) ·{" "}
-            {visitLabel(c, SERVICE_META[c.serviceType]?.label)} ·{" "}
+            {visitLabel(c, serviceLabel(c.serviceType))} ·{" "}
             <span style={{ color: URGENCY_META[c.urgency]?.color }}>
               {URGENCY_META[c.urgency]?.label || c.urgency}
             </span>
@@ -275,7 +276,7 @@ export default function AdminPartnerCaseDetail() {
                     ))}
                 </select>
               </div>
-              {c.serviceType === "teleconsultation" && (
+              {isVideoService(c.serviceType) && (
                 <div className="pt-field">
                   <label>Video link (optional)</label>
                   <input value={videoLink} onChange={(e) => setVideoLink(e.target.value)} placeholder="https://…" />

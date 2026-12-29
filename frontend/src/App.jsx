@@ -849,6 +849,11 @@ const PartnerCaseDetail = lazy(
   () => import("./pages/partner/PartnerCaseDetail"),
 );
 const PartnerBilling = lazy(() => import("./pages/partner/PartnerBilling"));
+// The new partner dashboard, off until PARTNER_PORTAL_V2 is on. PortalSwitch shows the old page in every other case.
+const PortalSwitch = lazy(() => import("./pages/partnerPortal/PortalSwitch"));
+const SharedReports = lazy(() => import("./pages/partnerPortal/SharedReports"));
+const PartnerPortal = lazy(() => import("./pages/partnerPortal/PartnerPortal"));
+const TeamPortal = lazy(() => import("./pages/partnerPortal/TeamPortal"));
 const AdminPartnerCases = lazy(() => import("./pages/admin/PartnerCases"));
 const AdminPartnerCaseDetail = lazy(
   () => import("./pages/admin/PartnerCaseDetail"),
@@ -1730,9 +1735,9 @@ export function AppLayout() {
                   path="/partner-dashboard"
                   element={
                     <PartnerPrivateRoute>
-                      <PartnerLayout>
-                        <PartnerDashboard />
-                      </PartnerLayout>
+                      <PortalSwitch side="partner" old={<PartnerLayout><PartnerDashboard /></PartnerLayout>}>
+                        <PartnerPortal page="cases" />
+                      </PortalSwitch>
                     </PartnerPrivateRoute>
                   }
                 />
@@ -1740,9 +1745,9 @@ export function AppLayout() {
                   path="/partner-dashboard/submit-case"
                   element={
                     <PartnerPrivateRoute>
-                      <PartnerLayout>
-                        <PartnerSubmitCare />
-                      </PartnerLayout>
+                      <PortalSwitch side="partner" old={<PartnerLayout><PartnerSubmitCare /></PartnerLayout>}>
+                        <PartnerPortal page="new" />
+                      </PortalSwitch>
                     </PartnerPrivateRoute>
                   }
                 />
@@ -1750,9 +1755,9 @@ export function AppLayout() {
                   path="/partner-dashboard/cases"
                   element={
                     <PartnerPrivateRoute>
-                      <PartnerLayout>
-                        <PartnerAllCases />
-                      </PartnerLayout>
+                      <PortalSwitch side="partner" old={<PartnerLayout><PartnerAllCases /></PartnerLayout>}>
+                        <PartnerPortal page="cases" />
+                      </PortalSwitch>
                     </PartnerPrivateRoute>
                   }
                 />
@@ -1760,9 +1765,9 @@ export function AppLayout() {
                   path="/partner-dashboard/cases/:id"
                   element={
                     <PartnerPrivateRoute>
-                      <PartnerLayout>
-                        <PartnerCaseDetail />
-                      </PartnerLayout>
+                      <PortalSwitch side="partner" old={<PartnerLayout><PartnerCaseDetail /></PartnerLayout>}>
+                        <PartnerPortal page="case" />
+                      </PortalSwitch>
                     </PartnerPrivateRoute>
                   }
                 />
@@ -1770,9 +1775,9 @@ export function AppLayout() {
                   path="/partner-dashboard/billing"
                   element={
                     <PartnerPrivateRoute>
-                      <PartnerLayout>
-                        <PartnerBilling />
-                      </PartnerLayout>
+                      <PortalSwitch side="partner" old={<PartnerLayout><PartnerBilling /></PartnerLayout>}>
+                        <PartnerPortal page="bills" />
+                      </PortalSwitch>
                     </PartnerPrivateRoute>
                   }
                 />
@@ -1781,7 +1786,9 @@ export function AppLayout() {
                   element={
                     <PrivateRoute allowedRoles={["admin", "superadmin"]}>
                       <AdminLayout>
-                        <AdminPartnerCases key="standard" source="standard" />
+                        <PortalSwitch side="team" old={<AdminPartnerCases key="standard" source="standard" />}>
+                          <TeamPortal />
+                        </PortalSwitch>
                       </AdminLayout>
                     </PrivateRoute>
                   }
@@ -1797,12 +1804,28 @@ export function AppLayout() {
                     </PrivateRoute>
                   }
                 />
+                {/* For the doctor of a case: the page checks the doctor's own login. */}
+                <Route path="/partner-dashboard/shared-reports/:id" element={<SharedReports />} />
+                <Route
+                  path="/admin-dashboard/partner-cases/:id/doctor"
+                  element={
+                    <PrivateRoute allowedRoles={["admin", "superadmin"]}>
+                      <AdminLayout>
+                        <PortalSwitch side="team" old={<AdminPartnerCaseDetail />}>
+                          <TeamPortal />
+                        </PortalSwitch>
+                      </AdminLayout>
+                    </PrivateRoute>
+                  }
+                />
                 <Route
                   path="/admin-dashboard/partner-cases/:id"
                   element={
                     <PrivateRoute allowedRoles={["admin", "superadmin"]}>
                       <AdminLayout>
-                        <AdminPartnerCaseDetail />
+                        <PortalSwitch side="team" old={<AdminPartnerCaseDetail />}>
+                          <TeamPortal />
+                        </PortalSwitch>
                       </AdminLayout>
                     </PrivateRoute>
                   }

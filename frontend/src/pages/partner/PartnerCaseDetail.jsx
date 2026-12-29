@@ -6,7 +6,8 @@ import {
   STATUS_META,
   STATUS_PIPELINE,
   URGENCY_META,
-  SERVICE_META,
+  serviceLabel,
+  isVideoService,
   statusLabel,
   formatMoney,
 } from "./caseConstants";
@@ -138,7 +139,7 @@ export default function PartnerCaseDetail() {
             </span>
           </h1>
           <p className="pt-page-sub">
-            {SERVICE_META[c.serviceType]?.label || c.serviceType} ·{" "}
+            {serviceLabel(c.serviceType) || c.serviceType} ·{" "}
             <span style={{ color: URGENCY_META[c.urgency]?.color }}>
               {URGENCY_META[c.urgency]?.label || c.urgency}
             </span>
@@ -227,7 +228,7 @@ export default function PartnerCaseDetail() {
             <div className="pt-card">
               <p className="pt-card-title">Assigned physician</p>
               <div style={{ fontSize: 14, fontWeight: 600 }}>{c.assignedDoctorName}</div>
-              {c.serviceType === "teleconsultation" && c.videoLink && (
+              {isVideoService(c.serviceType) && c.videoLink && (
                 <div style={{ marginTop: 10 }}>
                   <button type="button" className="pt-btn" onClick={copyConsultationLink}>
                     {linkCopied ? "Link copied ✓" : "Copy consultation link"}
