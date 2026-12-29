@@ -8,6 +8,7 @@ const Doctor = require("../models/Doctor");
 const { verifyAdminToken, adminOnly } = require("../middleware/verifyToken");
 const { createS3PresignedGetUrl, DEFAULT_EXPIRY_SECONDS } = require("../utils/s3PresignedUrl");
 const { ALLOWED_TRANSITIONS, cleanText } = require("../utils/partnerCaseHelpers");
+const { kindOf } = require("../services/partnerPortal/services");
 
 // Admin + Super Admin only. These endpoints return the FULL case document
 // (including adminNotes and billing) — never reuse the partner serializer here.
@@ -185,10 +186,10 @@ router.patch("/:id/assign", loadCase, blockWhiteLabelCase, async (req, res) => {
 
     doc.assignedDoctor = doctor._id;
     doc.assignedBy = { id: req.user.id, name: actor(req).name, at: new Date() };
-    // A video consultation link only applies to teleconsultation cases; ignore
+    // A video consultation link only applies to video visits; ignore
     // it for house-call / in-clinic so it is never sent to the partner.
     const videoLink = cleanText(req.body.videoLink, 1000);
-    if (videoLink && doc.serviceType === "teleconsultation") doc.videoLink = videoLink;
+    if (videoLink && kindOf(doc.serviceType) === "video") doc.videoLink = videoLink;
     if (doc.status === "submitted") {
       doc.status = "assigned";
       doc.statusHistory.push({ status: "assigned", at: new Date(), byId: req.user.id, byName: actor(req).name, byRole: req.user.role });

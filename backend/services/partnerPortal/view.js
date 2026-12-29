@@ -58,6 +58,7 @@ function rowView(c, side, { invoice, partner }) {
     link: video ? c.videoLink || "" : "",
     linkSent: p.linkSent ? { at: ms(p.linkSent.at), how: p.linkSent.how } : null,
     spareAsked: ms(p.spareAskedAt),
+    reported: Boolean(p.report?.sentAt),
     gop: p.gop ? { limit: p.gop.limitCents, currency: p.gop.currency, ref: p.gop.ref || "", by: p.gop.by, at: ms(p.gop.at) } : null,
     more: p.more?.state ? { amount: p.more.amountCents, currency: p.more.currency, why: p.more.why, state: p.more.state, answer: p.more.answer || "" } : null,
     bill: invoice ? billView(invoice) : null,

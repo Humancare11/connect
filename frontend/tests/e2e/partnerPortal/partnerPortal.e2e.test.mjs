@@ -1,0 +1,173 @@
+// Browser tests of the new partner dashboard: the REAL site with a real login, against the REAL backend routes over a
+// throwaway in-memory MongoDB (apiServer.mjs). Run: node --test tests/e2e/partnerPortal/partnerPortal.e2e.test.mjs
+import { after, before, describe, test } from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { findBrowser } from "../adminAppointments/helpers.mjs";
+
+const require = createRequire(import.meta.url);
+let chromium, createServer, startApiServer, startSite, signIn, BROWSER_ARGS, skip = "";
+try {
+  ({ chromium } = require("playwright-core"));
+  ({ createServer } = await import("vite"));
+  ({ startApiServer } = await import("./apiServer.mjs"));
+  ({ startSite, signIn, BROWSER_ARGS } = await import("./site.mjs"));
+  if (!findBrowser()) skip = "no Chromium found (npx playwright install chromium, or set CHROME_PATH)";
+} catch (error) { skip = `missing dependency: ${String(error.message).split("\n")[0]}`; }
+
+describe("partner dashboard in a real browser", { skip: skip || false }, () => {
+  let api, site, browser, context, page;
+  const errors = [];
+  const text = (t) => page.getByText(t, { exact: false }).first();
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const see = (t) => text(t).waitFor({ timeout: 15000 });
+  const watch = (p) => { p.setDefaultTimeout(15000); p.on("pageerror", (e) => errors.push(e.message)); return p; };
+  const opened = async (p) => { await page.goto(p); await page.waitForSelector(".hp-card, .pt-page, .hp-top"); };
+  const one = (id) => `/partner-dashboard/cases/${id}`;
+
+  before(async () => {
+    api = await startApiServer();
+    process.env.PARTNER_PORTAL_V2 = "true";
+    [site, browser] = await Promise.all([startSite(createServer, api.url), chromium.launch({ executablePath: findBrowser(), args: BROWSER_ARGS })]);
+    context = await signIn(browser, site.url, "meera@x.example");
+    page = watch(await context.newPage());
+    // The first page load compiles the site.
+    page.setDefaultTimeout(60000); await opened("/partner-dashboard"); page.setDefaultTimeout(15000);
+  }, { timeout: 120000 });
+  after(async () => { await browser?.close(); await site?.close(); await api?.close(); });
+
+  test("switched off, late or failing: the old pages show", async () => {
+    const old = async (what) => { await page.goto("/partner-dashboard"); await page.waitForSelector(".ad-sidebar"); assert.equal(await page.locator(".hp").count(), 0, what); };
+    process.env.PARTNER_PORTAL_V2 = "";
+    await old("off");
+    process.env.PARTNER_PORTAL_V2 = "true";
+    await page.route("**/portal/config", (r) => r.fulfill({ status: 500, body: "{}" }));
+    await old("failing");
+    await page.unroute("**/portal/config");
+    await page.route("**/portal/config", async (r) => { await new Promise((ok) => setTimeout(ok, 4000)); await r.continue().catch(() => {}); });
+    await old("late");
+    await page.waitForTimeout(2500); // the answer came: the page must not change under the partner's hands
+    assert.equal(await page.locator(".hp").count(), 0);
+    await page.unroute("**/portal/config");
+  });
+
+  test("list: tabs, search and the button of a row", async () => {
+    await api.make({ name: "Sofia Rossi", urgency: "urgent" });
+    const id = await api.make({ name: "Thomas Weber", service: "house-call", stage: "offer" });
+    await opened("/partner-dashboard");
+    await see("Sofia Rossi");
+    await page.getByRole("button", { name: /^Needs you/ }).click();
+    await page.getByText("Sofia Rossi").waitFor({ state: "detached" });
+    await page.getByRole("button", { name: /^All/ }).click();
+    await page.getByRole("searchbox").fill("rossi");
+    await page.getByText("Thomas Weber").waitFor({ state: "detached" });
+    assert.ok(!page.url().includes("rossi"));
+    await page.getByRole("searchbox").fill("");
+    await page.getByRole("link", { name: "Approve" }).click();
+    await see("We found a doctor. Do you approve?");
+    assert.ok(page.url().endsWith(id));
+    assert.ok(!(await page.title()).includes("Thomas"));
+  });
+
+  test("approve: the limit cannot be too low, a second press does nothing, and private data never arrives", async () => {
+    const id = await api.make({ name: "Grace Lee", stage: "offer", fee: 9000, cost: 5512 });
+    const answers = [];
+    const keep = (r) => { if (r.url().includes("/api/partner/")) answers.push(r.text().catch(() => "")); };
+    page.on("response", keep);
+    await opened(one(id));
+    await button("Add a GOP number or letter").click();
+    await page.getByLabel("Approve up to ($)").fill("80");
+    await page.locator(".hp-now .hp-button.is-big").first().click();
+    await see("The limit must be $90 or more");
+    await page.getByLabel("Approve up to ($)").fill("95.50");
+    await button("Approve $95.50").dblclick();
+    await see("We are setting up the visit");
+    page.off("response", keep);
+    const all = (await Promise.all(answers)).join("");
+    assert.ok(all.includes("Grace Lee"));
+    for (const word of ["5512", "costCents", "Riya Shah", "submittedBy"]) assert.ok(!all.includes(word), word);
+    const doc = await api.PartnerCase.findById(id).lean();
+    assert.equal(doc.portal.gop.limitCents, 9550);
+    assert.equal(doc.portal.log.filter((l) => l.action === "approve").length, 1);
+  });
+
+  test("ask for a change, a message, new details, a document, and cancel", async () => {
+    const id = await api.make({ name: "Ben Change", stage: "offer" });
+    await opened(one(id));
+    await button("Ask for a change").click();
+    await button("A later time").click();
+    await button("Send to Humancare").click();
+    await see("You asked for: A later time.");
+    await page.getByLabel("Write a message").fill("He is free after 6 pm");
+    await button("Send message").click();
+    await page.locator(".hp-messages li.is-me", { hasText: "He is free after 6 pm" }).waitFor();
+    await button("Change").click();
+    await page.getByLabel("Your reference").fill("SA-900");
+    await button("Save").click();
+    await page.locator("dd", { hasText: "SA-900" }).waitFor();
+    assert.equal((await api.PartnerCase.findById(id).lean()).patient.phone, "+49 151 0000000"); // not touched
+    await page.locator('input[type="file"]').first().setInputFiles({ name: "letter.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n%%EOF") });
+    await button("letter.pdf").waitFor();
+    await button("Cancel this case").click();
+    await button("Sent by mistake").click();
+    await button("Cancel the case").click();
+    await see("This case is cancelled");
+  });
+
+  test("a booked video visit: the link can be sent, a house call has none", async () => {
+    const id = await api.make({ name: "Anna Kowalski", stage: "ready" });
+    await opened(one(id));
+    await see("Send Anna the link");
+    const wa = await page.getByRole("link", { name: "Send on WhatsApp" }).getAttribute("href");
+    assert.ok(decodeURIComponent(wa).includes("https://video.example/room"));
+    assert.ok(!/fever/i.test(decodeURIComponent(wa)));
+    await button("Copy").click();
+    await see("Sent just now");
+    await button("Tell us").click();
+    await see("We are fixing the video link.");
+    await opened(one(await api.make({ name: "Hugo House", service: "house-call", stage: "ready" })));
+    await see("The visit is booked");
+    assert.equal(await page.getByRole("link", { name: "Send on WhatsApp" }).count(), 0);
+  });
+
+  test("the report opens, is marked as read, and downloads", async () => {
+    const id = await api.make({ name: "James Carter", stage: "done" });
+    await opened(one(id));
+    await see("The medical report is ready");
+    const [file] = await Promise.all([page.waitForEvent("download"), button("Download the report").click()]);
+    assert.match(file.suggestedFilename(), /^Medical report HC-/);
+    for (let i = 0; i < 50 && !(await api.PartnerCase.findById(id).lean()).portal.report.seen; i += 1) await page.waitForTimeout(100);
+    assert.equal((await api.PartnerCase.findById(id).lean()).portal.report.seen, true);
+  });
+
+  test("an old case without report, bill or price opens with clear text", async () => {
+    const old = (status, extra) => api.PartnerCase.collection.insertOne({ caseNumber: `HC-OLD-${status}`, partner: api.partner._id, submittedBy: api.ids.meera, serviceType: "teleconsultation", urgency: "routine", status, patient: { name: "Olga Old" }, location: { country: "India" }, attachments: [], messages: [], statusHistory: [], createdAt: new Date(), updatedAt: new Date(), ...extra }).then((r) => String(r.insertedId));
+    await opened(one(await old("invoiced"))); await see("The bill for this case is not on this page");
+    await opened(one(await old("completed"))); await see("There is no medical report on this page");
+    await opened(one(await old("assigned", { videoLink: "https://old.example/v" }))); await see("Send Olga the link");
+  });
+
+  test("another company's case cannot be opened", async () => {
+    const id = await api.make({ name: "Secret Person", stage: "offer" });
+    const theirs = await signIn(browser, site.url, "other@x.example");
+    const p = watch(await theirs.newPage());
+    await p.goto(one(id));
+    await p.getByText("We cannot find this case").waitFor();
+    assert.ok(!(await p.content()).includes("Secret Person"));
+    await theirs.close();
+  });
+
+  test("phone: nothing is wider than the screen, and Log out is there and works", async () => {
+    const phone = await signIn(browser, site.url, "meera@x.example", { viewport: { width: 390, height: 844 } });
+    const p = watch(await phone.newPage());
+    for (const path of ["/partner-dashboard", one(await api.make({ name: "Bartholomew Featherstonehaugh", stage: "offer" }))]) {
+      await p.goto(path); await p.waitForSelector(".hp-card");
+      assert.ok((await p.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, path);
+    }
+    await p.getByRole("button", { name: "Log out" }).click();
+    await p.waitForURL("**/partner-login");
+    await phone.close();
+  });
+
+  test("no page had an error", () => assert.deepEqual(errors, []));
+});

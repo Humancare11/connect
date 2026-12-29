@@ -5,7 +5,7 @@ import partnerApi from "../../api/partnerApi";
 import {
   STATUS_META,
   URGENCY_META,
-  SERVICE_META,
+  serviceLabel,
   statusLabel,
   formatMoney,
 } from "./caseConstants";
@@ -245,7 +245,7 @@ export default function PartnerDashboard() {
                   </td>
                   <td>{c.patient?.name}</td>
                   <td style={{ color: "#64748b" }}>
-                    {SERVICE_META[c.serviceType]?.label || c.serviceType}
+                    {serviceLabel(c.serviceType) || c.serviceType}
                   </td>
                   <td>
                     <span

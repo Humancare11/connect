@@ -849,6 +849,9 @@ const PartnerCaseDetail = lazy(
   () => import("./pages/partner/PartnerCaseDetail"),
 );
 const PartnerBilling = lazy(() => import("./pages/partner/PartnerBilling"));
+// The new partner dashboard, off until PARTNER_PORTAL_V2 is on. PortalSwitch shows the old page in every other case.
+const PortalSwitch = lazy(() => import("./pages/partnerPortal/PortalSwitch"));
+const PartnerPortal = lazy(() => import("./pages/partnerPortal/PartnerPortal"));
 const AdminPartnerCases = lazy(() => import("./pages/admin/PartnerCases"));
 const AdminPartnerCaseDetail = lazy(
   () => import("./pages/admin/PartnerCaseDetail"),
@@ -1732,9 +1735,9 @@ export function AppLayout() {
                   path="/partner-dashboard"
                   element={
                     <PartnerPrivateRoute>
-                      <PartnerLayout>
-                        <PartnerDashboard />
-                      </PartnerLayout>
+                      <PortalSwitch side="partner" old={<PartnerLayout><PartnerDashboard /></PartnerLayout>}>
+                        <PartnerPortal page="cases" />
+                      </PortalSwitch>
                     </PartnerPrivateRoute>
                   }
                 />
@@ -1752,9 +1755,9 @@ export function AppLayout() {
                   path="/partner-dashboard/cases"
                   element={
                     <PartnerPrivateRoute>
-                      <PartnerLayout>
-                        <PartnerAllCases />
-                      </PartnerLayout>
+                      <PortalSwitch side="partner" old={<PartnerLayout><PartnerAllCases /></PartnerLayout>}>
+                        <PartnerPortal page="cases" />
+                      </PortalSwitch>
                     </PartnerPrivateRoute>
                   }
                 />
@@ -1762,9 +1765,9 @@ export function AppLayout() {
                   path="/partner-dashboard/cases/:id"
                   element={
                     <PartnerPrivateRoute>
-                      <PartnerLayout>
-                        <PartnerCaseDetail />
-                      </PartnerLayout>
+                      <PortalSwitch side="partner" old={<PartnerLayout><PartnerCaseDetail /></PartnerLayout>}>
+                        <PartnerPortal page="case" />
+                      </PortalSwitch>
                     </PartnerPrivateRoute>
                   }
                 />
