@@ -5,12 +5,11 @@ import { useToast } from "../../../components/ui/Toast";
 import StatusPill from "./StatusPill";
 import SelectionMenu from "./SelectionMenu";
 import BulkBar from "./BulkBar";
-import CallBadge from "./CallBadge";
 import { copyText } from "./copyText";
 import { assignUrl } from "./assignPageLogic";
 import {
   CARD_BELOW, assignedByHint, canAlternate, canAssign, canReschedule, formatBookedOn, formatConsultation, formatFee, originalDoctorHint, rowActions, rowNumber,
-  shortBookingId, sourcePageText, partnerName,
+  shortBookingId, sourcePageText,
 } from "./bookingFormat";
 import { consultationTypeLabel, coveredPlace, visitLine } from "../../../utils/whiteLabel/consultationType";
 
@@ -204,17 +203,7 @@ function useIsNarrow(ref, max = CARD_BELOW) {
   return narrow;
 }
 
-// The company a white label booking came from, as a small badge; "Direct" (grey) for every other booking.
-function PartnerCell({ row }) {
-  const name = partnerName(row);
-  return (
-    <span className={`adp-partner-badge${row.partner ? "" : " adp-partner-badge--direct"}`} title={row.partner ? `White label partner: ${name}` : "Booked directly on Humancare"}>
-      {name}
-    </span>
-  );
-}
-
-export default function BookingsTable({ rows, page, callSummaries = {}, actions, selection, bulk, isSuperAdmin = false }) {
+export default function BookingsTable({ rows, page, actions, selection, bulk, isSuperAdmin = false }) {
   const block = useRef(null);
   const narrow = useIsNarrow(block);
 
@@ -235,14 +224,12 @@ export default function BookingsTable({ rows, page, callSummaries = {}, actions,
             <col className="adp-bk-col-num" />
             <col className="adp-bk-col-id" />
             <col />
-            <col className="adp-bk-col-partner" />
             <col />
             <col className="adp-bk-c-src" />
             <col className="adp-bk-col-booked adp-bk-c-booked" />
             <col className="adp-bk-col-consult" />
             <col className="adp-bk-col-fee" />
             <col className="adp-bk-col-status" />
-            <col className="adp-bk-col-call adp-bk-c-call" />
             <col className="adp-bk-col-actions" />
           </colgroup>
           <thead>
@@ -252,14 +239,12 @@ export default function BookingsTable({ rows, page, callSummaries = {}, actions,
               </th>
               <th>Booking ID</th>
               <th>Patient</th>
-              <th>Partner</th>
               <th>Doctor</th>
               <th className="adp-bk-c-src">Source page</th>
               <th className="adp-bk-c-booked">Booked</th>
               <th>Consultation</th>
               <th className="adp-bk-fee">Fee</th>
               <th className="adp-bk-status">Status</th>
-              <th className="adp-bk-c-call">Call</th>
               <th>Actions</th>
             </tr>
           </thead>
@@ -292,7 +277,6 @@ export default function BookingsTable({ rows, page, callSummaries = {}, actions,
                       <span>{country || "—"}</span>
                     </div>
                   </td>
-                  <td data-label="Partner" className="adp-bk-partner"><PartnerCell row={row} /></td>
                   <td data-label="Doctor" className="adp-bk-cut"><DoctorCell row={row} busy={busy} /></td>
                   <td data-label="Source page" className="adp-bk-cut adp-bk-c-src">
                     <SourcePageCell row={row} />
@@ -325,7 +309,6 @@ export default function BookingsTable({ rows, page, callSummaries = {}, actions,
                     </>
                   ) : formatFee(row.fee, row.currency)}</td>
                   <td data-label="Status" className="adp-bk-status"><StatusCell row={row} actions={actions} /></td>
-                  <td data-label="Call" className="adp-bk-c-call"><CallBadge summary={callSummaries[row.id]} row={row} /></td>
                   <td data-label="Actions" className="adp-bk-actions-cell"><ActionsCell row={row} actions={actions} busy={busy} isSuperAdmin={isSuperAdmin} /></td>
                 </tr>
               );

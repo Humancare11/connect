@@ -52,6 +52,7 @@ export default function ManageUsers() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
   // A result message handed over by the profile page (e.g. after deleting a user).
   const [toast, setToast] = useState(() =>
     location.state?.toast ? { msg: location.state.toast, ok: true } : null
@@ -60,6 +61,7 @@ export default function ManageUsers() {
   // Search and filter are kept in the URL (?q=…&filter=…) so they survive
   // opening a profile and coming back, and the browser's Back button works.
   const search = searchParams.get("q") || "";
+  const [searchInput, setSearchInput] = useState(search);
   const filter =
     searchParams.get("filter") === "deletion_requests"
       ? "deletion_requests"
@@ -75,16 +77,34 @@ export default function ManageUsers() {
     if (nextPage > 1) next.page = String(nextPage);
     setSearchParams(next, { replace: true });
   };
-  const setSearch = (q) => updateParams({ q });
+  useEffect(() => {
+    setSearchInput(search);
+  }, [search]);
+  useEffect(() => {
+    if (searchInput === search) return undefined;
+    const timer = setTimeout(() => updateParams({ q: searchInput }), 250);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchInput, search]);
   const setFilter = (nextFilter) => updateParams({ filter: nextFilter });
   const setPage = (nextPage) => updateParams({ page: nextPage });
+  const clearSearch = () => {
+    setSearchInput("");
+    if (search) updateParams({ q: "" });
+  };
 
   // Also called after a decision made in the Deletion Requests tab, so the
   // pending count and the Users list stay in step with the history.
-  const loadUsers = useCallback(
-    () => api.get("/api/admin/users").then((r) => setUsers(r.data)).catch(console.error),
-    [],
-  );
+  const loadUsers = useCallback(async () => {
+    setError(false);
+    try {
+      const r = await api.get("/api/admin/users");
+      setUsers(Array.isArray(r.data) ? r.data : []);
+    } catch (err) {
+      console.error(err);
+      setError(true);
+    }
+  }, []);
 
   useEffect(() => {
     loadUsers().finally(() => setLoading(false));
@@ -161,15 +181,23 @@ export default function ManageUsers() {
   // Users whose country changed after a paid booking and has not been reviewed.
   const countryReviewCount = users.filter((u) => u.countryChangeNeedsReview).length;
 
-  const filtered = users
-    .filter(
-      (u) =>
-        String(u.patientId || "")
-          .toLowerCase()
-          .includes(search.toLowerCase()) ||
-        u.name?.toLowerCase().includes(search.toLowerCase()) ||
-        u.email?.toLowerCase().includes(search.toLowerCase()),
+  const q = searchInput.trim().toLowerCase();
+  const qDigits = q.replace(/\D/g, "");
+  const filtered = users.filter((u) => {
+    if (!q) return true;
+    const rawId = String(u.patientId ?? "").toLowerCase();
+    const paddedId = formatPatientId(u.patientId).toLowerCase();
+    const mobile = String(u.mobile || "").toLowerCase();
+    const mobileDigits = mobile.replace(/\D/g, "");
+    return (
+      rawId.includes(q) ||
+      paddedId.includes(q) ||
+      (u.name || "").toLowerCase().includes(q) ||
+      (u.email || "").toLowerCase().includes(q) ||
+      mobile.includes(q) ||
+      Boolean(qDigits && mobileDigits.includes(qDigits))
     );
+  });
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
@@ -230,23 +258,50 @@ export default function ManageUsers() {
               <line x1="21" y1="21" x2="16.65" y2="16.65" />
             </svg>
             <input
-              placeholder="Search by patient ID, name or email…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              aria-label="Search users"
+              placeholder="Search by patient ID, name, email or mobile…"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
             />
+            {searchInput && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={clearSearch}
+                style={{ background: "none", border: 0, padding: "0 2px", cursor: "pointer", color: "#64748b", fontSize: 16, lineHeight: 1 }}
+              >
+                ×
+              </button>
+            )}
           </div>
         </div>
 
         {filter === "country_changes" ? (
-          <CountryChangesPanel search={search} onChanged={loadUsers} onToast={showToast} />
+          <CountryChangesPanel search={searchInput} onChanged={loadUsers} onToast={showToast} />
         ) : filter === "deletion_requests" ? (
           // Full history (all statuses), same list as the Deletion Requests page.
           // The tab badge and the stat card above stay PENDING-only.
-          <DeletionRequestsPanel search={search} onDecided={loadUsers} onToast={showToast} />
+          <DeletionRequestsPanel search={searchInput} onDecided={loadUsers} onToast={showToast} />
         ) : loading ? (
           <div className="adp-loading">
             <div className="adp-spinner" />
             <p>Loading users…</p>
+          </div>
+        ) : error ? (
+          <div className="adp-empty" role="alert">
+            <h3>Could not load users</h3>
+            <p>Something went wrong while loading registered accounts.</p>
+            <button
+              type="button"
+              className="adp-btn adp-btn--view"
+              style={{ marginTop: 12 }}
+              onClick={() => {
+                setLoading(true);
+                loadUsers().finally(() => setLoading(false));
+              }}
+            >
+              Retry
+            </button>
           </div>
         ) : filtered.length === 0 ? (
           <div className="adp-empty">
