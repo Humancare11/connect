@@ -61,6 +61,9 @@ const portalSchema = sub({
   report: { type: report, default: undefined },
   cancelled: text,
   billing: { type: sub({ job: text, at: Date }), default: undefined }, // a bill is being made or marked as paid right now
+  // The partner told us that the bill is paid ("said"), or we answered that we did not get the money ("no"). It is only a
+  // message: the invoice alone decides if the bill is paid. `file` is the key of the receipt in `docs`.
+  payment: { type: sub({ state: { type: String, enum: ["said", "no"] }, at: Date, by: text, byId: id, date: text, ref: text, file: text, answer: text }), default: undefined },
   notes: { type: [sub({ at: Date, who: text, byId: id, text })], default: undefined }, // team only
   docs: {
     type: [sub({ key: text, name: text, type: text, size: text, kind: text, by: text, side: text, at: Date, see: { type: [String], default: undefined }, draft: Boolean })],

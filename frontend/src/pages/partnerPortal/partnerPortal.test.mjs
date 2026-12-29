@@ -92,6 +92,16 @@ test("words and buttons, also for old cases", () => {
   assert.equal(missingText(row({ missing: ["pharmacy", "email"] })), "pharmacy, email");
 });
 
+test("I have paid: the words while our team checks, and after the answer", () => {
+  const said = row({ stage: "billed", bill: {}, payment: { state: "said" } }), no = { ...said, payment: { state: "no" } }, todo = { ...said, todo: { id: "payment" } };
+  assert.deepEqual(status(said, "partner"), { text: "Payment sent", color: "blue" });
+  assert.deepEqual(status(todo, "team"), { text: "Partner says paid", color: "amber" });
+  assert.deepEqual(button(todo, "team"), { text: "Check the payment", main: true });
+  assert.equal(button(said, "partner").main, false); // nobody asks them to pay again
+  assert.deepEqual([status(no, "partner").text, button(no, "partner").text, status(no, "team").text], ["Bill to pay", "View bill", "Waiting for payment"]);
+  assert.equal(status({ ...said, stage: "paid" }, "partner").text, "Finished");
+});
+
 test("the report is a step only when there is one", () => {
   const at = (x, side = "partner") => { const s = steps(row(x), side); return `${s.done}/${s.names.length}${s.names.includes("Report") ? " report" : ""}`; };
   assert.equal(at({ stage: "ready" }), "3/5");

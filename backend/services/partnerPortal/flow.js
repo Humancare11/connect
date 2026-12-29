@@ -4,7 +4,7 @@
 // report, check or done, and a report can still be added, checked and sent when the case is billed or paid.
 // The old `status` is kept in step, so the old pages keep working. Bills are in bills.js.
 const { randomBytes } = require("node:crypto");
-const { cleanText } = require("../../utils/partnerCaseHelpers");
+const { cleanText, cleanDate } = require("../../utils/partnerCaseHelpers");
 const { ALLOWED_CURRENCIES, MAX_AMOUNT_CENTS } = require("../../utils/manualInvoiceValidation");
 const { kindOf } = require("./services");
 const { validZone } = require("./places");
@@ -39,6 +39,8 @@ function stageOf(c, invoice) {
 const money = (cents, currency = "usd") =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: String(currency || "usd").toUpperCase(), minimumFractionDigits: cents % 100 ? 2 : 0 }).format((cents || 0) / 100);
 
+const dayText = (date) => date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
 // Like cleanText, but keeps line breaks.
 const cleanLines = (value, max) =>
   // eslint-disable-next-line no-control-regex
@@ -65,6 +67,7 @@ const chatOf = (c) => (c.messages || []).filter((m) => m.authorRole !== "system"
 // After the visit and before the bill
 const TO_BILL = ["report", "check", "done"];
 const toCheck = (p) => Boolean(p?.draft?.at) && !p.sentBack; // a report that our team still has to check
+const saidPaid = (p, stage) => stage === "billed" && p?.payment?.state === "said"; // our team has to look for the money
 const isOver = (stage) => stage === "paid" || stage === "cancelled";
 
 // What this side has to do next, or null.
@@ -80,6 +83,7 @@ function todo(c, side, stage) {
   if (p.spareAskedAt && ["ready", "live"].includes(stage)) return { id: "spare" };
   if (stage === "sent") return { id: "find" };
   if (stage === "approved") return { id: "open" };
+  if (saidPaid(p, stage)) return { id: "payment" };
   if (toCheck(p) && stage !== "cancelled") return { id: "check" };
   // A note written on the form came with the case and needs no answer of its own.
   const asked = last?.authorRole === "partner" && new Date(last.createdAt) > new Date(c.createdAt);
@@ -115,10 +119,11 @@ function addDocs({ doc, p, me, side, at }, files, extra) {
   p.docs = [...(p.docs || []), ...fresh.map((f) => ({ ...f, kind: "other", by: me.name, side, at, ...extra }))];
   return showOnOldPages(doc, p) && fresh;
 }
-// The old pages show `attachments` to the partner, so only files the partner may see are copied there.
+// The old pages show `attachments` to the partner, so only files the partner may see are copied there. Not a receipt:
+// files in `attachments` can be offered to the doctor.
 function showOnOldPages(doc, p) {
   const there = new Set((doc.attachments || []).map((x) => x.key));
-  for (const x of p.docs || []) if (!x.draft && x.see?.includes("partner") && !there.has(x.key)) doc.attachments.push({ name: x.name, key: x.key, type: x.type, size: x.size });
+  for (const x of p.docs || []) if (!x.draft && x.kind !== "receipt" && x.see?.includes("partner") && !there.has(x.key)) doc.attachments.push({ name: x.name, key: x.key, type: x.type, size: x.size });
   return true;
 }
 const sameJustNow = (last, text, id, at) => last && last.text === text && String(last.byId) === String(id) && at - new Date(last.at) < 5000;
@@ -153,8 +158,9 @@ const ACTIONS = {
         if (!validZone(d.zone)) throw bad("Choose the time zone of the patient.");
         p.zone = d.zone;
       }
-      // The files this doctor may open. A typed doctor has no login.
-      const files = new Map([...(p.docs || []).filter((f) => !f.draft), ...(doc.attachments || [])].filter((f) => f.key).map((f) => [docId(f.key), f.key]));
+      // The files this doctor may open, never a payment receipt. A typed doctor has no login.
+      const receipts = new Set((p.docs || []).filter((f) => f.kind === "receipt").map((f) => f.key));
+      const files = new Map([...(p.docs || []).filter((f) => !f.draft), ...(doc.attachments || [])].filter((f) => f.key && !receipts.has(f.key)).map((f) => [docId(f.key), f.key]));
       const share = doctor && Array.isArray(d.share) ? [...new Set(d.share.map((x) => files.get(String(x))))] : [];
       if (share.includes(undefined)) throw bad("One of the files is no longer on this case. Please check the files again.");
       const next = { doctorId: doctor?._id || null, doctor: name, field: doctor?.field || "Doctor", languages: doctor?.languages.join(", ") || "", at: when, feeCents, costCents, currency, place, note: cleanText(d.note, 200) };
@@ -356,6 +362,40 @@ const ACTIONS = {
       move("paid");
     },
   },
+  // Partner: "I have paid". It tells our team and changes nothing about the invoice.
+  saidPaid: {
+    by: PARTNER, from: ["billed"],
+    run(x) {
+      const { p, d, me, at, invoice, log } = x;
+      if (!invoice) throw wrongStep();
+      if (invoice.paymentLink) throw new FlowError(409, "payment_link", "This bill has a payment link. It is marked as paid by itself when you pay.");
+      const date = cleanDate(d.date), day = new Date(`${date}T00:00:00Z`);
+      if (!date || Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== date || date < "2020") throw bad("Choose the day of the payment.");
+      // "Today" is the day where it starts first (UTC+14), so nobody is refused because of their time zone.
+      if (date > new Date(at.getTime() + 14 * 36e5).toISOString().slice(0, 10)) throw bad("The day of the payment cannot be in the future.");
+      const ref = cleanText(d.ref, 60), [receipt] = filesFrom(d.files || [], { ...x, max: 1 }), file = receipt?.key || "";
+      if (p.payment?.state === "said") {
+        if (p.payment.date === date && p.payment.ref === ref && p.payment.file === file) return; // pressed twice
+        throw new FlowError(409, "already_said", "You already told us that this bill is paid. We are checking it.");
+      }
+      if (receipt) {
+        const known = (p.docs || []).find((f) => f.key === file);
+        if (known && known.kind !== "receipt") throw bad("This file is already on the case. Please add the receipt again.");
+        addDocs(x, [receipt], { kind: "receipt", see: ["partner"] });
+      }
+      p.payment = { state: "said", at, by: me.name, byId: me.id, date, ref, file, answer: "" };
+      log(`Said that bill ${invoice.invoiceNumber} was paid on ${dayText(day)}${ref ? `, reference ${ref}` : ""}${file ? ", with a receipt" : ""}`);
+    },
+  },
+  notPaid: {
+    by: TEAM, from: ["billed"],
+    run({ p, d, invoice, log }) {
+      if (p.payment?.state !== "said") throw wrongStep();
+      p.payment.answer = reason(d);
+      p.payment.state = "no";
+      log(`Did not get the payment for bill ${invoice?.invoiceNumber || ""}: ${p.payment.answer}`);
+    },
+  },
   message: {
     by: BOTH, from: ALWAYS,
     run({ doc, d, me, side, at }) {
@@ -448,4 +488,4 @@ const OLD_WORDS = { submitted: "Sent the case", assigned: "The visit is booked",
 const oldHistory = (c) =>
   (c.statusHistory || []).map((h) => ({ at: h.at, who: h.byName || "", byId: h.byId, side: h.byRole === "partner" ? "partner" : "team", action: "old", text: OLD_WORDS[h.status] || h.status, team: false }));
 
-module.exports = { FlowError, bad, wrongStep, STATUS_OF, stageOf, isTracked, isOver, TO_BILL, isBilling, todo, chatOf, money, cleanLines, wholeCents, currencyOf, filesFrom, applyAction, oldHistory, ACTIONS };
+module.exports = { FlowError, bad, wrongStep, STATUS_OF, stageOf, isTracked, isOver, saidPaid, TO_BILL, isBilling, todo, chatOf, money, cleanLines, wholeCents, currencyOf, filesFrom, applyAction, oldHistory, ACTIONS };

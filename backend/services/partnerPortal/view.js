@@ -3,7 +3,7 @@
 // team notes, unsent reports, files only the team can see, staff names, or the team's own history lines.
 const { createHash } = require("node:crypto");
 const { doctorEmailEnabled } = require("./switches");
-const { stageOf, isTracked, todo, chatOf, oldHistory } = require("./flow");
+const { stageOf, isTracked, todo, chatOf, oldHistory, saidPaid } = require("./flow");
 const { kindOf } = require("./services");
 const { countryCode, countryName, needsPharmacy, validZone } = require("./places");
 
@@ -24,8 +24,9 @@ function allDocs(c) {
 const partnerMaySee = (d) => !d.draft && Boolean(d.see?.includes("partner"));
 const docsFor = (c, side) => (side === "team" ? allDocs(c) : allDocs(c).filter(partnerMaySee));
 
-// The files that the doctor of the offer may open. A file that was removed from the case is gone here too.
-const sharedDocs = (c) => { const docs = allDocs(c).filter((d) => !d.draft); return (c.portal?.offer?.share || []).map((key) => docs.find((d) => d.key === key)).filter(Boolean); };
+// The files that the doctor of the offer may open. A file that was removed from the case is gone here too, and a payment
+// receipt is never one of them.
+const sharedDocs = (c) => { const docs = allDocs(c).filter((d) => !d.draft && d.kind !== "receipt"); return (c.portal?.offer?.share || []).map((key) => docs.find((d) => d.key === key)).filter(Boolean); };
 
 // Did the doctor get an email? "sent", "none" (we have no email), "failed", or "" when emails are off or not needed yet.
 function doctorEmail(p, stage) {
@@ -72,15 +73,20 @@ function rowView(c, side, { invoice, partner }) {
     reported: Boolean(p.report?.sentAt),
     gop: p.gop ? { limit: p.gop.limitCents, currency: p.gop.currency, ref: p.gop.ref || "", by: p.gop.by, at: ms(p.gop.at) } : null,
     more: p.more?.state ? { amount: p.more.amountCents, currency: p.more.currency, why: p.more.why, state: p.more.state, answer: p.more.answer || "" } : null,
-    bill: invoice ? billView(invoice) : null,
+    // `canSay`: the partner can tell us that this bill is paid. One with a payment link is marked as paid by itself.
+    bill: invoice ? { ...billView(invoice), ...(team ? {} : { canSay: stage === "billed" && !invoice.paymentLink && !saidPaid(p, stage) }) } : null,
+    payment: paymentView(p, stage),
   };
 }
 
 const billView = (i) => ({ id: String(i._id), no: i.invoiceNumber, amount: i.amountCents, currency: i.currency || "usd", at: ms(i.createdAt), due: ms(i.dueDate), paidAt: i.status === "paid" ? ms(i.paidAt) || ms(i.updatedAt) : 0 });
+// What the partner said about the payment, and our answer. Once the bill is paid there is nothing to ask any more.
+const paymentView = (p, stage) => (stage === "billed" && p?.payment?.state ? { state: p.payment.state, at: ms(p.payment.at), by: p.payment.by || "", date: p.payment.date, ref: p.payment.ref || "", answer: p.payment.answer || "" } : null);
 const reportView = (r) => ({ found: r.found, advice: r.advice, medicines: r.medicines || "", rx: r.rx || "", at: ms(r.at), sentAt: ms(r.sentAt), seen: Boolean(r.seen) });
 
 function caseView(c, side, x) {
   const p = c.portal || {}, team = side === "team", row = rowView(c, side, x);
+  const receipt = row.payment && p.payment.file ? docsFor(c, side).find((d) => d.key === p.payment.file) : null;
   const history = p.log?.length ? p.log : oldHistory(c);
   const log = history
     .filter((l) => team || !l.team)
@@ -89,6 +95,7 @@ function caseView(c, side, x) {
   if (row.bill?.paidAt && !history.some((l) => l.action === "paid")) log.push({ at: row.bill.paidAt, who: TEAM_NAME, side: "team", text: `Bill ${row.bill.no} is paid` });
   return {
     ...row,
+    ...(row.payment ? { payment: { ...row.payment, receipt: receipt ? { id: docId(receipt.key), name: receipt.name || "Receipt" } : null } } : {}),
     rev: p.rev || 0,
     want: ms(p.wantAt),
     // The old form had a day and time without a time zone.
@@ -115,4 +122,4 @@ function caseView(c, side, x) {
   };
 }
 
-module.exports = { rowView, caseView, billView, docId, docsFor, sharedDocs, TEAM_NAME };
+module.exports = { rowView, caseView, billView, paymentView, docId, docsFor, sharedDocs, TEAM_NAME };

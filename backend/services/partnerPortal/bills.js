@@ -9,7 +9,7 @@ const PartnerCase = require("../../models/PartnerCase");
 const { createManualInvoice, markManualInvoicePaid } = require("../../utils/manualInvoiceService");
 const { EMAIL_RE } = require("../../utils/manualInvoiceValidation");
 const { FlowError, wrongStep, applyAction, stageOf, TO_BILL, isBilling, wholeCents, money } = require("./flow");
-const { billView, docId } = require("./view");
+const { billView, paymentView, docId } = require("./view");
 const { serviceName } = require("./services");
 const { change, load, around, viewOf, INVOICE_FIELDS } = require("./cases");
 
@@ -101,15 +101,16 @@ async function listBills(who) {
   const team = who.side === "team";
   const companies = team ? await Partner.find(Partner.STANDARD_FILTER).select("companyName").lean() : [];
   const invoices = await ManualInvoice.find({ partner: team ? { $in: companies.map((p) => p._id) } : who.partnerId })
-    .select(`${INVOICE_FIELDS} partner items description paymentLink`).sort({ createdAt: -1 }).limit(2000).lean();
+    .select(`${INVOICE_FIELDS} partner items description`).sort({ createdAt: -1 }).limit(2000).lean();
   const cases = await PartnerCase.find({ invoice: { $in: invoices.map((i) => i._id) }, ...(team ? {} : { partner: who.partnerId }), ...NOT_WHITE_LABEL })
-    .select("invoice caseNumber patient.name portal.offer.costCents portal.offer.currency").lean();
+    .select("invoice status caseNumber patient.name portal.stage portal.payment portal.offer.costCents portal.offer.currency").lean();
   const caseOf = new Map(cases.map((c) => [String(c.invoice), c])), nameOf = new Map(companies.map((p) => [String(p._id), p.companyName]));
   const rows = invoices.map((i) => {
     const c = caseOf.get(String(i._id)), offer = c?.portal?.offer, bill = billView(i);
     return {
       ...bill,
       case: c ? { id: String(c._id), no: c.caseNumber, patient: c.patient?.name || "" } : null,
+      payment: paymentView(c?.portal, c && stageOf(c, i)),
       about: c ? "" : (i.items || []).map((x) => x.description).join(", ") || i.description || "",
       ...(team ? { partner: nameOf.get(String(i.partner)) || "", kept: offer?.costCents && offer.currency === bill.currency ? bill.amount - offer.costCents : null, byLink: Boolean(i.paymentLink) } : {}),
     };

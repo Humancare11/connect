@@ -167,6 +167,32 @@ describe("partner cases for our team, in a real browser", { skip: skip || false 
     assert.equal(c.portal.log.at(-1).who, "Asha Admin");
   });
 
+  test("the partner says it is paid: check it, say no with a reason, and mark it as paid", async () => {
+    const id = await api.make({ name: "Paula Paid", stage: "done" }), say = () => api.act("partner", id, "saidPaid", { date: "2026-01-05", ref: "TRX-9", files: [{ key: `partner-cases/${api.partner._id}/r.pdf`, name: "receipt.pdf" }] });
+    await api.act("team", id, "bill", { amount: 7000 });
+    await say();
+    await opened(LIST);
+    const line = page.locator("tr", { hasText: "Paula Paid" });
+    await line.getByText("Partner says paid").waitFor();
+    await line.getByRole("link", { name: "Check the payment" }).click();
+    await page.getByRole("heading", { name: "Check the payment" }).waitFor();
+    await see("Meera Nair said that this bill is paid");
+    const box = page.locator(".hp-now");
+    for (const t of ["TRX-9", "receipt.pdf", "5\u00a0Jan\u00a02026"]) await box.getByText(t).first().waitFor();
+    await button("We did not get it").click();
+    await page.getByLabel("Why? The partner sees this").fill("No payment with this number");
+    await button("Send to the partner").click();
+    await see("Waiting for payment");
+    await box.getByText("No payment with this number").waitFor();
+    await say();
+    await opened(`${LIST}/bills`);
+    await page.locator("tr", { hasText: "Paula Paid" }).getByRole("link", { name: "Partner says paid" }).click();
+    await button("Mark as paid").click();
+    await see("Finished and paid");
+    assert.equal(await page.getByText("We did not get it", { exact: true }).count(), 0);
+    assert.equal((await api.ManualInvoice.findOne({ partnerCase: id }).lean()).status, "paid");
+  });
+
   test("a bill without a report, and the report after it", async () => {
     const id = await api.make({ name: "Rosa Noreport", stage: "report" });
     await opened(`${LIST}/${id}`);

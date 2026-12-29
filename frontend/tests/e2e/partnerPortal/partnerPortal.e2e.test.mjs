@@ -161,6 +161,7 @@ describe("partner dashboard in a real browser", { skip: skip || false }, () => {
     await opened(one(id));
     await see("The medical report is ready");
     await see("Please pay the bill");
+    await api.ManualInvoice.updateOne({ partnerCase: id }, { status: "paid", paidAt: new Date() }); // the test of the Bills page adds up what is unpaid
   });
 
   test("another company's case cannot be opened", async () => {
@@ -271,6 +272,38 @@ describe("partner dashboard in a real browser", { skip: skip || false }, () => {
     await api.ManualInvoice.updateOne({ _id: c.bill.id }, { status: "paid", paidAt: new Date() });
     await page.reload();
     await see("The bill is paid");
+  });
+
+  test("I have paid: it is sent once, waits for us, and can be sent again when we did not get it", async () => {
+    const id = await api.make({ name: "Paula Paid", stage: "done" }), b = (await api.act("team", id, "bill", { amount: 7000 })).bill;
+    await opened(one(id));
+    await button("I have paid").click();
+    await button("Send to Humancare").click();
+    await see("Choose the day of the payment");
+    const date = page.getByLabel("Payment date");
+    await date.fill("2090-01-01");
+    await see("This day is in the future");
+    await date.fill("2026-01-05");
+    await page.getByLabel(/^Payment reference/).fill("TRX-9");
+    await page.locator('.hp-now input[type="file"]').setInputFiles({ name: "receipt.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n%%EOF") });
+    await button("Send to Humancare").dblclick();
+    await see("Waiting for us to confirm");
+    for (const t of ["5 Jan 2026", "TRX-9"]) await page.locator(".hp-now").getByText(t.replace(/ /g, "\u00a0")).waitFor();
+    await page.locator(".hp-now").getByRole("button", { name: "receipt.pdf" }).waitFor();
+    assert.equal(await page.locator(".hp-pill").first().textContent(), "Payment sent");
+    for (const t of ["Please pay the bill", "Pay by", "I have paid"]) assert.equal(await page.getByText(t, { exact: true }).count(), 0, t);
+    const c = await api.PartnerCase.findById(id).lean();
+    assert.equal(c.portal.log.filter((l) => l.action === "saidPaid").length, 1);
+    assert.equal((await api.ManualInvoice.findById(b.id).lean()).status, "due");
+    await opened("/partner-dashboard/billing");
+    await see("We are checking your payment of");
+    await page.locator("tr", { hasText: "Paula Paid" }).getByRole("link", { name: "Payment sent" }).click();
+    await see("Waiting for us to confirm");
+    await api.act("team", id, "notPaid", { text: "No payment with this number" });
+    await page.reload();
+    await see("We did not get your payment: No payment with this number");
+    await see("Please pay the bill");
+    await button("I have paid").waitFor();
   });
 
   test("no page had an error", () => assert.deepEqual(errors, []));

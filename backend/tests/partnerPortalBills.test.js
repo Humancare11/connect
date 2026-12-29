@@ -252,3 +252,99 @@ test("the list of bills: own company only, and what we keep only for the team", 
   process.env.PARTNER_PORTAL_V2 = "";
   try { assert.equal((await partner("GET", "/bills")).status, 404); } finally { process.env.PARTNER_PORTAL_V2 = "true"; }
 });
+
+/* ── "I have paid" ── */
+const say = (id, data, who = A) => partner("POST", `/cases/${id}/act`, { action: "saidPaid", data }, who);
+const notPaid = (id, text) => team("POST", `/cases/${id}/act`, { action: "notPaid", data: { text } });
+const today = (days = 0) => new Date(Date.now() + days * 864e5).toISOString().slice(0, 10);
+const billedCase = async (who) => { const id = await finished(who); assert.equal((await bill(id, 9000)).status, 200); return id; };
+const receiptOf = (who = A, name = "receipt.pdf") => ({ key: `partner-cases/${who.partner._id}/${name}`, name });
+
+test("I have paid: our team gets a task, and the invoice is not touched", async () => {
+  const id = await billedCase(), money = async () => { const c = await PartnerCase.findById(id).lean(); return JSON.stringify([await ManualInvoice.find().lean(), c.status, c.amountCents, c.invoice, c.portal.stage]); };
+  const before = await money(), data = { date: today(-1), ref: "TRX-55", files: [receiptOf()] };
+  assert.equal((await partner("GET", `/cases/${id}`)).body.bill.canSay, true);
+  // Two presses at the same moment, and one later, save it once.
+  const both = await Promise.all([say(id, data), say(id, data)]);
+  assert.deepEqual(both.map((r) => r.status), [200, 200], both.map((r) => r.text).join());
+  const p = (await say(id, data)).body;
+  assert.equal(await money(), before);
+  assert.deepEqual([p.stage, p.todo, p.bill.canSay, p.bill.paidAt, p.payment.state, p.payment.date, p.payment.ref, p.payment.receipt.name], ["billed", null, false, 0, "said", data.date, "TRX-55", "receipt.pdf"]);
+  const c = await PartnerCase.findById(id).lean();
+  assert.equal(c.portal.log.filter((l) => l.action === "saidPaid").length, 1);
+  assert.equal(c.portal.docs.length, 1);
+  await error(say(id, { date: today(), ref: "OTHER" }), 409, "already_said");
+
+  const t = (await team("GET", `/cases/${id}`)).body;
+  assert.deepEqual([t.todo.id, t.payment.by, t.payment.ref, t.payment.receipt.id], ["payment", "Partner AAA", "TRX-55", p.payment.receipt.id]);
+  assert.ok(t.payment.at > Date.now() - 6e4);
+  const count = async (call) => (await call("POST", "/cases/search", { tab: "all" })).body.counts;
+  let n = await count(team);
+  assert.deepEqual([n.mine, n.wait, n.done], [1, 0, 0]);
+  assert.equal((await count(partner)).mine, 0);
+  for (const call of [partner, team]) assert.equal((await call("GET", "/bills")).body[0].payment.state, "said");
+
+  // We did not get it: only with a reason, which the partner sees. Then they can say it again.
+  await error(notPaid(id, " "), 400, "invalid");
+  assert.equal((await notPaid(id, "No payment with this number")).status, 200);
+  await error(notPaid(id, "Again"), 409, "wrong_step");
+  const no = (await partner("GET", `/cases/${id}`)).body;
+  assert.deepEqual([no.payment.state, no.payment.answer, no.bill.canSay], ["no", "No payment with this number", true]);
+  assert.ok(no.log.some((l) => l.who === "Humancare" && l.text.includes("No payment with this number")));
+  n = await count(team);
+  assert.deepEqual([n.mine, n.wait, (await count(partner)).mine], [0, 1, 1]);
+  assert.equal((await say(id, { date: today() })).body.payment.answer, "");
+  assert.equal(await money(), before);
+});
+
+test("I have paid: who may not, and when not", async () => {
+  const early = await finished();
+  await error(say(early, { date: today() }), 409, "wrong_step");
+  await error(notPaid(early, "No"), 409, "wrong_step");
+  const id = await billedCase();
+  await error(say(id, { date: today() }, B), 404, "not_found"); // another company
+  await error(partner("POST", `/cases/${id}/act`, { action: "notPaid", data: { text: "x" } }), 403);
+  await error(partner("POST", `/cases/${id}/act`, { action: "paid" }), 403); // a partner never marks a bill as paid
+  await error(team("POST", `/cases/${id}/act`, { action: "saidPaid", data: { date: today() } }), 403);
+  for (const date of [undefined, "", "2026-02-31", "yesterday", "0026-01-01", today(3), { $ne: 1 }]) await error(say(id, { date }), 400, "invalid");
+  await error(say(id, { date: today(), files: [receiptOf(B)] }), 400, "invalid"); // a file of another company
+  await error(say(id, { date: today(), files: [receiptOf(A, "a.pdf"), receiptOf(A, "b.pdf")] }), 400, "invalid");
+  const white = await finished(WL, { source: "white-label", status: "invoiced" });
+  for (const r of [await say(white, { date: today() }, WL), await say(white, { date: today() }), await notPaid(white, "No")]) assert.ok([403, 404, 409].includes(r.status), r.text);
+  // An old case without a linked bill, and a bill with a payment link.
+  await error(say(await finished(A, { status: "invoiced", portal: undefined }), { date: today() }), 409, "wrong_step");
+  await ManualInvoice.updateMany({}, { $set: { paymentLink: new mongoose.Types.ObjectId() } });
+  assert.equal((await partner("GET", `/cases/${id}`)).body.bill.canSay, false);
+  await error(say(id, { date: today() }), 409, "payment_link");
+  assert.equal(await PartnerCase.countDocuments({ "portal.payment": { $exists: true } }), 0);
+});
+
+test("I have paid: marked as paid anywhere ends the request on both sides", async () => {
+  const here = await billedCase(), there = await billedCase(), silent = await billedCase();
+  for (const id of [here, there]) assert.equal((await say(id, { date: today() })).status, 200);
+  assert.equal((await paid(here)).body.stage, "paid");
+  await service.markManualInvoicePaid({ invoiceId: (await PartnerCase.findById(there).lean()).invoice }); // the Manual Invoices page
+  assert.equal((await paid(silent)).body.stage, "paid"); // the partner said nothing
+  for (const id of [here, there]) {
+    for (const call of [partner, team]) { const c = (await call("GET", `/cases/${id}`)).body; assert.deepEqual([c.stage, c.payment, c.todo], ["paid", null, null]); }
+    await error(say(id, { date: today() }), 409, "wrong_step");
+    await error(notPaid(id, "No"), 409, "wrong_step");
+  }
+  assert.ok((await team("GET", "/bills")).body.every((b) => b.paidAt && !b.payment));
+});
+
+test("the receipt: only this partner and our team open it, and it is never offered to a doctor", async () => {
+  const { sharedDocs } = require("../services/partnerPortal/view"), { applyAction } = require("../services/partnerPortal/flow"), { docId } = require("../services/partnerPortal/view");
+  const id = await billedCase(), file = (await say(id, { date: today(), files: [receiptOf()] })).body.payment.receipt.id;
+  assert.equal((await partner("GET", `/cases/${id}/files/${file}`)).status, 200);
+  assert.equal((await team("GET", `/cases/${id}/files/${file}`)).status, 200);
+  await error(partner("GET", `/cases/${id}/files/${file}`, undefined, B), 404);
+  const doc = await PartnerCase.findById(id), key = receiptOf().key;
+  assert.deepEqual([doc.portal.docs[0].kind, doc.attachments.length], ["receipt", 0]); // not on the old pages, where files can go to a doctor
+  doc.portal.offer.share = [key];
+  assert.deepEqual(sharedDocs(doc.toObject()), []);
+  // Also refused when somebody sends its id with a new offer, or added the same file as an attachment.
+  doc.status = "submitted"; doc.portal.stage = "sent"; doc.attachments.push({ name: "x", key });
+  const doctor = { _id: new mongoose.Types.ObjectId(), name: "Dr. Li Wei", field: "Doctor", languages: [] };
+  assert.throws(() => applyAction({ doc, partner: A.partner, side: "team", me: { id: A.user._id, name: "Sam" }, action: "offer", doctor, docId, data: { at: Date.now() + 864e5, fee: 100, zone: "Asia/Kolkata", share: [file] } }), /no longer on this case/);
+});
