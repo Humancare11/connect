@@ -16,6 +16,7 @@ try {
 } catch (error) { skip = `missing dependency: ${String(error.message).split("\n")[0]}`; }
 
 const LIST = "/admin-dashboard/partner-cases";
+const DIRECT = "https://site.example/direct-video-call/0123456789abcdef";
 const pdf = (name) => ({ name, mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n%%EOF") });
 
 describe("partner cases for our team, in a real browser", { skip: skip || false }, () => {
@@ -81,10 +82,13 @@ describe("partner cases for our team, in a real browser", { skip: skip || false 
     await api.act("partner", id, "askSpare", {});
     await page.reload();
     await see("The partner said that the video link does not work.");
-    await page.getByLabel(/^Video link/).fill("https://video.example/other");
+    assert.equal(await page.getByText("This link needs a PIN").count(), 0);
+    await page.getByLabel(/^Video link/).fill(DIRECT);
+    await see("This link needs a PIN. Send the patient PIN to the patient separately.");
     await button("Change the link").click();
     await page.getByRole("heading", { name: "The visit is booked" }).waitFor();
-    assert.equal((await saved(id)).videoLink, "https://video.example/other");
+    assert.equal((await saved(id)).videoLink, DIRECT);
+    await see("This link needs a PIN."); // the reminder stays next to the saved link
     await button("Yes, it started").click();
     await button("Yes, it is finished").click();
 

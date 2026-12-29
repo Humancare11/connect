@@ -10,6 +10,8 @@ import { clock, countryName, dateText, dayIn, dayText, exactText, moment, timeIn
 import ReportForm from './ReportForm.jsx';
 
 const ALL_ZONES = Intl.supportedValuesOf?.('timeZone') || [CONFIG.homeZone, 'UTC'];
+// A Direct Video link asks for a PIN. The PIN is not saved in the case and is not in the patient's message.
+const PinNote = ({ link }) => (/\/direct-video-call\//i.test(link) ? <p className="hp-warn">This link needs a PIN. Send the patient PIN to the patient separately. It is not in the message, and the partner does not see it.</p> : null);
 const isLink = (v) => /^https:\/\/\S+\.\S+/.test(v.trim());
 
 function OfferForm({ c, onClose }) {
@@ -59,13 +61,14 @@ function LinkForm({ c, action, label, done, onClose }) {
   const { run } = usePortal();
   const [v, setV] = useState(''), [tried, setTried] = useState(false);
   const send = async () => { setTried(true); if (isLink(v) && await run(c.id, action, { videoLink: v.trim() }, done)) onClose?.(); };
-  return <div className="hp-ask"><Field label="Video link for the patient" error={tried && !isLink(v) && 'Paste the full link. It starts with https://'} help="The partner sends it to the patient"><input type="url" value={v} onChange={(e) => setV(e.target.value)} placeholder="https://" maxLength={1000} /></Field><div className="hp-line"><Do className={'hp-button' + (onClose ? '' : ' is-big')} onDo={send}>{label}</Do>{onClose && <button type="button" className="hp-button is-plain" onClick={onClose}>Go back</button>}</div></div>;
+  return <div className="hp-ask"><Field label="Video link for the patient" error={tried && !isLink(v) && 'Paste the full link. It starts with https://'} help="The partner sends it to the patient"><input type="url" value={v} onChange={(e) => setV(e.target.value)} placeholder="https://" maxLength={1000} /></Field><PinNote link={v} /><div className="hp-line"><Do className={'hp-button' + (onClose ? '' : ' is-big')} onDo={send}>{label}</Do>{onClose && <button type="button" className="hp-button is-plain" onClick={onClose}>Go back</button>}</div></div>;
 }
 const doctorInvite = (c) => `${CONFIG.siteName}, case ${c.no}. Video visit${c.offer ? ` ${exactText(c.offer.at, CONFIG.homeZone)}, ${CONFIG.homeZoneName}${c.place.zone ? ` (${exactText(c.offer.at, c.place.zone)} for the patient)` : ''}` : ''}. Link: ${c.link}`;
 function Links({ c }) {
   const [open, setOpen] = useState(c.spareAsked > 0);
   return (
     <>
+      <PinNote link={c.link} />
       {c.link && <div className="hp-two">
         <div><h3>{patientName(c)}</h3><PatientLink c={c} text={patientMessage(c)} /></div>
         <div><h3>{c.doctor || 'Doctor'}</h3><Copy text={doctorInvite(c)}>Copy the invite</Copy></div>

@@ -221,7 +221,7 @@ async function createCase(who, data = {}) {
       portal: {
         ...portal, requestId, stage: "sent", rev: 1, ...(team ? { addedByTeam: true } : {}),
         docs: files.map((f) => ({ ...f, kind: "other", by: who.name, side: who.side, at, see: ["partner"] })),
-        log: [{ at, who: who.name, byId: who.id, side: who.side, action: "new", text: team ? "Added this case from an email" : "Sent the case", team: false }],
+        log: [{ at, who: who.name, byId: who.id, side: who.side, action: "new", text: team ? "Added this case" : "Sent the case", team: false }],
       },
     });
   } catch (err) {
