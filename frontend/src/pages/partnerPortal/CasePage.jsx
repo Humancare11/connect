@@ -58,11 +58,15 @@ function OneCase(props) {
     </Page>
   );
 }
+// eslint-disable-next-line react-refresh/only-export-components
+export function useCase(id) {
+  const { side, api } = usePortal();
+  return useQuery({ queryKey: ['partner-portal', side, 'case', id], queryFn: () => api.open(id), staleTime: 0, refetchOnWindowFocus: true, retry: (n, e) => !(e?.response?.status < 500) && n < 2 });
+}
 // `Now` is the box at the top: what is happening, and the one thing to do. Each side has its own.
-export default function CasePage({ Now, whiteLabel = null }) {
-  const { id } = useParams(), { side, api, to } = usePortal();
-  const { data, error, refetch } = useQuery({ queryKey: ['partner-portal', side, 'case', id], queryFn: () => api.open(id), staleTime: 0, refetchOnWindowFocus: true, retry: (n, e) => !(e?.response?.status < 500) && n < 2 });
-  if (error?.response?.data?.code === 'white_label_case' && whiteLabel) return whiteLabel;
+export default function CasePage({ Now }) {
+  const { id } = useParams(), { to } = usePortal();
+  const { data, error, refetch } = useCase(id);
   if (data) return <OneCase key={data.id} c={data} Now={Now} />;
   if (!error) return <Page><p className="hp-note" role="status">Opening the case</p></Page>;
   return error.response?.status === 404

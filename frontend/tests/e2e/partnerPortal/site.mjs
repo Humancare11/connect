@@ -5,7 +5,7 @@ import { PASSWORD } from "./apiServer.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 export async function startSite(createServer, apiUrl) {
-  const vite = await createServer({ root, configFile: path.join(root, "vite.config.js"), mode: "e2e", logLevel: "error", cacheDir: path.join(root, "node_modules/.vite-partner-portal"), server: { port: 0, host: "127.0.0.1", hmr: false, proxy: { "/api": { target: apiUrl, changeOrigin: true } } } });
+  const vite = await createServer({ root, configFile: path.join(root, "vite.config.js"), mode: "e2e", logLevel: "error", cacheDir: path.join(root, "node_modules/.vite-partner-portal"), server: { port: 0, host: "127.0.0.1", hmr: false, proxy: { "/api": { target: apiUrl }, "/socket.io": { target: apiUrl } } } });
   await vite.listen();
   return { url: `http://127.0.0.1:${vite.httpServer.address().port}`, close: () => vite.close() };
 }

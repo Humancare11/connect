@@ -1,0 +1,170 @@
+// Browser tests of our team's side of the partner dashboard, inside the real admin dashboard. Same servers as
+// partnerPortal.e2e.test.mjs. Run: node --test tests/e2e/partnerPortal/teamPortal.e2e.test.mjs
+import { after, before, describe, test } from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { findBrowser } from "../adminAppointments/helpers.mjs";
+
+const require = createRequire(import.meta.url);
+let chromium, createServer, startApiServer, startSite, signIn, BROWSER_ARGS, skip = "";
+try {
+  ({ chromium } = require("playwright-core"));
+  ({ createServer } = await import("vite"));
+  ({ startApiServer } = await import("./apiServer.mjs"));
+  ({ startSite, signIn, BROWSER_ARGS } = await import("./site.mjs"));
+  if (!findBrowser()) skip = "no Chromium found (npx playwright install chromium, or set CHROME_PATH)";
+} catch (error) { skip = `missing dependency: ${String(error.message).split("\n")[0]}`; }
+
+const LIST = "/admin-dashboard/partner-cases";
+const pdf = (name) => ({ name, mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n%%EOF") });
+
+describe("partner cases for our team, in a real browser", { skip: skip || false }, () => {
+  let api, site, browser, context, page;
+  const errors = [];
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const see = (t) => page.getByText(t, { exact: false }).first().waitFor();
+  const opened = async (p) => { await page.goto(p); await page.waitForSelector(".hp-card"); };
+  const saved = (id) => api.PartnerCase.findById(id).lean();
+
+  before(async () => {
+    api = await startApiServer();
+    process.env.PARTNER_PORTAL_V2 = "true";
+    [site, browser] = await Promise.all([startSite(createServer, api.url), chromium.launch({ executablePath: findBrowser(), args: BROWSER_ARGS })]);
+    context = await signIn(browser, site.url, "admin@x.example", { viewport: { width: 1366, height: 900 } });
+    page = await context.newPage();
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.setDefaultTimeout(60000); await opened(LIST); page.setDefaultTimeout(15000);
+  }, { timeout: 120000 });
+  after(async () => { await browser?.close(); await site?.close(); await api?.close(); });
+
+  test("switched off: the old pages show, for the list and for a case with a new service", async () => {
+    const id = await api.make({ name: "Paula Old", service: "prescription" });
+    process.env.PARTNER_PORTAL_V2 = "";
+    try {
+      for (const p of [LIST, `${LIST}/${id}`]) {
+        await page.goto(p);
+        await see("Paula Old");
+        assert.equal(await page.locator(".hp").count(), 0, p);
+      }
+    } finally { process.env.PARTNER_PORTAL_V2 = "true"; }
+  });
+
+  test("a case from the first offer to the report that the partner gets", async () => {
+    const id = await api.make({ name: "Sofia Rossi", urgency: "urgent" });
+    await opened(LIST);
+    await page.locator("tr", { hasText: "Sofia Rossi" }).getByRole("link", { name: "Find a doctor" }).click();
+    await page.getByRole("heading", { name: "Find a doctor" }).waitFor();
+    await button("Send to the partner").click();
+    await see("Choose the doctor");
+    await see("Type the price");
+    await page.getByRole("combobox", { name: /^Doctor/ }).selectOption({ label: "Dr. Anita Rao, General medicine" });
+    await page.getByLabel(/^Price for the partner/).fill("90");
+    await page.getByLabel(/^We pay the doctor/).fill("55.50");
+    await see("We keep $34.50.");
+    await button("Send to the partner").dblclick();
+    await see("Waiting for the partner to approve");
+    let c = await saved(id);
+    assert.equal(c.portal.offer.feeCents, 9000);
+    assert.equal(c.portal.offer.costCents, 5550);
+    assert.equal(c.portal.log.filter((l) => l.action === "offer").length, 1);
+    assert.equal(c.portal.log.at(-1).who, "Asha Admin"); // the name, not the login email
+
+    await api.act("partner", id, "approve", { offer: c.portal.offer.id, limit: 9000 });
+    await page.reload();
+    await see("The partner approved. Add the video link");
+    await page.getByLabel(/^Video link/).fill("video.example/room");
+    await button("Add the video link").click();
+    await see("Paste the full link");
+    await page.getByLabel(/^Video link/).fill("https://video.example/room");
+    await button("Add the video link").click();
+    await see("The visit is booked");
+    await api.act("partner", id, "askSpare", {});
+    await page.reload();
+    await see("The partner said that the video link does not work.");
+    await page.getByLabel(/^Video link/).fill("https://video.example/other");
+    await button("Change the link").click();
+    await page.getByRole("heading", { name: "The visit is booked" }).waitFor();
+    assert.equal((await saved(id)).videoLink, "https://video.example/other");
+    await button("Yes, it started").click();
+    await button("Yes, it is finished").click();
+
+    await button("Add it here").click();
+    await button("Add this report").click();
+    await see("Add the report that the doctor signed");
+    await page.getByLabel("What the doctor found").fill("A viral fever.");
+    await page.getByLabel("What the doctor advised").fill("Rest and water.");
+    await page.getByText("There is a prescription", { exact: true }).click();
+    const files = page.locator('.hp-now input[type="file"]');
+    await files.nth(0).setInputFiles(pdf("rx.pdf"));
+    await files.nth(1).setInputFiles(pdf("signed.pdf"));
+    await button("Add this report").click();
+    await see("Check the report, then send it");
+    assert.equal((await api.act("partner", id, "message", { text: "Any news?" })).report, null); // not sent yet
+    await button("The doctor must change it").click();
+    await page.getByLabel("What should the doctor change?").fill("The copy is not clear");
+    await button("Save").click();
+    await see("The doctor must change: The copy is not clear");
+    await button("Add it here").click();
+    await page.locator('.hp-now input[type="file"]').nth(1).setInputFiles(pdf("signed2.pdf")); // the texts and the prescription are still there
+    await button("Add this report").click();
+    await button("It is right. Send it").click();
+    await see("The report is sent");
+    c = await saved(id);
+    assert.equal(c.status, "completed");
+    assert.deepEqual(c.attachments.map((a) => a.name).sort(), ["rx.pdf", "signed2.pdf"]);
+  });
+
+  test("notes for the team, and a message that needs an answer", async () => {
+    const id = await api.make({ name: "Nina Notes" });
+    await opened(`${LIST}/${id}`);
+    await page.getByLabel("Write a note").fill("Call the hotel first");
+    await button("Save note").click();
+    await see("Call the hotel first");
+    await page.getByLabel(/^Write to Sample Assistance/).fill("Which room?");
+    await page.getByLabel("I need an answer").check();
+    await button("Send message").click();
+    await page.locator(".hp-messages li", { hasText: "Which room?" }).waitFor();
+    const theirs = JSON.stringify(await api.act("partner", id, "message", { text: "12" }));
+    assert.ok(theirs.includes("Which room?") && !theirs.includes("Call the hotel first") && !theirs.includes("Asha"));
+  });
+
+  test("add a case for a partner", async () => {
+    await opened(`${LIST}/new`);
+    await button("Next").click();
+    await see("Choose the partner");
+    await page.getByRole("combobox", { name: /partner/ }).selectOption({ label: "Sample Insurance" });
+    await page.getByLabel("Full name").fill("Nora New");
+    await page.getByLabel("Gender").selectOption("Female");
+    await page.getByLabel("Day of birth").selectOption("4");
+    await page.getByLabel("Month of birth").selectOption("5");
+    await page.getByLabel("Year of birth").selectOption("1990");
+    await page.getByLabel("Phone number").fill("+91 98200 00000");
+    await page.getByLabel(/^Email/).fill("nora@x.example");
+    await button("Next").click();
+    await page.getByLabel("What is wrong?").fill("Cough");
+    await button("Next").click();
+    await page.getByRole("combobox", { name: "Country", exact: true }).selectOption("IN");
+    await page.getByRole("combobox", { name: "State", exact: true }).selectOption("Goa");
+    await button("Next").click();
+    await button("Next").click();
+    await page.getByRole("checkbox").check();
+    await button("Add this case").click();
+    await page.getByRole("heading", { name: "Find a doctor" }).waitFor();
+    const c = await api.PartnerCase.findOne({ "patient.name": "Nora New" }).lean();
+    assert.equal(String(c.partner), String(api.other._id));
+    assert.equal(c.portal.log[0].who, "Asha Admin");
+  });
+
+  test("a white label booking keeps its old page and is not on the list", async () => {
+    const { insertedId } = await api.PartnerCase.collection.insertOne({ caseNumber: "WL-1", source: "white-label", partner: api.partner._id, submittedBy: api.ids.meera, serviceType: "teleconsultation", urgency: "routine", status: "submitted", patient: { name: "Wanda White" }, location: { country: "India" }, attachments: [], messages: [], statusHistory: [], createdAt: new Date(), updatedAt: new Date() });
+    await page.goto(`${LIST}/${insertedId}`);
+    await see("Wanda White");
+    assert.equal(await page.locator(".hp").count(), 0);
+    await opened(LIST);
+    await page.getByRole("button", { name: /^All/ }).click();
+    await see("Nina Notes");
+    assert.equal(await page.getByText("Wanda White").count(), 0);
+  });
+
+  test("no page had an error", () => assert.deepEqual(errors, []));
+});

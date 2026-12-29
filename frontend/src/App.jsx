@@ -852,6 +852,7 @@ const PartnerBilling = lazy(() => import("./pages/partner/PartnerBilling"));
 // The new partner dashboard, off until PARTNER_PORTAL_V2 is on. PortalSwitch shows the old page in every other case.
 const PortalSwitch = lazy(() => import("./pages/partnerPortal/PortalSwitch"));
 const PartnerPortal = lazy(() => import("./pages/partnerPortal/PartnerPortal"));
+const TeamPortal = lazy(() => import("./pages/partnerPortal/TeamPortal"));
 const AdminPartnerCases = lazy(() => import("./pages/admin/PartnerCases"));
 const AdminPartnerCaseDetail = lazy(
   () => import("./pages/admin/PartnerCaseDetail"),
@@ -1786,7 +1787,9 @@ export function AppLayout() {
                   element={
                     <PrivateRoute allowedRoles={["admin", "superadmin"]}>
                       <AdminLayout>
-                        <AdminPartnerCases key="standard" source="standard" />
+                        <PortalSwitch side="team" old={<AdminPartnerCases key="standard" source="standard" />}>
+                          <TeamPortal />
+                        </PortalSwitch>
                       </AdminLayout>
                     </PrivateRoute>
                   }
@@ -1807,7 +1810,9 @@ export function AppLayout() {
                   element={
                     <PrivateRoute allowedRoles={["admin", "superadmin"]}>
                       <AdminLayout>
-                        <AdminPartnerCaseDetail />
+                        <PortalSwitch side="team" old={<AdminPartnerCaseDetail />}>
+                          <TeamPortal />
+                        </PortalSwitch>
                       </AdminLayout>
                     </PrivateRoute>
                   }
