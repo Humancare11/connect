@@ -22,7 +22,7 @@ export default function VideoLinks() {
         <section className={'hp-card hp-linkrow' + (c.spareAsked && going ? ' is-bad' : '')} key={c.id}>
           <div className="hp-between"><div><h2><Link to={to.one(c)}>{fullName(c)}</Link> <Pill c={c} /></h2><p className="hp-note">{[c.no, when(c), c.doctor, c.partner].filter(Boolean).join('. ')}</p></div><span className={'hp-pill is-' + color}>{word}</span></div>
           <OldLinks c={c} />
-          {going && <Links c={c} live={live[c.id]} />}
+          {going && <Links c={c} live={live[c.id]} ask />}
         </section>); })}
       {!list.length && <section className="hp-card"><p role="status">{isError ? <>The video links did not load. <button type="button" className="hp-link" onClick={() => refetch()}>Try again</button></> : data ? 'There is no video visit now. When you confirm one, it shows here.' : 'Opening the video links'}</p></section>}
       {data?.total > list.length && <div><button type="button" className="hp-button is-plain" onClick={() => setN(n + 20)}>Show more</button></div>}

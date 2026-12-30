@@ -155,6 +155,9 @@ function videoLinkFrom(value) {
   return url.href;
 }
 
+// This person already opened the PINs of the link that the case has now.
+const sawPinsBefore = (p, id) => (p.log || []).some((l) => l.action === "sawPins" && String(l.byId) === String(id) && new Date(l.at) >= new Date(currentRoom(p)?.at || 0));
+
 const BOTH = ["partner", "team"], TEAM = ["team"], PARTNER = ["partner"];
 const BEFORE_BILL = ["sent", "offer", "approved", "ready", "live", "report", "check", "done"];
 const ALWAYS = [...BEFORE_BILL, "billed", "paid", "cancelled"];
@@ -300,10 +303,10 @@ const ACTIONS = {
   // Somebody is about to see the PINs. The PIN itself is never written down.
   sawPins: {
     by: BOTH, from: ["ready", "live"], internal: true,
-    run({ p, me, side, at, log }) {
+    run({ p, me, side, log }) {
       const text = side === "team" ? "Opened the link and both PINs" : "Opened the link and the patient’s PIN";
-      // Show, then WhatsApp, then copy: that is one time, not three.
-      if (p.log.some((l) => l.action === "sawPins" && String(l.byId) === String(me.id) && at - new Date(l.at) < 6e5 && new Date(l.at) >= new Date(currentRoom(p)?.at || 0))) return;
+      // The page opens them by itself, so it is written once for each person and link.
+      if (sawPinsBefore(p, me.id)) return;
       log(text, { team: side === "team" });
     },
   },
@@ -560,4 +563,4 @@ const OLD_WORDS = { submitted: "Sent the case", assigned: "The visit is booked",
 const oldHistory = (c) =>
   (c.statusHistory || []).map((h) => ({ at: h.at, who: h.byName || "", byId: h.byId, side: h.byRole === "partner" ? "partner" : "team", action: "old", text: OLD_WORDS[h.status] || h.status, team: false }));
 
-module.exports = { FlowError, bad, wrongStep, STATUS_OF, stageOf, isTracked, isOver, saidPaid, oldOpen, TO_BILL, isBilling, todo, chatOf, money, cleanLines, wholeCents, currencyOf, filesFrom, applyAction, oldHistory, ACTIONS };
+module.exports = { FlowError, bad, wrongStep, STATUS_OF, stageOf, isTracked, isOver, saidPaid, oldOpen, TO_BILL, isBilling, todo, chatOf, money, cleanLines, wholeCents, currencyOf, filesFrom, applyAction, sawPinsBefore, oldHistory, ACTIONS };

@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { CONFIG } from './config.js';
+import { CONFIG, phoneOf } from './config.js';
 import { usePortal } from './context.js';
-import { patientMessage } from './message.js';
 import { agoText, stamp } from './places.js';
 import { status, stepNotes, steps } from './status.js';
 
@@ -106,7 +105,6 @@ export function Story({ c }) {
 }
 
 // Without a phone number or an email there is no button for it, and this says why.
-const phoneOf = (c) => { const n = c.patient.phone.replace(/\D/g, ''); return n.length > 4 ? n : ''; };
 function CannotSend({ c }) {
   const no = [!phoneOf(c) && 'phone number', !c.patient.email && 'email'].filter(Boolean);
   if (!no.length) return null;
@@ -121,27 +119,6 @@ export function PatientLink({ c, text, big }) {
       <div className="hp-line">{tel && <a className={'hp-button' + size} href={`https://wa.me/${tel}?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer" onClick={() => sent('WhatsApp')}>Send on WhatsApp</a>}{c.patient.email && <a className={'hp-button is-plain' + size} href={`mailto:${c.patient.email}?subject=${encodeURIComponent(`Your visit with ${CONFIG.siteName}`)}&body=${encodeURIComponent(text)}`} onClick={() => sent('email')}>Send by email</a>}<Copy text={text} className={'hp-button is-plain' + size} onDone={() => sent('copied')}>Copy</Copy></div>
       <CannotSend c={c} />
       <p className="hp-watch"><span className={c.linkSent ? 'is-on' : ''}>{c.linkSent ? `Sent ${agoText(c.linkSent.at, now)}` : 'Not sent yet'}</span></p>
-    </>
-  );
-}
-
-// The same for a video room of our own: the link and the patient's PIN together. The PIN is asked for at every press, so a
-// changed PIN is always the new one, and it is in no address of ours.
-export function RoomLink({ c, big, children }) {
-  const { api, run, say, reason, now, openUrl, side } = usePortal(), [shown, setShown] = useState(null);
-  const size = big ? ' is-big' : '', tel = phoneOf(c);
-  const get = async () => { const p = await api.pins(c.id); if (shown) setShown(p); return { ...p, text: patientMessage({ ...c, link: p.link }, p.patient) }; };
-  const sent = (how) => run(c.id, 'linkSent', { how });
-  const wrong = 'The link did not open. Try again.';
-  const mail = async () => { try { const p = await get(); window.location.href = `mailto:${c.patient.email}?subject=${encodeURIComponent(`Your visit with ${CONFIG.siteName}`)}&body=${encodeURIComponent(p.text)}`; sent('email'); } catch (e) { say(reason(e, wrong), true); } };
-  const show = async () => { try { setShown(await api.pins(c.id)); } catch (e) { say(reason(e, wrong), true); } };
-  return (
-    <>
-      <div className="hp-line">{tel && <Do className={'hp-button' + size} onDo={() => openUrl(async () => { const p = await get(); sent('WhatsApp'); return { url: `https://wa.me/${tel}?text=${encodeURIComponent(p.text)}` }; }, wrong)}>Send on WhatsApp</Do>}{c.patient.email && <Do className={'hp-button is-plain' + size} onDo={mail}>Send by email</Do>}<Copy text={async () => (await get()).text} className={'hp-button is-plain' + size} onDone={() => sent('copied')}>Copy</Copy></div>
-      <CannotSend c={c} />
-      <p className="hp-watch"><span className={c.linkSent ? 'is-on' : ''}>{c.linkSent ? `Sent ${agoText(c.linkSent.at, now)}` : 'Not sent yet'}</span>{children}</p>
-      {shown ? <div className="hp-pins" data-clarity-mask="true"><Facts rows={[['Link', shown.link], [side === 'team' ? 'Patient PIN' : 'PIN', <b>{shown.patient}</b>], side === 'team' && ['Doctor PIN', <b>{shown.doctor}</b>]]} /><button type="button" className="hp-link" onClick={() => setShown(null)}>Hide</button></div>
-        : <Do className="hp-link" onDo={show}>{side === 'team' ? 'Show the link and both PINs' : 'Show the link and PIN'}</Do>}
     </>
   );
 }

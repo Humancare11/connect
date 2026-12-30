@@ -79,7 +79,11 @@ test("the doctor's PIN never reaches a partner, and no PIN is saved or logged", 
     assert.ok(!saved.includes(patientPin) && !saved.includes(doctorPin) && !lines.join().includes(patientPin) && !lines.join().includes(doctorPin));
 
     // The history says who opened them. The partner does not see the line of our team.
-    await partner("POST", `/cases/${id}/pins`); // once more right after it is the same time
+    // The page asks every time it opens. Hours later it is still one line for each person, and nothing is written.
+    const back = (d) => new Date(new Date(d) - 5 * HOUR), old = await PartnerCase.findById(id).lean();
+    await PartnerCase.collection.updateOne({ _id: old._id }, { $set: { "portal.log": old.portal.log.map((l) => ({ ...l, at: back(l.at) })), "portal.rooms": old.portal.rooms.map((r) => ({ ...r, at: back(r.at) })) } });
+    for (const call of [partner, team, partner, team]) await ok(call("POST", `/cases/${id}/pins`));
+    assert.equal((await PartnerCase.findById(id).lean()).portal.rev, old.portal.rev);
     const log = async (call) => (await call("GET", `/cases/${id}`)).body.log.filter((l) => /PIN/.test(l.text)).map((l) => l.who);
     assert.deepEqual(await log(team), ["Partner AAA", "Sam Staffname"]);
     assert.deepEqual(await log(partner), ["Partner AAA"]);
@@ -87,6 +91,11 @@ test("the doctor's PIN never reaches a partner, and no PIN is saved or logged", 
     // Changed on the Direct Video page: the new one is shown.
     const { pin } = await ok(direct("POST", `/${room.roomId}/regenerate-pin`, { role: "patient" }));
     assert.equal((await partner("POST", `/cases/${id}/pins`)).body.patient, pin);
+
+    // Another link is written down again, once, also when two pages open at the same moment.
+    await ok(act(id, "room", { roomId: (await newRoom()).room.roomId, instead: room.roomId }));
+    await Promise.all([1, 2, 3].map(() => ok(partner("POST", `/cases/${id}/pins`))));
+    assert.deepEqual(await log(partner), ["Partner AAA", "Partner AAA"]);
   } finally { Object.assign(console, keep); }
 });
 

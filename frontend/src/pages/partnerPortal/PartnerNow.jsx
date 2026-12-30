@@ -5,8 +5,9 @@ import { usePortal } from './context.js';
 import { FileField } from './Docs.jsx';
 import { fromText, patientMessage, useWhen, where } from './message.js';
 import { reportPdf } from './papers.js';
-import { Ask, Calm, Do, Facts, Field, PatientLink, RoomLink } from './parts.jsx';
+import { Ask, Calm, Do, Facts, Field, PatientLink } from './parts.jsx';
 import { dateText, dayIn } from './places.js';
+import RoomBox from './RoomBox.jsx';
 import { linkWorks } from './status.js';
 
 function Offer({ c }) {
@@ -89,7 +90,7 @@ export default function PartnerNow({ c }) {
   const wrong = video && (c.spareAsked ? <p className="hp-warn">We are fixing the video link.</p> : <p className="hp-note">The video does not open? <Do className="hp-link" onDo={() => run(c.id, 'askSpare', {}, 'Thank you. We are fixing it')}>Tell us</Do></p>);
   // The link to send, or when it comes. A room of our own also has a PIN.
   const works = linkWorks(c);
-  const link = (big) => (works ? <>{c.video?.changed && <p className="hp-warn">The video link has changed. Please send {name} the new one. The old one is not used any more.</p>}{c.video?.room ? <RoomLink c={c} big={big} key={c.link} /> : <PatientLink c={c} text={patientMessage(c)} big={big} />}{wrong}</>
+  const link = (big) => (works ? <>{c.video?.changed && <p className="hp-warn">The video link has changed. Please send {name} the new one. The old one is not used any more.</p>}{c.video?.room ? <RoomBox c={c} key={c.link} /> : <PatientLink c={c} text={patientMessage(c)} big={big} />}{wrong}</>
     : c.link ? <p className="hp-warn">This video link has ended. We make a new one, and you find it here.</p>
       : <p className="hp-calm">{now < c.video?.from ? fromText(c, me.zone, 'your time') : 'We add the video link here soon.'}</p>);
   const ask = (title, more) => (need ? box(<><h2>{title}</h2>{more}{need}</>) : <Calm title={title}>{more}</Calm>);

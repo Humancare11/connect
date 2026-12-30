@@ -8,7 +8,7 @@ const Doctor = require("../../models/Doctor");
 const { cleanText } = require("../../utils/partnerCaseHelpers");
 const { generatePartnerCaseNumber } = require("../../utils/idSequence");
 const { belongsToCase } = require("../../utils/partnerCaseFiles");
-const { FlowError, bad, wrongStep, applyAction, stageOf, todo, isOver, TO_BILL, filesFrom, cleanLines, oldHistory } = require("./flow");
+const { FlowError, bad, wrongStep, applyAction, sawPinsBefore, stageOf, todo, isOver, TO_BILL, filesFrom, cleanLines, oldHistory } = require("./flow");
 const { planDoctorEmails, sendDoctorEmails } = require("../../utils/partnerCaseDoctorEmail");
 const { rowView, caseView, docId, docsFor } = require("./view");
 const { isService, kindOf, serviceName } = require("./services");
@@ -121,7 +121,9 @@ async function pinsFor(who, id) {
   const ended = () => new FlowError(409, "room", "This video link is not open any more.");
   const doc = await load(who, id), room = videoRooms.currentRoom(doc.portal);
   if (!room || !(await videoRooms.pinsOf(room.roomId))) throw ended();
-  const saved = await step(who, id, "sawPins"), now = videoRooms.currentRoom(saved.portal), pins = now && (await videoRooms.pinsOf(now.roomId));
+  // Nothing to write when this person already opened them and the visit is still on.
+  const known = sawPinsBefore(doc.portal, who.id) && ["ready", "live"].includes(stageOf(doc));
+  const saved = known ? doc : await step(who, id, "sawPins"), now = videoRooms.currentRoom(saved.portal), pins = now && (await videoRooms.pinsOf(now.roomId));
   if (!pins) throw ended();
   const out = { link: videoRooms.linkOf(now.roomId), patient: pins.patient };
   if (who.side === "team") out.doctor = pins.doctor;
