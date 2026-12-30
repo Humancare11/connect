@@ -8,7 +8,7 @@ import { casesCsvText } from "./papers.js";
 import { birthDate, COUNTRIES, joinPhone, moment, placeText, splitPhone, statesOf } from "./places.js";
 import { button, status, steps } from "./status.js";
 
-const good = { ...EMPTY, name: "Asha Patel", gender: "Female", day: "4", month: "5", year: "1990", dial: "IN", phone: "098200 00000", email: "a@x.example", problem: "High fever.", country: "IN", state: "Goa", zone: "Asia/Kolkata", agree: true };
+const good = { ...EMPTY, name: "Asha Patel", gender: "Female", day: "4", month: "5", year: "1990", dial: "IN", prefix: "91", phone: "09820000000", email: "a@x.example", problem: "High fever.", country: "IN", state: "Goa", zone: "Asia/Kolkata", agree: true };
 const row = (extra) => ({ no: "HC-1", ref: "", stage: "sent", todo: null, service: "teleconsultation", urgency: "routine", problem: "", partner: "Co", patient: { name: "A", dob: "" }, place: { code: "IN", country: "India", state: "Goa", city: "", zone: "Asia/Kolkata" }, missing: [], at: 0, doctor: "", offer: null, gop: null, bill: null, more: null, link: "", linkSent: null, reported: false, spareAsked: 0, ...extra });
 
 test("amounts are whole cents", () => {
@@ -36,6 +36,10 @@ test("form: each box is checked, and a good form passes", () => {
 });
 
 test("form: the country follows the phone code until somebody chooses one", () => {
+  assert.equal(changed(EMPTY, { name: "Nora" }).country, ""); // the form starts with +91, but nobody chose it
+  assert.equal(changed(EMPTY, { dial: "IN", prefix: "91", phone: "", picked: false }).country, "");
+  const again = changed(EMPTY, { dial: "IN", prefix: "91", phone: "", picked: true });
+  assert.deepEqual([again.country, "picked" in again], ["IN", false]);
   let f = changed(EMPTY, { dial: "IN", phone: "98" });
   assert.deepEqual([f.country, f.state, f.city, f.countryByHand], ["IN", "", "", false]);
   assert.match(f.zone, /^Asia\/(Kolkata|Calcutta)$/); // two names for one clock
@@ -65,7 +69,8 @@ test("form: what the server gets", () => {
   const out = toServer({ ...good, when: "pick", date: "2030-01-31", time: "16:00" }, "id", []);
   assert.equal(out.at, Date.UTC(2030, 0, 31, 10, 30));
   assert.equal(out.dob, "1990-05-04");
-  assert.equal(out.phone, "+91 98200 00000");
+  assert.deepEqual([out.phone, out.phoneCountry], ["+91 9820000000", "IN"]);
+  assert.equal(toServer({ ...good, phone: "" }, "id", []).phone, ""); // only a code is no phone
   assert.equal(toServer({ ...good, country: "US", pharmacyBy: "later", pharmacy: "typed before" }, "id", []).pharmacy, "");
 });
 
@@ -73,11 +78,24 @@ test("dates, clocks and phone numbers", () => {
   assert.equal(birthDate({ day: "31", month: "2", year: "1990" }), "");
   assert.equal(moment("2030-07-01", "09:00", "America/New_York"), Date.UTC(2030, 6, 1, 13));
   assert.equal(moment("2030-01-01", "09:00", "America/New_York"), Date.UTC(2030, 0, 1, 14));
-  assert.deepEqual(splitPhone("+91 98200 00000"), { dial: "IN", phone: "98200 00000" });
-  assert.equal(joinPhone("IT", "06 1234"), "+39 06 1234");
   assert.ok(COUNTRIES.length > 180 && COUNTRIES.every((c) => c.name));
   assert.ok(statesOf("IN").includes("Goa"));
   assert.equal(placeText({ code: "", country: "Somewhere", state: "", city: "Town" }), "Town, Somewhere");
+});
+
+test("phone numbers: the country comes from the code, and a chosen country stays when several share it", () => {
+  const list = [["AG", "1268"], ["AX", "358"], ["CA", "1"], ["DE", "49"], ["FI", "358"], ["IN", "91"], ["KZ", "7"], ["RU", "7"], ["US", "1"]].map(([code, dial]) => ({ code, dial }));
+  const split = (text, now) => { const p = splitPhone(text, now, list); return p && `${p.dial} ${p.prefix} ${p.phone}`; };
+  assert.equal(split("+91 98200 00000", ""), "IN 91 9820000000");
+  assert.equal(split("0049 151 0000000", "IN"), "DE 49 1510000000");
+  assert.equal(split("+1 416 555 0100", "CA"), "CA 1 4165550100");
+  assert.equal(split("+1 416 555 0100", "IN"), "US 1 4165550100");
+  assert.equal(split("+1 268 464 1234", ""), "AG 1268 4641234");
+  assert.equal(split("+1 268 464 1234", "US"), "US 1 2684641234");
+  assert.deepEqual([split("+7 900", ""), split("+358 40", "")], ["RU 7 900", "FI 358 40"]);
+  assert.deepEqual([split("98200 00000", "IN"), split("", ""), split("+000", "")], [null, null, null]);
+  assert.equal(joinPhone({ dial: "IT", prefix: "39", phone: "061234" }), "+39 061234");
+  assert.equal(joinPhone({ dial: "IN", prefix: "91", phone: "" }), "");
 });
 
 test("words and buttons, also for old cases", () => {

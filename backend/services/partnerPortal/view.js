@@ -72,7 +72,7 @@ function rowView(c, side, { invoice, partner, rooms }) {
     ref: p.ref || "",
     policy: c.patient?.policyId || "",
     partner: partner?.companyName || "",
-    patient: { name: c.patient?.name || "", dob: c.patient?.dob || "", gender: c.patient?.gender || "", phone: c.patient?.phone || "", email: p.email || "", language: c.patient?.language || "" },
+    patient: { name: c.patient?.name || "", dob: c.patient?.dob || "", gender: c.patient?.gender || "", phone: c.patient?.phone || "", phoneCountry: p.phoneCountry || "", email: p.email || "", language: c.patient?.language || "" },
     place: { code, country: code ? countryName(code) : place.country || "", state: place.state || "", city: place.city || "", zone: validZone(p.zone) ? p.zone : "", address: place.address || "", pharmacy },
     missing: open && isTracked(c) ? [needsPharmacy(code) && !pharmacy && "pharmacy", !p.email && "email"].filter(Boolean) : [],
     offer: o ? {

@@ -137,12 +137,14 @@
 .hp h3.is-next { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line); font-size: 20px; } .is-next ~ .hp-line { margin-top: 14px; }
 .is-patient .hp-card > h2 + p { margin-top: 8px; }
 
-/* Birth date, phone code, state and city lists */
+/* Birth date, phone box, state and city lists */
 .hp .hp-date select { padding: 0 24px 0 10px !important; background-position: right 8px center !important; }
 .hp-field > label { font-weight: 600; font-size: 16px; }
-.hp-phone { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px; }
-.hp-dial { position: relative; display: flex; align-items: center; height: 50px; padding: 0 30px 0 12px; border: 1.5px solid var(--box); border-radius: 10px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9'%3E%3Cpath d='M1.5 1.5L7 7l5.5-5.5' fill='none' stroke='%230A1433' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") right 9px center no-repeat #fff; } .hp-dial b { font-weight: 400; font-size: 17px; white-space: nowrap; } .hp .hp-dial select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; } .hp-dial:focus-within { outline: 3px solid #A9C5FF; border-color: var(--blue); }
-.is-bad .hp-dial:has([aria-invalid]) { border-color: var(--red); background-color: #FFF7F6; } .is-check .hp-dial { border-color: #B97A00; background-color: #FFF4D6; }
+.hp-phone { --pif-focus: var(--blue); --pif-text: var(--ink); --pif-muted: var(--soft); --pif-divider: var(--box); --pif-hover: var(--ice); position: relative; min-width: 0; }
+.hp .hp-phone .pif-control { height: 50px; border: 1.5px solid var(--box); border-radius: 10px; background: #fff; } .hp .hp-phone .pif-control.is-active { border-color: var(--blue); outline: 3px solid #A9C5FF; box-shadow: none; }
+.hp .hp-phone .pif-country-trigger { min-width: 0; padding: 0 12px; gap: 7px; font-size: 17px; color: var(--ink); } .hp .hp-phone .pif-country-trigger:focus-visible { outline-offset: -3px; }
+.hp .hp-field .hp-phone input.pif-input, .hp .hp-field .hp-phone input.pif-input:focus { height: 100%; padding: 0 14px; border: 0; border-radius: 0; outline: none; background: transparent; font-size: 17px; }
+.hp .hp-field.is-bad .hp-phone .pif-control { border-color: var(--red); background: #FFF7F6; } .hp-phonelist { font: 400 16px/1.4 'Instrument Sans', system-ui, sans-serif; } .hp-phonelist [role=option]:focus-visible { outline: 3px solid #1041C8; outline-offset: -3px; }
 .hp-pick { position: relative; } .hp-pick ul { position: absolute; z-index: 20; top: 82px; left: 0; right: 0; max-height: 262px; overflow: auto; padding: 6px; border: 1.5px solid var(--box); border-radius: 10px; background: #fff; box-shadow: 0 12px 30px rgba(10, 20, 51, .18); overscroll-behavior: contain; } .hp-pick li { padding: 9px 12px; border-radius: 7px; font-size: 17px; cursor: pointer; } .hp-pick li:hover, .hp-pick [aria-selected=true] { background: var(--ice); color: var(--blue); }
 .hp-card > h2 + .hp-facts { margin-top: 10px; }
 

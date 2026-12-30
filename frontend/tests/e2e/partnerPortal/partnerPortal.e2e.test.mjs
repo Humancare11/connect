@@ -6,12 +6,12 @@ import { createRequire } from "node:module";
 import { findBrowser } from "../adminAppointments/helpers.mjs";
 
 const require = createRequire(import.meta.url);
-let chromium, createServer, startApiServer, startSite, signIn, BROWSER_ARGS, skip = "";
+let chromium, createServer, startApiServer, startSite, signIn, pickCode, BROWSER_ARGS, skip = "";
 try {
   ({ chromium } = require("playwright-core"));
   ({ createServer } = await import("vite"));
   ({ startApiServer } = await import("./apiServer.mjs"));
-  ({ startSite, signIn, BROWSER_ARGS } = await import("./site.mjs"));
+  ({ startSite, signIn, pickCode, BROWSER_ARGS } = await import("./site.mjs"));
   if (!findBrowser()) skip = "no Chromium found (npx playwright install chromium, or set CHROME_PATH)";
 } catch (error) { skip = `missing dependency: ${String(error.message).split("\n")[0]}`; }
 
@@ -207,8 +207,8 @@ describe("partner dashboard in a real browser", { skip: skip || false }, () => {
     assert.equal(await country.inputValue(), "IN"); // from +91
     await see("Filled in from the phone number.");
     // Another code changes it, a hand choice stays, also after Back, Next and leaving the form.
-    const code = async (dial) => { await button("Back").click(); await see("What is the problem?"); await button("Back").click(); await see("Who is the patient?"); await page.getByLabel("Country code").selectOption(dial); await button("Next").click(); await see("What is the problem?"); await button("Next").click(); await see("Where and when?"); };
-    await code("DE");
+    const code = async (dial) => { await button("Back").click(); await see("What is the problem?"); await button("Back").click(); await see("Who is the patient?"); await pickCode(page, dial); await button("Next").click(); await see("What is the problem?"); await button("Next").click(); await see("Where and when?"); };
+    await code("Germany");
     assert.equal(await country.inputValue(), "DE");
     await country.selectOption("IN");
     assert.equal(await page.getByText("Filled in from the phone number.").count(), 0);
@@ -216,7 +216,7 @@ describe("partner dashboard in a real browser", { skip: skip || false }, () => {
     await page.getByRole("heading", { name: "Bills" }).waitFor();
     await page.getByRole("link", { name: "Raise a case" }).first().click();
     await button("Next").click(); await see("What is the problem?"); await button("Next").click(); await see("Where and when?");
-    await code("US");
+    await code("United States");
     assert.equal(await country.inputValue(), "IN");
     await page.getByRole("combobox", { name: "State", exact: true }).selectOption("Goa");
     await page.getByRole("combobox", { name: "City" }).fill("Candol");

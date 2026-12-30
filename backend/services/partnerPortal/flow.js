@@ -7,7 +7,7 @@ const { randomBytes } = require("node:crypto");
 const { cleanText, cleanDate } = require("../../utils/partnerCaseHelpers");
 const { ALLOWED_CURRENCIES, MAX_AMOUNT_CENTS } = require("../../utils/manualInvoiceValidation");
 const { kindOf } = require("./services");
-const { validZone } = require("./places");
+const { countryName, validZone } = require("./places");
 const { hasVideo, madeFrom, currentRoom } = require("./videoRooms");
 
 // An answer for the person who pressed the button. `msg` is shown as it is.
@@ -511,6 +511,7 @@ const ACTIONS = {
       const put = (key, max, save) => { if (typeof d[key] === "string") save(cleanText(d[key], max)); };
       if (d.email && !/^\S+@\S+\.\S{2,}$/.test(String(d.email).trim())) throw bad("This email does not look right.");
       put("phone", 40, (v) => { doc.patient.phone = v; });
+      put("phoneCountry", 2, (v) => { p.phoneCountry = countryName(v) ? v : ""; });
       put("language", 60, (v) => { doc.patient.language = v; });
       put("policy", 100, (v) => { doc.patient.policyId = v; });
       put("address", 160, (v) => { doc.location.address = v; });

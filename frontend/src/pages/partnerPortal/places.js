@@ -1,5 +1,5 @@
-// Countries, states, cities, phone codes and clocks. Country names come from the browser, states from states.js, cities from public/places.
-import { DIAL, STATE_ZONES, STATES } from './states.js';
+// Countries, states, cities, phone numbers and clocks. Country names come from the browser, states from states.js, cities from public/places.
+import { STATE_ZONES, STATES } from './states.js';
 const CODES = 'AD AE AF AG AL AM AO AR AT AU AZ BA BB BD BE BF BG BH BI BJ BN BO BR BS BT BW BY BZ CA CD CF CG CH CI CL CM CN CO CR CU CV CY CZ DE DJ DK DM DO DZ EC EE EG ER ES ET FI FJ FM FR GA GB GD GE GH GM GN GQ GR GT GW GY HK HN HR HT HU ID IE IL IN IQ IR IS IT JM JO JP KE KG KH KI KM KN KP KR KW KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MG MH MK ML MM MN MO MR MT MU MV MW MX MY MZ NA NE NG NI NL NO NP NR NZ OM PA PE PG PH PK PL PS PT PW PY QA RO RS RU RW SA SB SC SD SE SG SI SK SL SM SN SO SR SS ST SV SY SZ TD TG TH TJ TL TM TN TO TR TT TV TW TZ UA UG US UY UZ VA VC VE VN VU WS YE ZA ZM ZW'.split(' ');
 const names = new Intl.DisplayNames(['en'], { type: 'region' });
 const EASY = { AE: 'UAE', US: 'USA', GB: 'United Kingdom', CZ: 'Czechia', HK: 'Hong Kong', MO: 'Macao', MM: 'Myanmar', PS: 'Palestine', CI: 'Ivory Coast' };
@@ -16,20 +16,20 @@ export const stateWord = (code) => ({ US: 'State', IN: 'State', AU: 'State', BR:
 // Cities, one small file per first letter of the country code. Loaded only when a country is chosen.
 const files = {};
 export const loadCities = (code) => { const k = code[0]; files[k] ??= fetch(`/places/${k}.json`).then((r) => { if (!r.ok) throw new Error('no list'); return r.json(); }).catch(() => { delete files[k]; return {}; }); return files[k].then((f) => f[code] || {}); };
-// Phone codes
-const CODE = Object.fromEntries(DIAL.split(' ').map((x) => [x.slice(0, 2), x.slice(2)]));
-export const dialOf = (c) => CODE[c] || '';
-export const DIAL_LIST = Object.keys(CODE).map((code) => ({ code, dial: CODE[code], name: EASY[code] || names.of(code) })).sort((a, b) => a.name.localeCompare(b.name));
+// Phone numbers. `list` is the country list of the phone box: [{ code, dial }].
 const FIRST = { 1: 'US', 7: 'RU', 39: 'IT', 44: 'GB', 47: 'NO', 61: 'AU', 212: 'MA', 262: 'RE', 290: 'SH', 358: 'FI', 590: 'GP', 599: 'CW' }; // codes that several countries share
-// "+49 151 000" -> { dial: 'DE', phone: '151 000' }. `now` keeps Canada chosen when the code is +1.
-export function splitPhone(text, now = '') {
-  const t = text.trim().replace(/^00/, '+'); if (!t.startsWith('+')) return { dial: '', phone: t };
-  const digits = t.replace(/\D/g, '');
-  for (let n = 3; n > 0; n -= 1) { const d = digits.slice(0, n), hit = CODE[now] === d ? now : FIRST[d] || Object.keys(CODE).find((c) => CODE[c] === d); if (hit) { let seen = 0, i = 0; while (seen < n) { if (/\d/.test(t[i])) seen += 1; i += 1; } return { dial: hit, phone: t.slice(i).replace(/^[\s().-]+/, '') }; } }
-  return { dial: '', phone: t };
+// "+49 151 000" -> { dial: 'DE', prefix: '49', phone: '151000' }, or null without a country code. `now` keeps Canada chosen when the code is +1.
+export function splitPhone(text, now, list) {
+  const t = String(text || '').trim().replace(/^00/, '+'), digits = t.replace(/\D/g, '');
+  if (!t.startsWith('+')) return null;
+  const chosen = list.find((c) => c.code === now && digits.startsWith(c.dial));
+  const size = Math.max(0, ...list.filter((c) => digits.startsWith(c.dial)).map((c) => c.dial.length)), same = list.filter((c) => c.dial === digits.slice(0, size));
+  const c = chosen || same.find((x) => x.code === FIRST[x.dial]) || same[0];
+  return c ? { dial: c.code, prefix: c.dial, phone: digits.slice(c.dial.length) } : null;
 }
-// The 0 in front of a number inside a country is not used from abroad, except in a few countries such as Italy
-export const joinPhone = (dial, phone) => `+${dialOf(dial)} ${['IT', 'SM', 'VA', 'CG', 'GA', 'CI'].includes(dial) ? phone.trim() : phone.trim().replace(/^\(?0+\)?\s*/, '')}`;
+// The 0 in front of a number inside a country is not used from abroad, except in a few countries such as Italy.
+// Only a code and no number is no phone.
+export const joinPhone = (f) => { const n = f.phone.replace(/\D/g, ''); return n && `+${f.prefix} ${['IT', 'SM', 'VA', 'CG', 'GA', 'CI'].includes(f.dial) ? n : n.replace(/^0+/, '')}`; };
 const dtf = {};
 const parts = (ts, zone) => {
   dtf[zone] ??= new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });

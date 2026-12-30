@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
+import { COUNTRIES } from '../../components/PhoneInputField';
 import { kind, money, needsPharmacy, service, urgency } from './config.js';
 import { usePortal } from './context.js';
 import Docs from './Docs.jsx';
@@ -13,18 +14,20 @@ function Details({ c }) {
   const { side, run } = usePortal(), team = side === 'team';
   const [f, setF] = useState(null);
   const can = !['paid', 'cancelled', 'billed'].includes(c.stage), us = needsPharmacy(c.place.code);
-  const open = () => { const p = splitPhone(c.patient.phone); setF({ ...p, was: p, email: c.patient.email, language: c.patient.language, address: c.place.address, pharmacy: c.place.pharmacy, ref: c.ref, policy: c.policy }); };
+  const open = () => { const t = c.patient.phone, p = splitPhone(t, c.patient.phoneCountry, COUNTRIES) || { dial: 'IN', prefix: '91', phone: t.replace(/\D/g, '') }; setF({ ...p, was: p, email: c.patient.email, language: c.patient.language, address: c.place.address, pharmacy: c.place.pharmacy, ref: c.ref, policy: c.policy }); };
   const save = async () => {
     const data = Object.fromEntries(EDIT.map((k) => [k, f[k].trim()]));
     // A number that nobody touched is saved as it was
-    data.phone = f.dial === f.was.dial && f.phone === f.was.phone ? c.patient.phone : f.dial ? joinPhone(f.dial, f.phone) : f.phone.trim();
+    const same = f.dial === f.was.dial && f.phone === f.was.phone;
+    data.phone = same ? c.patient.phone : joinPhone(f);
+    if (!same) data.phoneCountry = data.phone && f.dial;
     if (await run(c.id, 'edit', data, 'Saved')) setF(null);
   };
   const boxes = [['email', 'Email', 120], ['language', 'Language', 60], kind(c) !== 'video' && ['address', 'Address', 160], us && ['pharmacy', 'Pharmacy', 200], ['ref', team ? 'Partner’s reference' : 'Your reference', 60], ['policy', 'Policy number', 60]].filter(Boolean);
   return (
     <section className="hp-card">
       <div className="hp-between"><h2>Patient</h2>{can && !f && <button type="button" className="hp-link" onClick={open}>Change</button>}</div>
-      {f ? <div className="hp-form is-small"><div className="hp-field is-wide" role="group" aria-label="Phone"><span>Phone</span><Phone dial={f.dial} number={f.phone} onChange={(x) => setF({ ...f, ...x })} /></div>{boxes.map(([k, l, max]) => <Field key={k} label={l}><input value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} maxLength={max} /></Field>)}<div className="hp-line is-wide"><Do onDo={save}>Save</Do><button type="button" className="hp-button is-plain" onClick={() => setF(null)}>Go back</button></div></div>
+      {f ? <div className="hp-form is-small"><div className="hp-field is-wide" role="group" aria-label="Phone"><span>Phone</span><Phone dial={f.dial} prefix={f.prefix} number={f.phone} onChange={(x) => setF({ ...f, ...x })} /></div>{boxes.map(([k, l, max]) => <Field key={k} label={l}><input value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} maxLength={max} /></Field>)}<div className="hp-line is-wide"><Do onDo={save}>Save</Do><button type="button" className="hp-button is-plain" onClick={() => setF(null)}>Go back</button></div></div>
         : <Facts rows={[['Name', c.patient.name], ['Date of birth', c.patient.dob && `${dateText(c.patient.dob)} (${ageOn(c.patient.dob)} years)`], ['Gender', c.patient.gender], ['Phone', c.patient.phone && <a href={`tel:${c.patient.phone.replace(/[^\d+]/g, '')}`}>{c.patient.phone}</a>], ['Email', c.patient.email], ['Language', c.patient.language], ['What is wrong', c.problem.replace(/^./, (x) => x.toUpperCase())], ['Where', placeFull(c.place)], ['Address', c.place.address], ['Pharmacy', c.place.pharmacy || (c.missing.includes('pharmacy') && <b className="hp-red">Missing</b>)], [team ? 'Partner’s reference' : 'Your reference', c.ref], ['Policy number', c.policy], c.gop && ['Approved', `Up to ${money(c.gop.limit, c.gop.currency)}${c.gop.ref ? ` (${c.gop.ref})` : ''}`]]} />}
     </section>
   );

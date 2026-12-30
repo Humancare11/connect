@@ -73,7 +73,7 @@ export default function NewCase() {
           <Field label="Full name" size={8} {...wrap('name')}><input value={f.name} onChange={on('name')} autoComplete="off" maxLength={90} {...bad('name')} /></Field>
           <Field label="Gender" size={4} {...wrap('gender')}><select value={f.gender} onChange={on('gender')} {...bad('gender')}><option value="" disabled>Choose</option><option>Female</option><option>Male</option><option>Other</option><option>Not stated</option></select></Field>
           <div className={'hp-field is-6' + (errors.birth ? ' is-bad' : '')} role="group" aria-label="Date of birth"><span>Date of birth</span><BirthDate value={f} onChange={set} bad={!!errors.birth} />{errors.birth && <small>{errors.birth}</small>}</div>
-          <div className={'hp-field is-6' + (errors.phone ? ' is-bad' : '')} role="group" aria-label="Phone"><span>Phone</span><Phone dial={f.dial} number={f.phone} onChange={set} bad={!!errors.phone} />{errors.phone && <small>{errors.phone}</small>}</div>
+          <div className={'hp-field is-6' + (errors.phone ? ' is-bad' : '')} role="group" aria-label="Phone"><span>Phone</span><Phone dial={f.dial} prefix={f.prefix} number={f.phone} onChange={set} bad={!!errors.phone} />{errors.phone && <small>{errors.phone}</small>}</div>
           <Field label="Email" size={8} {...wrap('email')}><input type="email" value={f.email} onChange={on('email')} autoComplete="off" maxLength={120} {...bad('email')} /></Field>
           <Field label="Language" size={4}><select value={f.language} onChange={on('language')}>{LANGS.map((l) => <option key={l}>{l}</option>)}</select></Field>
         </fieldset>}
@@ -107,7 +107,7 @@ export default function NewCase() {
 
         {step === LAST && <fieldset>{heading('Is everything right?')}
           <div className="hp-review">
-            {part(1, 'Patient', <>{team && `${partners.find((p) => p.id === f.partner)?.name || ''}. `}{f.name}, {f.gender.toLowerCase()}, born {dobOf(f) && dateText(dobOf(f))}. Speaks {f.language}.<br />{joinPhone(f.dial, f.phone)}, {f.email}</>)}
+            {part(1, 'Patient', <>{team && `${partners.find((p) => p.id === f.partner)?.name || ''}. `}{f.name}, {f.gender.toLowerCase()}, born {dobOf(f) && dateText(dobOf(f))}. Speaks {f.language}.<br />{joinPhone(f)}, {f.email}</>)}
             {part(2, 'Problem', <>{service(f.service).name} for {f.problem.trim().replace(/[.\s]+$/, '')}. {urgency(f.urgency).name}.</>)}
             {part(3, 'Place and time', <>{kind !== 'video' && f.address ? `${f.address}, ` : ''}{placeFull(place)}.<br />{f.when === 'pick' && f.zone ? `${exactText(moment(f.date, f.time, f.zone), f.zone).replace(/^on /, '')}, their time` : 'As soon as possible'}.{needsPharmacy(f.country) && <><br />Pharmacy: {f.pharmacyBy === 'later' ? 'you add it later' : f.pharmacy}.</>}</>)}
             {part(4, 'Papers', <>{papers}{f.note.trim() ? <>{papers && <br />}Note: {f.note.trim()}</> : !papers && 'None.'}</>)}

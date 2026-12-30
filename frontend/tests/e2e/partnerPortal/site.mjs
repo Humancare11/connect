@@ -18,3 +18,9 @@ export async function signIn(browser, siteUrl, email, options = {}) {
   if (!res.ok()) throw new Error(`login ${res.status()} ${await res.text()}`);
   return context;
 }
+// Chooses the country in the phone box.
+export async function pickCode(page, name) {
+  await page.locator(".pif-country-trigger").click();
+  await page.getByLabel("Search Country").fill(name);
+  await page.getByRole("option", { name }).first().click();
+}

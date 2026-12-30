@@ -42,6 +42,7 @@ const portalSchema = sub({
   ref: text,
   email: text,
   countryCode: text,
+  phoneCountry: text, // whose code the phone number has: several countries share one
   zone: text,
   wantAt: Date,
   agreedAt: Date,

@@ -2,12 +2,13 @@
 import { CONFIG, needsPharmacy, service } from './config.js';
 import { birthDate, countryName, joinPhone, moment, stateWord, statesOf, zoneFor } from './places.js';
 
-export const EMPTY = { partner: '', name: '', gender: '', day: '', month: '', year: '', service: CONFIG.services[0].id, problem: '', urgency: 'routine', when: 'soon', date: '', time: '', city: '', state: '', country: '', zone: '', address: '', dial: '', phone: '', email: '', language: 'English', ref: '', policy: '', pharmacyBy: 'type', pharmacy: '', note: '', agree: false, countryByHand: false };
-// What the form is after somebody changed a box. The country follows the phone code until somebody chooses a country.
-export function changed(f, change) {
+export const EMPTY = { partner: '', name: '', gender: '', day: '', month: '', year: '', service: CONFIG.services[0].id, problem: '', urgency: 'routine', when: 'soon', date: '', time: '', city: '', state: '', country: '', zone: '', address: '', dial: 'IN', prefix: '91', phone: '', email: '', language: 'English', ref: '', policy: '', pharmacyBy: 'type', pharmacy: '', note: '', agree: false, countryByHand: false };
+// What the form is after somebody changed a box. The country follows the phone until somebody chooses a country: a code
+// from the list (`picked`, also India again) or a typed number, but not the India that the form starts with.
+export function changed(f, { picked, ...change }) {
   const n = { ...f, ...change };
   if ('country' in change) n.countryByHand = true;
-  else if (n.dial !== f.dial && !f.countryByHand) n.country = countryName(n.dial) ? n.dial : '';
+  else if (!f.countryByHand && (picked || n.dial !== f.dial || n.phone !== f.phone)) n.country = countryName(n.dial) ? n.dial : '';
   const moved = n.country !== f.country;
   if (moved) { n.state = ''; n.city = ''; }
   if ('state' in change && n.state !== f.state) n.city = '';
@@ -24,7 +25,7 @@ export function faults(f, team, now = Date.now()) {
   if (f.name.trim().length < 2) e.name = 'Type the patient’s name';
   if (!birthDate(f)) e.birth = f.day || f.month || f.year ? (f.day && f.month && f.year ? 'This date does not look right' : 'Choose the day, month and year') : 'Choose the date of birth';
   if (!f.gender) e.gender = 'Choose one';
-  if (!digits) e.phone = 'Type the phone number'; else if (!f.dial) e.phone = 'Choose the country code'; else if (digits.length < 5 || digits.length > 13) e.phone = 'This number does not look right';
+  if (!digits) e.phone = 'Type the phone number'; else if (digits.length < 5 || digits.length > 13) e.phone = 'This number does not look right';
   if (!/^\S+@\S+\.\S{2,}$/.test(f.email.trim())) e.email = f.email.trim() ? 'This email does not look right' : 'Type the email. We send the prescription there';
   if (f.problem.trim().replace(/[.\s]+$/, '').length < 3) e.problem = 'Say what is wrong, in a few words';
   if (f.when === 'pick' && !(f.date && f.time && moment(f.date, f.time, f.zone || 'UTC') > now)) e.when = 'Choose a day and time that is still to come';
@@ -38,7 +39,7 @@ export function faults(f, team, now = Date.now()) {
 }
 // What is sent to the server
 export const toServer = (f, requestId, files) => ({
-  requestId, files, partner: f.partner || undefined, name: f.name, gender: f.gender, dob: birthDate(f), phone: joinPhone(f.dial, f.phone), email: f.email, language: f.language,
+  requestId, files, partner: f.partner || undefined, name: f.name, gender: f.gender, dob: birthDate(f), phone: joinPhone(f), phoneCountry: joinPhone(f) && f.dial, email: f.email, language: f.language,
   service: f.service, problem: f.problem, urgency: f.urgency, country: f.country, state: f.state, city: f.city, address: f.address, pharmacy: needsPharmacy(f.country) && f.pharmacyBy === 'type' ? f.pharmacy : '',
   zone: f.zone, at: f.when === 'pick' ? moment(f.date, f.time, f.zone) : 0, ref: f.ref, policy: f.policy, note: f.note, agree: f.agree,
 });
