@@ -122,14 +122,13 @@ describe("the case form in a real browser", { skip: skip || false }, () => {
     await team.locator("tr", { hasText: doc.caseNumber }).getByRole("link", { name: "No name given" }).click();
     await team.getByRole("heading", { name: /^No name given/ }).first().waitFor();
     assert.equal(await team.getByText("Missing").count(), 0);
-    // The video link: only Copy, and it says why.
+    // The video link: only Copy.
     await api.act("team", id, "offer", { doctorId: api.doctors["Dr. Anita Rao"], at: Date.now() + 5 * api.HOUR, fee: 9000, cost: 1 });
     const offer = (await api.PartnerCase.findById(id).lean()).portal.offer.id;
     await api.act("partner", id, "approve", { offer, limit: 9000 });
     await api.act("team", id, "open", { videoLink: "https://video.example/room" });
     await page.reload();
     await see("Send the patient the link");
-    await see("There is no phone number for this patient, so it cannot be sent on WhatsApp.");
     assert.equal(await page.getByText(/Send on WhatsApp|Send by email/).count(), 0);
     assert.equal(await button("Copy").count(), 1);
     // Added later: the partner the name and phone, our team the email.

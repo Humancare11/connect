@@ -235,8 +235,9 @@ const ACTIONS = {
       move("sent");
     },
   },
+  // A partner only before they approve the price. Our team also later: the doctor or the patient may not come.
   cancel: {
-    by: BOTH, from: { partner: ["sent", "offer", "approved", "ready"], team: ["sent", "offer", "approved", "ready", "live"] },
+    by: BOTH, from: { partner: ["sent", "offer"], team: ["sent", "offer", "approved", "ready", "live"] },
     run({ doc, p, d, at, log, move }) {
       p.cancelled = reason(d);
       if (currentRoom(p)) dropLink(doc, p, at);
@@ -549,7 +550,10 @@ function applyAction({ doc, invoice, partner, side, me, action, data = {}, docto
   if (!rule || (rule.internal && !internal)) throw bad("Unknown action.");
   if (!rule.by.includes(side)) throw new FlowError(403, "not_allowed", "You cannot do this.");
   const stage = stageOf(doc, invoice);
-  if (!(Array.isArray(rule.from) ? rule.from : rule.from[side]).includes(stage)) throw wrongStep();
+  if (!(Array.isArray(rule.from) ? rule.from : rule.from[side]).includes(stage)) {
+    if (action === "cancel" && side === "partner" && stage !== "cancelled") throw new FlowError(409, "approved", "This case is approved. Please write to us in the chat.");
+    throw wrongStep();
+  }
   if (isBilling(doc.portal, at)) throw new FlowError(409, "busy", "The bill is being made. Please try again in a moment.");
 
   if (!doc.portal) doc.portal = {};
