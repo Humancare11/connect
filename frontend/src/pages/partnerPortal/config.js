@@ -40,6 +40,13 @@ export const shortName = (c) => first(c.patient.name) || `${NO_NAME}, ${c.no}`;
 export const inText = (c) => first(c.patient.name) || 'the patient'; // inside a sentence
 export const atStart = (c) => first(c.patient.name) || 'The patient';
 
+// The documents of a case in parts, by the side that the server saved with each file. A partner never gets a private file
+// from the server. For our team those are the third part, also a report that is not sent yet.
+export const docParts = (docs, side) => {
+  const theirs = docs.filter((d) => d.side !== 'team'), ours = docs.filter((d) => d.side === 'team');
+  return side === 'team' ? { received: theirs, sent: ours.filter((d) => d.see), own: ours.filter((d) => !d.see) } : { received: ours, sent: theirs, own: [] };
+};
+
 // Amounts are whole cents, always with their currency.
 export const money = (cents, currency = 'usd') => new Intl.NumberFormat('en-US', { style: 'currency', currency: currency.toUpperCase(), minimumFractionDigits: cents % 100 ? 2 : 0 }).format((cents || 0) / 100);
 export const symbol = (currency = 'usd') => ({ usd: '$', eur: '€', gbp: '£' })[currency] || currency.toUpperCase();

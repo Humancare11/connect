@@ -165,3 +165,4 @@
 .hp-table td > .hp-pill { justify-self: start; }
 .hp-pins { display: grid; gap: 10px; justify-items: start; width: 100%; padding: 14px 16px; border-radius: 10px; background: var(--ice); } .hp-pins dd { overflow-wrap: anywhere; } .hp-pins b { letter-spacing: .08em; }
 .hp-form fieldset > p.is-wide { grid-column: 1 / -1; } .hp-between + .hp-warn { margin-top: 14px; } .hp-warn + .hp-facts, .hp-warn + .hp-form { margin-top: 16px; }
+.hp-docpart { display: grid; gap: 10px; justify-items: start; padding-top: 16px; margin-top: 16px; border-top: 1px solid var(--line); } .hp-docpart > .hp-docs { width: 100%; margin-top: 0; } .hp-docpart > .hp-docs li:first-child { border-top: 0; padding-top: 2px; } .hp-docpart h3 span { font-weight: 400; color: var(--soft); }

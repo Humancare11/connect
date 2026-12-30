@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { atStart, fromCents, fullName, inText, missingText, money, onlyAmount, shortName, toCents } from "./config.js";
+import { atStart, docParts, fromCents, fullName, inText, missingText, money, onlyAmount, shortName, toCents } from "./config.js";
 import { changed, EMPTY, faults, notFilled, toServer } from "./newCaseForm.js";
 import { patientMessage } from "./message.js";
 import { casesCsvText } from "./papers.js";
@@ -76,6 +76,13 @@ test("a case without a name reads well everywhere", () => {
   assert.match(patientMessage(c), /^Hello, your video visit \(case HC-7\) with Dr\. Rao is on /);
   assert.match(patientMessage({ ...c, patient: { name: "Asha Patel" } }), /^Hello Asha, your video visit with Dr\. Rao/);
   assert.match(casesCsvText([c], "partner").split("\r\n")[1], /^HC-7,,No name given,/);
+});
+
+test("documents are split by the side that the server saved, never by a name", () => {
+  const docs = [{ id: "a", side: "partner", by: "Humancare", see: true }, { id: "b", side: "team", by: "Partner Co", see: true }, { id: "c", side: "team", see: false }, { id: "d", side: "partner", kind: "receipt", see: true }, { id: "e", side: "team", see: false, draft: true }];
+  const ids = (x) => Object.fromEntries(Object.entries(x).map(([k, l]) => [k, l.map((d) => d.id).join("")]));
+  assert.deepEqual(ids(docParts(docs, "team")), { received: "ad", sent: "b", own: "ce" });
+  assert.deepEqual(ids(docParts(docs.filter((d) => d.see), "partner")), { received: "b", sent: "ad", own: "" });
 });
 
 test("the credit for the place names is on the Terms page, not on the form", () => {

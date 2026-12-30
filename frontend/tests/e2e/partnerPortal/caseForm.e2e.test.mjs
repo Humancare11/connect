@@ -179,5 +179,35 @@ describe("the case form in a real browser", { skip: skip || false }, () => {
     await raise(); await clean("sent"); await number().fill("9820000000"); assert.equal(await toPlace(), "IN");
   });
 
+  test("documents: Received, Sent and Only our team, with numbers, and a private file never reaches the partner", async () => {
+    const id = await api.make({ name: "Dora Docs", files: [{ key: `partner-cases/${api.partner._id}/scan.pdf`, name: "Scan.pdf" }] });
+    const part = (p, name) => p.getByRole("region", { name, exact: true }), pdf = (name) => ({ name, mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n%%EOF") });
+    const shows = async (p, name, count, words) => { const box = part(p, name); await box.getByRole("heading", { name: `${name} (${count})` }).waitFor(); for (const w of words) await box.getByText(w).first().waitFor(); };
+    const answers = [];
+    page.on("response", (r) => { if (r.url().includes(id)) answers.push(r.text().catch(() => "")); });
+    await team.goto(`/admin-dashboard/partner-cases/${id}`);
+    await shows(team, "Received", 1, ["Scan.pdf"]);
+    await shows(team, "Sent", 0, ["Nothing sent to the partner yet.", "The partner will see this file"]);
+    await shows(team, "Only our team", 0, ["No private files."]);
+    await part(team, "Only our team").locator('input[type="file"]').setInputFiles(pdf("private.pdf"));
+    await shows(team, "Only our team", 1, ["private.pdf"]);
+    await part(team, "Sent").locator('input[type="file"]').setInputFiles(pdf("letter.pdf"));
+    await button("Go back", team).click(); await shows(team, "Sent", 0, []); // nothing is sent before "Send"
+    await part(team, "Sent").locator('input[type="file"]').setInputFiles(pdf("letter.pdf"));
+    await button("Send", team).click();
+    await shows(team, "Sent", 1, ["letter.pdf"]);
+    await page.goto(`/partner-dashboard/cases/${id}`);
+    await shows(page, "Received", 1, ["letter.pdf"]);
+    await shows(page, "Sent", 1, ["Scan.pdf"]);
+    await part(page, "Sent").locator('input[type="file"]').setInputFiles(pdf("more.pdf"));
+    await shows(page, "Sent", 2, ["more.pdf"]);
+    assert.equal(await part(page, "Only our team").count(), 0);
+    assert.ok(!(await Promise.all(answers)).join("").includes("private.pdf"));
+    // A case of the old form: its files came from the partner.
+    const old = await api.PartnerCase.collection.insertOne({ caseNumber: "HC-OLD-DOCS", partner: api.partner._id, submittedBy: api.ids.meera, serviceType: "teleconsultation", urgency: "routine", status: "submitted", patient: { name: "Olga Old" }, location: { country: "India" }, attachments: [{ name: "Old scan.pdf", key: "uploads/old.pdf" }], messages: [], statusHistory: [], createdAt: new Date(), updatedAt: new Date() });
+    await page.goto(`/partner-dashboard/cases/${old.insertedId}`); await shows(page, "Received", 0, ["Nothing from Humancare yet."]); await shows(page, "Sent", 1, ["Old scan.pdf"]);
+    await team.goto(`/admin-dashboard/partner-cases/${old.insertedId}`); await shows(team, "Received", 1, ["Old scan.pdf"]);
+  });
+
   test("no page threw an error", () => assert.deepEqual(errors, []));
 });
