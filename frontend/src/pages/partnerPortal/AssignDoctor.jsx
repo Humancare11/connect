@@ -8,6 +8,7 @@ import { doctorDisplayName, rankDoctors } from '../admin/appointments/assignPage
 import { useCase } from './CasePage.jsx';
 import { CONFIG, fullName, kind, service, urgency } from './config.js';
 import { usePortal } from './context.js';
+import { LongText } from './parts.jsx';
 import { chosen, keepDraft, readDraft } from './offerDraft.js';
 import { countryName, exactText, placeText } from './places.js';
 
@@ -28,12 +29,12 @@ export default function AssignDoctor({ id }) {
   const doctors = all.filter((d) => d.mongoId).map((d) => ({ ...d, country: country(d.country) }));
   const list = rankDoctors(doctors, { condition: c.problem, country: countryName(c.place.code) || c.place.country }, q);
   const when = c.offer?.at || c.want;
-  const facts = [['Case', c.no], ['Partner', c.partner], ['Patient', fullName(c)], ['Service', service(c.service).name], ['Urgency', urgency(c.urgency).name], ['What is wrong', c.problem], [kind(c) === 'video' ? 'Patient is in' : 'Place', placeText(c.place)], ['Language', c.patient.language], ['Visit', when ? exactText(when, c.place.zone || CONFIG.homeZone).replace(/^on /, '') : c.wantText || 'As soon as possible'], ['Current doctor', name || 'None']];
+  const facts = [['Case', c.no], ['Partner', c.partner], ['Patient', fullName(c)], ['Service', service(c.service).name], ['Urgency', urgency(c.urgency).name], ['What is wrong', c.problem && <LongText text={c.problem} />], [kind(c) === 'video' ? 'Patient is in' : 'Place', placeText(c.place)], ['Language', c.patient.language], ['Visit', when ? exactText(when, c.place.zone || CONFIG.homeZone).replace(/^on /, '') : c.wantText || 'As soon as possible'], ['Current doctor', name || 'None']];
   const assign = (d) => { keepDraft(id, { f: { ...draft?.f, ...chosen(d, current) } }); navigate(back); };
   return (
     <div className="aad-page">
       <div className="aad-nav"><Link className="aad-back" to={back}>← Back to the case</Link><span className="aad-nav-dot">·</span><h1 className="aad-nav-title" style={{ margin: 0 }}>{name ? 'Change the doctor' : 'Find a doctor'}</h1></div>
-      <div className="aad-appt-bar" style={{ flexWrap: 'wrap' }}>{facts.map(([k, v]) => <div className="aad-appt-field" style={{ minWidth: 130 }} key={k}><span className="aad-appt-label">{k}</span><span className={'aad-appt-val' + (k === 'Current doctor' ? ' aad-appt-doctor' : '')}>{v || '-'}</span></div>)}</div>
+      <div className="aad-appt-bar" style={{ flexWrap: 'wrap' }}>{facts.map(([k, v]) => <div className="aad-appt-field" style={{ minWidth: 130, ...(k === 'What is wrong' && c.problem.length > 60 ? { flex: '3 1 320px' } : {}) }} key={k}><span className="aad-appt-label">{k}</span><span className={'aad-appt-val' + (k === 'Current doctor' ? ' aad-appt-doctor' : '')}>{v || '-'}</span></div>)}</div>
       {closed && <div className="aad-banner aad-banner--error" role="alert">The doctor of this case can no longer be changed.</div>}
       {noList && <div className="aad-banner aad-banner--error" role="alert">The doctors did not load. <button type="button" className="aad-back" onClick={() => refetch()}>Try again</button></div>}
       <div className="aad-list-section">

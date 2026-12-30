@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CONFIG, phoneOf } from './config.js';
 import { usePortal } from './context.js';
 import { agoText, stamp } from './places.js';
@@ -53,6 +53,22 @@ export function Ask({ open, label, hint, button, onSend, onClose, quick = [] }) 
   );
 }
 export function Facts({ rows }) { return <dl className="hp-facts">{rows.filter((r) => r && r[1]).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>; }
+
+// A long text shows about three lines, and a button for the rest. The button is there only when there is more.
+const LINES = 3;
+export function LongText({ text }) {
+  const box = useRef(null), [open, setOpen] = useState(false), [more, setMore] = useState(false);
+  useLayoutEffect(() => {
+    const el = box.current;
+    // The full height of the text, open or not, against the height of three lines
+    const look = () => setMore(el.scrollHeight > LINES * parseFloat(getComputedStyle(el).lineHeight) + 4);
+    look();
+    const watch = new ResizeObserver(look);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [text]);
+  return <><span ref={box} className={'hp-long' + (open ? ' is-open' : '')}>{text}</span>{more && <button type="button" className="hp-more" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Show less' : 'Read more'}</button>}</>;
+}
 
 export const Icon = ({ d, size = 18, width = 2.2 }) => <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth={width} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>;
 const TICK = 'M5 13l4 4L19 7';

@@ -7,7 +7,7 @@ import Chat from './Chat.jsx';
 import { usePortal } from './context.js';
 import Docs from './Docs.jsx';
 import { BirthDate, Phone } from './inputs.jsx';
-import { Ask, Do, Facts, Field, Icon, Page, Steps, Story } from './parts.jsx';
+import { Ask, Do, Facts, Field, Icon, LongText, Page, Steps, Story } from './parts.jsx';
 import { ageOn, agoText, birthDate, dateText, joinPhone, placeFull, splitPhone } from './places.js';
 import { status } from './status.js';
 
@@ -39,7 +39,7 @@ function Details({ c }) {
         <Field label="Gender" wide><select value={f.gender} onChange={(e) => setF({ ...f, gender: e.target.value })}><option value="">Choose</option>{[...new Set([...GENDERS, f.gender])].filter(Boolean).map((g) => <option key={g}>{g}</option>)}</select></Field>
         <div className="hp-field is-wide" role="group" aria-label="Date of birth"><span>Date of birth</span><BirthDate value={f} onChange={(x) => setF({ ...f, ...x })} bad={false} /></div>
         <div className="hp-field is-wide" role="group" aria-label="Phone"><span>Phone</span><Phone dial={f.dial} prefix={f.prefix} number={f.phone} onChange={(x) => setF({ ...f, ...x })} /></div>{boxes.map(([k, l, max]) => <Field key={k} label={l}><input value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} maxLength={max} /></Field>)}<div className="hp-line is-wide"><Do onDo={save}>Save</Do><button type="button" className="hp-button is-plain" onClick={() => setF(null)}>Go back</button></div></div>
-        : <Facts rows={[['Phone', c.patient.phone && <a href={`tel:${c.patient.phone.replace(/[^\d+]/g, '')}`}>{c.patient.phone}</a>], ['Email', c.patient.email], ['Date of birth', c.patient.dob && `${dateText(c.patient.dob)} (${ageOn(c.patient.dob)} years)`], ['Gender', c.patient.gender], ['Language', c.patient.language], ['What is wrong', c.problem.replace(/^./, (x) => x.toUpperCase())], ['Where', placeFull(c.place)], ['Address', c.place.address], ['Pharmacy', c.place.pharmacy], [team ? 'Partner’s reference' : 'Your reference', c.ref], ['Policy number', c.policy], c.gop && ['Approved', `Up to ${money(c.gop.limit, c.gop.currency)}${c.gop.ref ? ` (${c.gop.ref})` : ''}`]]} />}
+        : <Facts rows={[['Phone', c.patient.phone && <a href={`tel:${c.patient.phone.replace(/[^\d+]/g, '')}`}>{c.patient.phone}</a>], ['Email', c.patient.email], ['Date of birth', c.patient.dob && `${dateText(c.patient.dob)} (${ageOn(c.patient.dob)} years)`], ['Gender', c.patient.gender], ['Language', c.patient.language], ['What is wrong', c.problem && <LongText text={c.problem.replace(/^./, (x) => x.toUpperCase())} />], ['Where', placeFull(c.place)], ['Address', c.place.address], ['Pharmacy', c.place.pharmacy], [team ? 'Partner’s reference' : 'Your reference', c.ref], ['Policy number', c.policy], c.gop && ['Approved', `Up to ${money(c.gop.limit, c.gop.currency)}${c.gop.ref ? ` (${c.gop.ref})` : ''}`]]} />}
     </section>
   );
 }

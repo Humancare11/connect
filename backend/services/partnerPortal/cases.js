@@ -245,7 +245,8 @@ function readForm(d, { side, partner, at }) {
     if (who[k] === null) throw bad(WRONG[k]);
   }
   const { name, gender, dob, phone, email } = who;
-  const problem = cleanText(d.problem, 300).replace(/[.\s]+$/, ""), address = cleanText(d.address, 160), city = cleanText(d.city, 60);
+  // A new line becomes a space: cleanText would join the two words.
+  const problem = cleanText(String(d.problem ?? "").replace(/\s+/g, " "), 1000).replace(/[.\s]+$/, ""), address = cleanText(d.address, 160), city = cleanText(d.city, 60);
   const code = String(d.country || ""), country = countryName(code);
   if (!isService(d.service)) throw bad("Choose the kind of visit.");
   if (problem.length < 3) throw bad("Say what is wrong, in a few words.");
