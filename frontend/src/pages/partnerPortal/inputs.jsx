@@ -1,13 +1,14 @@
 // Boxes that are used on more than one page: the birth date, the phone number and the city.
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { birthDays as days, DIAL_LIST, dialOf, loadCities, splitPhone } from './places.js';
+import PhoneInputField, { COUNTRIES } from '../../components/PhoneInputField';
+import { birthDays as days, loadCities, splitPhone } from './places.js';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const YEARS = Array.from({ length: 116 }, (_, i) => String(new Date().getFullYear() - i));
 
 export function BirthDate({ value: f, onChange, bad }) {
   const set = (x) => { const n = { day: f.day, month: f.month, year: f.year, ...x }; if (+n.day > days(n.month, n.year)) n.day = ''; onChange(n); };
-  const box = (k, name, list) => <select aria-label={`${name} of birth`} value={f[k]} onChange={(e) => set({ [k]: e.target.value })} aria-invalid={(bad && !f[k]) || (bad && f.day && f.month && f.year) ? true : undefined}><option value="" disabled>{name}</option>{list.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>;
+  const box = (k, name, list) => <select aria-label={`${name} of birth`} value={f[k]} onChange={(e) => set({ [k]: e.target.value })} aria-invalid={(bad && !f[k]) || (bad && f.day && f.month && f.year) ? true : undefined}><option value="">{name}</option>{list.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>;
   return (
     <div className="hp-date">
       {box('day', 'Day', Array.from({ length: days(f.month, f.year) }, (_, i) => [String(i + 1), i + 1]))}
@@ -17,17 +18,49 @@ export function BirthDate({ value: f, onChange, bad }) {
   );
 }
 
-// The country code is a list. It shows only the code after you choose, so the number has room.
-export function Phone({ dial, number, onChange, bad }) {
-  const tidy = (v) => { const s = /^\s*(\+|00)/.test(v) && v.replace(/\D/g, '').length > 8 ? splitPhone(v, dial) : null; return s?.dial ? s : { dial, phone: v }; }; // someone pasted +49 151 ...
+// The phone box of the site: flag, code and number. The form keeps { dial: 'IN', prefix: '91', phone: '9820000000' }: the
+// country as its code, because several countries share a prefix and the digits cannot tell them apart.
+export function Phone({ dial, prefix, number, onChange, bad }) {
+  const id = useId(), box = useRef(null), raw = useRef(''), plus = useRef(false), picked = useRef(false);
+  const [round, setRound] = useState(0);
+  const input = () => box.current.querySelector('.pif-input');
+  useEffect(() => { const el = input(); if (bad) el.setAttribute('aria-invalid', 'true'); else el.removeAttribute('aria-invalid'); }, [bad, round]);
+  useEffect(() => { if (round) input().focus(); }, [round]);
+  // The box keeps only digits, so what was really typed or pasted is read first: "+49 151 ..." brings its own country.
+  const read = (e) => { if (e.target.type !== 'tel') return; raw.current = e.target.value; plus.current = e.target.value !== '' && (plus.current || e.target.value.includes('+')); };
+  const change = (value, c) => {
+    const text = raw.current.slice(raw.current.indexOf('+') + 1), whole = plus.current ? `+${text}` : raw.current, byList = picked.current;
+    raw.current = ''; picked.current = false;
+    const full = !byList && whole.replace(/\D/g, '').length > 8 && splitPhone(whole, dial, COUNTRIES);
+    if (!full) return onChange({ dial: c.code, prefix: c.dial, phone: value.slice(c.dial.length + 1), picked: byList });
+    plus.current = false;
+    onChange(full);
+    setRound((n) => n + 1);
+  };
+  // The list has no keys of its own: arrows move, Enter in the search box takes the first country, Escape closes it.
+  const key = (e) => {
+    const list = e.target.closest('[role=listbox]'), open = box.current.querySelector('[aria-expanded=true]');
+    if (e.key === 'Escape' && open) { e.preventDefault(); document.dispatchEvent(new MouseEvent('mousedown')); open.focus(); return; }
+    if (!list || !['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) return;
+    const all = [...list.querySelectorAll('[role=option]')], at = all.indexOf(e.target);
+    if (e.key === 'Enter') { if (at < 0) { e.preventDefault(); all[0]?.click(); } return; }
+    e.preventDefault();
+    if (e.key === 'ArrowUp' && at < 1) list.querySelector('input').focus(); else all[Math.min(all.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1))]?.focus();
+  };
   return (
-    <div className="hp-phone">
-      <span className="hp-dial"><b aria-hidden="true">{dial ? `+${dialOf(dial)}` : 'Code'}</b><select aria-label="Country code" value={dial} onChange={(e) => onChange({ dial: e.target.value, phone: number })} aria-invalid={bad && !dial ? true : undefined}><option value="" disabled>Country code</option>{DIAL_LIST.map((c) => <option key={c.code} value={c.code}>{c.name} (+{c.dial})</option>)}</select></span>
-      <input type="tel" aria-label="Phone number" value={number} onChange={(e) => onChange(tidy(e.target.value))} autoComplete="off" maxLength={26} aria-invalid={bad && dial ? true : undefined} />
+    <div className="hp-phone" ref={box} onInputCapture={read} onKeyDown={key}>
+      <label className="hp-sr" htmlFor={id}>Phone number</label>
+      <PhoneBox key={round} value={number ? `+${prefix}${number}` : ''} defaultCountry={dial || 'IN'} onChange={change} onCountryChange={(c) => { picked.current = c.byUser; }}
+        inputId={id} searchInputId={`${id}s`} placeholder="Phone" maxLength={26} showCountryNameInDropdown dropdownClassName="hp-phonelist" />
     </div>
   );
 }
-
+// The box starts with the chosen country and gets the number after that. With the number at once it would guess the country.
+function PhoneBox({ value, ...rest }) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => { let on = true; Promise.resolve().then(() => on && setReady(true)); return () => { on = false; }; }, []);
+  return <PhoneInputField value={ready ? value : ''} {...rest} />;
+}
 const NOTHING = [];
 function useCities(code, state) {
   const [got, setGot] = useState({ code: '', all: {} });

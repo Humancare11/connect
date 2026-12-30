@@ -18,6 +18,7 @@ const {
 const { generatePartnerCaseNumber } = require("../utils/idSequence");
 const { notifyAdminPartnerCaseCreated, notifyAdminPartnerCaseActivity } = require("../utils/adminNotifications");
 const { emailAdminsPartnerCase } = require("../utils/partnerCaseEmail");
+const { canAttach, belongsToCase } = require("../utils/partnerCaseFiles");
 
 // The reports shared with the doctor of a case. The only routes here that are not for partners: they need a doctor's login.
 router.use("/doctor", require("./partnerCaseDoctor"));
@@ -152,6 +153,19 @@ router.post("/cases", async (req, res) => {
     }
     if (!input.location.country) return res.status(400).json({ msg: "Patient country is required." });
 
+    // Only files that this company uploaded.
+    let allowed;
+    try {
+      allowed = await Promise.all(input.attachments.map((file) => canAttach(file.key, req.partnerId)));
+    } catch (err) {
+      console.error("partner create case, files not checked:", err?.name);
+      return res.status(503).json({ msg: "Your files could not be checked right now. Please try again in a moment." });
+    }
+    const refused = input.attachments.filter((_, i) => !allowed[i]);
+    if (refused.length) {
+      return res.status(400).json({ msg: `These files cannot be added: ${refused.map((file) => file.name || "a file").join(", ")}. Please upload them again.` });
+    }
+
     const now = new Date();
     const caseNumber = await generatePartnerCaseNumber();
 
@@ -240,7 +254,7 @@ router.get("/cases/:id/attachments/access-url", loadOwnedCase, async (req, res) 
     if (!key) return res.status(400).json({ msg: "Attachment key is required." });
 
     const known = new Set((req.partnerCase.attachments || []).map((a) => a.key).filter(Boolean));
-    if (!known.has(key)) return res.status(404).json({ msg: "Attachment not found on this case." });
+    if (!known.has(key) || !(await belongsToCase(req.partnerCase, key))) return res.status(404).json({ msg: "Attachment not found on this case." });
 
     const signed = await createS3PresignedGetUrl(key, { expiresIn: DEFAULT_EXPIRY_SECONDS });
     res.json({ url: signed.url, expiresAt: signed.expiresAt });

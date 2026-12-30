@@ -1,33 +1,34 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useNavigationType, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CONFIG, needsPharmacy, service, urgency } from './config.js';
+import { dropCase, keepCase, startCase } from './caseDraft.js';
+import { CONFIG, GENDERS, needsPharmacy, NO_NAME, service, urgency } from './config.js';
 import { usePortal } from './context.js';
 import { BirthDate, City, Phone } from './inputs.jsx';
-import { changed, EMPTY, faults, NAMES, STEP, toServer } from './newCaseForm.js';
+import { changed, EMPTY, faults, NAMES, notFilled, STEP, toServer } from './newCaseForm.js';
 import { Field, Page, Progress } from './parts.jsx';
 import { birthDate as dobOf, COUNTRIES, clock, countryName, dateText, dayIn, exactText, joinPhone, moment, placeFull, sameClock, stateWord, statesOf, timeIn, zoneCity, zonesIn } from './places.js';
 
 const LANGS = ['English', 'Arabic', 'Chinese', 'Dutch', 'French', 'German', 'Hindi', 'Italian', 'Japanese', 'Malayalam', 'Polish', 'Portuguese', 'Russian', 'Spanish', 'Tamil', 'Thai', 'Turkish'];
 const LAST = NAMES.length;
-// What was typed stays here if someone looks at another page first. It is never written to the device, and it belongs to
-// one person: `who` is the account that typed it.
-let kept = null;
-const fresh = (who) => ({ who, f: EMPTY, reached: 1, files: [], requestId: crypto.randomUUID() });
 
 const Choice = ({ name, value, list, onChange }) => <div className="hp-choice">{list.map(([v, t]) => <label key={v} className={value === v ? 'is-on' : ''}><input type="radio" name={name} checked={value === v} onChange={() => onChange(v)} />{t}</label>)}</div>;
+
+const about = (f) => [f.name.trim() || NO_NAME, f.gender.toLowerCase(), dobOf(f) && `born ${dateText(dobOf(f))}`].filter(Boolean).join(', ');
+const contact = (f) => [joinPhone(f), f.email.trim()].filter(Boolean).join(', ');
 
 export default function NewCase() {
   const { side, me, api, upload, to, say, now, reason } = usePortal();
   const go = useNavigate(), client = useQueryClient(), [query, setQuery] = useSearchParams();
   const team = side === 'team', who = `${side} ${me.company} ${me.name}`;
-  const [start] = useState(() => { if (kept?.who !== who) kept = fresh(who); return kept; });
+  const back = useNavigationType() === 'POP';
+  const [start] = useState(() => startCase(who, back, EMPTY));
   const [f, setF] = useState(start.f), [files, setFiles] = useState(start.files), [reached, setReached] = useState(start.reached);
   const [tried, setTried] = useState(0), [busy, setBusy] = useState(false);
-  const form = useRef(null), title = useRef(null), opened = useRef(false), sending = useRef(false), saved = useRef(new Map());
+  const form = useRef(null), title = useRef(null), opened = useRef(false), sending = useRef(false), sent = useRef(false), saved = useRef(new Map());
   const { data: partners = [] } = useQuery({ queryKey: ['partner-portal', side, 'partners'], queryFn: api.partners, enabled: team });
   const set = (change) => setF((x) => changed(x, change));
-  useEffect(() => { if (kept) Object.assign(kept, { f, files, reached }); }, [f, files, reached]);
+  useEffect(() => { if (!sent.current) keepCase({ ...start, f, files, reached }); }, [start, f, files, reached]);
   const wrong = faults(f, team, now);
   const firstWrong = Math.min(LAST, ...Object.keys(wrong).map((k) => STEP[k]));
   // The step is in the address (?step=2), so the browser's Back button goes one step back. Only Next or Change moves on.
@@ -51,7 +52,7 @@ export default function NewCase() {
       // A file that was already saved is not sent again when the button is pressed a second time.
       for (const x of files) if (!saved.current.has(x)) { const done = await upload([x]); if (!done) return; saved.current.set(x, done[0]); }
       const c = await api.create(toServer(f, start.requestId, files.map((x) => saved.current.get(x))));
-      kept = null;
+      sent.current = true; dropCase();
       client.setQueryData(['partner-portal', side, 'case', c.id], c);
       client.invalidateQueries({ queryKey: ['partner-portal', side, 'list'] });
       say(team ? 'Case added' : 'Case sent'); go(to.one(c), { replace: true });
@@ -69,11 +70,12 @@ export default function NewCase() {
 
       <form className="hp-card hp-form" onSubmit={next} noValidate ref={form}>
         {step === 1 && <fieldset className="is-one">{heading('Who is the patient?')}
+          <p className="hp-note is-wide">{team ? 'Only the partner is needed.' : 'You can leave any box empty.'} Missing details can be added later on the case page.</p>
           {team && <Field label="Which partner sent this case?" wide {...wrap('partner')}><select value={f.partner} onChange={on('partner')} {...bad('partner')}><option value="" disabled>Choose</option>{partners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>}
           <Field label="Full name" size={8} {...wrap('name')}><input value={f.name} onChange={on('name')} autoComplete="off" maxLength={90} {...bad('name')} /></Field>
-          <Field label="Gender" size={4} {...wrap('gender')}><select value={f.gender} onChange={on('gender')} {...bad('gender')}><option value="" disabled>Choose</option><option>Female</option><option>Male</option><option>Other</option><option>Not stated</option></select></Field>
+          <Field label="Gender" size={4} {...wrap('gender')}><select value={f.gender} onChange={on('gender')} {...bad('gender')}><option value="">Choose</option>{GENDERS.map((g) => <option key={g}>{g}</option>)}</select></Field>
           <div className={'hp-field is-6' + (errors.birth ? ' is-bad' : '')} role="group" aria-label="Date of birth"><span>Date of birth</span><BirthDate value={f} onChange={set} bad={!!errors.birth} />{errors.birth && <small>{errors.birth}</small>}</div>
-          <div className={'hp-field is-6' + (errors.phone ? ' is-bad' : '')} role="group" aria-label="Phone"><span>Phone</span><Phone dial={f.dial} number={f.phone} onChange={set} bad={!!errors.phone} />{errors.phone && <small>{errors.phone}</small>}</div>
+          <div className={'hp-field is-6' + (errors.phone ? ' is-bad' : '')} role="group" aria-label="Phone"><span>Phone</span><Phone dial={f.dial} prefix={f.prefix} number={f.phone} onChange={set} bad={!!errors.phone} />{errors.phone && <small>{errors.phone}</small>}</div>
           <Field label="Email" size={8} {...wrap('email')}><input type="email" value={f.email} onChange={on('email')} autoComplete="off" maxLength={120} {...bad('email')} /></Field>
           <Field label="Language" size={4}><select value={f.language} onChange={on('language')}>{LANGS.map((l) => <option key={l}>{l}</option>)}</select></Field>
         </fieldset>}
@@ -107,11 +109,12 @@ export default function NewCase() {
 
         {step === LAST && <fieldset>{heading('Is everything right?')}
           <div className="hp-review">
-            {part(1, 'Patient', <>{team && `${partners.find((p) => p.id === f.partner)?.name || ''}. `}{f.name}, {f.gender.toLowerCase()}, born {dobOf(f) && dateText(dobOf(f))}. Speaks {f.language}.<br />{joinPhone(f.dial, f.phone)}, {f.email}</>)}
+            {part(1, 'Patient', <>{team && `${partners.find((p) => p.id === f.partner)?.name || ''}. `}{about(f)}. Speaks {f.language}.{contact(f) && <><br />{contact(f)}</>}</>)}
             {part(2, 'Problem', <>{service(f.service).name} for {f.problem.trim().replace(/[.\s]+$/, '')}. {urgency(f.urgency).name}.</>)}
             {part(3, 'Place and time', <>{kind !== 'video' && f.address ? `${f.address}, ` : ''}{placeFull(place)}.<br />{f.when === 'pick' && f.zone ? `${exactText(moment(f.date, f.time, f.zone), f.zone).replace(/^on /, '')}, their time` : 'As soon as possible'}.{needsPharmacy(f.country) && <><br />Pharmacy: {f.pharmacyBy === 'later' ? 'you add it later' : f.pharmacy}.</>}</>)}
             {part(4, 'Papers', <>{papers}{f.note.trim() ? <>{papers && <br />}Note: {f.note.trim()}</> : !papers && 'None.'}</>)}
           </div>
+          {notFilled(f).length > 0 && <p className="hp-warn is-wide">Missing: {notFilled(f).join(', ')}. You can send the case now and add this later.</p>}
           <label className={'hp-tick is-agree' + (errors.agree ? ' is-bad' : '')}><input type="checkbox" checked={f.agree} onChange={(e) => set({ agree: e.target.checked })} {...bad('agree')} /><span>The patient agreed to share these details with {CONFIG.siteName}.{errors.agree && <small>{errors.agree}</small>}</span></label>
         </fieldset>}
 

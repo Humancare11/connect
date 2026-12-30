@@ -35,11 +35,15 @@ export function getLogoutRedirectPath(role) {
 // Live Chat theme (useLiveChatTheme) and sound (liveChatNotify) preferences.
 const KEEP_ON_LOGOUT = ["hc-livechat-theme", "hcLiveChatSound"];
 
+// The partner dashboard: how many chat messages of a case were seen. Only a number.
+const KEEP_PREFIX = "hp-seen-";
+
 export function clearClientSession() {
   if (typeof window === "undefined") return;
   try {
     // Live Chat display preferences are not account or patient data: they survive a sign-out.
-    const kept = KEEP_ON_LOGOUT.map((key) => [key, window.localStorage.getItem(key)]).filter(([, value]) => value !== null);
+    const keys = [...KEEP_ON_LOGOUT, ...Object.keys(window.localStorage).filter((key) => key.startsWith(KEEP_PREFIX))];
+    const kept = keys.map((key) => [key, window.localStorage.getItem(key)]).filter(([, value]) => value !== null);
     window.localStorage.clear();
     window.sessionStorage.clear();
     kept.forEach(([key, value]) => window.localStorage.setItem(key, value));

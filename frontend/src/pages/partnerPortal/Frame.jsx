@@ -18,8 +18,7 @@ export default function Frame({ children, onLogout }) {
         : <header className="hp-header"><div className="hp-wrap">
           <Link to={to.home} className="hp-logo" aria-label={`${CONFIG.siteName}, all cases`}><img src={CONFIG.logo} alt="" width="124" height="56" /></Link>
           {tabs}
-          <p className="hp-me">{me.company}{me.name !== me.company && <small>{me.name}</small>}</p>
-          <button type="button" className="hp-out" onClick={onLogout}>Log out</button>
+          <div className="hp-who"><p className="hp-me">Welcome, <b>{me.company}</b></p><button type="button" className="hp-out" onClick={onLogout}>Log out</button></div>
         </div></header>}
       {children}
       <div className="hp-toast" role="status">{toast && <p key={toast.id} className={toast.bad ? 'is-bad' : ''}>{toast.text}</p>}</div>

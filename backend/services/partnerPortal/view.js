@@ -6,6 +6,7 @@ const { doctorEmailEnabled } = require("./switches");
 const { stageOf, isTracked, todo, chatOf, oldHistory, saidPaid, oldOpen } = require("./flow");
 const { kindOf } = require("./services");
 const { hasVideo, linkOf, currentRoom, madeFrom } = require("./videoRooms");
+const { nameOf, missingOf } = require("./patient");
 const { countryCode, countryName, needsPharmacy, validZone } = require("./places");
 
 const TEAM_NAME = "Humancare";
@@ -72,9 +73,9 @@ function rowView(c, side, { invoice, partner, rooms }) {
     ref: p.ref || "",
     policy: c.patient?.policyId || "",
     partner: partner?.companyName || "",
-    patient: { name: c.patient?.name || "", dob: c.patient?.dob || "", gender: c.patient?.gender || "", phone: c.patient?.phone || "", email: p.email || "", language: c.patient?.language || "" },
+    patient: { name: nameOf(c), dob: c.patient?.dob || "", gender: c.patient?.gender || "", phone: c.patient?.phone || "", phoneCountry: p.phoneCountry || "", email: p.email || "", language: c.patient?.language || "" },
     place: { code, country: code ? countryName(code) : place.country || "", state: place.state || "", city: place.city || "", zone: validZone(p.zone) ? p.zone : "", address: place.address || "", pharmacy },
-    missing: open && isTracked(c) ? [needsPharmacy(code) && !pharmacy && "pharmacy", !p.email && "email"].filter(Boolean) : [],
+    missing: open && isTracked(c) ? [...missingOf(c, p.email), ...(needsPharmacy(code) && !pharmacy ? ["pharmacy"] : [])] : [],
     offer: o ? {
       id: o.id, doctor: o.doctor, field: o.field, at: ms(o.at), fee: o.feeCents, currency: o.currency, place: o.place || "", note: o.note || "",
       ...(team ? { doctorId: o.doctorId ? String(o.doctorId) : "", cost: o.costCents || 0, languages: o.languages || "", share: (o.share || []).map(docId) } : {}),

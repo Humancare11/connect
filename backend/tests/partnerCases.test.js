@@ -31,6 +31,7 @@ describe("partner portal today", () => {
     api = await startPartnerApi();
     a = await api.company("PC-A");
     b = await api.company("PC-B");
+    api.keepFile("uploads/a.pdf", a.user);
   });
   after(async () => api.stop());
   beforeEach(async () => { await Promise.all([PartnerCase.deleteMany({}), ManualInvoice.deleteMany({}), Doctor.deleteMany({})]); });

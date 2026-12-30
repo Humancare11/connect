@@ -1,7 +1,7 @@
 // The box at the top of a case, as our own team sees it: the next thing to do. Partners never see this part.
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CONFIG, fromCents, kind, missingText, money, needsPharmacy, onlyAmount, patientName, symbol, toCents } from './config.js';
+import { atStart, CONFIG, fromCents, kind, missingText, money, needsPharmacy, onlyAmount, symbol, toCents } from './config.js';
 import { usePortal } from './context.js';
 import { fromText, useWhen, where } from './message.js';
 import { dropDraft, keepDraft, readDraft } from './offerDraft.js';
@@ -76,7 +76,7 @@ function Check({ c }) {
     <><h2>Check the report, then send it</h2>
       <Facts rows={[['Added by', d.by], ['Doctor found', d.found], ['Doctor advised', d.advice], ['Medicines', d.medicines || (d.rx === 'none' ? 'No medicine was needed' : '')]]} />
       <div className="hp-line"><button type="button" className="hp-button is-plain" onClick={() => download(reportPdf(c, d))}>Open the report</button>{c.docs.filter((x) => x.draft).map((x) => <button type="button" key={x.id} className="hp-button is-plain" onClick={() => openFile(c, x)}>{x.kind === 'prescription' ? 'Open the prescription' : 'Open the signed file'}</button>)}</div>
-      {c.missing.length > 0 && <p className="hp-warn">Still missing: {missingText(c)}. You can ask in the chat below.</p>}
+      {c.missing.length > 0 && <p className="hp-warn">Still missing: {missingText(c)}. You can ask in the chat.</p>}
       {!back && <div className="hp-line"><Do className="hp-button is-big" onDo={() => run(c.id, 'release', {}, `Sent to ${c.partner}`)}>It is right. Send it</Do><button type="button" className="hp-button is-plain is-big" onClick={() => setBack(true)}>The doctor must change it</button></div>}
       <Ask open={back} label="What should the doctor change?" hint="For example, the prescription copy is not clear" button="Save" onClose={() => setBack(false)} onSend={(text) => run(c.id, 'sendBack', { text }, 'Saved. Please tell the doctor')} />
       <p className="hp-note">It goes to {c.partner}.</p></>
@@ -144,7 +144,7 @@ export default function TeamNow({ c }) {
 function Now({ c }) {
   const { run } = usePortal(), live = useLive([c])[c.id];
   const when = useWhen(), [change, setChange] = useState(() => c.stage !== 'sent' && Boolean(readDraft(c.id)));
-  const k = kind(c), video = k === 'video', name = patientName(c);
+  const k = kind(c), video = k === 'video', name = atStart(c);
   const edit = <button type="button" className="hp-link" onClick={() => setChange(true)}>Change the doctor, time or price</button>;
   const visit = [['Doctor', c.doctor], ['When', when(c)], !video && where(c), needsPharmacy(c.place.code) && ['Pharmacy', c.place.pharmacy || 'Not chosen yet']];
   const pays = c.bill || (c.offer && { amount: c.offer.fee, currency: c.offer.currency }), cost = c.offer?.cost, same = pays && c.offer && pays.currency === c.offer.currency;

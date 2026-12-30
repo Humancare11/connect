@@ -24,8 +24,19 @@ const Session = require("../../models/Session");
 const User = require("../../models/User");
 const { signAccessToken } = require("../../middleware/verifyToken");
 
+// The storage of these tests: files are kept in memory, with the details that the real upload code writes on them.
+const files = new Map();
+require("../../config/s3").s3Client.send = async (command) => {
+  const { Key, Body, ContentType, Metadata } = command.input, name = command.constructor.name;
+  if (name === "PutObjectCommand") { files.set(Key, { Body, ContentType, Metadata }); return {}; }
+  const file = files.get(Key);
+  if (!file) throw Object.assign(new Error("not there"), { name: "NotFound", $metadata: { httpStatusCode: 404 } });
+  return { ...file, ContentLength: file.Body.length };
+};
+const keepFile = (key, user) => files.set(key, { Body: Buffer.from("x"), ContentType: "application/pdf", Metadata: { uploadedby: String(user._id), uploadedbyrole: user.role } });
+
 // `directVideo` adds the existing Direct Video routes; `shared` is what server.js gives with app.set().
-async function startPartnerApi({ directVideo = false, shared = {} } = {}) {
+async function startPartnerApi({ directVideo = false, uploads = false, shared = {} } = {}) {
   const mongod = await MongoMemoryServer.create();
   await mongoose.connect(mongod.getUri());
   const app = express();
@@ -33,6 +44,7 @@ async function startPartnerApi({ directVideo = false, shared = {} } = {}) {
   app.use(cookieParser());
   app.use("/api/partner", require("../../routes/partner"));
   app.use("/api/admin/partner-cases", require("../../routes/adminPartnerCases"));
+  if (uploads) app.use("/api/upload", require("../../routes/upload"));
   if (directVideo) app.use("/api/direct-video-room", require("../../routes/directVideoRoom"));
   for (const [name, value] of Object.entries(shared)) app.set(name, value);
   const server = http.createServer(app);
@@ -49,6 +61,7 @@ async function startPartnerApi({ directVideo = false, shared = {} } = {}) {
   }
 
   return {
+    files, keepFile, signIn,
     // A company with one signed-in partner account.
     async company(code, extra = {}) {
       const partner = await Partner.create({ partnerCode: code, companyName: `Co ${code}`, slug: code.toLowerCase(), status: "active", createdBy: creator, ...extra });

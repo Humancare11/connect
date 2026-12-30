@@ -9,8 +9,12 @@ const start = (t) => t.replace(/^./, (x) => x.toUpperCase());
 export const patientMessage = (c, pin) => {
   const zone = c.place.zone || CONFIG.homeZone;
   const when = c.offer ? ` with ${c.offer.doctor} is ${exactText(c.offer.at, zone)}${townOf(c.place) ? `, ${townOf(c.place)} time` : ''}` : ' is booked';
-  return `Hello ${first(c.patient.name)}, your video visit${when}. Open this link at that time: ${c.link} ${pin ? `Your PIN is ${pin}. Please do not share it. ` : ''}${CONFIG.siteName}`;
+  const name = first(c.patient.name);
+  return `Hello${name && ` ${name}`}, your video visit${name ? '' : ` (case ${c.no})`}${when}. Open this link at that time: ${c.link} ${pin ? `Your PIN is ${pin}. Please do not share it. ` : ''}${CONFIG.siteName}`;
 };
+
+// The message to the doctor, with the doctor's own PIN. Only our team has it.
+export const doctorInvite = (c, pin) => `${CONFIG.siteName}, case ${c.no}. Video visit${c.offer ? ` ${exactText(c.offer.at, CONFIG.homeZone)}, ${CONFIG.homeZoneName}${c.place.zone ? ` (${exactText(c.offer.at, c.place.zone)} for the patient)` : ''}` : ''}. Link: ${c.link}${pin ? ` Your PIN is ${pin}. Please do not share it.` : ''}`;
 
 // "Today at 4 pm in Goa (2 pm for you)". A case from the old dashboard has only the day and time from its form.
 export function useWhen() {
