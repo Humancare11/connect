@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useNavigationType, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { dropCase, keepCase, startCase } from './caseDraft.js';
 import { CONFIG, GENDERS, needsPharmacy, NO_NAME, service, urgency } from './config.js';
 import { usePortal } from './context.js';
 import { BirthDate, City, Phone } from './inputs.jsx';
@@ -10,10 +11,6 @@ import { birthDate as dobOf, COUNTRIES, clock, countryName, dateText, dayIn, exa
 
 const LANGS = ['English', 'Arabic', 'Chinese', 'Dutch', 'French', 'German', 'Hindi', 'Italian', 'Japanese', 'Malayalam', 'Polish', 'Portuguese', 'Russian', 'Spanish', 'Tamil', 'Thai', 'Turkish'];
 const LAST = NAMES.length;
-// What was typed stays here if someone looks at another page first. It is never written to the device, and it belongs to
-// one person: `who` is the account that typed it.
-let kept = null;
-const fresh = (who) => ({ who, f: EMPTY, reached: 1, files: [], requestId: crypto.randomUUID() });
 
 const Choice = ({ name, value, list, onChange }) => <div className="hp-choice">{list.map(([v, t]) => <label key={v} className={value === v ? 'is-on' : ''}><input type="radio" name={name} checked={value === v} onChange={() => onChange(v)} />{t}</label>)}</div>;
 
@@ -24,13 +21,14 @@ export default function NewCase() {
   const { side, me, api, upload, to, say, now, reason } = usePortal();
   const go = useNavigate(), client = useQueryClient(), [query, setQuery] = useSearchParams();
   const team = side === 'team', who = `${side} ${me.company} ${me.name}`;
-  const [start] = useState(() => { if (kept?.who !== who) kept = fresh(who); return kept; });
+  const back = useNavigationType() === 'POP';
+  const [start] = useState(() => startCase(who, back, EMPTY));
   const [f, setF] = useState(start.f), [files, setFiles] = useState(start.files), [reached, setReached] = useState(start.reached);
   const [tried, setTried] = useState(0), [busy, setBusy] = useState(false);
-  const form = useRef(null), title = useRef(null), opened = useRef(false), sending = useRef(false), saved = useRef(new Map());
+  const form = useRef(null), title = useRef(null), opened = useRef(false), sending = useRef(false), sent = useRef(false), saved = useRef(new Map());
   const { data: partners = [] } = useQuery({ queryKey: ['partner-portal', side, 'partners'], queryFn: api.partners, enabled: team });
   const set = (change) => setF((x) => changed(x, change));
-  useEffect(() => { if (kept) Object.assign(kept, { f, files, reached }); }, [f, files, reached]);
+  useEffect(() => { if (!sent.current) keepCase({ ...start, f, files, reached }); }, [start, f, files, reached]);
   const wrong = faults(f, team, now);
   const firstWrong = Math.min(LAST, ...Object.keys(wrong).map((k) => STEP[k]));
   // The step is in the address (?step=2), so the browser's Back button goes one step back. Only Next or Change moves on.
@@ -54,7 +52,7 @@ export default function NewCase() {
       // A file that was already saved is not sent again when the button is pressed a second time.
       for (const x of files) if (!saved.current.has(x)) { const done = await upload([x]); if (!done) return; saved.current.set(x, done[0]); }
       const c = await api.create(toServer(f, start.requestId, files.map((x) => saved.current.get(x))));
-      kept = null;
+      sent.current = true; dropCase();
       client.setQueryData(['partner-portal', side, 'case', c.id], c);
       client.invalidateQueries({ queryKey: ['partner-portal', side, 'list'] });
       say(team ? 'Case added' : 'Case sent'); go(to.one(c), { replace: true });

@@ -2,6 +2,7 @@ import { useEffect, useMemo } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { usePartner } from '../../context/PartnerContext';
 import Bills from './Bills.jsx';
+import { dropCase } from './caseDraft.js';
 import CasePage from './CasePage.jsx';
 import Cases from './Cases.jsx';
 import Frame from './Frame.jsx';
@@ -20,5 +21,5 @@ export default function PartnerPortal({ page }) {
   const me = useMemo(() => ({ company, name, zone: myZone() }), [company, name]);
   // No patient's name in the title: visit counters read it.
   useEffect(() => { document.title = `${NAMES[page]}, Humancare partner dashboard`; }, [page, id]);
-  return <PortalProvider side="partner" me={me}><Frame onLogout={async () => { await logout(); go('/partner-login', { replace: true }); }}>{PAGES[page]}</Frame></PortalProvider>;
+  return <PortalProvider side="partner" me={me}><Frame onLogout={async () => { dropCase(); await logout(); dropCase(); go('/partner-login', { replace: true }); }}>{PAGES[page]}</Frame></PortalProvider>;
 }

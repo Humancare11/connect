@@ -146,5 +146,38 @@ describe("the case form in a real browser", { skip: skip || false }, () => {
     assert.equal(await team.getByText("Missing:").count(), 0);
   });
 
+  test("country: from the phone, a hand choice stays for that case only, and every new case starts clean", async () => {
+    const country = page.getByRole("combobox", { name: /^Country/ }), raise = () => page.getByRole("link", { name: "Raise a case" }).first().click();
+    const toPlace = async () => { await button("Next").click(); await see("What is the problem?"); if (!(await page.getByLabel("What is wrong?").inputValue())) await page.getByLabel("What is wrong?").fill("Cough"); await button("Next").click(); await country.waitFor(); return country.inputValue(); };
+    const toPhone = async () => { await button("Back").click(); await see("What is the problem?"); await button("Back").click(); await see("Who is the patient?"); };
+    const clean = async (how) => { await see("Who is the patient?"); assert.deepEqual([await number().inputValue(), (await code()).trim(), await page.getByLabel("Full name").inputValue()], ["", "91", ""], how); };
+    const byHand = async () => { await page.getByLabel("Full name").fill("Old Draft"); await pickCode(page, "Germany"); await number().fill("1510000000"); assert.equal(await toPlace(), "DE"); await country.selectOption("FR"); };
+    await form();
+    await number().fill("9820000000");
+    assert.equal(await toPlace(), "IN"); // a typed number
+    await see("Filled in from the phone number.");
+    await toPhone(); await pickCode(page, "Germany");
+    assert.equal(await toPlace(), "DE");
+    await country.selectOption("FR"); await toPhone(); await pickCode(page, "Canada");
+    assert.equal(await toPlace(), "FR");
+    // India chosen from the list is a choice too.
+    await page.goto("/partner-dashboard"); await raise(); await clean("page load"); await pickCode(page, "India");
+    assert.equal(await toPlace(), "IN");
+    // Another case is started.
+    await toPhone(); await byHand();
+    await page.getByRole("link", { name: "Bills", exact: true }).click(); await page.getByRole("heading", { name: "Bills" }).waitFor();
+    await raise(); await clean("another case"); await pickCode(page, "India"); assert.equal(await toPlace(), "IN");
+    // Log out and log in again, without a page load.
+    await toPhone(); await byHand();
+    await button("Log out").click(); await page.waitForURL("**/partner-login");
+    await page.getByLabel(/email/i).first().fill("meera@x.example"); await page.locator('input[type="password"]').fill("Placeholder1!"); await page.keyboard.press("Enter"); await page.waitForURL("**/partner-dashboard");
+    await raise(); await clean("log out");
+    // The case is sent.
+    await byHand(); await page.getByRole("combobox", { name: "Region", exact: true }).selectOption({ index: 1 });
+    await button("Next").click(); await page.getByRole("heading", { name: "Papers" }).waitFor(); await button("Next").click();
+    await page.getByRole("checkbox").check(); await button("Send this case").click(); await see("We are finding a doctor");
+    await raise(); await clean("sent"); await number().fill("9820000000"); assert.equal(await toPlace(), "IN");
+  });
+
   test("no page threw an error", () => assert.deepEqual(errors, []));
 });
