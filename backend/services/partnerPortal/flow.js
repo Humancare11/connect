@@ -83,11 +83,10 @@ function needsLink(c, stage, rooms, at = Date.now()) {
 
 // What this side has to do next, or null. `rooms` is what videoRooms.roomsOf says about the rooms of the case.
 function todo(c, side, stage, rooms) {
-  const p = c.portal || {}, last = chatOf(c).at(-1);
+  const p = c.portal || {};
   if (side === "partner") {
     if (stage === "offer" && p.offer) return { id: "offer" };
     if (p.more?.state === "asked" && TO_BILL.includes(stage)) return { id: "more" };
-    if (last?.authorRole === "admin" && last.ask) return { id: "answer" };
     if (p.report && !p.report.seen) return { id: "report" };
     return null;
   }
@@ -99,7 +98,7 @@ function todo(c, side, stage, rooms) {
   if (saidPaid(p, stage)) return { id: "payment" };
   if (toCheck(p) && stage !== "cancelled") return { id: "check" };
   // A note written on the form came with the case and needs no answer of its own.
-  const asked = last?.authorRole === "partner" && new Date(last.createdAt) > new Date(c.createdAt);
+  const last = chatOf(c).at(-1), asked = last?.authorRole === "partner" && new Date(last.createdAt) > new Date(c.createdAt);
   if (asked && !isOver(stage) && !(stage === "billed" && !c.invoice)) return { id: "answer" };
   // An old case that was finished before the new dashboard is not put on the list.
   if (TO_BILL.includes(stage) && isTracked(c) && p.more?.state !== "asked") return { id: "bill" };
@@ -329,7 +328,18 @@ const ACTIONS = {
       log("Said the video link does not work");
     },
   },
-  start: { by: TEAM, from: ["ready"], run({ p, at, log, move }) { p.startedAt = at; log("The visit started"); move("live"); } },
+  // By our team, or by the system when both were in the video room (startVisits in cases.js). Then `at` is that moment, so
+  // the line goes to its place in the history.
+  start: {
+    by: TEAM, from: ["ready"],
+    run({ p, me, at, log, move }) {
+      const system = me.role === "system";
+      p.startedAt = at;
+      log(system ? "The visit started. The doctor and the patient are in the room" : "The visit started");
+      if (system) p.log = [...p.log].sort((x, y) => new Date(x.at) - new Date(y.at));
+      move("live");
+    },
+  },
   finish: { by: TEAM, from: ["live"], run({ p, at, log, move }) { p.finishedAt = at; p.spareAskedAt = undefined; log("The visit is finished"); move("report"); } },
   // Team: adds the report that the doctor sent. The partner does not see it before `release`. After the bill the step of
   // the case stays as it is, so a late report changes nothing about the bill.
@@ -472,7 +482,7 @@ const ACTIONS = {
       if (!body) throw bad("Write a message first.");
       const last = chatOf(doc).at(-1);
       if (sameJustNow(last && { text: last.body, byId: last.authorId, at: last.createdAt }, body, me.id, at)) return;
-      doc.messages.push({ body, authorId: me.id, authorName: me.name, authorRole: side === "team" ? "admin" : "partner", createdAt: at, ...(side === "team" && d.ask === true ? { ask: true } : {}) });
+      doc.messages.push({ body, authorId: me.id, authorName: me.name, authorRole: side === "team" ? "admin" : "partner", createdAt: at });
     },
   },
   note: {

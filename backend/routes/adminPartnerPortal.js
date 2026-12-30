@@ -32,7 +32,7 @@ router.get("/partners", handle("partners", async (req, res) => res.json(await li
 const team = (req) => ({ side: "team", id: req.user.id });
 router.post("/links/search", handle("links", async (req, res) => {
   const { skip, limit } = req.body || {}, whole = (v, max, usual) => (Number.isInteger(v) && v >= 0 ? Math.min(v, max) : usual);
-  res.json(await listLinks(team(req), { skip: whole(skip, 1e6, 0), limit: whole(limit, 1000, 20) }));
+  res.json(await listLinks(team(req), { skip: whole(skip, 1e6, 0), limit: whole(limit, 1000, 20) }, req.app));
 }));
 router.post("/links/live/search", handle("live", async (req, res) => res.json(await liveIn(team(req), req.app, req.body?.ids))));
 

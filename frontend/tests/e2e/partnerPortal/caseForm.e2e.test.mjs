@@ -110,7 +110,8 @@ describe("the case form in a real browser", { skip: skip || false }, () => {
     assert.equal(await country.inputValue(), ""); // the +91 that the form starts with is nobody's choice
     await country.selectOption("IN"); await page.getByRole("combobox", { name: "State", exact: true }).selectOption("Goa");
     await button("Next").click(); await page.getByRole("heading", { name: "Papers" }).waitFor(); await button("Next").click();
-    await see("Missing: name, gender, date of birth, phone, email.");
+    await page.getByRole("heading", { name: "Is everything right?" }).waitFor();
+    assert.equal(await page.getByText("Missing").count(), 0);
     assert.ok(!/undefined|, ,|\+91/.test(await page.locator(".hp-review").innerText()));
     await page.getByRole("checkbox").check(); await button("Send this case").click();
     await page.getByRole("heading", { name: /^No name given/ }).waitFor();
@@ -119,7 +120,8 @@ describe("the case form in a real browser", { skip: skip || false }, () => {
     // Our team sees the same, in the list and on the case.
     await team.goto("/admin-dashboard/partner-cases");
     await team.locator("tr", { hasText: doc.caseNumber }).getByRole("link", { name: "No name given" }).click();
-    await see("Missing: name, gender, date of birth, phone, email.", team);
+    await team.getByRole("heading", { name: /^No name given/ }).first().waitFor();
+    assert.equal(await team.getByText("Missing").count(), 0);
     // The video link: only Copy, and it says why.
     await api.act("team", id, "offer", { doctorId: api.doctors["Dr. Anita Rao"], at: Date.now() + 5 * api.HOUR, fee: 9000, cost: 1 });
     const offer = (await api.PartnerCase.findById(id).lean()).portal.offer.id;
@@ -127,7 +129,7 @@ describe("the case form in a real browser", { skip: skip || false }, () => {
     await api.act("team", id, "open", { videoLink: "https://video.example/room" });
     await page.reload();
     await see("Send the patient the link");
-    await see("There is no phone number and no email for this patient.");
+    await see("There is no phone number for this patient, so it cannot be sent on WhatsApp.");
     assert.equal(await page.getByText(/Send on WhatsApp|Send by email/).count(), 0);
     assert.equal(await button("Copy").count(), 1);
     // Added later: the partner the name and phone, our team the email.
@@ -137,13 +139,10 @@ describe("the case form in a real browser", { skip: skip || false }, () => {
     await see("Choose the day, month and year of birth, or none of them.");
     await page.getByLabel("Month of birth").selectOption("5"); await page.getByLabel("Year of birth").selectOption("1990"); await button("Save").click();
     await page.getByRole("heading", { name: /^Asha Patel/ }).waitFor();
-    await see("Missing: email.");
-    await see("There is no email for this patient, so it cannot be sent by email.");
     await page.getByRole("link", { name: "Send on WhatsApp" }).waitFor();
     await team.reload(); await button("Change", team).click();
     await team.getByLabel("Email").fill("asha@x.example"); await button("Save", team).click();
     await team.locator("dd", { hasText: "asha@x.example" }).waitFor();
-    assert.equal(await team.getByText("Missing:").count(), 0);
   });
 
   test("country: from the phone, a hand choice stays for that case only, and every new case starts clean", async () => {

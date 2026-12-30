@@ -2,16 +2,16 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { countNew, keepSeen, openQuestion, readSeen } from "./chat.js";
-import { atStart, docParts, fromCents, fullName, initials, inText, missingText, money, onlyAmount, shortName, toCents } from "./config.js";
-import { changed, EMPTY, faults, notFilled, toServer } from "./newCaseForm.js";
+import { countNew, keepSeen, readSeen } from "./chat.js";
+import { atStart, docParts, fromCents, fullName, initials, inText, money, onlyAmount, shortName, toCents } from "./config.js";
+import { changed, EMPTY, faults, toServer } from "./newCaseForm.js";
 import { patientMessage } from "./message.js";
 import { casesCsvText } from "./papers.js";
 import { birthDate, COUNTRIES, joinPhone, moment, placeText, splitPhone, stamp, statesOf } from "./places.js";
 import { button, status, stepNotes, steps } from "./status.js";
 
 const good = { ...EMPTY, name: "Asha Patel", gender: "Female", day: "4", month: "5", year: "1990", dial: "IN", prefix: "91", phone: "09820000000", email: "a@x.example", problem: "High fever.", country: "IN", state: "Goa", zone: "Asia/Kolkata", agree: true };
-const row = (extra) => ({ no: "HC-1", ref: "", stage: "sent", todo: null, service: "teleconsultation", urgency: "routine", problem: "", partner: "Co", patient: { name: "A", dob: "" }, place: { code: "IN", country: "India", state: "Goa", city: "", zone: "Asia/Kolkata" }, missing: [], at: 0, doctor: "", offer: null, gop: null, bill: null, more: null, link: "", linkSent: null, reported: false, spareAsked: 0, ...extra });
+const row = (extra) => ({ no: "HC-1", ref: "", stage: "sent", todo: null, service: "teleconsultation", urgency: "routine", problem: "", partner: "Co", patient: { name: "A", dob: "" }, place: { code: "IN", country: "India", state: "Goa", city: "", zone: "Asia/Kolkata" }, at: 0, doctor: "", offer: null, gop: null, bill: null, more: null, link: "", linkSent: null, reported: false, spareAsked: 0, ...extra });
 
 test("amounts are whole cents", () => {
   assert.equal(toCents("90"), 9000);
@@ -60,13 +60,10 @@ test("form: the country follows the phone code until somebody chooses one", () =
   assert.ok(!("countryByHand" in sent) && !("dial" in sent));
 });
 
-test("form: nothing about the patient is required, and the last step says what is missing", () => {
+test("form: nothing about the patient is required, and an empty case can be sent", () => {
   const empty = { ...good, name: "", gender: "", day: "", month: "", year: "", phone: "", email: "" };
   assert.deepEqual(faults(empty, false), {});
   assert.deepEqual(Object.keys(faults(empty, true)), ["partner"]);
-  assert.deepEqual(notFilled(empty), ["name", "gender", "date of birth", "phone", "email"]);
-  assert.deepEqual(notFilled({ ...good, country: "US", pharmacyBy: "later" }), ["pharmacy"]);
-  assert.deepEqual(notFilled(good), []);
   const sent = toServer(empty, "id", []);
   assert.deepEqual([sent.name, sent.gender, sent.dob, sent.phone, sent.phoneCountry, sent.email], ["", "", "", "", "", ""]);
 });
@@ -135,7 +132,6 @@ test("words and buttons, also for old cases", () => {
   assert.equal(button(row({ stage: "ready", link: "https://x" }), "partner").text, "Send link");
   assert.equal(button(row({ stage: "ready" }), "partner").text, "Open");
   assert.equal(status(row({ stage: "ready", spareAsked: 5 }), "team").text, "Link not working");
-  assert.equal(missingText(row({ missing: ["pharmacy", "email"] })), "pharmacy, email");
 });
 
 test("I have paid: the words while our team checks, and after the answer", () => {
@@ -189,10 +185,9 @@ test("initials and short times", () => {
 });
 
 test("new chat messages: only from the other side, not above my own answer, and no storage is no problem", () => {
-  const m = (side, who, ask) => ({ side, who, ask }), ours = m("team", "Humancare"), mine = m("partner", "Meera");
+  const m = (side, who) => ({ side, who }), ours = m("team", "Humancare"), mine = m("partner", "Meera");
   const count = (list, seen = 0) => countNew(list, "partner", "Meera", seen);
   assert.deepEqual([count([]), count([ours, ours]), count([ours, ours], 1), count([ours, ours], 5)], [0, 2, 1, 0]);
   assert.deepEqual([count([ours, mine]), count([ours, mine, ours]), count([ours, m("partner", "Another person")])], [0, 1, 1]);
   assert.equal(readSeen({ id: "a" }, { id: "c" }), 0); keepSeen({ id: "a" }, { id: "c" }, 2);
-  assert.deepEqual([[], [m("team", "x", true)], [m("team", "x", true), mine], [ours]].map((messages) => openQuestion({ messages })), [false, true, false, false]);
 });

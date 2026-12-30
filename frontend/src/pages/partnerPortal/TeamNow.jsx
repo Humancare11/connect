@@ -1,7 +1,7 @@
 // The box at the top of a case, as our own team sees it: the next thing to do. Partners never see this part.
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { atStart, CONFIG, fromCents, kind, missingText, money, needsPharmacy, onlyAmount, symbol, toCents } from './config.js';
+import { atStart, CONFIG, fromCents, kind, money, onlyAmount, symbol, toCents } from './config.js';
 import { usePortal } from './context.js';
 import { fromText, useWhen, where } from './message.js';
 import { dropDraft, keepDraft, readDraft } from './offerDraft.js';
@@ -76,7 +76,6 @@ function Check({ c }) {
     <><h2>Check the report, then send it</h2>
       <Facts rows={[['Added by', d.by], ['Doctor found', d.found], ['Doctor advised', d.advice], ['Medicines', d.medicines || (d.rx === 'none' ? 'No medicine was needed' : '')]]} />
       <div className="hp-line"><button type="button" className="hp-button is-plain" onClick={() => download(reportPdf(c, d))}>Open the report</button>{c.docs.filter((x) => x.draft).map((x) => <button type="button" key={x.id} className="hp-button is-plain" onClick={() => openFile(c, x)}>{x.kind === 'prescription' ? 'Open the prescription' : 'Open the signed file'}</button>)}</div>
-      {c.missing.length > 0 && <p className="hp-warn">Still missing: {missingText(c)}. You can ask in the chat.</p>}
       {!back && <div className="hp-line"><Do className="hp-button is-big" onDo={() => run(c.id, 'release', {}, `Sent to ${c.partner}`)}>It is right. Send it</Do><button type="button" className="hp-button is-plain is-big" onClick={() => setBack(true)}>The doctor must change it</button></div>}
       <Ask open={back} label="What should the doctor change?" hint="For example, the prescription copy is not clear" button="Save" onClose={() => setBack(false)} onSend={(text) => run(c.id, 'sendBack', { text }, 'Saved. Please tell the doctor')} />
       <p className="hp-note">It goes to {c.partner}.</p></>
@@ -146,7 +145,7 @@ function Now({ c }) {
   const when = useWhen(), [change, setChange] = useState(() => c.stage !== 'sent' && Boolean(readDraft(c.id)));
   const k = kind(c), video = k === 'video', name = atStart(c);
   const edit = <button type="button" className="hp-link" onClick={() => setChange(true)}>Change the doctor, time or price</button>;
-  const visit = [['Doctor', c.doctor], ['When', when(c)], !video && where(c), needsPharmacy(c.place.code) && ['Pharmacy', c.place.pharmacy || 'Not chosen yet']];
+  const visit = [['Doctor', c.doctor], ['When', when(c)], !video && where(c), ['Pharmacy', c.place.pharmacy]];
   const pays = c.bill || (c.offer && { amount: c.offer.fee, currency: c.offer.currency }), cost = c.offer?.cost, same = pays && c.offer && pays.currency === c.offer.currency;
   const kept = [pays && ['Partner pays', money(pays.amount, pays.currency)], c.offer && ['We pay the doctor', cost ? money(cost, c.offer.currency) : 'Not filled in'], same && cost > 0 && ['We keep', money(pays.amount - cost, pays.currency)]];
   const box = (x) => <section className="hp-card hp-now">{x}</section>;
@@ -156,7 +155,7 @@ function Now({ c }) {
     case 'sent': return box(<><h2>{c.again ? 'Find another option' : 'Find a doctor'}</h2>{c.again && <p className="hp-warn">The partner asked for: {c.again}</p>}<p>{name} asked for {c.want ? `${exactText(c.want, c.place.zone || CONFIG.homeZone).replace('on ', '')}, their time` : c.wantText || 'a visit as soon as possible'}.</p><OfferForm c={c} /></>);
     case 'offer': return box(<><h2>Waiting for the partner to approve</h2><Facts rows={[...visit, ...kept]} /><DoctorEmail c={c} /><p className="hp-note">{edit}</p></>);
     case 'approved': return box(<><h2>The partner approved. {video && !c.video ? 'Add the video link' : 'Confirm the visit'}</h2><Facts rows={[...visit, c.gop && ['Approved', `Up to ${money(c.gop.limit, c.gop.currency)} by ${c.gop.by}`], ['GOP number', c.gop?.ref]]} /><DoctorEmail c={c} />{c.video ? <Confirm c={c} /> : video ? <LinkForm c={c} action="open" label="Add the video link" done="Saved. The partner can send the link" /> : <Do className="hp-button is-big" onDo={() => run(c.id, 'open', {}, 'Confirmed. The partner can see it')}>{k === 'house' ? 'The doctor said yes' : 'The clinic said yes'}</Do>}<p className="hp-note">{edit}</p></>);
-    case 'ready': return box(<><h2>{c.spareAsked > 0 ? 'Change the video link' : c.video?.room?.state === 'open' ? 'The video link is ready' : 'The visit is booked'}</h2>{c.spareAsked > 0 && <p className="hp-warn">The partner said that the video link does not work.</p>}<Facts rows={visit} /><DoctorEmail c={c} />{video && <Links c={c} live={live} key={c.link} />}<div className="hp-after"><p>Has the visit started?</p><Do className="hp-button is-plain" onDo={() => run(c.id, 'start', {}, 'Visit started')}>Yes, it started</Do></div><p className="hp-note">{edit}</p></>);
+    case 'ready': return box(<><h2>{c.spareAsked > 0 ? 'Change the video link' : c.video?.room?.state === 'open' ? 'The video link is ready' : 'The visit is booked'}</h2>{c.spareAsked > 0 && <p className="hp-warn">The partner said that the video link does not work.</p>}<Facts rows={visit} /><DoctorEmail c={c} />{video && <Links c={c} live={live} key={c.link} />}{c.video?.room ? <p className="hp-note">The visit starts by itself when both have joined.</p> : <div className="hp-after"><p>Has the visit started?</p><Do className="hp-button is-plain" onDo={() => run(c.id, 'start', {}, 'Visit started')}>Yes, it started</Do></div>}<p className="hp-note">{edit}</p></>);
     case 'live': return box(<><h2>The visit is going on</h2>{c.spareAsked > 0 && <p className="hp-warn">The partner said that the video link does not work.</p>}<Facts rows={visit} />{video && <Links c={c} live={live} key={c.link} />}<div className="hp-after"><p>Is the visit finished?</p><Do onDo={() => run(c.id, 'finish', {}, 'Visit finished')}>Yes, it is finished</Do></div></>);
     case 'report': case 'check': case 'done': return after(<BillForm c={c} costs={cost > 0 && [['We pay the doctor', money(cost, c.offer.currency)]]} key={`${c.gop?.limit} ${c.more?.state}`} />);
     case 'billed': case 'paid': return after(<Payment c={c} kept={kept} />);

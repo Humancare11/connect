@@ -34,7 +34,7 @@ function addCaseRoutes(router, whoOf) {
   router.post("/cases/search", handle("search", async (req, res) => {
     const { tab, q, skip, limit } = req.body || {};
     const whole = (v, min, max, usual) => (Number.isInteger(v) ? Math.min(max, Math.max(min, v)) : usual);
-    res.json(await cases.listCases(whoOf(req), { tab: String(tab || ""), q: typeof q === "string" ? q : "", skip: whole(skip, 0, 1e6, 0), limit: whole(limit, 1, 1000, 30) }));
+    res.json(await cases.listCases(whoOf(req), { tab: String(tab || ""), q: typeof q === "string" ? q : "", skip: whole(skip, 0, 1e6, 0), limit: whole(limit, 1, 1000, 30) }, req.app));
   }));
 
   router.post("/cases", handle("create", async (req, res) => {
@@ -46,7 +46,7 @@ function addCaseRoutes(router, whoOf) {
     }
   }));
 
-  router.get("/cases/:id", handle("open", async (req, res) => res.json(await cases.getCase(whoOf(req), req.params.id))));
+  router.get("/cases/:id", handle("open", async (req, res) => res.json(await cases.getCase(whoOf(req), req.params.id, req.app))));
 
   router.post("/cases/:id/act", handle("act", async (req, res) => {
     const who = whoOf(req), action = String(req.body?.action || "");

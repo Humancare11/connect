@@ -32,7 +32,6 @@ export const isOver = (c) => ['paid', 'cancelled'].includes(c.stage);
 export const toBill = (c) => ['report', 'check', 'done'].includes(c.stage);
 // The digits for WhatsApp, or nothing when there is no real number
 export const phoneOf = (c) => { const n = c.patient.phone.replace(/\D/g, ''); return n.length > 4 ? n : ''; };
-export const missingText = (c) => c.missing.join(', ');
 export const first = (name) => (name || '').trim().split(/\s+/)[0];
 // A case can be sent without the patient's name. The case number is always next to these words, or part of them.
 export const NO_NAME = 'No name given';

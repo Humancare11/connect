@@ -37,8 +37,6 @@ export function faults(f, team, now = Date.now()) {
   if (!f.agree) e.agree = 'Tick this box to go on';
   return e;
 }
-// What is not filled in, in the same words as on the case page. It never stops a case.
-export const notFilled = (f) => [!f.name.trim() && 'name', !f.gender && 'gender', !birthDate(f) && 'date of birth', !joinPhone(f) && 'phone', !f.email.trim() && 'email', needsPharmacy(f.country) && f.pharmacyBy === 'later' && 'pharmacy'].filter(Boolean);
 // What is sent to the server
 export const toServer = (f, requestId, files) => ({
   requestId, files, partner: f.partner || undefined, name: f.name, gender: f.gender, dob: birthDate(f), phone: joinPhone(f), phoneCountry: joinPhone(f) && f.dial, email: f.email, language: f.language,
