@@ -36,6 +36,8 @@ export const first = (name) => (name || '').trim().split(/\s+/)[0];
 export const NO_NAME = 'No name given';
 export const GENDERS = ['Female', 'Male', 'Other', 'Not stated'];
 export const fullName = (c) => c.patient.name || NO_NAME;
+// "Rita Ann Sample" -> "RS". Nothing without a name.
+export const initials = (c) => { const l = c.patient.name.trim().split(/\s+/).filter(Boolean); return [l[0], l.length > 1 && l.at(-1)].filter(Boolean).map((w) => [...w][0].toUpperCase()).join(''); };
 export const shortName = (c) => first(c.patient.name) || `${NO_NAME}, ${c.no}`;
 export const inText = (c) => first(c.patient.name) || 'the patient'; // inside a sentence
 export const atStart = (c) => first(c.patient.name) || 'The patient';

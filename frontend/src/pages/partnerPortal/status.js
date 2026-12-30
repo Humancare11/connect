@@ -39,3 +39,18 @@ export function steps(c, side) {
   const over = c.stage === 'paid' || (c.stage === 'billed' && !c.bill);
   return { names, done: over ? names.length : DONE[c.stage] + Number(c.reported) };
 }
+// What stands under each step: a time (a number) only when the case has it, or a few words about the bill.
+export function stepNotes(c, side) {
+  const { names, done } = steps(c, side), all = STEPS[side], asked = c.more?.state === 'asked';
+  // The history has the moment of an offer and of an approval. An old case does not, and then nothing is shown.
+  const wrote = (words) => c.log.findLast((l) => words.test(l.text))?.at;
+  const notes = {
+    [all[0]]: c.at,
+    [all[1]]: done > 1 && wrote(/^(Found .+ for |Changed to .+ The price is still inside your approval$)/),
+    [all[2]]: done > 2 && wrote(/^Approved up to /),
+    [all[3]]: done > 2 && c.offer?.at,
+    [all[4]]: c.report?.sentAt,
+    [all[5]]: c.bill?.at || (toBill(c) ? !asked && (side === 'team' ? 'Send it now' : 'We are preparing it') : done < 4 && 'After the visit'),
+  };
+  return names.map((n) => notes[n] || '');
+}

@@ -72,6 +72,11 @@ export const dayText = (ts, zone) => {
   return `${say(day, { weekday: 'short' })} ${say(day, { day: 'numeric' })}${NB}${say(day, { month: 'short' })}`;
 };
 export const whenText = (ts, zone) => { const d = dayText(ts, zone); return `${/^(to|yes)/.test(d) ? d : 'on ' + d} at${NB}${clock(timeIn(ts, zone))}`; };
+// "Today, 8 am", "28 Dec, 9:10 am": short, for a step or a message
+export const stamp = (ts, zone, now = Date.now()) => {
+  const day = dayIn(ts, zone), near = [[0, 'Today'], [864e5, 'Tomorrow'], [-864e5, 'Yesterday']].find(([x]) => day === dayIn(now + x, zone));
+  return `${near ? near[1] : `${say(day, { day: 'numeric' })}${NB}${say(day, { month: 'short' })}${day.slice(0, 4) === dayIn(now, zone).slice(0, 4) ? '' : `${NB}${day.slice(0, 4)}`}`}, ${clock(timeIn(ts, zone))}`;
+};
 export const exactText = (ts, zone) => { const day = dayIn(ts, zone); return `on ${say(day, { weekday: 'short' })} ${say(day, { day: 'numeric' })}${NB}${say(day, { month: 'short' })} at${NB}${clock(timeIn(ts, zone))}`; }; // for messages that are read later
 export const ago = (ts, now = Date.now()) => { const m = Math.round((now - ts) / 6e4); return m < 1 ? 'just now' : m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h${m % 60 && m < 360 ? ` ${m % 60} min` : ''}` : `${Math.round(m / 1440)} day${Math.round(m / 1440) === 1 ? '' : 's'}`; };
 export const agoText = (ts, now) => { const a = ago(ts, now); return a === 'just now' ? a : a + ' ago'; };

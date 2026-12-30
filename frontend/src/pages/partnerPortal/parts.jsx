@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { CONFIG } from './config.js';
 import { usePortal } from './context.js';
 import { patientMessage } from './message.js';
-import { agoText } from './places.js';
-import { status, steps } from './status.js';
+import { agoText, stamp } from './places.js';
+import { status, stepNotes, steps } from './status.js';
 
 // The page itself. The admin dashboard has its own <main>, so the team's pages are a <div> there.
-export function Page({ narrow, children }) {
-  const { side } = usePortal(), name = 'hp-wrap hp-main' + (narrow ? ' is-narrow' : '');
+export function Page({ narrow, one, children }) {
+  const { side } = usePortal(), name = 'hp-wrap hp-main' + (narrow ? ' is-narrow' : '') + (one ? ' is-one-case' : '');
   return side === 'team' ? <div className={name}>{children}</div> : <main id="main-content" tabIndex={-1} className={name}>{children}</main>;
 }
 export const Pill = ({ c }) => { const { side } = usePortal(); const s = status(c, side); return <span className={'hp-pill is-' + s.color}>{s.text}</span>; };
@@ -55,6 +55,11 @@ export function Ask({ open, label, hint, button, onSend, onClose, quick = [] }) 
 }
 export function Facts({ rows }) { return <dl className="hp-facts">{rows.filter((r) => r && r[1]).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>; }
 
+export const Icon = ({ d, size = 18, width = 2.2 }) => <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth={width} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>;
+const TICK = 'M5 13l4 4L19 7';
+// The green box: there is nothing to do now
+export const Calm = ({ title, children }) => <section className="hp-card hp-now is-calm"><span className="hp-bigtick"><Icon d={TICK} size={28} width={2.6} /></span><h2>{title}</h2>{children}<p>You have nothing to do now. News will show here.</p></section>;
+
 // Circles with ticks. On a phone only one line: "Step 2 of 4"
 export function Progress({ names, done }) {
   return (<div>
@@ -64,9 +69,16 @@ export function Progress({ names, done }) {
     </ol></div>
   );
 }
+// The steps of a case, from top to bottom, with the time under each one that has it
 export function Steps({ c }) {
-  const { side } = usePortal();
-  return c.stage === 'cancelled' ? null : <Progress {...steps(c, side)} />;
+  const { side, me, now } = usePortal();
+  if (c.stage === 'cancelled') return null;
+  const { names, done } = steps(c, side), notes = stepNotes(c, side);
+  return (
+    <ol className="hp-path" aria-label="Steps">
+      {names.map((n, i) => <li key={n} className={i < done ? 'is-done' : i === done ? 'is-now' : ''} aria-current={i === done ? 'step' : undefined}><b>{i < done ? <><Icon d={TICK} width={3} /><span className="hp-sr">Done</span></> : i + 1}</b><p>{n}<small>{typeof notes[i] === 'number' ? stamp(notes[i], me.zone, now) : notes[i]}</small></p></li>)}
+    </ol>
+  );
 }
 
 // The chat between the partner and our team
@@ -98,7 +110,7 @@ const phoneOf = (c) => { const n = c.patient.phone.replace(/\D/g, ''); return n.
 function CannotSend({ c }) {
   const no = [!phoneOf(c) && 'phone number', !c.patient.email && 'email'].filter(Boolean);
   if (!no.length) return null;
-  return <p className="hp-warn">There is no {no.join(' and no ')} for this patient{no.length > 1 ? '' : no[0] === 'email' ? ', so it cannot be sent by email' : ', so it cannot be sent on WhatsApp'}. Use “Copy”, or add {no.length > 1 ? 'them' : 'it'} on the case page under “Patient”.</p>;
+  return <p className="hp-warn">There is no {no.join(' and no ')} for this patient{no.length > 1 ? '' : no[0] === 'email' ? ', so it cannot be sent by email' : ', so it cannot be sent on WhatsApp'}. Use “Copy”, or add {no.length > 1 ? 'them' : 'it'} on the case page, with “Change”.</p>;
 }
 // Sends the patient the video link
 export function PatientLink({ c, text, big }) {

@@ -288,7 +288,7 @@ describe("partner dashboard in a real browser", { skip: skip || false }, () => {
     await see("Waiting for us to confirm");
     for (const t of ["5 Jan 2026", "TRX-9"]) await page.locator(".hp-now").getByText(t.replace(/ /g, "\u00a0")).waitFor();
     await page.locator(".hp-now").getByRole("button", { name: "receipt.pdf" }).waitFor();
-    assert.equal(await page.locator(".hp-pill").first().textContent(), "Payment sent");
+    await page.getByRole("heading", { level: 1, name: /^Paula Paid, case HC-\S+: Payment sent$/ }).waitFor();
     for (const t of ["Please pay the bill", "Pay by", "I have paid"]) assert.equal(await page.getByText(t, { exact: true }).count(), 0, t);
     const c = await api.PartnerCase.findById(id).lean();
     assert.equal(c.portal.log.filter((l) => l.action === "saidPaid").length, 1);

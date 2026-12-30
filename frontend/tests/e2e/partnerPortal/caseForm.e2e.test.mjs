@@ -187,7 +187,7 @@ describe("the case form in a real browser", { skip: skip || false }, () => {
     page.on("response", (r) => { if (r.url().includes(id)) answers.push(r.text().catch(() => "")); });
     await team.goto(`/admin-dashboard/partner-cases/${id}`);
     await shows(team, "Received", 1, ["Scan.pdf"]);
-    await shows(team, "Sent", 0, ["Nothing sent to the partner yet.", "The partner will see this file"]);
+    await shows(team, "Sent", 0, ["Nothing sent to the partner yet.", "The partner can see these"]);
     await shows(team, "Only our team", 0, ["No private files."]);
     await part(team, "Only our team").locator('input[type="file"]').setInputFiles(pdf("private.pdf"));
     await shows(team, "Only our team", 1, ["private.pdf"]);

@@ -2,12 +2,13 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { COUNTRIES } from '../../components/PhoneInputField';
-import { fullName, GENDERS, kind, missingText, money, needsPharmacy, service, urgency } from './config.js';
+import { fullName, GENDERS, initials, kind, missingText, money, needsPharmacy, service, urgency } from './config.js';
 import { usePortal } from './context.js';
 import Docs from './Docs.jsx';
 import { BirthDate, Phone } from './inputs.jsx';
-import { Ask, Do, Facts, Field, Page, Pill, Steps, Story, Talk } from './parts.jsx';
-import { ageOn, agoText, birthDate, dateText, joinPhone, placeFull, placeText, splitPhone } from './places.js';
+import { Ask, Do, Facts, Field, Icon, Page, Steps, Story, Talk } from './parts.jsx';
+import { ageOn, agoText, birthDate, dateText, joinPhone, placeFull, splitPhone } from './places.js';
+import { status } from './status.js';
 
 const EDIT = ['name', 'gender', 'email', 'language', 'address', 'pharmacy', 'ref', 'policy'];
 function Details({ c }) {
@@ -28,15 +29,17 @@ function Details({ c }) {
   };
   const boxes = [['email', 'Email', 120], ['language', 'Language', 60], kind(c) !== 'video' && ['address', 'Address', 160], us && ['pharmacy', 'Pharmacy', 200], ['ref', team ? 'Partner’s reference' : 'Your reference', 60], ['policy', 'Policy number', 60]].filter(Boolean);
   return (
-    <section className="hp-card">
-      <div className="hp-between"><h2>Patient</h2>{can && !f && <button type="button" className="hp-link" onClick={open}>Change</button>}</div>
+    <section className="hp-card hp-about" aria-label="Patient">
+      <div className="hp-between"><p>Case ID</p>{can && !f && <button type="button" className="hp-link" onClick={open}>Change</button>}</div>
+      <p className="hp-caseno">{c.no}</p>
+      <div className="hp-person"><span aria-hidden="true">{initials(c) || <Icon d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5" size={22} width={2} />}</span><div><h2>{fullName(c)}</h2><p>{service(c.service).name}{team && c.partner && `, from ${c.partner}`}</p>{c.urgency !== 'routine' && <p className="hp-red">{urgency(c.urgency).name}</p>}</div></div>
       {!f && c.missing.length > 0 && <p className="hp-warn">Missing: {missingText(c)}.{can && ' You can add it with “Change”.'}</p>}
       {f ? <div className="hp-form is-small">
         <Field label="Full name" wide><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} autoComplete="off" maxLength={90} /></Field>
         <Field label="Gender" wide><select value={f.gender} onChange={(e) => setF({ ...f, gender: e.target.value })}><option value="">Choose</option>{[...new Set([...GENDERS, f.gender])].filter(Boolean).map((g) => <option key={g}>{g}</option>)}</select></Field>
         <div className="hp-field is-wide" role="group" aria-label="Date of birth"><span>Date of birth</span><BirthDate value={f} onChange={(x) => setF({ ...f, ...x })} bad={false} /></div>
         <div className="hp-field is-wide" role="group" aria-label="Phone"><span>Phone</span><Phone dial={f.dial} prefix={f.prefix} number={f.phone} onChange={(x) => setF({ ...f, ...x })} /></div>{boxes.map(([k, l, max]) => <Field key={k} label={l}><input value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} maxLength={max} /></Field>)}<div className="hp-line is-wide"><Do onDo={save}>Save</Do><button type="button" className="hp-button is-plain" onClick={() => setF(null)}>Go back</button></div></div>
-        : <Facts rows={[['Name', fullName(c)], ['Date of birth', c.patient.dob && `${dateText(c.patient.dob)} (${ageOn(c.patient.dob)} years)`], ['Gender', c.patient.gender], ['Phone', c.patient.phone && <a href={`tel:${c.patient.phone.replace(/[^\d+]/g, '')}`}>{c.patient.phone}</a>], ['Email', c.patient.email], ['Language', c.patient.language], ['What is wrong', c.problem.replace(/^./, (x) => x.toUpperCase())], ['Where', placeFull(c.place)], ['Address', c.place.address], ['Pharmacy', c.place.pharmacy || (c.missing.includes('pharmacy') && <b className="hp-red">Missing</b>)], [team ? 'Partner’s reference' : 'Your reference', c.ref], ['Policy number', c.policy], c.gop && ['Approved', `Up to ${money(c.gop.limit, c.gop.currency)}${c.gop.ref ? ` (${c.gop.ref})` : ''}`]]} />}
+        : <Facts rows={[['Phone', c.patient.phone && <a href={`tel:${c.patient.phone.replace(/[^\d+]/g, '')}`}>{c.patient.phone}</a>], ['Email', c.patient.email], ['Date of birth', c.patient.dob && `${dateText(c.patient.dob)} (${ageOn(c.patient.dob)} years)`], ['Gender', c.patient.gender], ['Language', c.patient.language], ['What is wrong', c.problem.replace(/^./, (x) => x.toUpperCase())], ['Where', placeFull(c.place)], ['Address', c.place.address], ['Pharmacy', c.place.pharmacy || (c.missing.includes('pharmacy') && <b className="hp-red">Missing</b>)], [team ? 'Partner’s reference' : 'Your reference', c.ref], ['Policy number', c.policy], c.gop && ['Approved', `Up to ${money(c.gop.limit, c.gop.currency)}${c.gop.ref ? ` (${c.gop.ref})` : ''}`]]} />}
     </section>
   );
 }
@@ -44,8 +47,8 @@ function Notes({ c }) {
   const { run, now } = usePortal();
   const [t, setT] = useState('');
   return (
-    <section className="hp-card"><h2>Notes for our team</h2><p className="hp-note">The partner cannot see these.</p>{c.notes.length > 0 && <ul className="hp-notes">{c.notes.map((n, i) => <li key={i}><p>{n.text}</p><small>{n.at ? `${n.who}, ${agoText(n.at, now)}` : 'From the old page'}</small></li>)}</ul>}
-      <form className="hp-send" onSubmit={async (e) => { e.preventDefault(); if (t.trim() && await run(c.id, 'note', { text: t.trim() }, 'Note saved')) setT(''); }}><Field label="Write a note"><input value={t} onChange={(e) => setT(e.target.value)} maxLength={500} /></Field><button className="hp-button is-plain">Save note</button></form></section>
+    <section className="hp-card hp-teamnotes"><h2>Notes for our team</h2><p className="hp-note">The partner cannot see these.</p>{c.notes.length > 0 && <ul className="hp-notes">{c.notes.map((n, i) => <li key={i}><p>{n.text}</p><small>{n.at ? `${n.who}, ${agoText(n.at, now)}` : 'From the old page'}</small></li>)}</ul>}
+      <form className="hp-send" onSubmit={async (e) => { e.preventDefault(); if (t.trim() && await run(c.id, 'note', { text: t.trim() }, 'Note saved')) setT(''); }}><div className="hp-field"><input aria-label="Write a note" placeholder="Write a note" value={t} onChange={(e) => setT(e.target.value)} maxLength={500} /></div><button className="hp-button is-plain">Save note</button></form></section>
   );
 }
 
@@ -53,20 +56,23 @@ function OneCase(props) {
   const { c, Now } = props;
   const { side, to, run } = usePortal();
   const [cancel, setCancel] = useState(false);
-  const team = side === 'team', place = placeText(c.place);
+  const team = side === 'team';
   const can = ['sent', 'offer', 'approved', 'ready', ...(team ? ['live'] : [])].includes(c.stage);
   // One box for everything after the visit, so what somebody is typing there stays when the step changes
   const box = ['report', 'check', 'done', 'billed', 'paid'].includes(c.stage) ? 'after' : c.stage;
   return (
-    <Page>
-      <div className="hp-top"><p className="hp-back"><Link to={to.home}>Back to all cases</Link></p>
-        <h1>{fullName(c)} <Pill c={c} /></h1><p>{service(c.service).name}{place && ` in ${place}`}{c.urgency !== 'routine' && <b className="hp-red">, {urgency(c.urgency).name.toLowerCase()}</b>}. Case <span className="hp-no">{c.no}</span>{team && c.partner && `, from ${c.partner}`}.</p></div>
-      <Steps c={c} />
-      <div className="hp-cols">
-        <div><Now key={box} c={c} /><Talk c={c} />{team && <Notes c={c} />}</div>
-        <div><Details c={c} /><Docs c={c} /><Story c={c} />
-          {can && (cancel ? <section className="hp-card"><Ask open label="Why do you want to cancel?" hint="" quick={['The patient feels better', 'The patient went to a hospital', 'Sent by mistake']} button="Cancel the case" onClose={() => setCancel(false)} onSend={async (text) => { if (await run(c.id, 'cancel', { text }, 'The case is cancelled')) setCancel(false); }} /></section> : <button type="button" className="hp-link" onClick={() => setCancel(true)}>Cancel this case</button>)}</div>
+    <Page one>
+      <Link className="hp-button hp-backto" to={to.home}><Icon d="M19 12H5M11 6l-6 6 6 6" size={22} width={2.4} />Back to all cases</Link>
+      <h1 className="hp-sr">{fullName(c)}, case {c.no}: {status(c, side).text}</h1>
+      <div className={'hp-case' + (c.stage === 'cancelled' ? ' has-no-steps' : '')}>
+        <div className="hp-case-now"><Now key={box} c={c} /></div>
+        <Steps c={c} />
+        <Docs c={c} />
+        <div className="hp-case-side"><Details c={c} />{team && <><Notes c={c} /><Story c={c} /></>}</div>
       </div>
+      <Talk c={c} />
+      {!team && <Story c={c} />}
+      {can && (cancel ? <section className="hp-card"><Ask open label="Why do you want to cancel?" hint="" quick={['The patient feels better', 'The patient went to a hospital', 'Sent by mistake']} button="Cancel the case" onClose={() => setCancel(false)} onSend={async (text) => { if (await run(c.id, 'cancel', { text }, 'The case is cancelled')) setCancel(false); }} /></section> : <button type="button" className="hp-link" onClick={() => setCancel(true)}>Cancel this case</button>)}
     </Page>
   );
 }

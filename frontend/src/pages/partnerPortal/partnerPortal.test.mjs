@@ -2,12 +2,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { atStart, docParts, fromCents, fullName, inText, missingText, money, onlyAmount, shortName, toCents } from "./config.js";
+import { atStart, docParts, fromCents, fullName, initials, inText, missingText, money, onlyAmount, shortName, toCents } from "./config.js";
 import { changed, EMPTY, faults, notFilled, toServer } from "./newCaseForm.js";
 import { patientMessage } from "./message.js";
 import { casesCsvText } from "./papers.js";
-import { birthDate, COUNTRIES, joinPhone, moment, placeText, splitPhone, statesOf } from "./places.js";
-import { button, status, steps } from "./status.js";
+import { birthDate, COUNTRIES, joinPhone, moment, placeText, splitPhone, stamp, statesOf } from "./places.js";
+import { button, status, stepNotes, steps } from "./status.js";
 
 const good = { ...EMPTY, name: "Asha Patel", gender: "Female", day: "4", month: "5", year: "1990", dial: "IN", prefix: "91", phone: "09820000000", email: "a@x.example", problem: "High fever.", country: "IN", state: "Goa", zone: "Asia/Kolkata", agree: true };
 const row = (extra) => ({ no: "HC-1", ref: "", stage: "sent", todo: null, service: "teleconsultation", urgency: "routine", problem: "", partner: "Co", patient: { name: "A", dob: "" }, place: { code: "IN", country: "India", state: "Goa", city: "", zone: "Asia/Kolkata" }, missing: [], at: 0, doctor: "", offer: null, gop: null, bill: null, more: null, link: "", linkSent: null, reported: false, spareAsked: 0, ...extra });
@@ -168,4 +168,21 @@ test("Excel list: no formulas, quotes kept, and doctor pay only for the team", (
   assert.ok(partner.includes("'-1+1"));
   assert.ok(!partner.includes("55") && !partner.includes("Doctor cost"));
   assert.ok(team.includes("Doctor cost") && team.includes(",55,"));
+});
+
+test("under a step: a time only when the case has it, and never a guess", () => {
+  const log = [[1, "Sent the case"], [2, "Found Dr. A for $90"], [3, "Approved up to $90"], [9, "Approved $120"]].map(([at, text]) => ({ at, text }));
+  const notes = (x, side = "partner") => stepNotes(row({ at: 1, log, ...x }), side);
+  assert.deepEqual(notes({ stage: "sent" }), [1, "", "", "", "After the visit"]);
+  assert.deepEqual(notes({ stage: "ready", offer: { at: 5 } }), [1, 2, 3, 5, "After the visit"]);
+  assert.deepEqual(notes({ stage: "report", offer: { at: 5 } }, "team"), [1, 2, 3, 5, "Send it now"]);
+  assert.deepEqual(notes({ stage: "report", offer: { at: 5 }, more: { state: "asked" } }), [1, 2, 3, 5, ""]);
+  assert.deepEqual(notes({ stage: "paid", offer: { at: 5 }, reported: true, report: { sentAt: 7 }, bill: { at: 8 } }), [1, 2, 3, 5, 7, 8]);
+  assert.deepEqual(notes({ stage: "billed", log: [{ at: 4, text: "The bill was sent" }] }), [1, "", "", "", ""]); // an old case
+});
+
+test("initials and short times", () => {
+  assert.deepEqual(["Rita Ann Sample", "Rita", "", "édith piaf"].map((name) => initials({ patient: { name } })), ["RS", "R", "", "ÉP"]);
+  const now = Date.UTC(2026, 11, 30, 6), at = (...x) => stamp(Date.UTC(...x), "UTC", now).replace(/\u00a0/g, " ");
+  assert.deepEqual([at(2026, 11, 30, 8), at(2026, 11, 28, 9, 10), at(2025, 0, 2, 13)], ["Today, 8 am", "28 Dec, 9:10 am", "2 Jan 2025, 1 pm"]);
 });
