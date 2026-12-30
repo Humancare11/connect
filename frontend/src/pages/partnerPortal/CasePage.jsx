@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { COUNTRIES } from '../../components/PhoneInputField';
-import { fullName, GENDERS, initials, kind, missingText, money, needsPharmacy, service, urgency } from './config.js';
+import { fullName, GENDERS, initials, kind, money, needsPharmacy, service, urgency } from './config.js';
 import Chat from './Chat.jsx';
 import { usePortal } from './context.js';
 import Docs from './Docs.jsx';
@@ -34,13 +34,12 @@ function Details({ c }) {
       <div className="hp-between"><p>Case ID</p>{can && !f && <button type="button" className="hp-link" onClick={open}>Change</button>}</div>
       <p className="hp-caseno">{c.no}</p>
       <div className="hp-person"><span aria-hidden="true">{initials(c) || <Icon d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5" size={22} width={2} />}</span><div><h2>{fullName(c)}</h2><p>{service(c.service).name}{team && c.partner && `, from ${c.partner}`}</p>{c.urgency !== 'routine' && <p className="hp-red">{urgency(c.urgency).name}</p>}</div></div>
-      {!f && c.missing.length > 0 && <p className="hp-warn">Missing: {missingText(c)}.{can && ' You can add it with “Change”.'}</p>}
       {f ? <div className="hp-form is-small">
         <Field label="Full name" wide><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} autoComplete="off" maxLength={90} /></Field>
         <Field label="Gender" wide><select value={f.gender} onChange={(e) => setF({ ...f, gender: e.target.value })}><option value="">Choose</option>{[...new Set([...GENDERS, f.gender])].filter(Boolean).map((g) => <option key={g}>{g}</option>)}</select></Field>
         <div className="hp-field is-wide" role="group" aria-label="Date of birth"><span>Date of birth</span><BirthDate value={f} onChange={(x) => setF({ ...f, ...x })} bad={false} /></div>
         <div className="hp-field is-wide" role="group" aria-label="Phone"><span>Phone</span><Phone dial={f.dial} prefix={f.prefix} number={f.phone} onChange={(x) => setF({ ...f, ...x })} /></div>{boxes.map(([k, l, max]) => <Field key={k} label={l}><input value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} maxLength={max} /></Field>)}<div className="hp-line is-wide"><Do onDo={save}>Save</Do><button type="button" className="hp-button is-plain" onClick={() => setF(null)}>Go back</button></div></div>
-        : <Facts rows={[['Phone', c.patient.phone && <a href={`tel:${c.patient.phone.replace(/[^\d+]/g, '')}`}>{c.patient.phone}</a>], ['Email', c.patient.email], ['Date of birth', c.patient.dob && `${dateText(c.patient.dob)} (${ageOn(c.patient.dob)} years)`], ['Gender', c.patient.gender], ['Language', c.patient.language], ['What is wrong', c.problem.replace(/^./, (x) => x.toUpperCase())], ['Where', placeFull(c.place)], ['Address', c.place.address], ['Pharmacy', c.place.pharmacy || (c.missing.includes('pharmacy') && <b className="hp-red">Missing</b>)], [team ? 'Partner’s reference' : 'Your reference', c.ref], ['Policy number', c.policy], c.gop && ['Approved', `Up to ${money(c.gop.limit, c.gop.currency)}${c.gop.ref ? ` (${c.gop.ref})` : ''}`]]} />}
+        : <Facts rows={[['Phone', c.patient.phone && <a href={`tel:${c.patient.phone.replace(/[^\d+]/g, '')}`}>{c.patient.phone}</a>], ['Email', c.patient.email], ['Date of birth', c.patient.dob && `${dateText(c.patient.dob)} (${ageOn(c.patient.dob)} years)`], ['Gender', c.patient.gender], ['Language', c.patient.language], ['What is wrong', c.problem.replace(/^./, (x) => x.toUpperCase())], ['Where', placeFull(c.place)], ['Address', c.place.address], ['Pharmacy', c.place.pharmacy], [team ? 'Partner’s reference' : 'Your reference', c.ref], ['Policy number', c.policy], c.gop && ['Approved', `Up to ${money(c.gop.limit, c.gop.currency)}${c.gop.ref ? ` (${c.gop.ref})` : ''}`]]} />}
     </section>
   );
 }

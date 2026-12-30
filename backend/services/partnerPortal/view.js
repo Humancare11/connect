@@ -6,8 +6,8 @@ const { doctorEmailEnabled } = require("./switches");
 const { stageOf, isTracked, todo, chatOf, oldHistory, saidPaid, oldOpen } = require("./flow");
 const { kindOf } = require("./services");
 const { hasVideo, linkOf, currentRoom, madeFrom } = require("./videoRooms");
-const { nameOf, missingOf } = require("./patient");
-const { countryCode, countryName, needsPharmacy, validZone } = require("./places");
+const { nameOf } = require("./patient");
+const { countryCode, countryName, validZone } = require("./places");
 
 const TEAM_NAME = "Humancare";
 const ms = (date) => (date ? new Date(date).getTime() : 0);
@@ -57,8 +57,6 @@ function rowView(c, side, { invoice, partner, rooms }) {
   const place = c.location || {}, video = kindOf(c.serviceType) === "video";
   const o = p.offer;
   const last = [p.log?.at(-1)?.at, chatOf(c).at(-1)?.createdAt, c.statusHistory?.at(-1)?.at, c.createdAt].map(ms);
-  const pharmacy = place.pharmacyAddress || "";
-  const open = !["paid", "cancelled", "billed"].includes(stage);
   return {
     id: String(c._id),
     no: c.caseNumber,
@@ -74,8 +72,7 @@ function rowView(c, side, { invoice, partner, rooms }) {
     policy: c.patient?.policyId || "",
     partner: partner?.companyName || "",
     patient: { name: nameOf(c), dob: c.patient?.dob || "", gender: c.patient?.gender || "", phone: c.patient?.phone || "", phoneCountry: p.phoneCountry || "", email: p.email || "", language: c.patient?.language || "" },
-    place: { code, country: code ? countryName(code) : place.country || "", state: place.state || "", city: place.city || "", zone: validZone(p.zone) ? p.zone : "", address: place.address || "", pharmacy },
-    missing: open && isTracked(c) ? [...missingOf(c, p.email), ...(needsPharmacy(code) && !pharmacy ? ["pharmacy"] : [])] : [],
+    place: { code, country: code ? countryName(code) : place.country || "", state: place.state || "", city: place.city || "", zone: validZone(p.zone) ? p.zone : "", address: place.address || "", pharmacy: place.pharmacyAddress || "" },
     offer: o ? {
       id: o.id, doctor: o.doctor, field: o.field, at: ms(o.at), fee: o.feeCents, currency: o.currency, place: o.place || "", note: o.note || "",
       ...(team ? { doctorId: o.doctorId ? String(o.doctorId) : "", cost: o.costCents || 0, languages: o.languages || "", share: (o.share || []).map(docId) } : {}),
