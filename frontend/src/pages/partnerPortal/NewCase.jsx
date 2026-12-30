@@ -5,8 +5,8 @@ import { dropCase, keepCase, startCase } from './caseDraft.js';
 import { CONFIG, GENDERS, needsPharmacy, NO_NAME, service, urgency } from './config.js';
 import { usePortal } from './context.js';
 import { BirthDate, City, Phone } from './inputs.jsx';
-import { changed, EMPTY, faults, NAMES, notFilled, STEP, toServer } from './newCaseForm.js';
-import { Field, Page, Progress } from './parts.jsx';
+import { changed, EMPTY, faults, NAMES, STEP, toServer } from './newCaseForm.js';
+import { Field, LongText, Page, Progress } from './parts.jsx';
 import { birthDate as dobOf, COUNTRIES, clock, countryName, dateText, dayIn, exactText, joinPhone, moment, placeFull, sameClock, stateWord, statesOf, timeIn, zoneCity, zonesIn } from './places.js';
 
 const LANGS = ['English', 'Arabic', 'Chinese', 'Dutch', 'French', 'German', 'Hindi', 'Italian', 'Japanese', 'Malayalam', 'Polish', 'Portuguese', 'Russian', 'Spanish', 'Tamil', 'Thai', 'Turkish'];
@@ -70,7 +70,7 @@ export default function NewCase() {
 
       <form className="hp-card hp-form" onSubmit={next} noValidate ref={form}>
         {step === 1 && <fieldset className="is-one">{heading('Who is the patient?')}
-          <p className="hp-note is-wide">{team ? 'Only the partner is needed.' : 'You can leave any box empty.'} Missing details can be added later on the case page.</p>
+          <p className="hp-note is-wide">{team ? 'Only the partner is needed.' : 'You can leave any box empty.'}</p>
           {team && <Field label="Which partner sent this case?" wide {...wrap('partner')}><select value={f.partner} onChange={on('partner')} {...bad('partner')}><option value="" disabled>Choose</option>{partners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>}
           <Field label="Full name" size={8} {...wrap('name')}><input value={f.name} onChange={on('name')} autoComplete="off" maxLength={90} {...bad('name')} /></Field>
           <Field label="Gender" size={4} {...wrap('gender')}><select value={f.gender} onChange={on('gender')} {...bad('gender')}><option value="">Choose</option>{GENDERS.map((g) => <option key={g}>{g}</option>)}</select></Field>
@@ -82,7 +82,7 @@ export default function NewCase() {
 
         {step === 2 && <fieldset>{heading('What is the problem?')}
           <div className="hp-field is-wide" role="group" aria-label="Kind of visit"><span>Kind of visit</span><Choice name="service" value={f.service} list={CONFIG.services.map((s) => [s.id, s.name])} onChange={(v) => set({ service: v })} /></div>
-          <Field label="What is wrong?" wide {...wrap('problem')}><textarea rows={2} value={f.problem} onChange={on('problem')} maxLength={300} {...bad('problem')} /></Field>
+          <Field label="What is wrong?" wide {...wrap('problem')}><textarea rows={4} value={f.problem} onChange={on('problem')} maxLength={1000} {...bad('problem')} /></Field>
           <div className="hp-field is-wide" role="group" aria-label="How urgent is it?"><span>How urgent is it?</span><Choice name="urgency" value={f.urgency} list={CONFIG.urgency.map((u) => [u.id, u.name])} onChange={(v) => set({ urgency: v })} />{f.urgency === 'emergency' && <p className="hp-warn">If the patient’s life may be in danger, call the local ambulance first. Then send this case.</p>}</div>
         </fieldset>}
 
@@ -110,11 +110,10 @@ export default function NewCase() {
         {step === LAST && <fieldset>{heading('Is everything right?')}
           <div className="hp-review">
             {part(1, 'Patient', <>{team && `${partners.find((p) => p.id === f.partner)?.name || ''}. `}{about(f)}. Speaks {f.language}.{contact(f) && <><br />{contact(f)}</>}</>)}
-            {part(2, 'Problem', <>{service(f.service).name} for {f.problem.trim().replace(/[.\s]+$/, '')}. {urgency(f.urgency).name}.</>)}
-            {part(3, 'Place and time', <>{kind !== 'video' && f.address ? `${f.address}, ` : ''}{placeFull(place)}.<br />{f.when === 'pick' && f.zone ? `${exactText(moment(f.date, f.time, f.zone), f.zone).replace(/^on /, '')}, their time` : 'As soon as possible'}.{needsPharmacy(f.country) && <><br />Pharmacy: {f.pharmacyBy === 'later' ? 'you add it later' : f.pharmacy}.</>}</>)}
+            {part(2, 'Problem', <>{service(f.service).name}. {urgency(f.urgency).name}.<br /><LongText text={f.problem.trim().replace(/^./, (x) => x.toUpperCase())} /></>)}
+            {part(3, 'Place and time', <>{kind !== 'video' && f.address ? `${f.address}, ` : ''}{placeFull(place)}.<br />{f.when === 'pick' && f.zone ? `${exactText(moment(f.date, f.time, f.zone), f.zone).replace(/^on /, '')}, their time` : 'As soon as possible'}.{needsPharmacy(f.country) && f.pharmacyBy === 'type' && <><br />Pharmacy: {f.pharmacy}.</>}</>)}
             {part(4, 'Papers', <>{papers}{f.note.trim() ? <>{papers && <br />}Note: {f.note.trim()}</> : !papers && 'None.'}</>)}
           </div>
-          {notFilled(f).length > 0 && <p className="hp-warn is-wide">Missing: {notFilled(f).join(', ')}. You can send the case now and add this later.</p>}
           <label className={'hp-tick is-agree' + (errors.agree ? ' is-bad' : '')}><input type="checkbox" checked={f.agree} onChange={(e) => set({ agree: e.target.checked })} {...bad('agree')} /><span>The patient agreed to share these details with {CONFIG.siteName}.{errors.agree && <small>{errors.agree}</small>}</span></label>
         </fieldset>}
 

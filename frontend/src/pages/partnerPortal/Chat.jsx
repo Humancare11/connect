@@ -9,7 +9,7 @@ import { stamp } from './places.js';
 const FULL = '(max-width: 640px)'; // the panel fills a phone, see portal.css
 export default function Chat({ c, open, setOpen }) {
   const { side, me, run, now, used } = usePortal(), client = useQueryClient(), team = side === 'team';
-  const [text, setText] = useState(''), [ask, setAsk] = useState(false), [busy, setBusy] = useState(false), [failed, setFailed] = useState(false);
+  const [text, setText] = useState(''), [busy, setBusy] = useState(false), [failed, setFailed] = useState(false);
   const [seen, setSeen] = useState(() => readSeen(me, c));
   const button = useRef(null), panel = useRef(null), list = useRef(null), box = useRef(null), sending = useRef(false);
   const total = c.messages.length, theirs = fromOthers(c.messages, side), news = open ? 0 : countNew(c.messages, side, me.name, seen);
@@ -39,7 +39,7 @@ export default function Chat({ c, open, setOpen }) {
     if (e.key === 'Escape') { e.stopPropagation(); close(); }
     if (e.key !== 'Tab' || !window.matchMedia(FULL).matches) return;
     // On a phone the page behind it is hidden, so Tab stays inside
-    const all = [...panel.current.querySelectorAll('button, textarea, input')], edge = e.shiftKey ? all[0] : all.at(-1);
+    const all = [...panel.current.querySelectorAll('button, textarea')], edge = e.shiftKey ? all[0] : all.at(-1);
     if (document.activeElement === edge) { e.preventDefault(); (e.shiftKey ? all.at(-1) : all[0]).focus(); }
   };
   const send = async (e) => {
@@ -47,9 +47,9 @@ export default function Chat({ c, open, setOpen }) {
     const t = text.trim();
     if (!t || sending.current) return;
     sending.current = true; setBusy(true); setFailed(false);
-    const ok = await run(c.id, 'message', { text: t, ask: team && ask });
+    const ok = await run(c.id, 'message', { text: t });
     sending.current = false; setBusy(false);
-    if (ok) { setText((x) => (x.trim() === t ? '' : x)); setAsk(false); } else setFailed(true);
+    if (ok) { setText((x) => (x.trim() === t ? '' : x)); } else setFailed(true);
     box.current?.focus();
   };
   return (
@@ -61,11 +61,10 @@ export default function Chat({ c, open, setOpen }) {
       {open && <div id="hp-chat" className="hp-chat" role="dialog" aria-label={`Messages with ${other}`} ref={panel} onKeyDown={keys}>
         <div className="hp-chathead"><div><h2>{team ? other : 'Humancare team'}</h2><p>Case {c.no}</p></div><button type="button" aria-label="Close the chat" onClick={close}><Icon d="M6 6l12 12M18 6L6 18" size={24} /></button></div>
         <ul className="hp-messages" role="log" aria-label="Messages" tabIndex={0} ref={list}>
-          {total ? c.messages.map((m, i) => <li key={i} className={m.side === side ? 'is-me' : ''}><p>{m.text}</p><small>{m.side === side && m.who === me.name ? 'You' : m.who}, {stamp(m.at, me.zone, now).replace(/^Today, /, '')}{m.ask && ', needs an answer'}</small></li>) : <li className="hp-note">No messages yet.</li>}
+          {total ? c.messages.map((m, i) => <li key={i} className={m.side === side ? 'is-me' : ''}><p>{m.text}</p><small>{m.side === side && m.who === me.name ? 'You' : m.who}, {stamp(m.at, me.zone, now).replace(/^Today, /, '')}</small></li>) : <li className="hp-note">No messages yet.</li>}
         </ul>
         <form className="hp-chatsend" onSubmit={send}>
           {failed && <p className="hp-bad" role="alert">The message was not sent. Your text is still here.</p>}
-          {team && <label className="hp-tick"><input type="checkbox" checked={ask} onChange={(e) => setAsk(e.target.checked)} />I need an answer</label>}
           <div><textarea ref={box} rows={1} maxLength={1000} aria-label={team ? `Write to ${other}` : 'Write a message'} placeholder="Write a message" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) send(e); }} />
             <button aria-label="Send message" aria-disabled={busy}><Icon d="M21 3L10 14M21 3l-7 18-4-7-7-4z" size={22} /></button></div>
         </form>

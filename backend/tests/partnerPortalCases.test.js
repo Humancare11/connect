@@ -94,17 +94,17 @@ test("the form is checked again on the server", async () => {
 test("nothing about the patient is required, and it can be added later by both sides", async () => {
   const empty = { name: "", gender: "", dob: "", phone: "+91", email: "" };
   const c = await add(empty);
-  assert.deepEqual(c.missing, ["name", "gender", "date of birth", "phone", "email"]);
+  assert.equal("missing" in c, false);
   assert.deepEqual([c.patient.name, c.patient.phone], ["", ""]);
   // The old pages show the name as it is saved.
   assert.equal((await api.call("GET", `/api/partner/cases/${c.id}`, { token: A.token })).body.patient.name, "No name given");
   assert.equal((await partner("POST", "/cases/search", { tab: "all", q: "no name" })).body.items.length, 1);
   for (const wrong of [{ name: "A" }, { gender: "x" }, { dob: "1990-02-31" }, { dob: "4 May" }, { phone: "12" }, { email: "no" }]) for (const side of ["partner", "team"]) assert.equal((await act(side, c.id, "edit", wrong)).status, 400, JSON.stringify(wrong));
   const half = await ok("partner", c.id, "edit", { name: "Asha Patel", dob: "1990-05-04", phone: "+91 9820000000", phoneCountry: "IN" });
-  assert.deepEqual(half.missing, ["gender", "email"]);
+  assert.deepEqual([half.patient.gender, half.patient.email], ["", ""]);
   const all = await ok("team", c.id, "edit", { ...half.patient, gender: "Female", email: "Asha@x.example" });
-  assert.deepEqual([all.missing, all.patient.name, all.patient.email], [[], "Asha Patel", "asha@x.example"]);
-  assert.deepEqual((await ok("team", c.id, "edit", { name: "" })).missing, ["name"]);
+  assert.deepEqual([all.patient.name, all.patient.email], ["Asha Patel", "asha@x.example"]);
+  assert.deepEqual((await ok("team", c.id, "edit", { name: "" })).patient.name, "");
   // A strange value of an old case does not stop another change.
   await PartnerCase.updateOne({ _id: c.id }, { $set: { "patient.phone": "ask the hotel" } });
   assert.equal((await ok("partner", c.id, "edit", { phone: "ask the hotel", language: "Hindi" })).patient.language, "Hindi");
@@ -232,7 +232,7 @@ test("a partner never receives private fields, on any step", async () => {
   const c = await add();
   await ok("team", c.id, "note", { text: "SECRET note" });
   await ok("team", c.id, "addDocs", { files: [teamFile("SECRET.pdf")], see: false });
-  await ok("team", c.id, "message", { text: "Which hotel?", ask: true });
+  await ok("team", c.id, "message", { text: "Which hotel?" });
   await PartnerCase.updateOne({ _id: c.id }, { $set: { adminNotes: "SECRET old note" } });
   await check(c.id, "sent");
   let t = await ok("team", c.id, "offer", offerData());

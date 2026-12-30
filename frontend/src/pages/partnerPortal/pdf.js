@@ -5,9 +5,11 @@ const enc = (t) => String(t).replace(/[‘’“”–—€\u00a0]/g, (c) => ma
 // Helvetica letter widths, enough to wrap lines and line up numbers on the right
 const W = { ' ': 278, i: 222, j: 222, l: 222, f: 278, t: 278, r: 333, I: 278, '.': 278, ',': 278, ':': 278, '-': 333, '/': 278, m: 833, w: 722, M: 833, W: 944, s: 500, c: 500, k: 500, v: 500, x: 500, y: 500, z: 500, J: 500, A: 667, B: 667, E: 667, K: 667, P: 667, S: 667, V: 667, X: 667, Y: 667, C: 722, D: 722, H: 722, N: 722, R: 722, U: 722, G: 778, O: 778, Q: 778, F: 611, T: 611, Z: 611, '(': 333, ')': 333 };
 const width = (t, size, bold) => ([...t].reduce((n, c) => n + (W[c] ?? 556), 0) / 1000) * size * (bold ? 1.06 : 1);
+// A word that is wider than the line is cut into pieces, so nothing runs off the page
+const pieces = (word, size, max, bold) => { const out = ['']; for (const c of word) { if (out.at(-1) && width(out.at(-1) + c, size, bold) > max) out.push(''); out[out.length - 1] += c; } return out; };
 export function wrap(text, size, max, bold) {
   const out = [];
-  for (const line of String(text).split('\n')) { let now = ''; for (const w of line.split(/\s+/)) { const next = now ? now + ' ' + w : w; if (now && width(next, size, bold) > max) { out.push(now); now = w; } else now = next; } out.push(now); }
+  for (const line of String(text).split('\n')) { let now = ''; for (const w of line.split(/\s+/).flatMap((x) => pieces(x, size, max, bold))) { const next = now ? now + ' ' + w : w; if (now && width(next, size, bold) > max) { out.push(now); now = w; } else now = next; } out.push(now); }
   return out;
 }
 export function makePdf(draw) {

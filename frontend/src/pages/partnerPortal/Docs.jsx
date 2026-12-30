@@ -13,11 +13,11 @@ export function PickFile({ children, onPick, multiple, className = 'hp-button is
 const KIND = { prescription: 'Prescription. ', report: 'Report. ', receipt: 'Payment receipt. ' };
 const PAPER = 'M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8zM14 3v5h5', UP = <Icon d="M12 16V5M7 10l5-5 5 5M5 20h14" />;
 function Part({ c, name, about, docs, empty, className = '', children }) {
-  const { side, run, openFile, now } = usePortal(), team = side === 'team';
+  const { side, openFile, now } = usePortal(), team = side === 'team';
   return (
     <section className={'hp-docpart ' + className} aria-label={name}>
       <div><h3>{name} ({docs.length})</h3><p>{about}</p></div>
-      {docs.length > 0 ? <ul className="hp-files">{docs.map((d) => <li key={d.id}><span className={!team && d.side === 'team' ? 'is-green' : ''}><Icon d={PAPER} size={19} width={2} /></span><div><button type="button" className="hp-link" onClick={() => openFile(c, d)}>{d.name}</button><small>{KIND[d.kind]}{(team || d.side !== 'team') && `${d.by}, `}{agoText(d.at, now)} {team && !d.draft && <button type="button" onClick={() => run(c.id, 'removeDoc', { id: d.id }, 'Document removed')} aria-label={`Remove ${d.name}`}>Remove</button>}</small></div></li>)}</ul> : <p className="hp-note">{empty}</p>}
+      {docs.length > 0 ? <ul className="hp-files">{docs.map((d) => <li key={d.id}><span className={!team && d.side === 'team' ? 'is-green' : ''}><Icon d={PAPER} size={19} width={2} /></span><div><button type="button" className="hp-link" onClick={() => openFile(c, d)}>{d.name}</button><small>{KIND[d.kind]}{(team || d.side !== 'team') && `${d.by}, `}{agoText(d.at, now)}</small></div></li>)}</ul> : <p className="hp-note">{empty}</p>}
       {children}
     </section>
   );

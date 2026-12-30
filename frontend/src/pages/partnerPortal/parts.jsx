@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CONFIG, phoneOf } from './config.js';
 import { usePortal } from './context.js';
 import { agoText, stamp } from './places.js';
@@ -54,6 +54,22 @@ export function Ask({ open, label, hint, button, onSend, onClose, quick = [] }) 
 }
 export function Facts({ rows }) { return <dl className="hp-facts">{rows.filter((r) => r && r[1]).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>; }
 
+// A long text shows about three lines, and a button for the rest. The button is there only when there is more.
+const LINES = 3;
+export function LongText({ text }) {
+  const box = useRef(null), [open, setOpen] = useState(false), [more, setMore] = useState(false);
+  useLayoutEffect(() => {
+    const el = box.current;
+    // The full height of the text, open or not, against the height of three lines
+    const look = () => setMore(el.scrollHeight > LINES * parseFloat(getComputedStyle(el).lineHeight) + 4);
+    look();
+    const watch = new ResizeObserver(look);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [text]);
+  return <><span ref={box} className={'hp-long' + (open ? ' is-open' : '')}>{text}</span>{more && <button type="button" className="hp-more" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Show less' : 'Read more'}</button>}</>;
+}
+
 export const Icon = ({ d, size = 18, width = 2.2 }) => <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth={width} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>;
 const TICK = 'M5 13l4 4L19 7';
 // The green box: there is nothing to do now
@@ -85,12 +101,6 @@ export function Story({ c }) {
   return <details className="hp-card hp-story"><summary>History of this case</summary><ol>{[...c.log].reverse().map((l, i) => <li key={i}><p>{l.text}</p><small>{l.who && `${l.who}, `}{agoText(l.at, now)}</small></li>)}</ol></details>;
 }
 
-// Without a phone number or an email there is no button for it, and this says why.
-function CannotSend({ c }) {
-  const no = [!phoneOf(c) && 'phone number', !c.patient.email && 'email'].filter(Boolean);
-  if (!no.length) return null;
-  return <p className="hp-warn">There is no {no.join(' and no ')} for this patient{no.length > 1 ? '' : no[0] === 'email' ? ', so it cannot be sent by email' : ', so it cannot be sent on WhatsApp'}. Use “Copy”, or add {no.length > 1 ? 'them' : 'it'} on the case page, with “Change”.</p>;
-}
 // Sends the patient the video link
 export function PatientLink({ c, text, big }) {
   const { run, now } = usePortal();
@@ -98,7 +108,7 @@ export function PatientLink({ c, text, big }) {
   return (
     <>
       <div className="hp-line">{tel && <a className={'hp-button' + size} href={`https://wa.me/${tel}?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer" onClick={() => sent('WhatsApp')}>Send on WhatsApp</a>}{c.patient.email && <a className={'hp-button is-plain' + size} href={`mailto:${c.patient.email}?subject=${encodeURIComponent(`Your visit with ${CONFIG.siteName}`)}&body=${encodeURIComponent(text)}`} onClick={() => sent('email')}>Send by email</a>}<Copy text={text} className={'hp-button is-plain' + size} onDone={() => sent('copied')}>Copy</Copy></div>
-      <CannotSend c={c} />
+      {!tel && <p className="hp-warn">There is no phone number for this patient, so it cannot be sent on WhatsApp. Use “Copy”, or add the number on the case page, with “Change”.</p>}
       <p className="hp-watch"><span className={c.linkSent ? 'is-on' : ''}>{c.linkSent ? `Sent ${agoText(c.linkSent.at, now)}` : 'Not sent yet'}</span></p>
     </>
   );

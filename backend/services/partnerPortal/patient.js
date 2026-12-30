@@ -21,7 +21,4 @@ const READ = {
 };
 const WRONG = { name: "Type the full name, or leave it empty.", gender: "Choose the gender, or leave it empty.", dob: "Check the date of birth.", phone: "Check the phone number.", email: "Check the email." };
 
-// What is still missing, in the words that both sides see.
-const missingOf = (c, email) => [!nameOf(c) && "name", !c.patient?.gender && "gender", !c.patient?.dob && "date of birth", !READ.phone(c.patient?.phone) && "phone", !email && "email"].filter(Boolean);
-
-module.exports = { NO_NAME, nameOf, READ, WRONG, missingOf };
+module.exports = { NO_NAME, nameOf, READ, WRONG };
