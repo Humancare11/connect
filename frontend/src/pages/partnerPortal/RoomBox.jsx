@@ -34,7 +34,6 @@ export default function RoomBox({ c, live, ask }) {
           {tel && <Do onDo={() => openUrl(async () => { const text = await message(); sent('WhatsApp'); return { url: `https://wa.me/${tel}?text=${encodeURIComponent(text)}` }; }, 'The link did not open. Try again.')}>Send on WhatsApp</Do>}
           <Copy text={async () => (await fresh()).patient}>Copy PIN</Copy><Copy text={message} onDone={() => sent('copied')}>Copy WhatsApp message</Copy>
         </div>
-        {!team && !tel && <p className="hp-warn">There is no phone number for this patient, so it cannot be sent on WhatsApp. Use “Copy WhatsApp message”, or add the number with “Change”.</p>}
       </Pin>
       {ask && <button type="button" className="hp-link" onClick={() => setShown(!shown)}>{shown ? 'Hide the PINs' : 'Show both PINs'}</button>}
     </div>
