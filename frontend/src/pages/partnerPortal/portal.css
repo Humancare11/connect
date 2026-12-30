@@ -39,6 +39,8 @@
 .hp-header nav { display: flex; gap: 6px; margin-right: auto; }
 .hp-header nav a { padding: 9px 16px; border-radius: 99px; font-weight: 500; text-decoration: none; white-space: nowrap; } .hp-header nav a:hover { background: var(--lift); } .hp .hp-header nav [aria-current] { background: #fff; color: var(--navy); font-weight: 600; }
 .hp-who { display: flex; align-items: center; gap: 4px 28px; min-width: 0; } .hp-me { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .hp-me b { font-weight: 600; }
+.hp-tools { flex: none; display: flex; align-items: center; gap: 4px 18px; }
+.hp button.hp-voice { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 14px; border: 1px solid rgb(255 255 255 / .45); border-radius: 99px; white-space: nowrap; } .hp button.hp-voice:hover { background: var(--lift); }
 .hp button.hp-out { flex: none; text-decoration: underline; text-underline-offset: 4px; padding: 6px 0; }
 
 .hp-top p { margin-top: 6px; color: var(--soft); font-size: 18px; } .hp-top p b { color: var(--ink); } .hp-top .hp-back { margin: 0 0 14px; font-size: 16px; } .hp-top .hp-red { color: var(--red); }
