@@ -9,5 +9,7 @@ const videoEnabled = () => portalEnabled() && isTrue(process.env.PARTNER_PORTAL_
 const caseAdminEmailEnabled = () => isTrue(process.env.PARTNER_CASE_ADMIN_EMAIL);
 // Emails to the doctor of a case.
 const doctorEmailEnabled = () => isTrue(process.env.PARTNER_CASE_DOCTOR_EMAIL);
+// The email to the partner with the price to approve.
+const offerEmailEnabled = () => isTrue(process.env.PARTNER_CASE_OFFER_EMAIL);
 
-module.exports = { portalEnabled, videoEnabled, caseAdminEmailEnabled, doctorEmailEnabled };
+module.exports = { portalEnabled, videoEnabled, caseAdminEmailEnabled, doctorEmailEnabled, offerEmailEnabled };

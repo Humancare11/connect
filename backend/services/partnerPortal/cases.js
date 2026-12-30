@@ -10,6 +10,7 @@ const { generatePartnerCaseNumber } = require("../../utils/idSequence");
 const { belongsToCase } = require("../../utils/partnerCaseFiles");
 const { FlowError, bad, wrongStep, applyAction, sawPinsBefore, stageOf, todo, isOver, TO_BILL, filesFrom, cleanLines, oldHistory } = require("./flow");
 const { planDoctorEmails, sendDoctorEmails } = require("../../utils/partnerCaseDoctorEmail");
+const { planOfferEmail, sendOfferEmail } = require("../../utils/partnerCaseOfferEmail");
 const { rowView, caseView, docId, docsFor } = require("./view");
 const { isService, kindOf, serviceName } = require("./services");
 const { NO_NAME, READ, WRONG } = require("./patient");
@@ -105,13 +106,15 @@ async function startVisits(list, app) {
 
 async function act(who, id, action, data) {
   const doctor = who.side === "team" && action === "offer" && data?.doctorId ? await approvedDoctor(data.doctorId) : null;
-  let mails = [];
+  let mails = [], offerMail = null;
   const doc = await change(who, id, (d, { partner, invoice }) => {
     const before = d.portal?.offer?.id;
     applyAction({ doc: d, invoice, partner, side: who.side, me: who, action, data, doctor, docId });
     mails = planDoctorEmails(d, action, { before, doctor });
+    offerMail = planOfferEmail(d, action, { before });
   });
   if (mails.length) void sendDoctorEmails(doc.toObject(), mails);
+  if (offerMail) void sendOfferEmail(doc.toObject(), offerMail);
   return { doc, view: await viewOf(who, doc) };
 }
 
