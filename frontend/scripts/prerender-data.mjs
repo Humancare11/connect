@@ -121,10 +121,11 @@ export async function fetchDoctorPages(env) {
 }
 
 // First page of the /blogs index, embedded so the listing (and its post links) is in the HTML.
-export async function fetchBlogIndexPage(env) {
+// One page of the blog list (/blogs is page 1, /blogs/page/N is page N), the same request the page makes.
+export async function fetchBlogIndexPage(env, page = 1) {
   const base = apiBase(env);
   if (!base) throw new Error("VITE_API_URL (or PRERENDER_API_URL) is not set, cannot fetch the blog index");
-  const { data } = await getJson(base, `/api/blogs?page=1&limit=${BLOG_LIST_CARDS}`);
+  const { data } = await getJson(base, `/api/blogs?page=${page}&limit=${BLOG_LIST_CARDS}`);
   return data;
 }
 
