@@ -32,7 +32,7 @@ export function Field({ label, required, info, error, hint, wide, group, childre
 }
 
 // Multi-select that looks like the design's select.
-export function MultiSelect({ options, value, onChange, placeholder }) {
+export function MultiSelect({ options, value, onChange, placeholder, chips = false, invalid = false }) {
   const [open, setOpen] = useState(false);
   const [place, setPlace] = useState({ up: false, maxHeight: LIST_MAX });
   const ref = useRef(null);
@@ -58,9 +58,34 @@ export function MultiSelect({ options, value, onChange, placeholder }) {
 
   return (
     <div className="de-multi" ref={ref}>
-      <button type="button" className="de-control de-multi-trigger" aria-expanded={open} onClick={toggleOpen}>
-        {value.length ? value.join(", ") : placeholder}
-      </button>
+      {chips ? (
+        <div
+          role="button"
+          tabIndex={0}
+          className={`de-control de-multi-trigger de-multi-chips${invalid ? " de-multi-invalid" : ""}`}
+          aria-expanded={open}
+          aria-invalid={invalid ? "true" : undefined}
+          onClick={(e) => { if (!e.target.closest("button")) toggleOpen(); }}
+          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleOpen(); } }}
+        >
+          {value.length ? (
+            <div className="de-multi-chipwrap">
+              {value.map((item) => (
+                <span className="de-chip" key={item}>
+                  {item}
+                  <button type="button" aria-label={`Remove ${item}`} onClick={(e) => { e.stopPropagation(); toggle(item); }}>×</button>
+                </span>
+              ))}
+            </div>
+          ) : (
+            <span className="de-multi-placeholder">{placeholder}</span>
+          )}
+        </div>
+      ) : (
+        <button type="button" className="de-control de-multi-trigger" aria-expanded={open} onClick={toggleOpen}>
+          {value.length ? value.join(", ") : placeholder}
+        </button>
+      )}
       {open && (
         <div className={`de-multi-list${place.up ? " de-multi-up" : ""}`} style={{ maxHeight: place.maxHeight }} data-lenis-prevent>
           {all.map((item) => (

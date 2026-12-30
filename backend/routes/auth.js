@@ -41,7 +41,7 @@ router.post("/verify-forgot-otp", otpVerifyLimiter, verifyForgotOTP);
 router.post("/reset-password",    passwordResetLimiter, resetPasswordHandler);
 
 // ── Google OAuth ──────────────────────────────────────────────────────────────
-router.post("/google",            requireMinAppVersion, googleAuthUser);
+router.post("/google",            requireMinAppVersion, loginLimiter, googleAuthUser);
 router.post("/google-doctor",     googleAuthDoctor);
 
 // ── Admin auth ────────────────────────────────────────────────────────────────

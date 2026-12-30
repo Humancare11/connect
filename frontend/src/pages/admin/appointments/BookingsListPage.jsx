@@ -13,7 +13,6 @@ import BulkResultModal from "./BulkResultModal";
 import useBookingActions from "./useBookingActions";
 import useBulkActions from "./useBulkActions";
 import useSelection from "./useSelection";
-import useCallSummaries from "./useCallSummaries";
 import { LIST_PAGES, PAGE_SIZE, SOURCE_FILTERS, TAB_LABELS, pageFromParam, sourceFromParam, tabFromParam } from "./bookingFormat";
 
 const SEARCH_DELAY_MS = 300;
@@ -26,7 +25,7 @@ export default function BookingsListPage({ visitType = "" }) {
   const page_ = LIST_PAGES.video;
   const [searchParams, setSearchParams] = useSearchParams();
   const tab = tabFromParam(searchParams.get("tab"), page_.defaultTab);
-  const hideTesting = searchParams.get("hideTesting") === "1";
+  const hideTesting = searchParams.get("hideTesting") !== "0";
   const source = sourceFromParam(searchParams.get("source"));
   const page = pageFromParam(searchParams.get("page"));
 
@@ -46,7 +45,7 @@ export default function BookingsListPage({ visitType = "" }) {
     const params = {};
     if (view.tab !== page_.defaultTab) params.tab = view.tab;
     if (view.source !== "all") params.source = view.source;
-    if (view.hideTesting) params.hideTesting = "1";
+    if (!view.hideTesting) params.hideTesting = "0";
     if (view.page > 1) params.page = String(view.page);
     setSearchParams(params);
   };
@@ -60,7 +59,6 @@ export default function BookingsListPage({ visitType = "" }) {
   };
 
   const rows = data?.items || [];
-  const callSummaries = useCallSummaries(rows);
   const firstLoad = loading && !data;
 
   // Ticked rows are of this page only: a new tab, filter, search or page starts again.
@@ -136,7 +134,7 @@ export default function BookingsListPage({ visitType = "" }) {
                 {error} <RetryButton onRetry={reload} />
               </div>
             )}
-            <BookingsTable rows={rows} page={page} callSummaries={callSummaries} actions={actions} selection={selection} bulk={bulk} isSuperAdmin={isSuperAdmin} />
+            <BookingsTable rows={rows} page={page} actions={actions} selection={selection} bulk={bulk} isSuperAdmin={isSuperAdmin} />
             <BookingsPager page={page} totalPages={data?.totalPages || 1} shown={rows.length} total={data?.total || 0} onPage={(next) => setView({ page: next })} />
           </div>
         )}

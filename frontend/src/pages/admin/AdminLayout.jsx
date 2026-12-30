@@ -139,6 +139,12 @@ const SHELL_ICONS = {
       <path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10" />
     </svg>
   ),
+  backPortal: (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="m12 19-7-7 7-7" />
+      <path d="M19 12H5" />
+    </svg>
+  ),
 };
 
 const COLLAPSE_KEY = "hc-admin-sidebar-collapsed";
@@ -476,7 +482,7 @@ export default function AdminLayout({ children }) {
           </button>
         </div>
 
-        <nav className="ash-nav" aria-label="Main">
+        <nav className="ash-nav" aria-label="Main" data-lenis-prevent>
           {visibleItems.map((item) => {
             if (item.links) {
               const active = item.links.some(isLinkActive);
@@ -516,6 +522,17 @@ export default function AdminLayout({ children }) {
         </nav>
 
         <div className="ash-foot">
+          {user.role === "superadmin" && (
+            <Link
+              to="/superadmin-dashboard"
+              className="ash-nav-item ash-back-superadmin"
+              title={mini ? "Back to Super Admin" : undefined}
+              onClick={closeDrawer}
+            >
+              <span className="ash-nav-icon">{SHELL_ICONS.backPortal}</span>
+              <span className="ash-nav-label">Back to Super Admin</span>
+            </Link>
+          )}
           <button type="button" className="ash-nav-item ash-signout" title="Sign out" onClick={logout}>
             <span className="ash-nav-icon">{SHELL_ICONS.signOut}</span>
             <span className="ash-nav-label">Sign out</span>

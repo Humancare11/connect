@@ -1,13 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Country, State } from "country-state-city";
 import api from "../../../api";
 import { fetchVisitorCountry } from "../../../utils/visitorCountry";
 import PhoneInputField, { COUNTRIES as PHONE_COUNTRIES } from "../../../components/PhoneInputField";
 import LocationPicker from "../../../components/clinicPin/LocationPicker";
-import { CLINIC_LIMITS, CLINIC_TYPES, serviceProblem, validateClinicListing } from "../enrollment/clinicRules";
+import { CLINIC_LIMITS, CLINIC_SPECIALTIES, CLINIC_TYPES, validateClinicListing } from "../enrollment/clinicRules";
 import { hasStates } from "../enrollment/fieldRules";
-import { splitServiceText, stripTo } from "../enrollment/inputFilters";
+import { stripTo } from "../enrollment/inputFilters";
 import {
   countryAndCodeAfterCodePick, countryAndCodeAfterCountryPick, defaultCountryAndCode, emptyClinicForm, formFromListing, payloadFromForm, phoneOptions,
 } from "../enrollment/clinicFormModel";
@@ -19,6 +19,7 @@ const ALL_COUNTRIES = Country.getAllCountries();
 const PHONE_OPTIONS = phoneOptions(PHONE_COUNTRIES);
 // Letters, numbers, spaces and . , & ' - (the server rule); anything else is never typed.
 const clinicNameChars = (value) => String(value).replace(/[^\p{L}\p{M}\d .,&'’-]/gu, "");
+const customSpecialtyChars = (value) => String(value).replace(/[^\p{L}\p{M} ,.&'’/()-]/gu, "");
 const SECTION_IDS = ["mc-e1", "mc-e2", "mc-e3", "mc-e4"];
 // The section of each field, to jump to the first error.
 const FIELD_ID = (key) => `mc-f-${key}`;
@@ -65,12 +66,12 @@ export default function ClinicListingEdit() {
   const [duplicateOf, setDuplicateOf] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
-  const [serviceText, setServiceText] = useState("");
+  const [specOpen, setSpecOpen] = useState(false);
   const [section, setSection] = useState(0);
   const formRef = useRef(form);
   formRef.current = form;
   const sending = useRef(false);
-  const serviceInput = useRef(null);
+  const specRef = useRef(null);
   const phoneByHand = useRef(false);
   const countryByHand = useRef(false);
 
@@ -117,7 +118,17 @@ export default function ClinicListingEdit() {
   }, [isNew]);
 
   const dirty = isNew || JSON.stringify(form) !== initialJson;
-  const badServices = useMemo(() => form.serviceList.filter((s) => serviceProblem(s)), [form.serviceList]);
+  useEffect(() => {
+    if (!specOpen) return undefined;
+    const onDown = (e) => { if (!specRef.current?.contains(e.target)) setSpecOpen(false); };
+    const onKey = (e) => { if (e.key === "Escape") setSpecOpen(false); };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [specOpen]);
 
   const update = (changes) => {
     const next = { ...formRef.current, ...changes };
@@ -150,35 +161,13 @@ export default function ClinicListingEdit() {
     update(countryAndCodeAfterCountryPick(formRef.current, iso, PHONE_OPTIONS));
   };
 
-  // Services: finished services become chips (a repeat, in any case, is dropped); the rest stays in the box.
-  const addChips = (parts, rest = "") => {
-    if (parts.length) {
-      const have = new Set(formRef.current.serviceList.map((s) => s.toLowerCase()));
-      const added = parts.filter((p) => !have.has(p.toLowerCase()) && (have.add(p.toLowerCase()) || true));
-      if (added.length) update({ serviceList: [...formRef.current.serviceList, ...added].slice(0, CLINIC_LIMITS.services) });
-    }
-    setServiceText(rest);
-  };
-  const addService = () => addChips(splitServiceText(`${serviceText},`, CLINIC_LIMITS.service[1]).chips);
-  const onServiceChange = (e) => {
-    const { chips, rest } = splitServiceText(e.target.value, CLINIC_LIMITS.service[1]);
-    addChips(chips, rest);
-  };
-  const onServicePaste = (e) => {
-    e.preventDefault();
-    const { selectionStart, selectionEnd } = e.target;
-    const from = Number.isInteger(selectionStart) ? selectionStart : serviceText.length;
-    const to = Number.isInteger(selectionEnd) ? selectionEnd : from;
-    const { chips, rest } = splitServiceText(serviceText.slice(0, from) + e.clipboardData.getData("text") + serviceText.slice(to), CLINIC_LIMITS.service[1]);
-    addChips(chips, rest);
-  };
-  const onServiceKey = (e) => {
-    if (e.key === "Enter" || e.key === ",") {
-      e.preventDefault();
-      addService();
-    } else if (e.key === "Backspace" && !serviceText && form.serviceList.length) {
-      update({ serviceList: form.serviceList.slice(0, -1) });
-    }
+  const toggleSpecialty = (item) => {
+    const has = formRef.current.serviceList.includes(item);
+    const next = has ? formRef.current.serviceList.filter((x) => x !== item) : [...formRef.current.serviceList, item];
+    update({
+      serviceList: next,
+      customSpecialty: next.includes("Other") ? formRef.current.customSpecialty : "",
+    });
   };
 
   const jump = (index) => {
@@ -198,11 +187,7 @@ export default function ClinicListingEdit() {
 
   const save = async () => {
     if (sending.current) return; // a second click while the first is still on its way
-    // A service still being typed counts as typed.
-    const pending = serviceText.trim() ? splitServiceText(`${serviceText},`, CLINIC_LIMITS.service[1]).chips : [];
-    if (pending.length) addChips(pending);
-    const current = pending.length ? { ...formRef.current, serviceList: [...formRef.current.serviceList, ...pending.filter((p) => !formRef.current.serviceList.some((s) => s.toLowerCase() === p.toLowerCase()))] } : formRef.current;
-    const payload = payloadFromForm(current, PHONE_OPTIONS);
+    const payload = payloadFromForm(formRef.current, PHONE_OPTIONS);
     const found = validateClinicListing(payload).errors;
     setErrors(found);
     if (Object.keys(found).length) {
@@ -299,29 +284,57 @@ export default function ClinicListingEdit() {
           </select>
         </Fld>
         {text("website", "Website", { req: false, opt: true, placeholder: "https://", type: "url", maxLength: CLINIC_LIMITS.website })}
-        <Fld field="serviceList" label="Specialties and services" req full error={errors.serviceList} hint="Type a service and press Enter. Letters and spaces only; numbers and symbols are not typed.">
-          <div className="adpe-in adpe-multi mc-add" onClick={(e) => { if (!e.target.closest("button, input")) serviceInput.current?.focus(); }} aria-invalid={errors.serviceList ? "true" : undefined}>
-            {form.serviceList.map((s) => {
-              const problem = serviceProblem(s);
-              return (
-                <span className={`adpe-tok${problem ? " mc-tok--bad" : ""}`} key={s} title={problem || undefined} data-bad={problem ? "true" : undefined}>
-                  {s}
-                  <button type="button" className="adpe-tok-x" aria-label={`Remove ${s}`} onClick={() => update({ serviceList: form.serviceList.filter((x) => x !== s) })}>×</button>
-                </span>
-              );
-            })}
-            <input
-              id="mc-serviceList" ref={serviceInput} className="adpe-add mc-add" aria-label="Add a service" value={serviceText} maxLength={CLINIC_LIMITS.service[1]}
-              placeholder={form.serviceList.length ? "Add another" : "Type a service, press Enter"} autoComplete="off"
-              onChange={onServiceChange} onPaste={onServicePaste} onKeyDown={onServiceKey} onBlur={addService}
-            />
-          </div>
-          {badServices.length > 0 && (
-            <div className="mc-bad-note" data-testid="bad-services">
-              Marked in red: {badServices.join(", ")}. {serviceProblem(badServices[0])} Remove them and add them again before saving.
+        <Fld field="serviceList" label="Specialties and services" req full error={errors.serviceList} hint="Select one or more specialties">
+          <div className="mc-spec" ref={specRef}>
+            <div
+              id="mc-serviceList"
+              role="button"
+              tabIndex={0}
+              className="adpe-in adpe-multi mc-spec-trigger"
+              aria-expanded={specOpen}
+              aria-invalid={errors.serviceList ? "true" : undefined}
+              onClick={(e) => { if (!e.target.closest("button")) setSpecOpen((v) => !v); }}
+              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSpecOpen((v) => !v); } }}
+            >
+              {form.serviceList.length ? (
+                <div className="mc-spec-chips">
+                  {form.serviceList.map((s) => (
+                    <span className="adpe-tok" key={s}>
+                      {s}
+                      <button type="button" className="adpe-tok-x" aria-label={`Remove ${s}`} onClick={(e) => { e.stopPropagation(); toggleSpecialty(s); }}>×</button>
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <span className="mc-spec-ph">Select specialties…</span>
+              )}
             </div>
-          )}
+            {specOpen && (
+              <div className="mc-spec-list">
+                {CLINIC_SPECIALTIES.map((item) => (
+                  <label key={item} className="mc-spec-opt">
+                    <input type="checkbox" checked={form.serviceList.includes(item)} onChange={() => toggleSpecialty(item)} />
+                    {item}
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
         </Fld>
+        {form.serviceList.includes("Other") && (
+          <Fld field="customSpecialty" label="Your speciality" req full error={errors.customSpecialty} hint="Letters, spaces, commas and . & ' - / ( ) only (2 to 200 characters)">
+            <input
+              id="mc-customSpecialty"
+              className="adpe-in"
+              value={form.customSpecialty}
+              maxLength={CLINIC_LIMITS.customSpecialty[1]}
+              placeholder="Enter your speciality"
+              aria-invalid={errors.customSpecialty ? "true" : undefined}
+              onChange={(e) => update({ customSpecialty: customSpecialtyChars(e.target.value) })}
+              onBlur={checkField("customSpecialty")}
+            />
+          </Fld>
+        )}
       </Card>
 
       <Card n={2}>

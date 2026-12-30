@@ -25,7 +25,7 @@ const { validateClinicListing, clinicNameKey } = require("../utils/clinicListing
 let seq = 0;
 const unique = () => `${Date.now().toString(36)}${++seq}`;
 const VALID = () => ({
-  clinicName: "Sunrise Family Clinic", clinicType: "General clinic", serviceList: ["GP", "Paediatrics"], website: "https://sunrise.example",
+  clinicName: "Sunrise Family Clinic", clinicType: "General clinic", serviceList: ["General Practice", "Paediatrics"], website: "https://sunrise.example",
   contactPerson: "Meera Joshi", email: `front${unique()}@sunrise.example`, phoneCode: "+91", phone: "9820011223",
   countryIso: "IN", state: "MH", city: "Pune", zip: "411001", street: "Shop 4, Lane 7, Koregaon Park", additionalInfo: "Open Mon to Sat.",
 });
@@ -36,7 +36,7 @@ describe("clinic listing validation (shared rules)", () => {
     assert.deepEqual(errors, {});
     assert.equal(data.country, "India");
     assert.equal(data.address, "Shop 4, Lane 7, Koregaon Park, Pune, Maharashtra 411001, India");
-    assert.equal(data.services, "GP, Paediatrics");
+    assert.equal(data.services, "General Practice, Paediatrics");
     assert.equal(data.clinicNameKey, "sunrise family clinic");
   });
 
@@ -71,19 +71,25 @@ describe("clinic listing validation (shared rules)", () => {
   });
 
   test("names in other scripts pass; types other than text are refused; services are de-duplicated", () => {
-    const ok = validateClinicListing({ ...VALID(), clinicName: "शिवम क्लिनिक", contactPerson: "प्रिया शर्मा", serviceList: ["GP", "gp", " GP "] });
+    const ok = validateClinicListing({ ...VALID(), clinicName: "शिवम क्लिनिक", contactPerson: "प्रिया शर्मा", serviceList: ["ENT", "ent", " ENT "] });
     assert.deepEqual(ok.errors, {});
-    assert.deepEqual(ok.data.serviceList, ["GP"]);
+    assert.deepEqual(ok.data.serviceList, ["ENT"]);
     const typed = validateClinicListing({ ...VALID(), clinicName: { $ne: "" }, serviceList: "GP" });
     assert.ok(typed.errors.clinicName && typed.errors.serviceList);
     assert.ok(validateClinicListing({ ...VALID(), serviceList: [] }).errors.serviceList);
     assert.ok(validateClinicListing({ ...VALID(), serviceList: Array.from({ length: 21 }, (_, i) => `Service ${String.fromCharCode(65 + i)}`) }).errors.serviceList);
   });
 
-  test("services: letters and spaces only, 2 to 60 characters", () => {
-    const errorFor = (serviceList) => validateClinicListing({ ...VALID(), serviceList }).errors.serviceList;
-    assert.equal(errorFor(["Cardiology", "Ear nose throat", "प्रिया"]), undefined);
-    for (const bad of ["X-ray", "Covid 19", "Women's health", "ENT/Ear", "Lab (adult)", "A", "a".repeat(61)]) assert.ok(errorFor([bad]), bad);
+  test("services: only the specialties of the list, and Other needs its own text", () => {
+    const check = (serviceList, customSpecialty) => validateClinicListing({ ...VALID(), serviceList, ...(customSpecialty === undefined ? {} : { customSpecialty }) });
+    assert.equal(check(["Cardiology", "ENT"]).errors.serviceList, undefined);
+    for (const bad of ["X-ray", "Ear nose throat", "GP", "A", "a".repeat(61)]) assert.ok(check([bad]).errors.serviceList, bad);
+    assert.ok(check(["Other"]).errors.customSpecialty, "Other without a text");
+    assert.ok(check(["Other"], "Lab <b>").errors.customSpecialty, "no markup");
+    const other = check(["Cardiology", "Other"], "Women's health, X-ray");
+    assert.deepEqual(other.errors, {});
+    assert.equal(other.data.services, "Cardiology, Women's health, X-ray");
+    assert.equal(check(["Cardiology"], "left over").data.customSpecialty, "", "dropped when Other is not chosen");
   });
 
   test("map pin: both numbers in range or neither; strings and half pins are refused", () => {
@@ -179,7 +185,7 @@ describe("clinic listings: routes (real routes, in-memory MongoDB)", () => {
     assert.equal(String(stored.submittedByDoctorId), d.id);
     assert.equal(stored.countryIso, "IN");
     assert.equal(stored.country, "India");
-    assert.deepEqual(stored.serviceList, ["GP", "Paediatrics"]);
+    assert.deepEqual(stored.serviceList, ["General Practice", "Paediatrics"]);
     await ClinicListing.updateOne({ _id: stored._id }, { internalNote: "secret admin note" });
     const mine = await call("GET", "/api/doctor/clinic-listing", { token: d.token });
     assert.equal(mine.body.listing.internalNote, undefined);
@@ -325,7 +331,7 @@ describe("clinic listings: routes (real routes, in-memory MongoDB)", () => {
     const edited = await call("PUT", `/api/doctor/clinic-listing/${old.insertedId}`, { token: d.token, body: { ...VALID(), clinicName: "Old Town Clinic" } });
     assert.equal(edited.status, 200, edited.text);
     const stored = await ClinicListing.findById(old.insertedId).lean();
-    assert.deepEqual(stored.serviceList, ["GP", "Paediatrics"]);
+    assert.deepEqual(stored.serviceList, ["General Practice", "Paediatrics"]);
     assert.equal(stored.clinicNameKey, "old town clinic");
     assert.equal(stored.status, "new");
   });
