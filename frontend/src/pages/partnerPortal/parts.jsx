@@ -80,25 +80,6 @@ export function Steps({ c }) {
   );
 }
 
-// The chat between the partner and our team
-export function Talk({ c }) {
-  const { side, me, run, now } = usePortal();
-  const team = side === 'team';
-  const [text, setText] = useState(''), [ask, setAsk] = useState(false), [busy, setBusy] = useState(false);
-  const list = c.messages, end = useRef(null);
-  useEffect(() => { const el = end.current; if (el) el.scrollTop = el.scrollHeight; }, [list.length]);
-  const send = async (e) => { e.preventDefault(); const t = text.trim(); if (!t || busy) return; setBusy(true); if (await run(c.id, 'message', { text: t, ask: team && ask }, 'Message sent')) { setText(''); setAsk(false); } setBusy(false); };
-  return (
-    <section className="hp-card" id="chat">
-      <h2>{team ? 'Messages' : 'Messages with Humancare'}</h2>
-      {list.length > 0 ? <ul className="hp-messages" ref={end}>{list.map((m, i) => <li key={i} className={m.side === side ? 'is-me' : ''}><p>{m.text}</p><small>{m.side === side && m.who === me.name ? 'You' : m.who}, {agoText(m.at, now)}{m.ask && ', needs an answer'}</small></li>)}</ul> : <p className="hp-note">No messages yet.</p>}
-      <form onSubmit={send} className="hp-send">
-        <Field label={team ? `Write to ${c.partner}` : 'Write a message'}><textarea rows={2} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} /></Field>
-        <div className="hp-line"><button className="hp-button is-plain" aria-disabled={busy}>Send message</button>{team && <label className="hp-tick"><input type="checkbox" checked={ask} onChange={(e) => setAsk(e.target.checked)} />I need an answer</label>}</div>
-      </form>
-    </section>
-  );
-}
 export function Story({ c }) {
   const { now } = usePortal();
   return <details className="hp-card hp-story"><summary>History of this case</summary><ol>{[...c.log].reverse().map((l, i) => <li key={i}><p>{l.text}</p><small>{l.who && `${l.who}, `}{agoText(l.at, now)}</small></li>)}</ol></details>;

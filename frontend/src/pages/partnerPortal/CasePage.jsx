@@ -3,10 +3,11 @@ import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { COUNTRIES } from '../../components/PhoneInputField';
 import { fullName, GENDERS, initials, kind, missingText, money, needsPharmacy, service, urgency } from './config.js';
+import Chat from './Chat.jsx';
 import { usePortal } from './context.js';
 import Docs from './Docs.jsx';
 import { BirthDate, Phone } from './inputs.jsx';
-import { Ask, Do, Facts, Field, Icon, Page, Steps, Story, Talk } from './parts.jsx';
+import { Ask, Do, Facts, Field, Icon, Page, Steps, Story } from './parts.jsx';
 import { ageOn, agoText, birthDate, dateText, joinPhone, placeFull, splitPhone } from './places.js';
 import { status } from './status.js';
 
@@ -55,25 +56,27 @@ function Notes({ c }) {
 function OneCase(props) {
   const { c, Now } = props;
   const { side, to, run } = usePortal();
-  const [cancel, setCancel] = useState(false);
+  const [cancel, setCancel] = useState(false), [chat, setChat] = useState(false);
   const team = side === 'team';
   const can = ['sent', 'offer', 'approved', 'ready', ...(team ? ['live'] : [])].includes(c.stage);
   // One box for everything after the visit, so what somebody is typing there stays when the step changes
   const box = ['report', 'check', 'done', 'billed', 'paid'].includes(c.stage) ? 'after' : c.stage;
   return (
+    <>
     <Page one>
       <Link className="hp-button hp-backto" to={to.home}><Icon d="M19 12H5M11 6l-6 6 6 6" size={22} width={2.4} />Back to all cases</Link>
       <h1 className="hp-sr">{fullName(c)}, case {c.no}: {status(c, side).text}</h1>
       <div className={'hp-case' + (c.stage === 'cancelled' ? ' has-no-steps' : '')}>
-        <div className="hp-case-now"><Now key={box} c={c} /></div>
+        <div className="hp-case-now"><Now key={box} c={c} onChat={() => setChat(true)} /></div>
         <Steps c={c} />
         <Docs c={c} />
         <div className="hp-case-side"><Details c={c} />{team && <><Notes c={c} /><Story c={c} /></>}</div>
       </div>
-      <Talk c={c} />
       {!team && <Story c={c} />}
       {can && (cancel ? <section className="hp-card"><Ask open label="Why do you want to cancel?" hint="" quick={['The patient feels better', 'The patient went to a hospital', 'Sent by mistake']} button="Cancel the case" onClose={() => setCancel(false)} onSend={async (text) => { if (await run(c.id, 'cancel', { text }, 'The case is cancelled')) setCancel(false); }} /></section> : <button type="button" className="hp-link" onClick={() => setCancel(true)}>Cancel this case</button>)}
     </Page>
+    <Chat c={c} open={chat} setOpen={setChat} />
+    </>
   );
 }
 // eslint-disable-next-line react-refresh/only-export-components

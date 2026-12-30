@@ -1,5 +1,6 @@
 // The box at the top of a case, as the partner sees it: what is happening, and the one thing to do.
 import { useEffect, useState } from 'react';
+import { openQuestion } from './chat.js';
 import { atStart, CONFIG, fromCents, inText, kind, missingText, money, onlyAmount, symbol, toBill, toCents } from './config.js';
 import { usePortal } from './context.js';
 import { FileField } from './Docs.jsx';
@@ -79,12 +80,13 @@ function Bill({ c }) {
   );
 }
 
-export default function PartnerNow({ c }) {
+export default function PartnerNow({ c, onChat }) {
   const { run, now, me } = usePortal();
   const when = useWhen(), name = inText(c), video = kind(c) === 'video', unseen = Boolean(c.report && !c.report.seen), asked = toBill(c) && c.more?.state === 'asked';
   useEffect(() => { if (!unseen) return undefined; const t = setTimeout(() => run(c.id, 'seeReport'), 1500); return () => clearTimeout(t); }, [c.id, unseen, run]);
   const need = c.missing.length > 0 && <p className="hp-warn">Still missing: {missingText(c)}. You can add it with “Change”, next to the case ID.</p>;
   // White when there is something to do, otherwise the green box
+  const question = openQuestion(c);
   const box = (children, key) => <section className="hp-card hp-now" key={key}>{children}</section>;
   const visit = [['Doctor', c.doctor], ['When', when(c)], where(c), ['Note', c.offer?.note]];
   const wrong = video && (c.spareAsked ? <p className="hp-warn">We are fixing the video link.</p> : <p className="hp-note">The video does not open? <Do className="hp-link" onDo={() => run(c.id, 'askSpare', {}, 'Thank you. We are fixing it')}>Tell us</Do></p>);
@@ -93,16 +95,18 @@ export default function PartnerNow({ c }) {
   const link = (big) => (works ? <>{c.video?.changed && <p className="hp-warn">The video link has changed. Please send {name} the new one. The old one is not used any more.</p>}{c.video?.room ? <RoomBox c={c} key={c.link} /> : <PatientLink c={c} text={patientMessage(c)} big={big} />}{wrong}</>
     : c.link ? <p className="hp-warn">This video link has ended. We make a new one, and you find it here.</p>
       : <p className="hp-calm">{now < c.video?.from ? fromText(c, me.zone, 'your time') : 'We add the video link here soon.'}</p>);
-  const ask = (title, more) => (need ? box(<><h2>{title}</h2>{more}{need}</>) : <Calm title={title}>{more}</Calm>);
-  switch (c.stage) {
+  const ask = (title, more) => (need || question ? box(<><h2>{title}</h2>{more}{need}</>, title) : <Calm title={title} key={title}>{more}</Calm>);
+  const stage = () => { switch (c.stage) {
     case 'sent': return ask('We are finding a doctor', <>{c.again && <p>You asked for: {c.again}.</p>}<p>We send you the doctor, the time and the price here.</p></>);
     case 'offer': return c.offer ? box(<Offer c={c} />) : ask('We are finding a doctor');
     case 'approved': return ask('We are setting up the visit', <Facts rows={visit.slice(0, 2)} />);
     case 'ready': return video ? box(<><h2>The visit is booked{works && `. Send ${name} the link`}</h2><Facts rows={visit} />{link(true)}{need}</>) : ask('The visit is booked', <Facts rows={visit} />);
     case 'live': return box(<><h2>{atStart(c)} is with the doctor now</h2>{video && (c.link || c.video) && link(false)}</>);
-    case 'report': case 'done': case 'billed': case 'paid': return <>{asked ? box(<More c={c} />, 'more') : toBill(c) && !c.report && <Calm key="end" title="The visit is finished" />}
-      {c.bill ? box(<Bill c={c} />, 'bill') : c.stage === 'billed' && box(<><h2>This case is finished</h2><p>The bill for this case is not on this page. If you have a question about it, write to us below.</p></>, 'bill')}
+    case 'report': case 'done': case 'billed': case 'paid': return <>{asked ? box(<More c={c} />, 'more') : toBill(c) && !c.report && ask('The visit is finished')}
+      {c.bill ? box(<Bill c={c} />, 'bill') : c.stage === 'billed' && box(<><h2>This case is finished</h2><p>The bill for this case is not on this page. If you have a question about it, write to us in the chat.</p></>, 'bill')}
       {c.report && box(<Report c={c} />, 'report')}</>;
     default: return box(<><h2>This case is cancelled</h2>{c.cancelled && <p>{c.cancelled}</p>}<p>You do not pay anything.</p></>);
-  }
+  } };
+  // The question is always the first of two places, so a form below it stays as it is when a question comes in
+  return <>{question && box(<><h2>Humancare asked you a question</h2><button type="button" className="hp-button is-big" onClick={onChat}>Open the chat</button></>)}{stage()}</>;
 }

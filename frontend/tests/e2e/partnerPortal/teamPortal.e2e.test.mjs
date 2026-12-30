@@ -224,6 +224,7 @@ describe("partner cases for our team, in a real browser", { skip: skip || false 
     await page.getByLabel("Write a note").fill("Call the hotel first");
     await button("Save note").click();
     await see("Call the hotel first");
+    await page.getByRole("button", { name: /^Open the chat/ }).click();
     await page.getByLabel(/^Write to Sample Assistance/).fill("Which room?");
     await page.getByLabel("I need an answer").check();
     await button("Send message").click();

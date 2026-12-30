@@ -98,9 +98,11 @@ describe("partner dashboard in a real browser", { skip: skip || false }, () => {
     await button("A later time").click();
     await button("Send to Humancare").click();
     await see("You asked for: A later time.");
+    await page.getByRole("button", { name: /^Open the chat/ }).click();
     await page.getByLabel("Write a message").fill("He is free after 6 pm");
     await button("Send message").click();
     await page.locator(".hp-messages li.is-me", { hasText: "He is free after 6 pm" }).waitFor();
+    await page.keyboard.press("Escape");
     await button("Change").click();
     await page.getByLabel("Your reference").fill("SA-900");
     await button("Save").click();
