@@ -1,6 +1,6 @@
 // The video link of a visit, as our own team sees it: make it, send it, see who is in the room, and close old ones.
 import { useState } from 'react';
-import { CONFIG, patientName } from './config.js';
+import { CONFIG, shortName } from './config.js';
 import { usePortal } from './context.js';
 import { fromText, patientMessage } from './message.js';
 import { Copy, Do, Field, PatientLink, RoomLink } from './parts.jsx';
@@ -26,7 +26,7 @@ function Pasted({ c }) {
     <>
       <PinNote link={c.link} />
       {c.link && <div className="hp-two">
-        <div><h3>{patientName(c)}</h3><PatientLink c={c} text={patientMessage(c)} /></div>
+        <div><h3>{shortName(c)}</h3><PatientLink c={c} text={patientMessage(c)} /></div>
         <div><h3>{c.doctor || 'Doctor'}</h3><Copy text={doctorInvite(c)}>Copy the invite</Copy></div>
       </div>}
       {open && c.link && can && <div><Do onDo={make}>Make a new link</Do></div>}
@@ -52,7 +52,7 @@ function Room({ c, live }) {
       {!works && <p className="hp-warn">{r.state === 'closed' ? 'This video link is closed.' : 'This video link has ended.'} The patient and the doctor cannot use it.</p>}
       {soon && <p className="hp-warn">This link closes before the visit is over.</p>}
       {works && <div className="hp-two">
-        <div><h3>{patientName(c)}</h3><RoomLink c={c} key={r.id}>{dot('patient')}</RoomLink></div>
+        <div><h3>{shortName(c)}</h3><RoomLink c={c} key={r.id}>{dot('patient')}</RoomLink></div>
         <div><h3>{c.doctor || 'Doctor'}</h3><Copy text={async () => { const p = await api.pins(c.id); return doctorInvite({ ...c, link: p.link }, p.doctor); }}>Copy the invite</Copy>{live && <p className="hp-watch">{dot('doctor')}</p>}<small>Link made {agoText(r.made, now)}. Closes in {ago(now - (r.until - now), now)}.</small></div>
       </div>}
       {(soon || r.state === 'expired') && <div className="hp-line">{longer}</div>}

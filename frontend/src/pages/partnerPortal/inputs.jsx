@@ -8,7 +8,7 @@ const YEARS = Array.from({ length: 116 }, (_, i) => String(new Date().getFullYea
 
 export function BirthDate({ value: f, onChange, bad }) {
   const set = (x) => { const n = { day: f.day, month: f.month, year: f.year, ...x }; if (+n.day > days(n.month, n.year)) n.day = ''; onChange(n); };
-  const box = (k, name, list) => <select aria-label={`${name} of birth`} value={f[k]} onChange={(e) => set({ [k]: e.target.value })} aria-invalid={(bad && !f[k]) || (bad && f.day && f.month && f.year) ? true : undefined}><option value="" disabled>{name}</option>{list.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>;
+  const box = (k, name, list) => <select aria-label={`${name} of birth`} value={f[k]} onChange={(e) => set({ [k]: e.target.value })} aria-invalid={(bad && !f[k]) || (bad && f.day && f.month && f.year) ? true : undefined}><option value="">{name}</option>{list.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>;
   return (
     <div className="hp-date">
       {box('day', 'Day', Array.from({ length: days(f.month, f.year) }, (_, i) => [String(i + 1), i + 1]))}

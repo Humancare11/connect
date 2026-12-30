@@ -2,8 +2,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { fromCents, missingText, money, onlyAmount, toCents } from "./config.js";
-import { changed, EMPTY, faults, toServer } from "./newCaseForm.js";
+import { atStart, fromCents, fullName, inText, missingText, money, onlyAmount, shortName, toCents } from "./config.js";
+import { changed, EMPTY, faults, notFilled, toServer } from "./newCaseForm.js";
+import { patientMessage } from "./message.js";
 import { casesCsvText } from "./papers.js";
 import { birthDate, COUNTRIES, joinPhone, moment, placeText, splitPhone, statesOf } from "./places.js";
 import { button, status, steps } from "./status.js";
@@ -25,8 +26,8 @@ test("amounts are whole cents", () => {
 test("form: each box is checked, and a good form passes", () => {
   assert.deepEqual(faults(good, false), {});
   assert.equal(faults(good, true).partner, "Choose the partner");
-  const wrong = { name: "A", gender: "", day: "", phone: "", dial: "", email: "x", problem: "..", country: "", agree: false };
-  assert.deepEqual(Object.keys(faults({ ...good, ...wrong }, false)).sort(), ["agree", "birth", "country", "email", "gender", "name", "phone", "problem"]);
+  const wrong = { name: "A", day: "", phone: "12", email: "x", problem: "..", country: "", agree: false };
+  assert.deepEqual(Object.keys(faults({ ...good, ...wrong }, false)).sort(), ["agree", "birth", "country", "email", "name", "phone", "problem"]);
   assert.ok(faults({ ...good, service: "house-call" }, false).address);
   assert.ok(faults({ ...good, service: "in-clinic" }, false).city);
   assert.ok(faults({ ...good, country: "US", state: "Texas" }, false).pharmacy);
@@ -56,6 +57,25 @@ test("form: the country follows the phone code until somebody chooses one", () =
   const sent = toServer({ ...good, countryByHand: true }, "id", []);
   assert.deepEqual(sent, toServer(good, "id", []));
   assert.ok(!("countryByHand" in sent) && !("dial" in sent));
+});
+
+test("form: nothing about the patient is required, and the last step says what is missing", () => {
+  const empty = { ...good, name: "", gender: "", day: "", month: "", year: "", phone: "", email: "" };
+  assert.deepEqual(faults(empty, false), {});
+  assert.deepEqual(Object.keys(faults(empty, true)), ["partner"]);
+  assert.deepEqual(notFilled(empty), ["name", "gender", "date of birth", "phone", "email"]);
+  assert.deepEqual(notFilled({ ...good, country: "US", pharmacyBy: "later" }), ["pharmacy"]);
+  assert.deepEqual(notFilled(good), []);
+  const sent = toServer(empty, "id", []);
+  assert.deepEqual([sent.name, sent.gender, sent.dob, sent.phone, sent.phoneCountry, sent.email], ["", "", "", "", "", ""]);
+});
+
+test("a case without a name reads well everywhere", () => {
+  const c = row({ no: "HC-7", patient: { name: "", dob: "" }, link: "https://x.example", offer: { doctor: "Dr. Rao", at: 0, fee: 1, currency: "usd" } });
+  assert.deepEqual([fullName(c), shortName(c), inText(c), atStart(c)], ["No name given", "No name given, HC-7", "the patient", "The patient"]);
+  assert.match(patientMessage(c), /^Hello, your video visit \(case HC-7\) with Dr\. Rao is on /);
+  assert.match(patientMessage({ ...c, patient: { name: "Asha Patel" } }), /^Hello Asha, your video visit with Dr\. Rao/);
+  assert.match(casesCsvText([c], "partner").split("\r\n")[1], /^HC-7,,No name given,/);
 });
 
 test("the credit for the place names is on the Terms page, not on the form", () => {

@@ -69,6 +69,7 @@ test("the first email: what the doctor needs, and nothing that says who the pati
 
 test("short names are taken out, and normal words stay", () => {
   const cut = (text, c) => _internals.withoutPatient(text, { patient: {}, location: {}, ...c });
+  assert.equal(cut("No medicine was given", { patient: { name: "No name given" } }), "No medicine was given"); // a case without a name
   assert.equal(cut("Li has an infection of the limb", { patient: { name: "Li An" } }), "[removed] has an infection of the limb");
   assert.equal(cut("BP 120/80, pulse 90, 500 mg twice", { patient: { name: "Bo", dob: "1980-01-09", phone: "+1 555 010 9999" } }), "BP 120/80, pulse 90, 500 mg twice");
 });

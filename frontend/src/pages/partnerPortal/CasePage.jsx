@@ -2,21 +2,24 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { COUNTRIES } from '../../components/PhoneInputField';
-import { kind, money, needsPharmacy, service, urgency } from './config.js';
+import { fullName, GENDERS, kind, missingText, money, needsPharmacy, service, urgency } from './config.js';
 import { usePortal } from './context.js';
 import Docs from './Docs.jsx';
-import { Phone } from './inputs.jsx';
+import { BirthDate, Phone } from './inputs.jsx';
 import { Ask, Do, Facts, Field, Page, Pill, Steps, Story, Talk } from './parts.jsx';
-import { ageOn, agoText, dateText, joinPhone, placeFull, placeText, splitPhone } from './places.js';
+import { ageOn, agoText, birthDate, dateText, joinPhone, placeFull, placeText, splitPhone } from './places.js';
 
-const EDIT = ['email', 'language', 'address', 'pharmacy', 'ref', 'policy'];
+const EDIT = ['name', 'gender', 'email', 'language', 'address', 'pharmacy', 'ref', 'policy'];
 function Details({ c }) {
-  const { side, run } = usePortal(), team = side === 'team';
+  const { side, run, say } = usePortal(), team = side === 'team';
   const [f, setF] = useState(null);
   const can = !['paid', 'cancelled', 'billed'].includes(c.stage), us = needsPharmacy(c.place.code);
-  const open = () => { const t = c.patient.phone, p = splitPhone(t, c.patient.phoneCountry, COUNTRIES) || { dial: 'IN', prefix: '91', phone: t.replace(/\D/g, '') }; setF({ ...p, was: p, email: c.patient.email, language: c.patient.language, address: c.place.address, pharmacy: c.place.pharmacy, ref: c.ref, policy: c.policy }); };
+  const open = () => { const t = c.patient.phone, p = splitPhone(t, c.patient.phoneCountry, COUNTRIES) || { dial: 'IN', prefix: '91', phone: t.replace(/\D/g, '') }; const [year, month, day] = (c.patient.dob || '--').split('-').map((x) => String(+x || '')); setF({ ...p, was: p, name: c.patient.name, gender: c.patient.gender, day, month, year, email: c.patient.email, language: c.patient.language, address: c.place.address, pharmacy: c.place.pharmacy, ref: c.ref, policy: c.policy }); };
+  const half = f && !birthDate(f) && (f.day || f.month || f.year);
   const save = async () => {
+    if (half) return say('Choose the day, month and year of birth, or none of them.', true);
     const data = Object.fromEntries(EDIT.map((k) => [k, f[k].trim()]));
+    data.dob = birthDate(f);
     // A number that nobody touched is saved as it was
     const same = f.dial === f.was.dial && f.phone === f.was.phone;
     data.phone = same ? c.patient.phone : joinPhone(f);
@@ -27,8 +30,13 @@ function Details({ c }) {
   return (
     <section className="hp-card">
       <div className="hp-between"><h2>Patient</h2>{can && !f && <button type="button" className="hp-link" onClick={open}>Change</button>}</div>
-      {f ? <div className="hp-form is-small"><div className="hp-field is-wide" role="group" aria-label="Phone"><span>Phone</span><Phone dial={f.dial} prefix={f.prefix} number={f.phone} onChange={(x) => setF({ ...f, ...x })} /></div>{boxes.map(([k, l, max]) => <Field key={k} label={l}><input value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} maxLength={max} /></Field>)}<div className="hp-line is-wide"><Do onDo={save}>Save</Do><button type="button" className="hp-button is-plain" onClick={() => setF(null)}>Go back</button></div></div>
-        : <Facts rows={[['Name', c.patient.name], ['Date of birth', c.patient.dob && `${dateText(c.patient.dob)} (${ageOn(c.patient.dob)} years)`], ['Gender', c.patient.gender], ['Phone', c.patient.phone && <a href={`tel:${c.patient.phone.replace(/[^\d+]/g, '')}`}>{c.patient.phone}</a>], ['Email', c.patient.email], ['Language', c.patient.language], ['What is wrong', c.problem.replace(/^./, (x) => x.toUpperCase())], ['Where', placeFull(c.place)], ['Address', c.place.address], ['Pharmacy', c.place.pharmacy || (c.missing.includes('pharmacy') && <b className="hp-red">Missing</b>)], [team ? 'Partner’s reference' : 'Your reference', c.ref], ['Policy number', c.policy], c.gop && ['Approved', `Up to ${money(c.gop.limit, c.gop.currency)}${c.gop.ref ? ` (${c.gop.ref})` : ''}`]]} />}
+      {!f && c.missing.length > 0 && <p className="hp-warn">Missing: {missingText(c)}.{can && ' You can add it with “Change”.'}</p>}
+      {f ? <div className="hp-form is-small">
+        <Field label="Full name" wide><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} autoComplete="off" maxLength={90} /></Field>
+        <Field label="Gender" wide><select value={f.gender} onChange={(e) => setF({ ...f, gender: e.target.value })}><option value="">Choose</option>{[...new Set([...GENDERS, f.gender])].filter(Boolean).map((g) => <option key={g}>{g}</option>)}</select></Field>
+        <div className="hp-field is-wide" role="group" aria-label="Date of birth"><span>Date of birth</span><BirthDate value={f} onChange={(x) => setF({ ...f, ...x })} bad={false} /></div>
+        <div className="hp-field is-wide" role="group" aria-label="Phone"><span>Phone</span><Phone dial={f.dial} prefix={f.prefix} number={f.phone} onChange={(x) => setF({ ...f, ...x })} /></div>{boxes.map(([k, l, max]) => <Field key={k} label={l}><input value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} maxLength={max} /></Field>)}<div className="hp-line is-wide"><Do onDo={save}>Save</Do><button type="button" className="hp-button is-plain" onClick={() => setF(null)}>Go back</button></div></div>
+        : <Facts rows={[['Name', fullName(c)], ['Date of birth', c.patient.dob && `${dateText(c.patient.dob)} (${ageOn(c.patient.dob)} years)`], ['Gender', c.patient.gender], ['Phone', c.patient.phone && <a href={`tel:${c.patient.phone.replace(/[^\d+]/g, '')}`}>{c.patient.phone}</a>], ['Email', c.patient.email], ['Language', c.patient.language], ['What is wrong', c.problem.replace(/^./, (x) => x.toUpperCase())], ['Where', placeFull(c.place)], ['Address', c.place.address], ['Pharmacy', c.place.pharmacy || (c.missing.includes('pharmacy') && <b className="hp-red">Missing</b>)], [team ? 'Partner’s reference' : 'Your reference', c.ref], ['Policy number', c.policy], c.gop && ['Approved', `Up to ${money(c.gop.limit, c.gop.currency)}${c.gop.ref ? ` (${c.gop.ref})` : ''}`]]} />}
     </section>
   );
 }
@@ -52,7 +60,7 @@ function OneCase(props) {
   return (
     <Page>
       <div className="hp-top"><p className="hp-back"><Link to={to.home}>Back to all cases</Link></p>
-        <h1>{c.patient.name || c.no} <Pill c={c} /></h1><p>{service(c.service).name}{place && ` in ${place}`}{c.urgency !== 'routine' && <b className="hp-red">, {urgency(c.urgency).name.toLowerCase()}</b>}. Case <span className="hp-no">{c.no}</span>{team && c.partner && `, from ${c.partner}`}.</p></div>
+        <h1>{fullName(c)} <Pill c={c} /></h1><p>{service(c.service).name}{place && ` in ${place}`}{c.urgency !== 'routine' && <b className="hp-red">, {urgency(c.urgency).name.toLowerCase()}</b>}. Case <span className="hp-no">{c.no}</span>{team && c.partner && `, from ${c.partner}`}.</p></div>
       <Steps c={c} />
       <div className="hp-cols">
         <div><Now key={box} c={c} /><Talk c={c} />{team && <Notes c={c} />}</div>

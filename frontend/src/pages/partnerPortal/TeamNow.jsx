@@ -1,7 +1,7 @@
 // The box at the top of a case, as our own team sees it: the next thing to do. Partners never see this part.
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CONFIG, fromCents, kind, missingText, money, needsPharmacy, onlyAmount, patientName, symbol, toCents } from './config.js';
+import { atStart, CONFIG, fromCents, kind, missingText, money, needsPharmacy, onlyAmount, symbol, toCents } from './config.js';
 import { usePortal } from './context.js';
 import { fromText, useWhen, where } from './message.js';
 import { dropDraft, keepDraft, readDraft } from './offerDraft.js';
@@ -144,7 +144,7 @@ export default function TeamNow({ c }) {
 function Now({ c }) {
   const { run } = usePortal(), live = useLive([c])[c.id];
   const when = useWhen(), [change, setChange] = useState(() => c.stage !== 'sent' && Boolean(readDraft(c.id)));
-  const k = kind(c), video = k === 'video', name = patientName(c);
+  const k = kind(c), video = k === 'video', name = atStart(c);
   const edit = <button type="button" className="hp-link" onClick={() => setChange(true)}>Change the doctor, time or price</button>;
   const visit = [['Doctor', c.doctor], ['When', when(c)], !video && where(c), needsPharmacy(c.place.code) && ['Pharmacy', c.place.pharmacy || 'Not chosen yet']];
   const pays = c.bill || (c.offer && { amount: c.offer.fee, currency: c.offer.currency }), cost = c.offer?.cost, same = pays && c.offer && pays.currency === c.offer.currency;

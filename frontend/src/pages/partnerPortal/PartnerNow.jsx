@@ -1,6 +1,6 @@
 // The box at the top of a case, as the partner sees it: what is happening, and the one thing to do.
 import { useEffect, useState } from 'react';
-import { CONFIG, fromCents, kind, missingText, money, onlyAmount, patientName, symbol, toBill, toCents } from './config.js';
+import { atStart, CONFIG, fromCents, inText, kind, missingText, money, onlyAmount, symbol, toBill, toCents } from './config.js';
 import { usePortal } from './context.js';
 import { FileField } from './Docs.jsx';
 import { fromText, patientMessage, useWhen, where } from './message.js';
@@ -80,7 +80,7 @@ function Bill({ c }) {
 
 export default function PartnerNow({ c }) {
   const { run, now, me } = usePortal();
-  const when = useWhen(), name = patientName(c), video = kind(c) === 'video', unseen = Boolean(c.report && !c.report.seen), asked = toBill(c) && c.more?.state === 'asked';
+  const when = useWhen(), name = inText(c), video = kind(c) === 'video', unseen = Boolean(c.report && !c.report.seen), asked = toBill(c) && c.more?.state === 'asked';
   useEffect(() => { if (!unseen) return undefined; const t = setTimeout(() => run(c.id, 'seeReport'), 1500); return () => clearTimeout(t); }, [c.id, unseen, run]);
   const nothing = <p className="hp-calm">You have nothing to do now. News will show here.</p>;
   const need = c.missing.length > 0 && <p className="hp-warn">Still missing: {missingText(c)}. You can add it under “Patient”, with “Change”.</p>;
@@ -97,7 +97,7 @@ export default function PartnerNow({ c }) {
     case 'offer': return box(c.offer ? <Offer c={c} /> : <><h2>We are finding a doctor</h2>{nothing}</>);
     case 'approved': return box(<><h2>We are setting up the visit</h2><Facts rows={visit.slice(0, 2)} />{need || nothing}</>);
     case 'ready': return box(<><h2>The visit is booked{works && `. Send ${name} the link`}</h2><Facts rows={visit} />{video ? link(true) : nothing}{need}</>);
-    case 'live': return box(<><h2>{name} is with the doctor now</h2>{video && (c.link || c.video) && link(false)}</>);
+    case 'live': return box(<><h2>{atStart(c)} is with the doctor now</h2>{video && (c.link || c.video) && link(false)}</>);
     case 'report': case 'done': case 'billed': case 'paid': return <>{asked ? box(<More c={c} />, 'more') : toBill(c) && !c.report && box(<><h2>The visit is finished</h2>{nothing}</>, 'end')}
       {c.bill ? box(<Bill c={c} />, 'bill') : c.stage === 'billed' && box(<><h2>This case is finished</h2><p>The bill for this case is not on this page. If you have a question about it, write to us below.</p></>, 'bill')}
       {c.report && box(<Report c={c} />, 'report')}</>;

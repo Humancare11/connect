@@ -102,5 +102,49 @@ describe("the case form in a real browser", { skip: skip || false }, () => {
     assert.deepEqual([doc.patient.phone, doc.portal.phoneCountry], ["+7 9000000000", "RU"]);
   });
 
+  test("a case with nothing about the patient: it is sent, reads well, and both sides can add the details", async () => {
+    await form();
+    await button("Next").click();
+    await page.getByLabel("What is wrong?").fill("Cough"); await button("Next").click();
+    const country = page.getByRole("combobox", { name: /^Country/ });
+    assert.equal(await country.inputValue(), ""); // the +91 that the form starts with is nobody's choice
+    await country.selectOption("IN"); await page.getByRole("combobox", { name: "State", exact: true }).selectOption("Goa");
+    await button("Next").click(); await page.getByRole("heading", { name: "Papers" }).waitFor(); await button("Next").click();
+    await see("Missing: name, gender, date of birth, phone, email.");
+    assert.ok(!/undefined|, ,|\+91/.test(await page.locator(".hp-review").innerText()));
+    await page.getByRole("checkbox").check(); await button("Send this case").click();
+    await page.getByRole("heading", { name: /^No name given/ }).waitFor();
+    const doc = await api.PartnerCase.findOne().sort({ _id: -1 }).lean(), id = String(doc._id);
+    assert.equal(doc.patient.phone, "");
+    // Our team sees the same, in the list and on the case.
+    await team.goto("/admin-dashboard/partner-cases");
+    await team.locator("tr", { hasText: doc.caseNumber }).getByRole("link", { name: "No name given" }).click();
+    await see("Missing: name, gender, date of birth, phone, email.", team);
+    // The video link: only Copy, and it says why.
+    await api.act("team", id, "offer", { doctorId: api.doctors["Dr. Anita Rao"], at: Date.now() + 5 * api.HOUR, fee: 9000, cost: 1 });
+    const offer = (await api.PartnerCase.findById(id).lean()).portal.offer.id;
+    await api.act("partner", id, "approve", { offer, limit: 9000 });
+    await api.act("team", id, "open", { videoLink: "https://video.example/room" });
+    await page.reload();
+    await see("Send the patient the link");
+    await see("There is no phone number and no email for this patient.");
+    assert.equal(await page.getByText(/Send on WhatsApp|Send by email/).count(), 0);
+    assert.equal(await button("Copy").count(), 1);
+    // Added later: the partner the name and phone, our team the email.
+    await button("Change").click();
+    await page.getByLabel("Full name").fill("Asha Patel"); await page.getByLabel("Gender").selectOption("Female"); await number().fill("9820000000");
+    await page.getByLabel("Day of birth").selectOption("4"); await button("Save").click();
+    await see("Choose the day, month and year of birth, or none of them.");
+    await page.getByLabel("Month of birth").selectOption("5"); await page.getByLabel("Year of birth").selectOption("1990"); await button("Save").click();
+    await page.getByRole("heading", { name: /^Asha Patel/ }).waitFor();
+    await see("Missing: email.");
+    await see("There is no email for this patient, so it cannot be sent by email.");
+    await page.getByRole("link", { name: "Send on WhatsApp" }).waitFor();
+    await team.reload(); await button("Change", team).click();
+    await team.getByLabel("Email").fill("asha@x.example"); await button("Save", team).click();
+    await team.locator("dd", { hasText: "asha@x.example" }).waitFor();
+    assert.equal(await team.getByText("Missing:").count(), 0);
+  });
+
   test("no page threw an error", () => assert.deepEqual(errors, []));
 });

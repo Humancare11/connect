@@ -7,6 +7,7 @@ const { randomBytes } = require("node:crypto");
 const { cleanText, cleanDate } = require("../../utils/partnerCaseHelpers");
 const { ALLOWED_CURRENCIES, MAX_AMOUNT_CENTS } = require("../../utils/manualInvoiceValidation");
 const { kindOf } = require("./services");
+const { NO_NAME, nameOf, READ, WRONG } = require("./patient");
 const { countryName, validZone } = require("./places");
 const { hasVideo, madeFrom, currentRoom } = require("./videoRooms");
 
@@ -506,18 +507,23 @@ const ACTIONS = {
   },
   edit: {
     by: BOTH, from: BEFORE_BILL,
-    run({ doc, p, d, log }) {
+    run({ doc, p, d, at, log }) {
       const before = JSON.stringify([doc.patient, doc.location, p.ref, p.email]);
       const put = (key, max, save) => { if (typeof d[key] === "string") save(cleanText(d[key], max)); };
-      if (d.email && !/^\S+@\S+\.\S{2,}$/.test(String(d.email).trim())) throw bad("This email does not look right.");
-      put("phone", 40, (v) => { doc.patient.phone = v; });
+      // Checked only when it is changed, so an old case with a strange value can still be saved.
+      const old = { name: nameOf(doc), gender: doc.patient.gender, dob: doc.patient.dob, phone: doc.patient.phone, email: p.email };
+      for (const k of Object.keys(READ)) {
+        if (typeof d[k] !== "string" || cleanText(d[k], 200) === (old[k] || "")) continue;
+        const v = READ[k](d[k], at);
+        if (v === null) throw bad(WRONG[k]);
+        if (k === "email") p.email = v; else doc.patient[k] = k === "name" ? v || NO_NAME : v;
+      }
       put("phoneCountry", 2, (v) => { p.phoneCountry = countryName(v) ? v : ""; });
       put("language", 60, (v) => { doc.patient.language = v; });
       put("policy", 100, (v) => { doc.patient.policyId = v; });
       put("address", 160, (v) => { doc.location.address = v; });
       put("pharmacy", 200, (v) => { doc.location.pharmacyAddress = v; });
       put("ref", 60, (v) => { p.ref = v; });
-      put("email", 120, (v) => { p.email = v.toLowerCase(); });
       if (JSON.stringify([doc.patient, doc.location, p.ref, p.email]) !== before) log("Changed the patient details");
     },
   },

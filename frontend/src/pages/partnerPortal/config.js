@@ -30,9 +30,15 @@ export const needsPharmacy = (country) => CONFIG.pharmacyCountries.includes(coun
 export const isOver = (c) => ['paid', 'cancelled'].includes(c.stage);
 // After the visit and before the bill. The medical report is optional
 export const toBill = (c) => ['report', 'check', 'done'].includes(c.stage);
-export const missingText = (c) => c.missing.map((k) => ({ pharmacy: 'pharmacy', email: 'email' })[k]).join(', ');
+export const missingText = (c) => c.missing.join(', ');
 export const first = (name) => (name || '').trim().split(/\s+/)[0];
-export const patientName = (c) => first(c.patient.name) || 'The patient';
+// A case can be sent without the patient's name. The case number is always next to these words, or part of them.
+export const NO_NAME = 'No name given';
+export const GENDERS = ['Female', 'Male', 'Other', 'Not stated'];
+export const fullName = (c) => c.patient.name || NO_NAME;
+export const shortName = (c) => first(c.patient.name) || `${NO_NAME}, ${c.no}`;
+export const inText = (c) => first(c.patient.name) || 'the patient'; // inside a sentence
+export const atStart = (c) => first(c.patient.name) || 'The patient';
 
 // Amounts are whole cents, always with their currency.
 export const money = (cents, currency = 'usd') => new Intl.NumberFormat('en-US', { style: 'currency', currency: currency.toUpperCase(), minimumFractionDigits: cents % 100 ? 2 : 0 }).format((cents || 0) / 100);

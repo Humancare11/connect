@@ -22,11 +22,11 @@ export const NAMES = ['Patient', 'Problem', 'Place and time', 'Papers', 'Check a
 export function faults(f, team, now = Date.now()) {
   const e = {}, digits = f.phone.replace(/\D/g, ''), kind = service(f.service).kind;
   if (team && !f.partner) e.partner = 'Choose the partner';
-  if (f.name.trim().length < 2) e.name = 'Type the patient’s name';
-  if (!birthDate(f)) e.birth = f.day || f.month || f.year ? (f.day && f.month && f.year ? 'This date does not look right' : 'Choose the day, month and year') : 'Choose the date of birth';
-  if (!f.gender) e.gender = 'Choose one';
-  if (!digits) e.phone = 'Type the phone number'; else if (digits.length < 5 || digits.length > 13) e.phone = 'This number does not look right';
-  if (!/^\S+@\S+\.\S{2,}$/.test(f.email.trim())) e.email = f.email.trim() ? 'This email does not look right' : 'Type the email. We send the prescription there';
+  // Nothing about the patient is required, but what is typed must look right.
+  if (f.name.trim().length === 1) e.name = 'Type the full name, or leave it empty';
+  if (!birthDate(f) && (f.day || f.month || f.year)) e.birth = f.day && f.month && f.year ? 'This date does not look right' : 'Choose the day, month and year, or none of them';
+  if (digits && (digits.length < 5 || digits.length > 13)) e.phone = 'This number does not look right';
+  if (f.email.trim() && !/^\S+@\S+\.\S{2,}$/.test(f.email.trim())) e.email = 'This email does not look right';
   if (f.problem.trim().replace(/[.\s]+$/, '').length < 3) e.problem = 'Say what is wrong, in a few words';
   if (f.when === 'pick' && !(f.date && f.time && moment(f.date, f.time, f.zone || 'UTC') > now)) e.when = 'Choose a day and time that is still to come';
   if (!f.country) e.country = 'Choose the country';
@@ -37,6 +37,8 @@ export function faults(f, team, now = Date.now()) {
   if (!f.agree) e.agree = 'Tick this box to go on';
   return e;
 }
+// What is not filled in, in the same words as on the case page. It never stops a case.
+export const notFilled = (f) => [!f.name.trim() && 'name', !f.gender && 'gender', !birthDate(f) && 'date of birth', !joinPhone(f) && 'phone', !f.email.trim() && 'email', needsPharmacy(f.country) && f.pharmacyBy === 'later' && 'pharmacy'].filter(Boolean);
 // What is sent to the server
 export const toServer = (f, requestId, files) => ({
   requestId, files, partner: f.partner || undefined, name: f.name, gender: f.gender, dob: birthDate(f), phone: joinPhone(f), phoneCountry: joinPhone(f) && f.dial, email: f.email, language: f.language,

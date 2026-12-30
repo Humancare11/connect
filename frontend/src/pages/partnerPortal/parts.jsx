@@ -93,13 +93,21 @@ export function Story({ c }) {
   return <details className="hp-card hp-story"><summary>History of this case</summary><ol>{[...c.log].reverse().map((l, i) => <li key={i}><p>{l.text}</p><small>{l.who && `${l.who}, `}{agoText(l.at, now)}</small></li>)}</ol></details>;
 }
 
+// Without a phone number or an email there is no button for it, and this says why.
+const phoneOf = (c) => { const n = c.patient.phone.replace(/\D/g, ''); return n.length > 4 ? n : ''; };
+function CannotSend({ c }) {
+  const no = [!phoneOf(c) && 'phone number', !c.patient.email && 'email'].filter(Boolean);
+  if (!no.length) return null;
+  return <p className="hp-warn">There is no {no.join(' and no ')} for this patient{no.length > 1 ? '' : no[0] === 'email' ? ', so it cannot be sent by email' : ', so it cannot be sent on WhatsApp'}. Use “Copy”, or add {no.length > 1 ? 'them' : 'it'} on the case page under “Patient”.</p>;
+}
 // Sends the patient the video link
 export function PatientLink({ c, text, big }) {
   const { run, now } = usePortal();
-  const tel = c.patient.phone.replace(/\D/g, ''), sent = (how) => run(c.id, 'linkSent', { how }), size = big ? ' is-big' : '';
+  const tel = phoneOf(c), sent = (how) => run(c.id, 'linkSent', { how }), size = big ? ' is-big' : '';
   return (
     <>
       <div className="hp-line">{tel && <a className={'hp-button' + size} href={`https://wa.me/${tel}?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer" onClick={() => sent('WhatsApp')}>Send on WhatsApp</a>}{c.patient.email && <a className={'hp-button is-plain' + size} href={`mailto:${c.patient.email}?subject=${encodeURIComponent(`Your visit with ${CONFIG.siteName}`)}&body=${encodeURIComponent(text)}`} onClick={() => sent('email')}>Send by email</a>}<Copy text={text} className={'hp-button is-plain' + size} onDone={() => sent('copied')}>Copy</Copy></div>
+      <CannotSend c={c} />
       <p className="hp-watch"><span className={c.linkSent ? 'is-on' : ''}>{c.linkSent ? `Sent ${agoText(c.linkSent.at, now)}` : 'Not sent yet'}</span></p>
     </>
   );
@@ -109,7 +117,7 @@ export function PatientLink({ c, text, big }) {
 // changed PIN is always the new one, and it is in no address of ours.
 export function RoomLink({ c, big, children }) {
   const { api, run, say, reason, now, openUrl, side } = usePortal(), [shown, setShown] = useState(null);
-  const size = big ? ' is-big' : '', tel = c.patient.phone.replace(/\D/g, '');
+  const size = big ? ' is-big' : '', tel = phoneOf(c);
   const get = async () => { const p = await api.pins(c.id); if (shown) setShown(p); return { ...p, text: patientMessage({ ...c, link: p.link }, p.patient) }; };
   const sent = (how) => run(c.id, 'linkSent', { how });
   const wrong = 'The link did not open. Try again.';
@@ -118,6 +126,7 @@ export function RoomLink({ c, big, children }) {
   return (
     <>
       <div className="hp-line">{tel && <Do className={'hp-button' + size} onDo={() => openUrl(async () => { const p = await get(); sent('WhatsApp'); return { url: `https://wa.me/${tel}?text=${encodeURIComponent(p.text)}` }; }, wrong)}>Send on WhatsApp</Do>}{c.patient.email && <Do className={'hp-button is-plain' + size} onDo={mail}>Send by email</Do>}<Copy text={async () => (await get()).text} className={'hp-button is-plain' + size} onDone={() => sent('copied')}>Copy</Copy></div>
+      <CannotSend c={c} />
       <p className="hp-watch"><span className={c.linkSent ? 'is-on' : ''}>{c.linkSent ? `Sent ${agoText(c.linkSent.at, now)}` : 'Not sent yet'}</span>{children}</p>
       {shown ? <div className="hp-pins" data-clarity-mask="true"><Facts rows={[['Link', shown.link], [side === 'team' ? 'Patient PIN' : 'PIN', <b>{shown.patient}</b>], side === 'team' && ['Doctor PIN', <b>{shown.doctor}</b>]]} /><button type="button" className="hp-link" onClick={() => setShown(null)}>Hide</button></div>
         : <Do className="hp-link" onDo={show}>{side === 'team' ? 'Show the link and both PINs' : 'Show the link and PIN'}</Do>}

@@ -190,8 +190,6 @@ describe("partner dashboard in a real browser", { skip: skip || false }, () => {
     const before = await api.PartnerCase.countDocuments();
     await opened("/partner-dashboard/submit-case?step=4"); // a later step cannot be opened first
     await see("Who is the patient?");
-    await button("Next").click();
-    await see("Type the patient’s name");
     await page.getByLabel("Full name").fill("Nora New");
     await page.getByLabel("Gender").selectOption("Female");
     await page.getByLabel("Day of birth").selectOption("4");
