@@ -66,7 +66,8 @@
 
 /* One case */
 .hp-stepnow { display: none; }
-.hp .hp-backto { justify-self: start; gap: 10px; min-height: 48px; padding: 0 22px 0 16px; border: 2px solid #6D85C9; font-size: 18px; }
+.hp-caseline { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px 20px; } .hp .hp-button.is-red { min-height: 48px; background: #fff; color: var(--red); box-shadow: inset 0 0 0 1.5px var(--red); } .hp .hp-button.is-red:hover { background: #FFF1EF; }
+.hp .hp-backto { gap: 10px; min-height: 48px; padding: 0 22px 0 16px; border: 2px solid #6D85C9; font-size: 18px; }
 /* Steps, "Now" and documents, patient. The boxes in each column share the height that is left, so all three end together.
    With less room it is one column, in the order of the page: now, steps, documents, patient. */
 .is-one-case { container-type: inline-size; padding-block: 22px 120px; gap: 18px; }
@@ -170,7 +171,7 @@ body:has(#chat-widget-container) .hp-chatbutton { bottom: 96px; } body:has(#chat
   .hp-top > .hp-button { width: 100%; } .hp-how ol, .hp-form fieldset, .hp-form.is-small, .hp-two { grid-template-columns: minmax(0, 1fr); } .hp-form .is-one { grid-template-columns: minmax(0, 1fr); } .is-one > .hp-field { grid-column: auto !important; } .is-narrow .hp-form { padding: 18px; } .hp-part { grid-template-columns: 1fr auto; } .hp-part p { grid-column: 1 / -1; grid-row: 2; } .hp-paste.is-line { padding: 14px 18px; } .hp-how ol { gap: 14px; }
   .hp-filter { padding: 14px 18px; } .hp .hp-filter button { padding: 8px 11px; }
   .hp-move { flex-wrap: nowrap; } .hp .hp-move .hp-button { min-width: 0; flex: 2; } .hp .hp-move .is-plain { flex: 1; } 
-  .hp .hp-backto { justify-self: stretch; justify-content: center; } .hp .hp-button.is-big { width: 100%; } .hp-date.is-when { grid-template-columns: 1fr 1fr; } .hp-date.is-when p { grid-column: 1 / -1; } .hp-choice label { flex: 1 1 auto; white-space: nowrap; }
+  .hp-caseline { flex-direction: column; align-items: stretch; } .hp .hp-backto { justify-content: center; } .hp .hp-button.is-big { width: 100%; } .hp-date.is-when { grid-template-columns: 1fr 1fr; } .hp-date.is-when p { grid-column: 1 / -1; } .hp-choice label { flex: 1 1 auto; white-space: nowrap; }
 }
 @media print { .hp-header, .hp-toast { display: none; } }
 
