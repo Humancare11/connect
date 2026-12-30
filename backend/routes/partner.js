@@ -18,7 +18,12 @@ const {
 const { generatePartnerCaseNumber } = require("../utils/idSequence");
 const { notifyAdminPartnerCaseCreated, notifyAdminPartnerCaseActivity } = require("../utils/adminNotifications");
 const { emailAdminsPartnerCase } = require("../utils/partnerCaseEmail");
+const { withAlerts, wake, tell } = require("../services/partnerPortal/alerts");
 const { canAttach, belongsToCase } = require("../utils/partnerCaseFiles");
+
+// Alerts for open dashboards (off unless PARTNER_PORTAL_ALERTS=true). The one address here without a login.
+router.use(withAlerts);
+router.get("/alerts", wake);
 
 // The reports shared with the doctor of a case. The only routes here that are not for partners: they need a doctor's login.
 router.use("/doctor", require("./partnerCaseDoctor"));
@@ -186,6 +191,7 @@ router.post("/cases", async (req, res) => {
     void notifyAdminPartnerCaseCreated({ partnerCase: created, partnerId: req.partnerId });
     // Email to every admin, only with PARTNER_CASE_ADMIN_EMAIL=true. Never throws, once per case.
     void emailAdminsPartnerCase({ partnerCase: created });
+    tell(req.app, created, ["new"]);
   } catch (err) {
     console.error("partner create case error:", err);
     res.status(500).json({ msg: "Server error." });

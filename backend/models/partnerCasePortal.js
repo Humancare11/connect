@@ -59,6 +59,7 @@ const portalSchema = sub({
   linkSent: { type: sub({ at: Date, by: text, how: text }), default: undefined },
   spareAskedAt: Date,
   startedAt: Date,
+  calledFor: String, // the offer whose "the video call has started" was already said (alerts.js)
   finishedAt: Date,
   draft: { type: report, default: undefined }, // a report the team has not sent yet: team only
   sentBack: text, // team only
