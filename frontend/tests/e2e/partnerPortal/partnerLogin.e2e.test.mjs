@@ -33,13 +33,13 @@ describe("partner login page", { skip: skip || false }, () => {
   const shot = (name) => (process.env.SHOTS ? page.screenshot({ path: `${process.env.SHOTS}/${name}.png` }) : null);
 
   test("texts, autofill names, and it fits on a 360px phone", async () => {
-    for (const t of ["Send cases and follow them here.", "Forgot your password? Please contact our team."]) await page.getByText(t, { exact: true }).waitFor();
+    assert.deepEqual([await email().getAttribute("placeholder"), await password().getAttribute("placeholder")], ["Email", "Password"]);
+    assert.equal(await page.locator("canvas.ptl-login-waves").count(), 1);
     assert.equal(await page.locator(".ptl-login a").count(), 0);
     assert.deepEqual([await email().getAttribute("autocomplete"), await password().getAttribute("autocomplete")], ["email", "current-password"]);
     await shot("login");
     await page.setViewportSize({ width: 360, height: 740 });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    assert.equal(await page.locator(".ptl-login h1").evaluate((el) => getComputedStyle(el).fontSize), "30px");
     await shot("login-phone");
     await page.setViewportSize({ width: 1280, height: 900 });
   });
