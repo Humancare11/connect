@@ -3,7 +3,7 @@ import { Country } from "country-state-city";
 import api from "../../api";
 import { describeBlobError } from "../../utils/binaryPayload";
 import { useAdmin } from "../../context/AdminContext";
-import useDoctorFilters from "../../hooks/useDoctorFilters";
+import useDoctorFilters, { normalizeName } from "../../hooks/useDoctorFilters";
 import DoctorFilters from "../../components/admin/DoctorFilters";
 import "./AdminDashboard.css";
 
@@ -206,6 +206,7 @@ export default function ManageDoctors() {
   const { admin } = useAdmin();
   const [enrollments, setEnrollments] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("pending");
   const [toast, setToast] = useState(null);
@@ -213,12 +214,19 @@ export default function ManageDoctors() {
   const { applyFilters } = doctorFilters;
 
   const fetchDoctors = useCallback(async (silent = false) => {
-    if (!silent) setLoading(true);
+    if (!silent) {
+      setLoading(true);
+      setError(false);
+    }
     try {
       const res = await api.get("/api/admin/doctors");
       setEnrollments(Array.isArray(res.data) ? res.data : []);
+      setError(false);
     } catch {
-      if (!silent) setEnrollments([]);
+      if (!silent) {
+        setEnrollments([]);
+        setError(true);
+      }
     } finally {
       if (!silent) setLoading(false);
     }
@@ -284,16 +292,27 @@ export default function ManageDoctors() {
 
   const displayed = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const qName = normalizeName(search);
+    const qDigits = q.replace(/\D/g, "");
     return applyFilters(enrollments).filter((row) => {
       const name = `${row.firstName || ""} ${row.surname || ""}`.trim() || row.doctorId?.name || "";
       const email = row.email || row.doctorId?.email || "";
       const doctorNumericId = String(row.doctorId?.doctorId || "");
+      const phone = [row.countryCode, row.phoneNumber].filter(Boolean).join(" ").toLowerCase();
+      const phoneDigits = phone.replace(/\D/g, "");
+      const specialization = String(row.specialization || "").toLowerCase();
+      const registrationNo = String(row.medicalRegistrationNumber || "").toLowerCase();
 
       const matchSearch =
         !q ||
+        (qName && normalizeName(name).includes(qName)) ||
         name.toLowerCase().includes(q) ||
         email.toLowerCase().includes(q) ||
-        doctorNumericId === q;
+        doctorNumericId.includes(q) ||
+        phone.includes(q) ||
+        Boolean(qDigits && phoneDigits.includes(qDigits)) ||
+        specialization.includes(q) ||
+        registrationNo.includes(q);
       if (!matchSearch) return false;
       // A typed search looks across every tab; the tabs apply only when the box is empty.
       if (q) return true;
@@ -354,10 +373,21 @@ export default function ManageDoctors() {
               <line x1="21" y1="21" x2="16.65" y2="16.65" />
             </svg>
             <input
-              placeholder="Search by name, email or Doctor ID..."
+              aria-label="Search doctors"
+              placeholder="Search by name, email, phone, ID, specialization or registration..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
+            {search && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => setSearch("")}
+                style={{ background: "none", border: 0, padding: "0 2px", cursor: "pointer", color: "#64748b", fontSize: 16, lineHeight: 1 }}
+              >
+                ×
+              </button>
+            )}
           </div>
         </div>
 
@@ -373,6 +403,19 @@ export default function ManageDoctors() {
           <div className="adp-loading">
             <div className="adp-spinner" />
             <p>Loading doctors...</p>
+          </div>
+        ) : error ? (
+          <div className="adp-empty" role="alert">
+            <h3>Could not load doctors</h3>
+            <p>Something went wrong while loading doctor records.</p>
+            <button
+              type="button"
+              className="adp-btn adp-btn--view"
+              style={{ marginTop: 12 }}
+              onClick={() => fetchDoctors(false)}
+            >
+              Retry
+            </button>
           </div>
         ) : displayed.length === 0 ? (
           <div className="adp-empty">

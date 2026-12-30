@@ -758,7 +758,7 @@ export default function SuperAdminDashboard() {
 
   return (
     <div className="dash-wrapper">
-      <aside className="dash-sidebar" style={{ background: "#1e1b4b" }}>
+      <aside className="dash-sidebar" style={{ background: "#1e1b4b" }} data-lenis-prevent>
         <div className="dash-sidebar-brand">
           <div className="dash-brand-mark" style={{ background: "#6d28d9" }}>
             H

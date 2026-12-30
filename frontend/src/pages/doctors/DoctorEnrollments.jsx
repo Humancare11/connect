@@ -557,7 +557,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
   };
 
   // `inline`: the save status sits at the left of the buttons, in one row (step 4).
-  const footer = (number, { saveLabel = "Save draft", continueLabel = <>Continue <ArrowRightIcon /></>, inline = false } = {}) => {
+  const footer = (number, { saveLabel = "Save draft", continueLabel = <>Continue <ArrowRightIcon /></>, inline = false, footerClass = "" } = {}) => {
     const status = (
       <div className="de-hint" aria-live="polite" data-testid="autosave-status">
         {saveLine()}
@@ -568,7 +568,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
     );
     // Keeping focus in the field stops its blur error from moving the button away mid-click.
     const buttons = (
-      <div className="de-footbuttons" onMouseDown={(e) => e.preventDefault()}>
+      <div className={footerClass ? `de-footbuttons ${footerClass}` : "de-footbuttons"} onMouseDown={(e) => e.preventDefault()}>
         {number > 1 && <button type="button" className="de-button" onClick={() => goStep(number - 1)}><ArrowLeftIcon /> Back</button>}
         <button type="button" className="de-button" disabled={busy} onClick={() => saveStep(STEP_NAMES[number - 1])}>{saveLabel}</button>
         <button type="button" className="de-button de-blue" disabled={busy} onClick={() => continueFrom(number)}>{continueLabel}</button>
@@ -674,11 +674,19 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
         </Field>
         {hasStates(form.country) && (
           <Field label="State / Province" required error={errors.state}>
-            <select {...bind("state")}>
-              <option value="">Select state / province…</option>
-              {states.map((s) => <option key={s.isoCode} value={s.isoCode}>{s.name}</option>)}
-              {form.state && !states.some((s) => s.isoCode === form.state) && <option value={form.state}>{form.state}</option>}
-            </select>
+            <SearchableSelect
+              name="state"
+              options={
+                form.state && !states.some((s) => s.isoCode === form.state)
+                  ? [{ value: form.state, label: form.state }, ...states.map((s) => ({ value: s.isoCode, label: s.name }))]
+                  : states.map((s) => ({ value: s.isoCode, label: s.name }))
+              }
+              value={form.state}
+              onChange={(v) => set("state", v)}
+              placeholder="Select state / province…"
+              searchPlaceholder="Search state / province"
+              invalid={Boolean(errors.state)}
+            />
           </Field>
         )}
         <Field label="City" required error={errors.city}>
@@ -754,7 +762,19 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
       </div>
       <div className="de-fields">
         <Field label="Country of registration *" error={errors.registrationCountry}>
-          <CountrySelect value={form.registrationCountry} onChange={(v) => set("registrationCountry", v)} placeholder="Select country" />
+          <SearchableSelect
+            name="registrationCountry"
+            options={
+              form.registrationCountry && !COUNTRY_OPTIONS.some((c) => c.value === form.registrationCountry)
+                ? [{ value: form.registrationCountry, label: form.registrationCountry }, ...COUNTRY_OPTIONS]
+                : COUNTRY_OPTIONS
+            }
+            value={form.registrationCountry}
+            onChange={(v) => set("registrationCountry", v)}
+            placeholder="Select country"
+            searchPlaceholder="Search country"
+            invalid={Boolean(errors.registrationCountry)}
+          />
         </Field>
         <Field label="Medical council / authority *" error={errors.medicalCouncilName}>
           <input {...filteredBind("medicalCouncilName", "council", LIMITS.medicalCouncilName[1])} placeholder="Regulatory authority" />
@@ -960,7 +980,7 @@ function Wizard({ doctorId, initialRecord, onComplete }) {
         <b>Payment terms</b><br />
         Payment frequency, fees, deductions and processing conditions should be explained in the provider agreement. Your payout details are stored securely and are only visible to you and our finance team.
       </div>
-      {footer(5, { continueLabel: <><span className="de-long">Review </span><span className="de-cap">s</span>tatus <ArrowRightIcon /></> })}
+      {footer(5, { continueLabel: <>Review Status <ArrowRightIcon /></>, footerClass: "de-footbuttons-payout" })}
     </div>
   );
 

@@ -11,7 +11,7 @@ const OPTIONS = phoneOptions([
 ]);
 
 const filled = () => ({
-  ...emptyClinicForm(), clinicName: " Sunrise Family Clinic ", clinicType: "General clinic", serviceList: ["GP", " "],
+  ...emptyClinicForm(), clinicName: " Sunrise Family Clinic ", clinicType: "General clinic", serviceList: ["General Practice", " "],
   contactPerson: "Meera Joshi", email: "c@sunrise.example", phoneIso: "IN", phone: "98200-11223",
   countryIso: "IN", state: "MH", city: "Pune", zip: "411001", street: "Shop 4, Lane 7",
 });
@@ -21,7 +21,7 @@ test("the payload carries the dial code of the chosen option, digits only, trimm
   assert.equal(p.phoneCode, "+91");
   assert.equal(p.phone, "9820011223");
   assert.equal(p.clinicName, "Sunrise Family Clinic");
-  assert.deepEqual(p.serviceList, ["GP"]);
+  assert.deepEqual(p.serviceList, ["General Practice"]);
   assert.deepEqual(validateClinicListing(p).errors, {});
   assert.equal(payloadFromForm({ ...filled(), phoneIso: "" }, OPTIONS).phoneCode, "");
 });
@@ -39,7 +39,7 @@ test("a new listing comes back into the form unchanged", () => {
   assert.equal(form.phoneIso, "IN");
   assert.equal(form.phone, "9820011223");
   assert.equal(form.street, "Shop 4, Lane 7");
-  assert.deepEqual(form.serviceList, ["GP"]);
+  assert.deepEqual(form.serviceList, ["General Practice"]);
   assert.equal(form.state, "MH");
 });
 
@@ -48,7 +48,9 @@ test("an older listing (country name, one address line, text services, typed pho
   const form = formFromListing(old, OPTIONS);
   assert.equal(form.countryIso, "IN");
   assert.equal(form.street, "1 Main Road, Chennai 600001");
-  assert.deepEqual(form.serviceList, ["GP", "ENT", "Lab", "X-ray"]);
+  // Services that are not on the list go into the text of "Other", so nothing gets lost.
+  assert.deepEqual(form.serviceList, ["ENT", "Other"]);
+  assert.equal(form.customSpecialty, "GP, Lab, X-ray");
   assert.equal(form.phoneIso, "IN");
   assert.equal(form.phone, "9840012345");
   // A number typed without a code takes the clinic's country.
@@ -92,13 +94,15 @@ test("a saved listing whose code and country disagree is shown as saved: nothing
   assert.equal(byDefault(form, "AL", [{ isoCode: "AL" }, { isoCode: "AR" }], options, { countryByHand: false, phoneByHand: false }), null);
 });
 
-test("services: letters and spaces only, 2 to 60 characters", () => {
+test("services: only the specialties of the list, and Other needs its own text", () => {
   const base = { clinicName: "City Clinic", clinicType: "General clinic", contactPerson: "Meera Joshi", email: "a@b.co", phoneCode: "+91", phone: "9820011223", countryIso: "IN", state: "MH", city: "Pune", zip: "411001", street: "1 Main Road" };
-  const errorFor = (serviceList) => validateClinicListing({ ...base, serviceList }).errors.serviceList;
-  assert.equal(errorFor(["Cardiology", "Ear nose throat", "प्रिया"]), undefined);
-  for (const bad of ["X-ray", "Covid 19", "Women's health", "ENT/Ear", "Lab (adult)", "A", "a".repeat(61)]) assert.ok(errorFor([bad]), bad);
+  const errorsFor = (serviceList, customSpecialty = "") => validateClinicListing({ ...base, serviceList, customSpecialty }).errors;
+  assert.deepEqual(errorsFor(["Cardiology", "ENT"]), {});
+  for (const bad of ["X-ray", "Ear nose throat", "GP", "A", "a".repeat(61)]) assert.ok(errorsFor([bad]).serviceList, bad);
+  assert.ok(errorsFor(["Other"]).customSpecialty);
+  assert.deepEqual(errorsFor(["Other"], "Women's health, X-ray"), {});
   assert.equal(serviceProblem("Cardiology"), "");
-  assert.match(serviceProblem("X-ray"), /letters and spaces only/);
+  assert.ok(serviceProblem("X-ray"));
 });
 
 test("the map pin travels with the form: from the listing, into the payload, and Remove pin sends two nulls", () => {

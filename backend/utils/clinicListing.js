@@ -7,16 +7,18 @@ const { validateEnrollmentFields, hasStates, stateName } = require("./doctorFiel
 
 // ---- shared clinic rules: start (identical in the backend and frontend copies; a test enforces it) ----
 const CLINIC_TYPES = ["General clinic", "Specialty clinic", "Hospital", "Diagnostic centre", "Other"];
+const CLINIC_SPECIALTIES = ["General Practice", "Internal Medicine", "Cardiology", "Dermatology", "Paediatrics", "ENT", "Other"];
 const CLINIC_LIMITS = {
   clinicName: [2, 100], contactPerson: [2, 50], email: 100, website: 200,
-  service: [2, 60], services: 20, additionalInfo: 1000, phoneCode: 5,
+  service: [2, 60], customSpecialty: [2, 200], services: 20, additionalInfo: 1000, phoneCode: 5,
 };
 const CLINIC_MESSAGES = {
   required: "This field is required",
   clinicName: "Letters, numbers, spaces and . , & ' - only (2 to 100 characters)",
   clinicType: "Please choose a clinic type",
-  services: "Add at least one specialty or service",
-  service: "Each service: letters and spaces only (2 to 60 characters)",
+  services: "Select at least one specialty",
+  service: "Choose valid specialties from the list",
+  customSpecialty: "Letters, spaces, commas and . & ' - / ( ) only (2 to 200 characters)",
   tooManyServices: "Up to 20 services",
   website: "Enter a full web address, starting with http:// or https://",
   contactPerson: "Letters and spaces only",
@@ -30,13 +32,14 @@ const CLINIC_MESSAGES = {
 };
 // The text fields a submission may carry, and the one list.
 const CLINIC_TEXT_FIELDS = [
-  "clinicName", "clinicType", "website", "contactPerson", "email", "phoneCode", "phone",
+  "clinicName", "clinicType", "customSpecialty", "website", "contactPerson", "email", "phoneCode", "phone",
   "countryIso", "state", "city", "zip", "street", "additionalInfo",
 ];
 const CLINIC_REQUIRED = ["clinicName", "clinicType", "contactPerson", "email", "phoneCode", "phone", "countryIso", "city", "zip", "street"];
 
 const CLINIC_NAME_CHARS = /^[\p{L}\p{M}\d .,&'’-]+$/u;
 const SERVICE_CHARS = /^[\p{L}\p{M} ]+$/u;
+const CUSTOM_SPECIALTY_CHARS = /^[\p{L}\p{M} ,.&'’/()-]+$/u;
 const CONTACT_CHARS = /^[\p{L}\p{M} ]+$/u;
 const HAS_A_LETTER = /\p{L}/u;
 const CLINIC_EMAIL = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
@@ -107,7 +110,17 @@ function validateClinicListing(body) {
   if (fresh("clinicType") && !CLINIC_TYPES.includes(data.clinicType)) errors.clinicType = CLINIC_MESSAGES.clinicType;
   if (!errors.serviceList) {
     if (data.serviceList.length > CLINIC_LIMITS.services) errors.serviceList = CLINIC_MESSAGES.tooManyServices;
-    else if (data.serviceList.some((s) => !(between(s, CLINIC_LIMITS.service) && SERVICE_CHARS.test(s) && HAS_A_LETTER.test(s)))) errors.serviceList = CLINIC_MESSAGES.service;
+    else if (data.serviceList.some((s) => !CLINIC_SPECIALTIES.includes(s))) errors.serviceList = CLINIC_MESSAGES.service;
+  }
+  const hasOtherSpecialty = data.serviceList.includes("Other");
+  if (hasOtherSpecialty) {
+    if (!errors.customSpecialty && !data.customSpecialty) errors.customSpecialty = CLINIC_MESSAGES.required;
+    else if (fresh("customSpecialty") && !(between(data.customSpecialty, CLINIC_LIMITS.customSpecialty) && CUSTOM_SPECIALTY_CHARS.test(data.customSpecialty) && HAS_A_LETTER.test(data.customSpecialty))) {
+      errors.customSpecialty = CLINIC_MESSAGES.customSpecialty;
+    }
+  } else {
+    data.customSpecialty = "";
+    delete errors.customSpecialty;
   }
   if (fresh("website") && !(lengthOf(data.website) <= CLINIC_LIMITS.website && isWebUrl(data.website))) errors.website = CLINIC_MESSAGES.website;
   if (fresh("contactPerson") && !(between(data.contactPerson, CLINIC_LIMITS.contactPerson) && CONTACT_CHARS.test(data.contactPerson) && HAS_A_LETTER.test(data.contactPerson))) {
@@ -143,7 +156,7 @@ function validateClinicListing(body) {
   const region = data.state ? stateName(data.countryIso, data.state) : "";
   data.country = country;
   data.address = [data.street, data.city, [region, data.zip].filter(Boolean).join(" "), country].filter(Boolean).join(", ");
-  data.services = data.serviceList.join(", ");
+  data.services = data.serviceList.map((s) => (s === "Other" ? data.customSpecialty : s)).filter(Boolean).join(", ");
   data.clinicNameKey = clinicNameKey(data.clinicName);
   return { data, errors };
 }
@@ -164,6 +177,7 @@ const CLINIC_FIELDS = {
   website: { label: "Website", required: false, max: SHORT_MAX },
   clinicType: { label: "Clinic type", required: false, max: SHORT_MAX },
   services: { label: "Specialties and services", required: true, max: LONG_MAX },
+  customSpecialty: { label: "Your speciality", required: false, max: SHORT_MAX },
   additionalInfo: { label: "Additional information", required: false, max: LONG_MAX },
   phoneCode: { label: "Country code", required: false, max: 10 },
   countryIso: { label: "Country code", required: false, max: 10 },
@@ -173,5 +187,5 @@ const CLINIC_FIELDS = {
   clinicNameKey: { label: "Clinic name key", required: false, max: SHORT_MAX },
 };
 module.exports = {
-  validateClinicListing, clinicNameKey, CLINIC_FIELDS, CLINIC_TYPES, CLINIC_LIMITS, CLINIC_MESSAGES, SHORT_MAX, LONG_MAX,
+  validateClinicListing, clinicNameKey, CLINIC_FIELDS, CLINIC_TYPES, CLINIC_SPECIALTIES, CLINIC_LIMITS, CLINIC_MESSAGES, SHORT_MAX, LONG_MAX,
 };

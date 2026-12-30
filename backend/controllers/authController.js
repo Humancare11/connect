@@ -842,6 +842,28 @@ const googleAuthUser = async (req, res) => {
     let user = await User.findOne({ $or: [{ googleId }, { email }] });
     if (user) {
       if (user.role === "doctor") return res.status(403).json({ msg: "Please use the Doctor Login page." });
+      if (user.role !== "user") {
+        await recordActivity(req, {
+          action: "LOGIN_FAILED",
+          resource: "User",
+          userId: user._id,
+          userName: user.name,
+          userEmail: user.email,
+          userRole: user.role,
+          success: false,
+          details: { reason: "Wrong portal — staff using patient Google login" },
+        });
+        await recordSecurityEvent(req, {
+          type: "privilege_escalation",
+          severity: "high",
+          title: "Staff account used patient Google login portal",
+          userId: user._id,
+          userEmail: user.email,
+          userRole: user.role,
+          metadata: { portal: "patient" },
+        });
+        return res.status(403).json({ msg: "Please use the Admin login." });
+      }
       if (user.accountDisabled) {
         return res.status(403).json({ msg: "This account is disabled. Please contact support." });
       }
@@ -882,18 +904,21 @@ const googleAuthUser = async (req, res) => {
     // The signup is complete: its Incomplete Profiles record is kept, marked completed. Best-effort.
     await pendingRegistration.markPendingRegistrationCompleted(email, user._id);
     await recordConsent(req, user);
-    if (location.skipped) {
-      await recordActivity(req, {
-        action: "REGISTER",
-        resource: "User",
-        resourceId: user._id,
-        userId: user._id,
-        userName: user.name,
-        userEmail: user.email,
-        userRole: "user",
-        details: { signupMethod: "google", locationSkipped: true },
-      });
-    }
+    await recordActivity(req, {
+      action: "REGISTER",
+      resource: "User",
+      resourceId: user._id,
+      userId: user._id,
+      userName: user.name,
+      userEmail: user.email,
+      userRole: "user",
+      details: {
+        signupMethod: "google",
+        country: user.country,
+        state: user.state,
+        ...(location.skipped && { locationSkipped: true }),
+      },
+    });
     const session = await issueAuthCookies(res, user);
     const tokens = buildTokenPayload(user, session);
     // After the account exists; never awaited and never throws, so signup is unaffected.
@@ -901,6 +926,9 @@ const googleAuthUser = async (req, res) => {
     emitAdminVoiceAlert({ user });
     return res.status(201).json({ msg: "Registration successful.", user: safeUser(user), ...tokens });
   } catch (err) {
+    if (err?.code === 11000 && err?.keyPattern?.email) {
+      return res.status(409).json({ msg: "Email already registered." });
+    }
     console.error("googleAuthUser error:", err);
     return res.status(err.statusCode || 500).json({ msg: err.statusCode ? err.message : "Google Sign-In failed. Please try again." });
   }

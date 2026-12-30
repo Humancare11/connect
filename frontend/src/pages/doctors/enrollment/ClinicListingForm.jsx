@@ -5,11 +5,11 @@ import { fetchVisitorCountry } from "../../../utils/visitorCountry";
 import PhoneInputField, { COUNTRIES as PHONE_COUNTRIES } from "../../../components/PhoneInputField";
 import LocationPicker from "../../../components/clinicPin/LocationPicker";
 import { CLINIC_FAQS } from "./content";
-import { CLINIC_LIMITS, CLINIC_TYPES, serviceProblem, validateClinicListing } from "./clinicRules";
-import { Field, Req, SearchableSelect } from "./fields";
+import { CLINIC_LIMITS, CLINIC_SPECIALTIES, CLINIC_TYPES, validateClinicListing } from "./clinicRules";
+import { Field, MultiSelect, Req, SearchableSelect } from "./fields";
 import { hasStates } from "./fieldRules";
 import { ArrowLeftIcon, ArrowRightIcon, InfoIcon } from "./icons";
-import { splitServiceText, stripTo } from "./inputFilters";
+import { stripTo } from "./inputFilters";
 import { countryAndCodeAfterCodePick, countryAndCodeAfterCountryPick, defaultCountryAndCode, emptyClinicForm, formFromListing, payloadFromForm, phoneOptions } from "./clinicFormModel";
 
 const ALL_COUNTRIES = Country.getAllCountries();
@@ -28,6 +28,7 @@ const readLocal = (doctorId) => {
 
 // Letters, numbers, spaces and . , & ' - (the server rule); anything else is never typed.
 const clinicNameChars = (value) => String(value).replace(/[^\p{L}\p{M}\d .,&'’-]/gu, "");
+const customSpecialtyChars = (value) => String(value).replace(/[^\p{L}\p{M} ,.&'’/()-]/gu, "");
 
 export default function ClinicListingForm({ doctorId, onBack }) {
   const [initial] = useState(() => readLocal(doctorId));
@@ -42,8 +43,6 @@ export default function ClinicListingForm({ doctorId, onBack }) {
   const [duplicateOf, setDuplicateOf] = useState("");
   const [busy, setBusy] = useState(false);
   const [kept, setKept] = useState(false);
-  const [serviceText, setServiceText] = useState("");
-  const serviceInput = useRef(null);
   const sending = useRef(false);
   const phoneByHand = useRef(Boolean(initial?.form?.phone || initial?.form?.phoneIso));
   const countryByHand = useRef(Boolean(initial?.form?.countryIso));
@@ -118,41 +117,6 @@ export default function ClinicListingForm({ doctorId, onBack }) {
   const setCountry = (iso) => {
     countryByHand.current = true;
     update(countryAndCodeAfterCountryPick(formRef.current, iso, PHONE_OPTIONS));
-  };
-
-  // Finished services become chips (a repeat, in any case, is dropped); `rest` stays in the box.
-  const addChips = (parts, rest = "") => {
-    if (parts.length) {
-      const have = new Set(formRef.current.serviceList.map((s) => s.toLowerCase()));
-      const added = parts.filter((p) => !have.has(p.toLowerCase()) && (have.add(p.toLowerCase()) || true));
-      if (added.length) update({ serviceList: [...formRef.current.serviceList, ...added].slice(0, CLINIC_LIMITS.services) });
-    }
-    setServiceText(rest);
-  };
-  const addService = () => {
-    const { chips } = splitServiceText(`${serviceText},`, CLINIC_LIMITS.service[1]);
-    addChips(chips);
-  };
-  // Typing: only letters and spaces stay; a comma (a phone keyboard may not send it as a key) ends a service.
-  const onServiceChange = (e) => {
-    const { chips, rest } = splitServiceText(e.target.value, CLINIC_LIMITS.service[1]);
-    addChips(chips, rest);
-  };
-  const onServicePaste = (e) => {
-    e.preventDefault();
-    const { selectionStart, selectionEnd } = e.target;
-    const from = Number.isInteger(selectionStart) ? selectionStart : serviceText.length;
-    const to = Number.isInteger(selectionEnd) ? selectionEnd : from;
-    const { chips, rest } = splitServiceText(serviceText.slice(0, from) + e.clipboardData.getData("text") + serviceText.slice(to), CLINIC_LIMITS.service[1]);
-    addChips(chips, rest);
-  };
-  const onServiceKey = (e) => {
-    if (e.key === "Enter" || e.key === ",") {
-      e.preventDefault();
-      addService();
-    } else if (e.key === "Backspace" && !serviceText && form.serviceList.length) {
-      update({ serviceList: form.serviceList.slice(0, -1) });
-    }
   };
 
   const saveDraft = () => {
@@ -263,24 +227,32 @@ export default function ClinicListingForm({ doctorId, onBack }) {
             {CLINIC_TYPES.map((t) => <option key={t}>{t}</option>)}
           </select>
         </Field>
-        <Field label={<>Specialties and services <Req /></>} wide group error={errors.serviceList} hint="Type a service and press Enter">
-          <div
-            className={`de-control de-chipbox de-chipbox-plain${errors.serviceList ? " de-chipbox-error" : ""}`}
-            onClick={(e) => { if (!e.target.closest("button, input")) serviceInput.current?.focus(); }}
-          >
-            {form.serviceList.map((s) => (
-              <span className={`de-chip${serviceProblem(s) ? " de-chip-bad" : ""}`} key={s} title={serviceProblem(s) || undefined}>
-                {s}
-                <button type="button" aria-label={`Remove ${s}`} onClick={() => update({ serviceList: form.serviceList.filter((x) => x !== s) })}>×</button>
-              </span>
-            ))}
-            <input
-              ref={serviceInput} aria-label="Add a service" value={serviceText} maxLength={CLINIC_LIMITS.service[1]}
-              placeholder={form.serviceList.length ? "Add another" : "Type a service, press Enter"}
-              onChange={onServiceChange} onPaste={onServicePaste} onKeyDown={onServiceKey} onBlur={addService}
-            />
-          </div>
+        <Field label={<>Specialties and services <Req /></>} wide group error={errors.serviceList} hint="Select one or more specialties">
+          <MultiSelect
+            options={CLINIC_SPECIALTIES}
+            value={form.serviceList}
+            onChange={(next) => update({
+              serviceList: next,
+              customSpecialty: next.includes("Other") ? formRef.current.customSpecialty : "",
+            })}
+            placeholder="Select specialties…"
+            chips
+            invalid={Boolean(errors.serviceList)}
+          />
         </Field>
+        {form.serviceList.includes("Other") && (
+          <Field label={<>Your speciality <Req /></>} wide error={errors.customSpecialty} hint="Letters, spaces, commas and . & ' - / ( ) only (2 to 200 characters)">
+            <input
+              className="de-control"
+              value={form.customSpecialty}
+              maxLength={CLINIC_LIMITS.customSpecialty[1]}
+              placeholder="Enter your speciality"
+              aria-invalid={Boolean(errors.customSpecialty)}
+              onChange={setText("customSpecialty", customSpecialtyChars)}
+              onBlur={checkField("customSpecialty")}
+            />
+          </Field>
+        )}
         {text("website", "Website (optional)", { required: false, placeholder: "https://", type: "url", maxLength: CLINIC_LIMITS.website })}
       </div>
 
