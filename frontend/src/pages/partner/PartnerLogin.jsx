@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "../../api";
 import { usePartner } from "../../context/PartnerContext";
 import { CONFIG } from "../partnerPortal/config.js";
+import startWaves from "./loginWaves.js";
+import logoMark from "./login-logo-mark.png";
 import "../partnerPortal/fonts.css";
 import "./PartnerLogin.css";
 
@@ -13,6 +15,10 @@ export default function PartnerLogin() {
   const [showPassword, setShowPassword] = useState(false);
   const { login } = usePartner();
   const navigate = useNavigate();
+  const canvas = useRef(null);
+
+  // The moving strings behind the login box. They stop when the page is left.
+  useEffect(() => startWaves(canvas.current, logoMark), []);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -33,21 +39,22 @@ export default function PartnerLogin() {
 
   return (
     <main className="ptl-login">
+      <canvas ref={canvas} className="ptl-login-waves" aria-hidden="true" />
       <form onSubmit={submit} className="ptl-login-card">
-        <img className="ptl-login-logo" src={CONFIG.logo} alt="Humancare Connect" width="145" height="70" />
-        <div className="ptl-login-head">
-          <h1>Partner login</h1>
-          <p>Send cases and follow them here.</p>
+        <div className="ptl-login-plate">
+          <img className="ptl-login-logo" src={CONFIG.logo} alt="Humancare Connect" width="199" height="96" />
         </div>
+        <h1 className="ptl-login-title">Partner login</h1>
 
         {error && <p className="ptl-login-error" id="ptl-login-error" role="alert">{error}</p>}
 
         <div className="ptl-login-fields">
           <div className="ptl-login-field">
-            <label htmlFor="ptl-email">Email</label>
             <input
               {...wrong}
               id="ptl-email"
+              aria-label="Email"
+              placeholder="Email"
               type="email"
               value={form.email}
               onChange={(e) => setForm({ ...form, email: e.target.value })}
@@ -58,11 +65,12 @@ export default function PartnerLogin() {
           </div>
 
           <div className="ptl-login-field">
-            <label htmlFor="ptl-password">Password</label>
             <div className="ptl-login-password">
               <input
                 {...wrong}
                 id="ptl-password"
+                aria-label="Password"
+                placeholder="Password"
                 type={showPassword ? "text" : "password"}
                 value={form.password}
                 onChange={(e) => setForm({ ...form, password: e.target.value })}
@@ -82,12 +90,9 @@ export default function PartnerLogin() {
           </div>
         </div>
 
-        <div className="ptl-login-end">
-          <button type="submit" className="ptl-login-go" disabled={loading}>
-            {loading ? "Logging in" : "Log in"}
-          </button>
-          <p>Forgot your password? Please contact our team.</p>
-        </div>
+        <button type="submit" className="ptl-login-go" disabled={loading}>
+          {loading ? "Logging in" : "Log in"}
+        </button>
       </form>
     </main>
   );
