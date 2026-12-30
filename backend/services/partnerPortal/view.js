@@ -86,12 +86,13 @@ function rowView(c, side, { invoice, partner, rooms }) {
     reported: Boolean(p.report?.sentAt),
     gop: p.gop ? { limit: p.gop.limitCents, currency: p.gop.currency, ref: p.gop.ref || "", by: p.gop.by, at: ms(p.gop.at) } : null,
     more: p.more?.state ? { amount: p.more.amountCents, currency: p.more.currency, why: p.more.why, state: p.more.state, answer: p.more.answer || "" } : null,
-    // `canSay`: the partner can tell us that this bill is paid. One with a payment link is marked as paid by itself.
-    bill: invoice ? { ...billView(invoice), ...(team ? {} : { canSay: stage === "billed" && !invoice.paymentLink && !saidPaid(p, stage) }) } : null,
+    bill: invoice ? { ...billView(invoice), ...(team ? {} : { canSay: canSay(p, stage, invoice) }) } : null,
     payment: paymentView(p, stage),
   };
 }
 
+// The partner can tell us that this bill is paid. One with a payment link is marked as paid by itself.
+const canSay = (p, stage, invoice) => stage === "billed" && !invoice.paymentLink && !saidPaid(p, stage);
 const billView = (i) => ({ id: String(i._id), no: i.invoiceNumber, amount: i.amountCents, currency: i.currency || "usd", at: ms(i.createdAt), due: ms(i.dueDate), paidAt: i.status === "paid" ? ms(i.paidAt) || ms(i.updatedAt) : 0 });
 // What the partner said about the payment, and our answer. Once the bill is paid there is nothing to ask any more.
 const paymentView = (p, stage) => (stage === "billed" && p?.payment?.state ? { state: p.payment.state, at: ms(p.payment.at), by: p.payment.by || "", date: p.payment.date, ref: p.payment.ref || "", answer: p.payment.answer || "" } : null);
@@ -135,4 +136,4 @@ function caseView(c, side, x) {
   };
 }
 
-module.exports = { rowView, caseView, billView, paymentView, docId, docsFor, sharedDocs, TEAM_NAME };
+module.exports = { rowView, caseView, billView, canSay, paymentView, docId, docsFor, sharedDocs, TEAM_NAME };

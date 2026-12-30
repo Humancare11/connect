@@ -9,7 +9,7 @@ const PartnerCase = require("../../models/PartnerCase");
 const { createManualInvoice, markManualInvoicePaid } = require("../../utils/manualInvoiceService");
 const { EMAIL_RE } = require("../../utils/manualInvoiceValidation");
 const { FlowError, wrongStep, applyAction, stageOf, TO_BILL, isBilling, wholeCents, money } = require("./flow");
-const { billView, paymentView, docId } = require("./view");
+const { billView, canSay, paymentView, docId } = require("./view");
 const { serviceName } = require("./services");
 const { nameOf: patientOf } = require("./patient");
 const { change, load, around, viewOf, INVOICE_FIELDS } = require("./cases");
@@ -107,13 +107,13 @@ async function listBills(who) {
     .select("invoice status caseNumber patient.name portal.stage portal.payment portal.offer.costCents portal.offer.currency").lean();
   const caseOf = new Map(cases.map((c) => [String(c.invoice), c])), nameOf = new Map(companies.map((p) => [String(p._id), p.companyName]));
   const rows = invoices.map((i) => {
-    const c = caseOf.get(String(i._id)), offer = c?.portal?.offer, bill = billView(i);
+    const c = caseOf.get(String(i._id)), offer = c?.portal?.offer, bill = billView(i), stage = c && stageOf(c, i);
     return {
       ...bill,
       case: c ? { id: String(c._id), no: c.caseNumber, patient: patientOf(c) } : null,
-      payment: paymentView(c?.portal, c && stageOf(c, i)),
+      payment: paymentView(c?.portal, stage),
       about: c ? "" : (i.items || []).map((x) => x.description).join(", ") || i.description || "",
-      ...(team ? { partner: nameOf.get(String(i.partner)) || "", kept: offer?.costCents && offer.currency === bill.currency ? bill.amount - offer.costCents : null, byLink: Boolean(i.paymentLink) } : {}),
+      ...(team ? { partner: nameOf.get(String(i.partner)) || "", kept: offer?.costCents && offer.currency === bill.currency ? bill.amount - offer.costCents : null, byLink: Boolean(i.paymentLink) } : { canSay: canSay(c?.portal, stage, i) }),
     };
   });
   // To pay first, the oldest day to pay on top. A bill without a day comes after those.

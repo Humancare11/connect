@@ -239,9 +239,19 @@ test("the list of bills: own company only, and what we keep only for the team", 
   await ManualInvoice.create({ ...base, invoiceNumber: "PRIVATE-1", amountCents: 900 }); // a patient's own invoice
   const mine = await partner("GET", "/bills");
   assert.deepEqual(mine.body.map((x) => [x.no, x.case?.patient, x.about]), [[b.no, "Asha Patel", ""], ["OLD-1", undefined, "Monthly fee"]]);
+  assert.deepEqual(mine.body.map((x) => x.canSay), [true, false]); // one without a case cannot be marked by the partner
   for (const word of ["kept", "byLink", "5512", "3488"]) assert.ok(!mine.text.includes(word), word);
   const all = (await team("GET", "/bills")).body;
   assert.deepEqual(all.map((x) => x.no).sort(), [b.no, "LNK-1", "OLD-1"].sort());
+  assert.ok(all.every((x) => !("canSay" in x)));
+  const canSay = async () => (await partner("GET", "/bills")).body.find((x) => x.no === b.no).canSay;
+  await ManualInvoice.updateOne({ _id: b.id }, { paymentLink: new mongoose.Types.ObjectId() });
+  assert.equal(await canSay(), false);
+  await ManualInvoice.updateOne({ _id: b.id }, { $unset: { paymentLink: 1 } });
+  assert.equal((await say(id, { date: today() })).status, 200);
+  assert.equal(await canSay(), false);
+  assert.equal((await notPaid(id, "Nothing came")).status, 200);
+  assert.equal(await canSay(), true);
   assert.equal(all.find((x) => x.no === b.no).kept, 3488);
   // A bill without a case can be marked too. One with a payment link, or of white label, cannot.
   const after = await team("POST", `/bills/${old._id}/paid`);
