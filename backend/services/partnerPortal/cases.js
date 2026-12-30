@@ -5,12 +5,14 @@ const Partner = require("../../models/Partner");
 const ManualInvoice = require("../../models/ManualInvoice");
 const Enrollment = require("../../models/Enrollment");
 const Doctor = require("../../models/Doctor");
-const { cleanText, cleanDate } = require("../../utils/partnerCaseHelpers");
+const { cleanText } = require("../../utils/partnerCaseHelpers");
 const { generatePartnerCaseNumber } = require("../../utils/idSequence");
-const { FlowError, bad, wrongStep, applyAction, stageOf, todo, isOver, TO_BILL, filesFrom, cleanLines, oldHistory } = require("./flow");
+const { belongsToCase } = require("../../utils/partnerCaseFiles");
+const { FlowError, bad, wrongStep, applyAction, sawPinsBefore, stageOf, todo, isOver, TO_BILL, filesFrom, cleanLines, oldHistory } = require("./flow");
 const { planDoctorEmails, sendDoctorEmails } = require("../../utils/partnerCaseDoctorEmail");
 const { rowView, caseView, docId, docsFor } = require("./view");
 const { isService, kindOf, serviceName } = require("./services");
+const { NO_NAME, READ, WRONG } = require("./patient");
 const videoRooms = require("./videoRooms");
 const { countryName, validZone, dayAndTime } = require("./places");
 
@@ -119,7 +121,9 @@ async function pinsFor(who, id) {
   const ended = () => new FlowError(409, "room", "This video link is not open any more.");
   const doc = await load(who, id), room = videoRooms.currentRoom(doc.portal);
   if (!room || !(await videoRooms.pinsOf(room.roomId))) throw ended();
-  const saved = await step(who, id, "sawPins"), now = videoRooms.currentRoom(saved.portal), pins = now && (await videoRooms.pinsOf(now.roomId));
+  // Nothing to write when this person already opened them and the visit is still on.
+  const known = sawPinsBefore(doc.portal, who.id) && ["ready", "live"].includes(stageOf(doc));
+  const saved = known ? doc : await step(who, id, "sawPins"), now = videoRooms.currentRoom(saved.portal), pins = now && (await videoRooms.pinsOf(now.roomId));
   if (!pins) throw ended();
   const out = { link: videoRooms.linkOf(now.roomId), patient: pins.patient };
   if (who.side === "team") out.doctor = pins.doctor;
@@ -211,7 +215,7 @@ async function listCases(who, { tab, q, skip = 0, limit = 30 } = {}) {
   const rows = await readRows(who);
 
   const words = cleanText(q, 80).toLowerCase().split(/\s+/).filter(Boolean);
-  const text = (r) => `${r.patient.name} ${r.no} ${r.ref} ${r.problem} ${r.place.city} ${r.place.state} ${r.place.country} ${serviceName(r.service)} ${who.side === "team" ? r.partner : ""}`.toLowerCase();
+  const text = (r) => `${r.patient.name || NO_NAME} ${r.no} ${r.ref} ${r.problem} ${r.place.city} ${r.place.state} ${r.place.country} ${serviceName(r.service)} ${who.side === "team" ? r.partner : ""}`.toLowerCase();
   const base = words.length ? rows.filter((r) => { const t = text(r); return words.every((w) => t.includes(w)); }) : rows;
 
   const tabs = TABS[who.side], name = Object.hasOwn(tabs, tab) ? tab : Object.keys(tabs)[0];
@@ -234,16 +238,15 @@ async function byId(Model, ids, fields) {
 }
 
 /* ── A new case ── */
-const GENDERS = ["Female", "Male", "Other", "Not stated"];
 function readForm(d, { side, partner, at }) {
-  const name = cleanText(d.name, 90), phone = cleanText(d.phone, 40), email = cleanText(d.email, 120).toLowerCase();
+  const who = {};
+  for (const k of Object.keys(READ)) {
+    who[k] = READ[k](d[k], at);
+    if (who[k] === null) throw bad(WRONG[k]);
+  }
+  const { name, gender, dob, phone, email } = who;
   const problem = cleanText(d.problem, 300).replace(/[.\s]+$/, ""), address = cleanText(d.address, 160), city = cleanText(d.city, 60);
-  const dob = cleanDate(d.dob), code = String(d.country || ""), country = countryName(code);
-  if (name.length < 2) throw bad("Type the patient’s name.");
-  if (!dob || Number.isNaN(Date.parse(dob)) || new Date(dob).toISOString().slice(0, 10) !== dob || dob > at.toISOString().slice(0, 10)) throw bad("Check the date of birth.");
-  if (!GENDERS.includes(d.gender)) throw bad("Choose the gender.");
-  if (!/^\+?[\d\s().-]{5,}$/.test(phone)) throw bad("Check the phone number.");
-  if (!/^\S+@\S+\.\S{2,}$/.test(email)) throw bad("Check the email.");
+  const code = String(d.country || ""), country = countryName(code);
   if (!isService(d.service)) throw bad("Choose the kind of visit.");
   if (problem.length < 3) throw bad("Say what is wrong, in a few words.");
   if (!["routine", "urgent", "emergency"].includes(d.urgency)) throw bad("Choose how urgent it is.");
@@ -255,17 +258,18 @@ function readForm(d, { side, partner, at }) {
   if (want && !(want > at)) throw bad("Choose a day and time that is still to come.");
   if (d.agree !== true) throw bad("The patient must agree to share these details.");
   const wish = want ? dayAndTime(want, d.zone) : { day: "", time: "" };
+  const phoneCountry = phone && countryName(String(d.phoneCountry || "")) ? d.phoneCountry : "";
   return {
     serviceType: d.service,
     urgency: d.urgency,
     preferredDate: wish.day,
     preferredTime: wish.time,
-    patient: { name, dob, gender: d.gender, phone, language: cleanText(d.language, 60), policyId: cleanText(d.policy, 60), complaint: problem },
+    patient: { name: name || NO_NAME, dob, gender, phone, language: cleanText(d.language, 60), policyId: cleanText(d.policy, 60), complaint: problem },
     // A video visit needs the country and state, but no city or address.
     location: { country, state: cleanText(d.state, 200), city: kind === "video" ? "" : city, pharmacyAddress: cleanText(d.pharmacy, 200), address: kind === "video" ? "" : address },
     files: filesFrom(d.files || [], { side, partner }),
     note: cleanLines(d.note, 1000),
-    portal: { ref: cleanText(d.ref, 60), email, countryCode: code, zone: d.zone, wantAt: want || undefined, agreedAt: at },
+    portal: { ref: cleanText(d.ref, 60), email, countryCode: code, phoneCountry, zone: d.zone, wantAt: want || undefined, agreedAt: at },
   };
 }
 
@@ -311,7 +315,7 @@ async function createCase(who, data = {}) {
 async function fileOf(who, id, fileId) {
   const doc = await load(who, id);
   const hit = docsFor(doc.toObject(), who.side).find((d) => docId(d.key) === fileId);
-  if (!hit) throw new FlowError(404, "not_found", "We cannot find this document.");
+  if (!hit || !(await belongsToCase(doc, hit.key))) throw new FlowError(404, "not_found", "We cannot find this document.");
   return { key: hit.key, name: hit.name };
 }
 

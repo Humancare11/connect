@@ -26,7 +26,7 @@ function One({ id, assign }) {
 // Our team's side, inside the admin dashboard. One address has the list, the other /new, /links, /bills or one case.
 export default function TeamPortal() {
   const { admin } = useAdmin(), { video } = useSwitches(), { id } = useParams(), assign = /\/doctor\/?$/.test(useLocation().pathname);
-  const me = useMemo(() => ({ company: 'Humancare', name: admin?.name || admin?.email || 'Admin', zone: CONFIG.homeZone }), [admin]);
+  const me = useMemo(() => ({ id: admin?._id || admin?.id || '', company: 'Humancare', name: admin?.name || admin?.email || 'Admin', zone: CONFIG.homeZone }), [admin]);
   useEffect(() => { document.title = 'Partner cases, Humancare team'; }, [id]);
   if (id === 'all' || (id === 'links' && !video)) return <Navigate to={CONFIG.base.team} replace />;
   const page = PAGES[id || 'cases'];

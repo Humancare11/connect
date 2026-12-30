@@ -30,9 +30,26 @@ export const needsPharmacy = (country) => CONFIG.pharmacyCountries.includes(coun
 export const isOver = (c) => ['paid', 'cancelled'].includes(c.stage);
 // After the visit and before the bill. The medical report is optional
 export const toBill = (c) => ['report', 'check', 'done'].includes(c.stage);
-export const missingText = (c) => c.missing.map((k) => ({ pharmacy: 'pharmacy', email: 'email' })[k]).join(', ');
+// The digits for WhatsApp, or nothing when there is no real number
+export const phoneOf = (c) => { const n = c.patient.phone.replace(/\D/g, ''); return n.length > 4 ? n : ''; };
+export const missingText = (c) => c.missing.join(', ');
 export const first = (name) => (name || '').trim().split(/\s+/)[0];
-export const patientName = (c) => first(c.patient.name) || 'The patient';
+// A case can be sent without the patient's name. The case number is always next to these words, or part of them.
+export const NO_NAME = 'No name given';
+export const GENDERS = ['Female', 'Male', 'Other', 'Not stated'];
+export const fullName = (c) => c.patient.name || NO_NAME;
+// "Rita Ann Sample" -> "RS". Nothing without a name.
+export const initials = (c) => { const l = c.patient.name.trim().split(/\s+/).filter(Boolean); return [l[0], l.length > 1 && l.at(-1)].filter(Boolean).map((w) => [...w][0].toUpperCase()).join(''); };
+export const shortName = (c) => first(c.patient.name) || `${NO_NAME}, ${c.no}`;
+export const inText = (c) => first(c.patient.name) || 'the patient'; // inside a sentence
+export const atStart = (c) => first(c.patient.name) || 'The patient';
+
+// The documents of a case in parts, by the side that the server saved with each file. A partner never gets a private file
+// from the server. For our team those are the third part, also a report that is not sent yet.
+export const docParts = (docs, side) => {
+  const theirs = docs.filter((d) => d.side !== 'team'), ours = docs.filter((d) => d.side === 'team');
+  return side === 'team' ? { received: theirs, sent: ours.filter((d) => d.see), own: ours.filter((d) => !d.see) } : { received: ours, sent: theirs, own: [] };
+};
 
 // Amounts are whole cents, always with their currency.
 export const money = (cents, currency = 'usd') => new Intl.NumberFormat('en-US', { style: 'currency', currency: currency.toUpperCase(), minimumFractionDigits: cents % 100 ? 2 : 0 }).format((cents || 0) / 100);

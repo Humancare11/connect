@@ -14,6 +14,7 @@ const Enrollment = require("../models/Enrollment");
 const PartnerCase = require("../models/PartnerCase");
 const { doctorEmailEnabled } = require("../services/partnerPortal/switches");
 const { serviceName } = require("../services/partnerPortal/services");
+const { nameOf } = require("../services/partnerPortal/patient");
 const { sharedDocs } = require("../services/partnerPortal/view");
 
 const URGENCY = { routine: "Routine", urgent: "Urgent", emergency: "Emergency" };
@@ -54,7 +55,7 @@ function withoutPatient(text, c) {
   let out = String(text || "");
   const cut = (pattern, flags = "giu") => { out = out.replace(new RegExp(pattern, flags), "[removed]"); };
   const whole = (word) => `(?<![\\p{L}\\p{N}])${quoted(word)}(?![\\p{L}\\p{N}])`;
-  const name = String(c.patient?.name || "").trim(), town = [c.location?.city, c.location?.state, c.location?.country].map((x) => String(x || "").toLowerCase());
+  const name = nameOf(c).trim(), town = [c.location?.city, c.location?.state, c.location?.country].map((x) => String(x || "").toLowerCase());
   cut("[^\\s@<>]+@[^\\s@<>]+\\.[^\\s@<>]+");
   const address = String(c.location?.address || "").trim();
   for (const part of [address, ...address.split(",")].map((x) => x.trim())) if (part.length > 4 && !town.includes(part.toLowerCase())) cut(whole(part));

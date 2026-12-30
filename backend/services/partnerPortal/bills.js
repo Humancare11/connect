@@ -11,6 +11,7 @@ const { EMAIL_RE } = require("../../utils/manualInvoiceValidation");
 const { FlowError, wrongStep, applyAction, stageOf, TO_BILL, isBilling, wholeCents, money } = require("./flow");
 const { billView, paymentView, docId } = require("./view");
 const { serviceName } = require("./services");
+const { nameOf: patientOf } = require("./patient");
 const { change, load, around, viewOf, INVOICE_FIELDS } = require("./cases");
 
 const DAYS_TO_PAY = 15;
@@ -109,7 +110,7 @@ async function listBills(who) {
     const c = caseOf.get(String(i._id)), offer = c?.portal?.offer, bill = billView(i);
     return {
       ...bill,
-      case: c ? { id: String(c._id), no: c.caseNumber, patient: c.patient?.name || "" } : null,
+      case: c ? { id: String(c._id), no: c.caseNumber, patient: patientOf(c) } : null,
       payment: paymentView(c?.portal, c && stageOf(c, i)),
       about: c ? "" : (i.items || []).map((x) => x.description).join(", ") || i.description || "",
       ...(team ? { partner: nameOf.get(String(i.partner)) || "", kept: offer?.costCents && offer.currency === bill.currency ? bill.amount - offer.costCents : null, byLink: Boolean(i.paymentLink) } : {}),

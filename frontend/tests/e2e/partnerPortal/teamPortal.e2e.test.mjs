@@ -197,7 +197,8 @@ describe("partner cases for our team, in a real browser", { skip: skip || false 
   test("a bill without a report, and the report after it", async () => {
     const id = await api.make({ name: "Rosa Noreport", stage: "report" });
     await opened(`${LIST}/${id}`);
-    assert.equal(await page.locator(".hp-steps li", { hasText: "Report" }).count(), 0);
+    assert.equal(await page.locator(".hp-path li", { hasText: "Report" }).count(), 0);
+    assert.equal(await page.locator(".hp-path li").count(), 5);
     await button("Add the report").click();
     await page.getByLabel("What the doctor found").fill("A viral fever.");
     await button("Send bill for $90").click();
@@ -223,6 +224,7 @@ describe("partner cases for our team, in a real browser", { skip: skip || false 
     await page.getByLabel("Write a note").fill("Call the hotel first");
     await button("Save note").click();
     await see("Call the hotel first");
+    await page.getByRole("button", { name: /^Open the chat/ }).click();
     await page.getByLabel(/^Write to Sample Assistance/).fill("Which room?");
     await page.getByLabel("I need an answer").check();
     await button("Send message").click();

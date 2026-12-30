@@ -9,7 +9,7 @@ const reason = (e, other) => { const r = e?.response; return r && r.status < 500
 const saveBlob = ({ name, data }) => { const a = document.createElement('a'); a.href = URL.createObjectURL(data); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };
 
 /* side  'partner' or 'team'
-   me    the person who is logged in: { name, company, zone } */
+   me    the person who is logged in: { id, name, company, zone } */
 export default function PortalProvider({ side, me, children }) {
   const api = portalApi[side], client = useQueryClient();
   const [toast, setToast] = useState(null), timer = useRef(0);
@@ -19,19 +19,22 @@ export default function PortalProvider({ side, me, children }) {
 
   // News comes in by itself while somebody is using the page. Not when they left: a request counts as activity, and an
   // open page must not keep a person logged in.
+  const lastUse = useRef(0), used = useCallback((ms) => Date.now() - lastUse.current < ms, []);
   useEffect(() => {
-    let used = Date.now();
-    const mark = () => { used = Date.now(); };
+    const mark = () => { lastUse.current = Date.now(); };
+    mark();
     const names = ['pointerdown', 'pointermove', 'keydown', 'scroll'];
     names.forEach((n) => window.addEventListener(n, mark, { passive: true }));
-    const t = setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - used < 12e4) client.invalidateQueries({ queryKey: ['partner-portal', side] }); }, 6e4);
+    const t = setInterval(() => { if (document.visibilityState === 'visible' && used(12e4)) client.invalidateQueries({ queryKey: ['partner-portal', side] }); }, 6e4);
     return () => { clearInterval(t); names.forEach((n) => window.removeEventListener(n, mark)); };
-  }, [client, side]);
+  }, [client, side, used]);
 
   // Does one action on a case. True when it was saved. `failed` gets the error, if somebody needs it.
   const run = useCallback(async (id, action, data, done, failed) => {
     try {
       const c = await api.act(id, action, data || {});
+      // An older answer that is still on its way must not take the place of this one
+      await client.cancelQueries({ queryKey: ['partner-portal', side, 'case', id] });
       client.setQueryData(['partner-portal', side, 'case', id], c);
       client.invalidateQueries({ queryKey: ['partner-portal', side, 'list'] });
       client.invalidateQueries({ queryKey: ['partner-portal', side, 'bills'] });
@@ -59,7 +62,7 @@ export default function PortalProvider({ side, me, children }) {
       } catch (e) { tab?.close(); say(reason(e, wrong), true); }
     };
     return {
-      side, me, api, run, say, toast, now, to, openUrl,
+      side, me, api, run, say, toast, now, used, to, openUrl,
       reason,
       // Saves files on the server. Null when it did not work.
       upload: async (files) => {
@@ -68,6 +71,6 @@ export default function PortalProvider({ side, me, children }) {
       openFile: (c, doc) => openUrl(() => api.file(c.id, doc.id), 'The document did not open. Try again.'),
       download: (file) => { try { saveBlob(file); } catch { say('The file did not download. Try again.', true); } },
     };
-  }, [side, me, api, run, say, toast, now]);
+  }, [side, me, api, run, say, toast, now, used]);
   return <PortalContext.Provider value={value}>{children}</PortalContext.Provider>;
 }

@@ -6,12 +6,12 @@ import { createRequire } from "node:module";
 import { findBrowser } from "../adminAppointments/helpers.mjs";
 
 const require = createRequire(import.meta.url);
-let chromium, createServer, startApiServer, startSite, signIn, BROWSER_ARGS, skip = "";
+let chromium, createServer, startApiServer, startSite, signIn, pickCode, BROWSER_ARGS, skip = "";
 try {
   ({ chromium } = require("playwright-core"));
   ({ createServer } = await import("vite"));
   ({ startApiServer } = await import("./apiServer.mjs"));
-  ({ startSite, signIn, BROWSER_ARGS } = await import("./site.mjs"));
+  ({ startSite, signIn, pickCode, BROWSER_ARGS } = await import("./site.mjs"));
   if (!findBrowser()) skip = "no Chromium found (npx playwright install chromium, or set CHROME_PATH)";
 } catch (error) { skip = `missing dependency: ${String(error.message).split("\n")[0]}`; }
 
@@ -98,9 +98,11 @@ describe("partner dashboard in a real browser", { skip: skip || false }, () => {
     await button("A later time").click();
     await button("Send to Humancare").click();
     await see("You asked for: A later time.");
+    await page.getByRole("button", { name: /^Open the chat/ }).click();
     await page.getByLabel("Write a message").fill("He is free after 6 pm");
     await button("Send message").click();
     await page.locator(".hp-messages li.is-me", { hasText: "He is free after 6 pm" }).waitFor();
+    await page.keyboard.press("Escape");
     await button("Change").click();
     await page.getByLabel("Your reference").fill("SA-900");
     await button("Save").click();
@@ -190,8 +192,6 @@ describe("partner dashboard in a real browser", { skip: skip || false }, () => {
     const before = await api.PartnerCase.countDocuments();
     await opened("/partner-dashboard/submit-case?step=4"); // a later step cannot be opened first
     await see("Who is the patient?");
-    await button("Next").click();
-    await see("Type the patient’s name");
     await page.getByLabel("Full name").fill("Nora New");
     await page.getByLabel("Gender").selectOption("Female");
     await page.getByLabel("Day of birth").selectOption("4");
@@ -206,17 +206,17 @@ describe("partner dashboard in a real browser", { skip: skip || false }, () => {
     const country = page.getByRole("combobox", { name: /^Country/ });
     assert.equal(await country.inputValue(), "IN"); // from +91
     await see("Filled in from the phone number.");
-    // Another code changes it, a hand choice stays, also after Back, Next and leaving the form.
-    const code = async (dial) => { await button("Back").click(); await see("What is the problem?"); await button("Back").click(); await see("Who is the patient?"); await page.getByLabel("Country code").selectOption(dial); await button("Next").click(); await see("What is the problem?"); await button("Next").click(); await see("Where and when?"); };
-    await code("DE");
+    // Another code changes it, a hand choice stays, also after Back, Next and the Back button of the browser from another page.
+    const code = async (dial) => { await button("Back").click(); await see("What is the problem?"); await button("Back").click(); await see("Who is the patient?"); await pickCode(page, dial); await button("Next").click(); await see("What is the problem?"); await button("Next").click(); await see("Where and when?"); };
+    await code("Germany");
     assert.equal(await country.inputValue(), "DE");
     await country.selectOption("IN");
     assert.equal(await page.getByText("Filled in from the phone number.").count(), 0);
     await page.getByRole("link", { name: "Bills", exact: true }).click();
     await page.getByRole("heading", { name: "Bills" }).waitFor();
-    await page.getByRole("link", { name: "Raise a case" }).first().click();
-    await button("Next").click(); await see("What is the problem?"); await button("Next").click(); await see("Where and when?");
-    await code("US");
+    await page.goBack();
+    await see("Where and when?");
+    await code("United States");
     assert.equal(await country.inputValue(), "IN");
     await page.getByRole("combobox", { name: "State", exact: true }).selectOption("Goa");
     await page.getByRole("combobox", { name: "City" }).fill("Candol");
@@ -290,7 +290,7 @@ describe("partner dashboard in a real browser", { skip: skip || false }, () => {
     await see("Waiting for us to confirm");
     for (const t of ["5 Jan 2026", "TRX-9"]) await page.locator(".hp-now").getByText(t.replace(/ /g, "\u00a0")).waitFor();
     await page.locator(".hp-now").getByRole("button", { name: "receipt.pdf" }).waitFor();
-    assert.equal(await page.locator(".hp-pill").first().textContent(), "Payment sent");
+    await page.getByRole("heading", { level: 1, name: /^Paula Paid, case HC-\S+: Payment sent$/ }).waitFor();
     for (const t of ["Please pay the bill", "Pay by", "I have paid"]) assert.equal(await page.getByText(t, { exact: true }).count(), 0, t);
     const c = await api.PartnerCase.findById(id).lean();
     assert.equal(c.portal.log.filter((l) => l.action === "saidPaid").length, 1);
