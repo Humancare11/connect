@@ -6,6 +6,7 @@ import "./AdminShell.css";
 import { useAdmin } from "../../context/AdminContext";
 import DirectCallAlertsBell from "./DirectCallAlertsBell";
 import { LiveChatAdminProvider } from "./livechat/LiveChatAdminProvider";
+import AlertNotes from "../partnerPortal/AlertNotes";
 import { useAdminRegistrationVoice } from "./useAdminRegistrationVoice";
 import { NAV_ITEMS, buildNav, pathMatches, targetOf } from "./adminNav";
 import { NavActiveContext } from "./adminNavActive";
@@ -447,6 +448,7 @@ export default function AdminLayout({ children }) {
     <div className={`ad-root ash-root${mini ? " ash-mini" : ""}`}>
       {/* Live chat: one shared connection for every admin page (unread badges, toasts). Admin + superadmin only. */}
       <LiveChatAdminProvider user={user} />
+      <AlertNotes />
       {sideOpen && isPhone && <div className="ash-scrim" onClick={() => setSideOpen(false)} />}
 
       {/* ── Sidebar ── */}

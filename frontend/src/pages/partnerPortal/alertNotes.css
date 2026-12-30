@@ -1,0 +1,9 @@
+/* The small messages about partner cases, on the partner dashboard and on every admin page. */
+.pc-alerts { position: fixed; z-index: 1200; top: 88px; right: 20px; display: grid; gap: 10px; width: min(400px, calc(100vw - 32px)); pointer-events: none; }
+.pc-alerts p { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 6px 6px 6px 18px; border-left: 5px solid #5B8CFF; border-radius: 10px; background: #0A1433; color: #fff; box-shadow: 0 10px 30px rgb(10 20 51 / .35); font-size: 16px; font-weight: 600; line-height: 1.4; pointer-events: auto; }
+.pc-alerts a { flex: 1; min-width: 0; padding: 9px 0; color: #fff; text-decoration: none; overflow-wrap: anywhere; } .pc-alerts a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.pc-alerts button { flex: none; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 8px; background: none; color: #fff; font: 400 24px/1 system-ui, sans-serif; cursor: pointer; } .pc-alerts button:hover { background: rgb(255 255 255 / .14); }
+.pc-alerts :focus-visible { outline: 3px solid #9DB8FF; outline-offset: -2px; border-radius: 8px; }
+@media (min-width: 1001px) { .pc-alerts.is-low { inset: auto auto 28px 20px; } }
+@media (max-width: 640px) { .pc-alerts { top: 12px; right: 16px; } }
+@media print { .pc-alerts { display: none; } }
