@@ -3,6 +3,7 @@
 // again. No React: tested with `node --test` (see partnerCaseRows.test.mjs).
 import { assignUrl, detailsUrl } from "./appointments/assignPageLogic.js";
 import { canAlternate, canAssign, formatBookedOn, formatConsultation, originalDoctorHint } from "./appointments/bookingFormat.js";
+import { isVideoService } from "../partner/caseConstants.js";
 
 export const isWhiteLabel = (c) => c?.source === "white-label";
 
@@ -86,7 +87,7 @@ export const patientEmailOf = (c) => String(c?.patientEmail || "");
 // Where the visit happens, for the list: "Online" for video; city and ZIP for a house call or clinic visit. Never the street
 // address. { line1, line2 } with "—" when nothing is known.
 export function locationOf(c) {
-  if (c?.serviceType === "teleconsultation") return { line1: "Online", line2: "" };
+  if (isVideoService(c?.serviceType)) return { line1: "Online", line2: "" };
   const { city, zip } = placeOf(c);
   if (!city && !zip) return { line1: "—", line2: "" };
   return { line1: city || `ZIP ${zip}`, line2: city && zip ? `ZIP ${zip}` : "" };

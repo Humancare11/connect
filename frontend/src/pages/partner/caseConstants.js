@@ -24,6 +24,11 @@ export const SERVICE_META = {
   "in-clinic": { label: "In-clinic", desc: "Patient visits a local clinic or medical centre" },
 };
 
+// Services that only the new partner dashboard offers. They are not in SERVICE_META, because the old form lists that.
+const PORTAL_SERVICES = { "second-opinion": "Second opinion", "fit-to-fly": "Fit to fly check", prescription: "Prescription" };
+export const serviceLabel = (type) => SERVICE_META[type]?.label || PORTAL_SERVICES[type];
+export const isVideoService = (type) => type === "teleconsultation" || type in PORTAL_SERVICES;
+
 export function statusLabel(s) {
   return STATUS_META[s]?.label || s;
 }
