@@ -108,7 +108,6 @@ export function PatientLink({ c, text, big }) {
   return (
     <>
       <div className="hp-line">{tel && <a className={'hp-button' + size} href={`https://wa.me/${tel}?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer" onClick={() => sent('WhatsApp')}>Send on WhatsApp</a>}{c.patient.email && <a className={'hp-button is-plain' + size} href={`mailto:${c.patient.email}?subject=${encodeURIComponent(`Your visit with ${CONFIG.siteName}`)}&body=${encodeURIComponent(text)}`} onClick={() => sent('email')}>Send by email</a>}<Copy text={text} className={'hp-button is-plain' + size} onDone={() => sent('copied')}>Copy</Copy></div>
-      {!tel && <p className="hp-warn">There is no phone number for this patient, so it cannot be sent on WhatsApp. Use “Copy”, or add the number on the case page, with “Change”.</p>}
       <p className="hp-watch"><span className={c.linkSent ? 'is-on' : ''}>{c.linkSent ? `Sent ${agoText(c.linkSent.at, now)}` : 'Not sent yet'}</span></p>
     </>
   );

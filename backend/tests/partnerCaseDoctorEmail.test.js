@@ -95,7 +95,7 @@ test("confirmed, a new time and cancelled: one email each, also when the button 
   await settle(3);
   assert.match(sent[2].payload.subject, /new time/);
   assert.ok(!/partner approves/.test(sent[2].payload.intro));
-  const cancels = await Promise.all([1, 2].map(() => press("partner", c.id, "cancel", { text: "Asha flew home" })));
+  const cancels = await Promise.all([1, 2].map(() => press("team", c.id, "cancel", { text: "Asha flew home" })));
   assert.deepEqual(cancels.map((r) => r.status).sort(), [200, 409]);
   await settle(4);
   assert.match(sent[3].payload.subject, /cancelled/);
