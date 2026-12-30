@@ -114,7 +114,6 @@ export default function NewCase() {
             {part(3, 'Place and time', <>{kind !== 'video' && f.address ? `${f.address}, ` : ''}{placeFull(place)}.<br />{f.when === 'pick' && f.zone ? `${exactText(moment(f.date, f.time, f.zone), f.zone).replace(/^on /, '')}, their time` : 'As soon as possible'}.{needsPharmacy(f.country) && f.pharmacyBy === 'type' && <><br />Pharmacy: {f.pharmacy}.</>}</>)}
             {part(4, 'Papers', <>{papers}{f.note.trim() ? <>{papers && <br />}Note: {f.note.trim()}</> : !papers && 'None.'}</>)}
           </div>
-          <label className={'hp-tick is-agree' + (errors.agree ? ' is-bad' : '')}><input type="checkbox" checked={f.agree} onChange={(e) => set({ agree: e.target.checked })} {...bad('agree')} /><span>The patient agreed to share these details with {CONFIG.siteName}.{errors.agree && <small>{errors.agree}</small>}</span></label>
         </fieldset>}
 
         <div className="hp-line hp-move">{step > 1 && <button type="button" className="hp-button is-plain is-big" onClick={() => goStep(step - 1)}>Back</button>}<button className="hp-button is-big" aria-disabled={busy}>{step < LAST ? 'Next' : busy ? 'Sending' : team ? 'Add this case' : 'Send this case'}</button></div>

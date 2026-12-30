@@ -12,6 +12,19 @@
 .ptl-login .ptl-login-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .ptl-login .ptl-login-error { color: #FFD0CB; font-size: 17px; font-weight: 600; line-height: 1.5; text-align: center; overflow-wrap: anywhere; }
 
+/* The parts of "Forgot password?" */
+.ptl-login-form { margin: 0; display: flex; flex-direction: column; gap: 24px; }
+.ptl-login-words { display: grid; gap: 6px; text-align: center; }
+.ptl-login-words h1 { color: #fff; font-size: 24px; font-weight: 600; line-height: 1.25; letter-spacing: -.01em; }
+.ptl-login-words p { color: #D9E3FF; font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; }
+.ptl-login-words b { color: #fff; font-weight: 600; }
+.ptl-login .ptl-login-done { color: #B9F5D0; font-size: 17px; font-weight: 600; line-height: 1.5; text-align: center; }
+.ptl-login-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; }
+.ptl-login-link { margin: 0; padding: 6px 0; border: 0; background: transparent; color: #fff; font-size: 16px; font-weight: 600; line-height: 1.5; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.ptl-login-link.is-centre { align-self: center; margin-top: -10px; }
+.ptl-login-link:disabled { color: #D9E3FF; text-decoration: none; cursor: default; }
+.ptl-login-link:focus-visible { outline: 3px solid #A9C5FF; outline-offset: 2px; border-radius: 6px; }
+
 .ptl-login-fields { display: flex; flex-direction: column; gap: 14px; }
 .ptl-login-field input { display: block; width: 100%; height: 44px; margin: 0; padding: 0 14px; border: 1px solid rgba(255, 255, 255, .5); border-radius: 10px; background: rgba(255, 255, 255, .14); color: #fff; font-size: 17px; font-weight: 400; line-height: 1.5; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), inset 0 -8px 18px rgba(255, 255, 255, .05); }
 .ptl-login-field input::placeholder { color: #D9E3FF; opacity: 1; }
@@ -20,6 +33,8 @@
 .ptl-login-field input:disabled { opacity: 1; color: #D9E3FF; -webkit-text-fill-color: #D9E3FF; cursor: progress; }
 /* A saved login that the browser fills in keeps the glass look: the browser's own colour gets no time to show. */
 .ptl-login-field input:autofill { -webkit-text-fill-color: #fff; caret-color: #fff; transition: background-color 99999s 99999s; }
+
+.ptl-login-field .ptl-login-code:not(:placeholder-shown) { font-size: 22px; font-weight: 600; letter-spacing: .3em; text-align: center; }
 
 .ptl-login-password { position: relative; }
 /* Room for the button on the right, so it never covers the text. */

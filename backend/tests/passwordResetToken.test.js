@@ -2,6 +2,7 @@
 // patients, admins and other staff share the /api/auth one.
 const { test, describe, before, after } = require("node:test");
 const assert = require("node:assert/strict");
+const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const { createDoctorApp } = require("./helpers/doctorApp");
 const Doctor = require("../models/Doctor");
@@ -57,6 +58,18 @@ describe("password reset", () => {
       assert.deepEqual(results.map((r) => r.status).sort(), [200, 401, 401]);
     });
   }
+
+  // The partner login page ("Forgot password?") uses the /api/auth route too.
+  test("partner: the code goes to the login email, the new password works once, and the old one stops", async () => {
+    const { email } = await app.user("partner");
+    const token = await tokenFor("user", email);
+    assert.equal((await reset("user", token, "weak")).status, 400);
+    assert.equal((await reset("user", token, "NewPass1!a")).status, 200);
+    assert.equal((await reset("user", token, "Attacker2!b")).status, 401);
+    const { password } = await User.findOne({ email });
+    assert.equal(await bcrypt.compare("NewPass1!a", password), true);
+    assert.equal(await bcrypt.compare(PASSWORD, password), false);
+  });
 
   test("an account that only used Google can set a password, once", async () => {
     const email = app.email("google");

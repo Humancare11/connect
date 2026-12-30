@@ -290,7 +290,6 @@ function readForm(d, { side, partner, at }) {
   if (kind !== "video" && !city) throw bad("Choose or type the city.");
   if (kind === "house" && address.length < 5) throw bad("The doctor needs the hotel or street.");
   if (want && !(want > at)) throw bad("Choose a day and time that is still to come.");
-  if (d.agree !== true) throw bad("The patient must agree to share these details.");
   const wish = want ? dayAndTime(want, d.zone) : { day: "", time: "" };
   const phoneCountry = phone && countryName(String(d.phoneCountry || "")) ? d.phoneCountry : "";
   return {
@@ -303,7 +302,7 @@ function readForm(d, { side, partner, at }) {
     location: { country, state: cleanText(d.state, 200), city: kind === "video" ? "" : city, pharmacyAddress: cleanText(d.pharmacy, 200), address: kind === "video" ? "" : address },
     files: filesFrom(d.files || [], { side, partner }),
     note: cleanLines(d.note, 1000),
-    portal: { ref: cleanText(d.ref, 60), email, countryCode: code, phoneCountry, zone: d.zone, wantAt: want || undefined, agreedAt: at },
+    portal: { ref: cleanText(d.ref, 60), email, countryCode: code, phoneCountry, zone: d.zone, wantAt: want || undefined },
   };
 }
 
