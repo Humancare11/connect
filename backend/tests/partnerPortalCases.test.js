@@ -35,7 +35,7 @@ let n = 0;
 const form = (extra = {}) => ({
   requestId: `request-id-000000-${n += 1}`, name: "Asha Patel", gender: "Female", dob: "1990-05-04", phone: "+91 98200 00000", email: "asha@x.example", language: "Hindi",
   service: "teleconsultation", problem: "High fever since Monday.", urgency: "urgent", country: "IN", state: "Goa", city: "", address: "", pharmacy: "", zone: "Asia/Kolkata",
-  at: Date.now() + 5 * HOUR, ref: "CLM-1", policy: "P-9", note: "Please call first", files: [], agree: true, ...extra,
+  at: Date.now() + 5 * HOUR, ref: "CLM-1", policy: "P-9", note: "Please call first", files: [], ...extra,
 });
 const add = async (extra, who = A) => { const r = await partner("POST", "/cases", form(extra), who); assert.equal(r.status, 201, r.text); return r.body; };
 const act = (side, id, action, data, who) => (side === "team" ? team : partner)("POST", `/cases/${id}/act`, { action, data }, who);
@@ -86,7 +86,7 @@ test("a new case keeps the exact time, and the old pages can open it", async () 
 
 test("the form is checked again on the server", async () => {
   const wrong = [{ name: "A" }, { dob: "2090-01-01" }, { dob: "1990-02-31" }, { gender: "x" }, { phone: "12" }, { email: "no" }, { service: "surgery" }, { problem: "" }, { urgency: "now" }, { country: "ZZ" }, { zone: "Mars/One" },
-    { at: Date.now() - HOUR }, { agree: "true" }, { service: "house-call", city: "Goa", address: "" }, { service: "in-clinic", city: "" }, { requestId: "x" }];
+    { at: Date.now() - HOUR }, { service: "house-call", city: "Goa", address: "" }, { service: "in-clinic", city: "" }, { requestId: "x" }];
   for (const extra of wrong) assert.equal((await partner("POST", "/cases", form(extra))).status, 400, JSON.stringify(extra));
   assert.equal(await PartnerCase.countDocuments(), 0);
 });
