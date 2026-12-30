@@ -52,6 +52,14 @@ export const docParts = (docs, side) => {
 
 // Amounts are whole cents, always with their currency.
 export const money = (cents, currency = 'usd') => new Intl.NumberFormat('en-US', { style: 'currency', currency: currency.toUpperCase(), minimumFractionDigits: cents % 100 ? 2 : 0 }).format((cents || 0) / 100);
+// The sum of some bills, for example "$310 and €80". It never adds dollars to euros.
+export const sumText = (bills) => {
+  const sums = {};
+  for (const b of bills) sums[b.currency] = (sums[b.currency] || 0) + b.amount;
+  return Object.entries(sums).map(([currency, cents]) => money(cents, currency)).join(' and ');
+};
+// The partner says that this bill is paid, and our team did not confirm it yet
+export const saidPaid = (b) => !b.paidAt && b.payment?.state === 'said';
 export const symbol = (currency = 'usd') => ({ usd: '$', eur: '€', gbp: '£' })[currency] || currency.toUpperCase();
 // "1,250.5" -> 125050. Anything that is not an amount gives NaN.
 export const toCents = (text) => (/^\d{1,9}(\.\d{0,2})?$/.test(String(text).trim()) ? Math.round(Number(text) * 100) : NaN);

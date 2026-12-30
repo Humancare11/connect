@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import api from "../../../api";
 import { useAdmin } from "../../../context/AdminContext";
+import AlertNotes from "../../partnerPortal/AlertNotes";
+import { usePartnerCaseVoice } from "../useAdminRegistrationVoice";
 import Icon from "./lcIcons";
 import { LiveChatAdminProvider } from "./LiveChatAdminProvider";
 import { useLiveChatAdmin } from "./useLiveChatAdmin";
@@ -56,6 +58,7 @@ const initialsOf = (name) =>
 
 export default function LiveChatShell({ children }) {
   const { admin: user, logout: contextLogout } = useAdmin();
+  usePartnerCaseVoice(user); // spoken alerts of partner cases
   const { unread } = useLiveChatAdmin();
   const { theme, toggle } = useLiveChatTheme();
   const { pathname } = useLocation();
@@ -206,6 +209,7 @@ export default function LiveChatShell({ children }) {
         </main>
       </div>
       <LiveChatAdminProvider user={user} />
+      <AlertNotes newTab />
     </div>
   );
 }

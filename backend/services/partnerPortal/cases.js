@@ -10,6 +10,7 @@ const { generatePartnerCaseNumber } = require("../../utils/idSequence");
 const { belongsToCase } = require("../../utils/partnerCaseFiles");
 const { FlowError, bad, wrongStep, applyAction, sawPinsBefore, stageOf, todo, isOver, TO_BILL, filesFrom, cleanLines, oldHistory } = require("./flow");
 const { planDoctorEmails, sendDoctorEmails } = require("../../utils/partnerCaseDoctorEmail");
+const { planOfferEmail, sendOfferEmail } = require("../../utils/partnerCaseOfferEmail");
 const { rowView, caseView, docId, docsFor } = require("./view");
 const { isService, kindOf, serviceName } = require("./services");
 const { NO_NAME, READ, WRONG } = require("./patient");
@@ -103,22 +104,35 @@ async function startVisits(list, app) {
   return changed;
 }
 
+// What open dashboards hear about an action (alerts.js). `was` is linkAndOffer from before it.
+const linkAndOffer = (d) => ({ offer: d.portal?.offer?.id, link: videoRooms.currentRoom(d.portal)?.roomId || d.videoLink || "" });
+function newsOf(was, doc, action) {
+  const is = linkAndOffer(doc), news = [];
+  if (action === "offer" && is.offer !== was.offer) news.push(doc.portal.stage === "approved" ? "doctor" : "price");
+  if (is.link && is.link !== was.link) news.push("link");
+  if (action === "finish") news.push("finished");
+  return news;
+}
+
 async function act(who, id, action, data) {
   const doctor = who.side === "team" && action === "offer" && data?.doctorId ? await approvedDoctor(data.doctorId) : null;
-  let mails = [];
+  let mails = [], offerMail = null, was;
   const doc = await change(who, id, (d, { partner, invoice }) => {
-    const before = d.portal?.offer?.id;
+    was = linkAndOffer(d);
+    const before = was.offer;
     applyAction({ doc: d, invoice, partner, side: who.side, me: who, action, data, doctor, docId });
     mails = planDoctorEmails(d, action, { before, doctor });
+    offerMail = planOfferEmail(d, action, { before });
   });
   if (mails.length) void sendDoctorEmails(doc.toObject(), mails);
-  return { doc, view: await viewOf(who, doc) };
+  if (offerMail) void sendOfferEmail(doc.toObject(), offerMail);
+  return { doc, view: await viewOf(who, doc), news: newsOf(was, doc, action) };
 }
 
 /* ── Video rooms. What a room is and says is in videoRooms.js ── */
 const videoOff = () => new FlowError(404, "video_off", "Video links are switched off.");
 const teamOnly = (who) => { if (who.side !== "team") throw new FlowError(403, "not_allowed", "You cannot do this."); };
-const step = (who, id, action, data) => change(who, id, (d, { partner, invoice }) => applyAction({ doc: d, invoice, partner, side: who.side, me: who, action, data, docId, internal: true }));
+const step = (who, id, action, data, first) => change(who, id, (d, { partner, invoice }) => { first?.(d); applyAction({ doc: d, invoice, partner, side: who.side, me: who, action, data, docId, internal: true }); });
 
 // Team: "room" puts a room that the Direct Video API made on the case, "roomClosed" and "roomLonger" write down what the
 // admin just did with it there.
@@ -138,8 +152,9 @@ async function roomAct(who, id, action, data) {
     if (state !== (action === "roomClosed" ? "closed" : "open")) throw wrongStep();
   }
   try {
-    const saved = await step(who, id, action, { roomId, instead: data?.instead });
-    return { doc: saved, view: await viewOf(who, saved) };
+    let was;
+    const saved = await step(who, id, action, { roomId, instead: data?.instead }, (d) => { was = linkAndOffer(d); });
+    return { doc: saved, view: await viewOf(who, saved), news: newsOf(was, saved, action) };
   } catch (err) {
     if (err?.code === 11000) throw new FlowError(409, "room", "This video link belongs to another case. Please make a new one.");
     throw err;
@@ -352,4 +367,4 @@ async function fileOf(who, id, fileId) {
   return { key: hit.key, name: hit.name };
 }
 
-module.exports = { getCase, act, listCases, createCase, fileOf, listPartners, roomAct, pinsFor, liveIn, listLinks, change, load, around, viewOf, stageOf, todo, oldHistory, INVOICE_FIELDS, PARTNER_FIELDS };
+module.exports = { getCase, act, startVisits, listCases, createCase, fileOf, listPartners, roomAct, pinsFor, liveIn, listLinks, change, load, around, viewOf, stageOf, todo, oldHistory, INVOICE_FIELDS, PARTNER_FIELDS };

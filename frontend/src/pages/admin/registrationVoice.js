@@ -1,6 +1,8 @@
 // "New patient registered" voice alert for admins. Pure logic (no browser APIs, no React), so it is unit-tested on its
 // own; useAdminRegistrationVoice.js wires it to the socket, the other tabs and speechSynthesis.
 //
+// The alerts of partner cases use the same rules and the same queue with their own words (partnerPortal/alerts.js).
+//
 // Rules:
 //   - It does NOT look at the live chat Sound / Voice switches: the alert always speaks (the browser's own rule that
 //     speech needs one click on the page still applies).
@@ -54,7 +56,7 @@ export function createRegistrationVoice({
       pumpTimer = setTimer(pump, wait);
       return;
     }
-    queue.shift();
+    const { phrase } = queue.shift();
     speaking = true;
     let ended = false;
     const finish = () => {
@@ -68,22 +70,22 @@ export function createRegistrationVoice({
     safetyTimer = setTimer(finish, MAX_SPEAK_MS);
     let started = false;
     try {
-      started = speak(REGISTRATION_PHRASE, { onEnd: finish }) !== false;
+      started = speak(phrase, { onEnd: finish }) !== false;
     } catch {
       started = false;
     }
     if (!started) finish();
   }
 
-  function speakFor(id) {
+  function speakFor(phrase) {
     if (queue.length >= MAX_QUEUE) return;
-    queue.push(id);
+    queue.push({ phrase });
     pump();
   }
 
   return {
     // The server said a patient registered. Returns false when this tab already handled that patient.
-    handleEvent(payload) {
+    handleEvent(payload, phrase = REGISTRATION_PHRASE) {
       const id = typeof payload?.id === "string" ? payload.id : "";
       if (!id || seen.has(id)) return false;
       remember(id);
@@ -93,7 +95,7 @@ export function createRegistrationVoice({
       setTimer(() => {
         const others = claims.get(id) || [];
         claims.delete(id);
-        if (others.every((other) => beats(mine, other))) speakFor(id);
+        if (others.every((other) => beats(mine, other))) speakFor(phrase);
       }, CLAIM_WINDOW_MS);
       return true;
     },

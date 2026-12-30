@@ -9,5 +9,9 @@ const videoEnabled = () => portalEnabled() && isTrue(process.env.PARTNER_PORTAL_
 const caseAdminEmailEnabled = () => isTrue(process.env.PARTNER_CASE_ADMIN_EMAIL);
 // Emails to the doctor of a case.
 const doctorEmailEnabled = () => isTrue(process.env.PARTNER_CASE_DOCTOR_EMAIL);
+// The email to the partner with the price to approve.
+const offerEmailEnabled = () => isTrue(process.env.PARTNER_CASE_OFFER_EMAIL);
+// Spoken alerts and small messages on open dashboards. Part of the new dashboard, like the video links.
+const alertsEnabled = () => portalEnabled() && isTrue(process.env.PARTNER_PORTAL_ALERTS);
 
-module.exports = { portalEnabled, videoEnabled, caseAdminEmailEnabled, doctorEmailEnabled };
+module.exports = { portalEnabled, videoEnabled, caseAdminEmailEnabled, doctorEmailEnabled, offerEmailEnabled, alertsEnabled };

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { portalApi } from '../../api/partnerPortalApi';
+import { onAlert } from './alerts.js';
 import { CONFIG } from './config.js';
 import { PortalContext } from './context.js';
 
@@ -21,12 +22,15 @@ export default function PortalProvider({ side, me, children }) {
   // open page must not keep a person logged in.
   const lastUse = useRef(0), used = useCallback((ms) => Date.now() - lastUse.current < ms, []);
   useEffect(() => {
-    const mark = () => { lastUse.current = Date.now(); };
+    const again = () => client.invalidateQueries({ queryKey: ['partner-portal', side] });
+    let late = false; // something was new while nobody used the page
+    const mark = () => { lastUse.current = Date.now(); if (late) { late = false; again(); } };
     mark();
     const names = ['pointerdown', 'pointermove', 'keydown', 'scroll'];
     names.forEach((n) => window.addEventListener(n, mark, { passive: true }));
-    const t = setInterval(() => { if (document.visibilityState === 'visible' && used(12e4)) client.invalidateQueries({ queryKey: ['partner-portal', side] }); }, 6e4);
-    return () => { clearInterval(t); names.forEach((n) => window.removeEventListener(n, mark)); };
+    const t = setInterval(() => { if (document.visibilityState === 'visible' && used(12e4)) again(); }, 6e4);
+    const off = onAlert(() => { if (used(12e4)) again(); else late = true; });
+    return () => { clearInterval(t); off(); names.forEach((n) => window.removeEventListener(n, mark)); };
   }, [client, side, used]);
 
   // Does one action on a case. True when it was saved. `failed` gets the error, if somebody needs it.
