@@ -2,7 +2,7 @@
 import { CONFIG, needsPharmacy, service } from './config.js';
 import { birthDate, countryName, joinPhone, moment, stateWord, statesOf, zoneFor } from './places.js';
 
-export const EMPTY = { partner: '', name: '', gender: '', day: '', month: '', year: '', service: CONFIG.services[0].id, problem: '', urgency: 'routine', when: 'soon', date: '', time: '', city: '', state: '', country: '', zone: '', address: '', dial: 'IN', prefix: '91', phone: '', email: '', language: 'English', ref: '', policy: '', pharmacyBy: 'type', pharmacy: '', note: '', agree: false, countryByHand: false };
+export const EMPTY = { partner: '', name: '', gender: '', day: '', month: '', year: '', service: CONFIG.services[0].id, problem: '', urgency: 'routine', when: 'soon', date: '', time: '', city: '', state: '', country: '', zone: '', address: '', dial: 'IN', prefix: '91', phone: '', email: '', language: 'English', ref: '', policy: '', pharmacyBy: 'type', pharmacy: '', note: '', countryByHand: false };
 // What the form is after somebody changed a box. The country follows the phone until somebody chooses a country: a code
 // from the list (`picked`, also India again) or a typed number, but not the India that the form starts with.
 export function changed(f, { picked, ...change }) {
@@ -16,7 +16,7 @@ export function changed(f, { picked, ...change }) {
   return n;
 }
 // Which boxes are on which step
-export const STEP = { partner: 1, name: 1, gender: 1, birth: 1, phone: 1, email: 1, problem: 2, country: 3, state: 3, city: 3, address: 3, pharmacy: 3, when: 3, agree: 5 };
+export const STEP = { partner: 1, name: 1, gender: 1, birth: 1, phone: 1, email: 1, problem: 2, country: 3, state: 3, city: 3, address: 3, pharmacy: 3, when: 3 };
 export const NAMES = ['Patient', 'Problem', 'Place and time', 'Papers', 'Check and send'];
 
 export function faults(f, team, now = Date.now()) {
@@ -34,12 +34,11 @@ export function faults(f, team, now = Date.now()) {
   if (kind !== 'video' && f.country && !f.city.trim()) e.city = 'Choose or type the city'; // a video visit does not need a city
   if (kind === 'house' && f.address.trim().length < 5) e.address = 'The doctor needs the hotel or street';
   if (needsPharmacy(f.country) && f.pharmacyBy === 'type' && f.pharmacy.trim().length < 5) e.pharmacy = 'Type the pharmacy and its address';
-  if (!f.agree) e.agree = 'Tick this box to go on';
   return e;
 }
 // What is sent to the server
 export const toServer = (f, requestId, files) => ({
   requestId, files, partner: f.partner || undefined, name: f.name, gender: f.gender, dob: birthDate(f), phone: joinPhone(f), phoneCountry: joinPhone(f) && f.dial, email: f.email, language: f.language,
   service: f.service, problem: f.problem, urgency: f.urgency, country: f.country, state: f.state, city: f.city, address: f.address, pharmacy: needsPharmacy(f.country) && f.pharmacyBy === 'type' ? f.pharmacy : '',
-  zone: f.zone, at: f.when === 'pick' ? moment(f.date, f.time, f.zone) : 0, ref: f.ref, policy: f.policy, note: f.note, agree: f.agree,
+  zone: f.zone, at: f.when === 'pick' ? moment(f.date, f.time, f.zone) : 0, ref: f.ref, policy: f.policy, note: f.note,
 });

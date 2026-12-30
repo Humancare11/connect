@@ -5,7 +5,7 @@ import { CONFIG, fullName, isOver, service } from './config.js';
 import { usePortal } from './context.js';
 import { casesCsv } from './papers.js';
 import { Do, Page, Pill } from './parts.jsx';
-import { ago, clock, dayText, placeText, timeIn } from './places.js';
+import { ago, clock, dateText, dayIn, dayText, placeText, timeIn } from './places.js';
 import { button } from './status.js';
 
 const HOW = [['Raise a case', 'Tell us who the patient is and what is wrong.'], ['Approve', 'We send you a doctor, a time and a price. You say yes.'], ['Visit', 'The patient sees the doctor by video, at the hotel or in a clinic.'], ['Bill', 'You get the bill after the visit. If there is a medical report, you get it here too.']];
@@ -37,9 +37,9 @@ export default function Cases() {
       {side === 'partner' && <HowItWorks />}
       <section className="hp-card is-list">
         <div className="hp-filter"><div role="group" aria-label="Show">{tabs.map(([id, name]) => <button type="button" key={id} aria-pressed={tab === id} onClick={() => { setTab(id); setN(30); }}>{name} <b>{data?.counts[id] ?? ''}</b></button>)}</div><input type="search" aria-label="Find a case" placeholder="Find by name or case number" value={q} maxLength={80} onChange={(e) => setQ(e.target.value)} /></div>
-        {list.length ? <table className="hp-table"><thead><tr><th>Patient</th>{team && <th>Partner</th>}<th>Needs</th><th>Status</th><th>Visit{team && <small> ({CONFIG.homeZoneName})</small>}</th><th><span className="hp-sr">Next step</span></th></tr></thead>
-          <tbody>{list.map((c) => { const b = button(c, side); return (
-            <tr key={c.id}><td><Link to={to.one(c)}>{fullName(c)}</Link><small>{c.no}</small></td>{team && <td data-l="Partner">{c.partner}</td>}<td data-l="Needs">{service(c.service).name}<small>{placeText(c.place)}</small></td><td data-l="Status"><span><Pill c={c} />{c.urgency !== 'routine' && !isOver(c) && <em>{c.urgency === 'urgent' ? 'Urgent' : 'Emergency'}</em>}</span>{team && b.main && <small>Waiting {ago(c.waiting, now)}</small>}</td><td data-l="Visit">{visit(c) || <span className="hp-none">{none(c)}</span>}</td><td className="is-do"><Link to={to.one(c)} className={'hp-button' + (b.main ? '' : ' is-plain')}>{b.text}</Link></td></tr>); })}</tbody></table>
+        {list.length ? <table className="hp-table"><thead><tr>{!team && <><th>Sr. No.</th><th>Date</th></>}<th>Patient</th>{team && <th>Partner</th>}<th>Needs</th><th>Status</th><th>Visit{team && <small> ({CONFIG.homeZoneName})</small>}</th><th><span className="hp-sr">Next step</span></th></tr></thead>
+          <tbody>{list.map((c, i) => { const b = button(c, side); return (
+            <tr key={c.id}>{!team && <><td className="is-no" data-l="Sr. No.">{i + 1}</td><td className="is-date" data-l="Date">{dateText(dayIn(c.at, me.zone))}<small>{clock(timeIn(c.at, me.zone))}</small></td></>}<td className="is-who"><Link to={to.one(c)}>{fullName(c)}</Link><small>{c.no}</small></td>{team && <td data-l="Partner">{c.partner}</td>}<td data-l="Needs">{service(c.service).name}<small>{placeText(c.place)}</small></td><td data-l="Status"><span><Pill c={c} />{c.urgency !== 'routine' && !isOver(c) && <em>{c.urgency === 'urgent' ? 'Urgent' : 'Emergency'}</em>}</span>{team && b.main && <small>Waiting {ago(c.waiting, now)}</small>}</td><td data-l="Visit">{visit(c) || <span className="hp-none">{none(c)}</span>}</td><td className="is-do"><Link to={to.one(c)} className={'hp-button' + (b.main ? '' : ' is-plain')}>{b.text}</Link></td></tr>); })}</tbody></table>
           : <p className="hp-empty" role="status">{isError ? <>The cases did not load. <button type="button" className="hp-link" onClick={() => refetch()}>Try again</button></> : !data ? 'Opening your cases' : find ? 'No case with these words.' : data.any ? 'Nothing here right now.' : `You have no cases yet. Press “${team ? 'Add a case' : 'Raise a case'}” to start.`}</p>}
         {data?.total > list.length && list.length > 0 && <button type="button" className="hp-button is-plain" onClick={() => setN(n + 30)}>Show more</button>}
       </section>

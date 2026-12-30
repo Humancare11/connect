@@ -10,7 +10,7 @@ import { casesCsvText } from "./papers.js";
 import { birthDate, COUNTRIES, joinPhone, moment, placeText, splitPhone, stamp, statesOf } from "./places.js";
 import { button, status, stepNotes, steps } from "./status.js";
 
-const good = { ...EMPTY, name: "Asha Patel", gender: "Female", day: "4", month: "5", year: "1990", dial: "IN", prefix: "91", phone: "09820000000", email: "a@x.example", problem: "High fever.", country: "IN", state: "Goa", zone: "Asia/Kolkata", agree: true };
+const good = { ...EMPTY, name: "Asha Patel", gender: "Female", day: "4", month: "5", year: "1990", dial: "IN", prefix: "91", phone: "09820000000", email: "a@x.example", problem: "High fever.", country: "IN", state: "Goa", zone: "Asia/Kolkata" };
 const row = (extra) => ({ no: "HC-1", ref: "", stage: "sent", todo: null, service: "teleconsultation", urgency: "routine", problem: "", partner: "Co", patient: { name: "A", dob: "" }, place: { code: "IN", country: "India", state: "Goa", city: "", zone: "Asia/Kolkata" }, at: 0, doctor: "", offer: null, gop: null, bill: null, more: null, link: "", linkSent: null, reported: false, spareAsked: 0, ...extra });
 
 test("amounts are whole cents", () => {
@@ -27,8 +27,8 @@ test("amounts are whole cents", () => {
 test("form: each box is checked, and a good form passes", () => {
   assert.deepEqual(faults(good, false), {});
   assert.equal(faults(good, true).partner, "Choose the partner");
-  const wrong = { name: "A", day: "", phone: "12", email: "x", problem: "..", country: "", agree: false };
-  assert.deepEqual(Object.keys(faults({ ...good, ...wrong }, false)).sort(), ["agree", "birth", "country", "email", "name", "phone", "problem"]);
+  const wrong = { name: "A", day: "", phone: "12", email: "x", problem: "..", country: "" };
+  assert.deepEqual(Object.keys(faults({ ...good, ...wrong }, false)).sort(), ["birth", "country", "email", "name", "phone", "problem"]);
   assert.ok(faults({ ...good, service: "house-call" }, false).address);
   assert.ok(faults({ ...good, service: "in-clinic" }, false).city);
   assert.ok(faults({ ...good, country: "US", state: "Texas" }, false).pharmacy);
