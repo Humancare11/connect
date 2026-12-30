@@ -83,11 +83,10 @@ function needsLink(c, stage, rooms, at = Date.now()) {
 
 // What this side has to do next, or null. `rooms` is what videoRooms.roomsOf says about the rooms of the case.
 function todo(c, side, stage, rooms) {
-  const p = c.portal || {}, last = chatOf(c).at(-1);
+  const p = c.portal || {};
   if (side === "partner") {
     if (stage === "offer" && p.offer) return { id: "offer" };
     if (p.more?.state === "asked" && TO_BILL.includes(stage)) return { id: "more" };
-    if (last?.authorRole === "admin" && last.ask) return { id: "answer" };
     if (p.report && !p.report.seen) return { id: "report" };
     return null;
   }
@@ -99,7 +98,7 @@ function todo(c, side, stage, rooms) {
   if (saidPaid(p, stage)) return { id: "payment" };
   if (toCheck(p) && stage !== "cancelled") return { id: "check" };
   // A note written on the form came with the case and needs no answer of its own.
-  const asked = last?.authorRole === "partner" && new Date(last.createdAt) > new Date(c.createdAt);
+  const last = chatOf(c).at(-1), asked = last?.authorRole === "partner" && new Date(last.createdAt) > new Date(c.createdAt);
   if (asked && !isOver(stage) && !(stage === "billed" && !c.invoice)) return { id: "answer" };
   // An old case that was finished before the new dashboard is not put on the list.
   if (TO_BILL.includes(stage) && isTracked(c) && p.more?.state !== "asked") return { id: "bill" };
@@ -472,7 +471,7 @@ const ACTIONS = {
       if (!body) throw bad("Write a message first.");
       const last = chatOf(doc).at(-1);
       if (sameJustNow(last && { text: last.body, byId: last.authorId, at: last.createdAt }, body, me.id, at)) return;
-      doc.messages.push({ body, authorId: me.id, authorName: me.name, authorRole: side === "team" ? "admin" : "partner", createdAt: at, ...(side === "team" && d.ask === true ? { ask: true } : {}) });
+      doc.messages.push({ body, authorId: me.id, authorName: me.name, authorRole: side === "team" ? "admin" : "partner", createdAt: at });
     },
   },
   note: {

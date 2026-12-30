@@ -232,7 +232,7 @@ test("a partner never receives private fields, on any step", async () => {
   const c = await add();
   await ok("team", c.id, "note", { text: "SECRET note" });
   await ok("team", c.id, "addDocs", { files: [teamFile("SECRET.pdf")], see: false });
-  await ok("team", c.id, "message", { text: "Which hotel?", ask: true });
+  await ok("team", c.id, "message", { text: "Which hotel?" });
   await PartnerCase.updateOne({ _id: c.id }, { $set: { adminNotes: "SECRET old note" } });
   await check(c.id, "sent");
   let t = await ok("team", c.id, "offer", offerData());

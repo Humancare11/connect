@@ -9,5 +9,3 @@ export function countNew(list, side, name, seen) {
   const mine = list.findLastIndex((m) => m.side === side && m.who === name);
   return Math.max(0, fromOthers(list, side) - Math.max(seen, fromOthers(list.slice(0, mine + 1), side)));
 }
-// Our team asked something ("I need an answer") and the partner has not written since. The same rule as on the server.
-export const openQuestion = (c) => { const last = c.messages.at(-1); return Boolean(last && last.side === 'team' && last.ask); };

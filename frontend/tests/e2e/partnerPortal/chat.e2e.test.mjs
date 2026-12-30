@@ -42,13 +42,12 @@ describe("the chat of a case in a real browser", { skip: skip || false }, () => 
     await page.getByLabel("Policy number").fill("P-77");
     await page.getByRole("button", { name: "Ask for a change" }).click();
     await page.getByLabel("What should we change?").fill("Later, ple");
-    await api.act("team", id, "message", { text: "Is 5 pm fine?", ask: true });
+    await api.act("team", id, "message", { text: "Is 5 pm fine?" });
     await page.clock.fastForward(31000);
     await page.getByRole("button", { name: "Open the chat, 1 new message" }).waitFor();
-    await page.getByRole("heading", { name: "Humancare asked you a question" }).waitFor();
     assert.deepEqual([await page.getByLabel("Policy number").inputValue(), await page.getByLabel("What should we change?").inputValue()], ["P-77", "Later, ple"]);
-    // The button in the box opens it. With the panel open the next one comes faster, and what is typed there stays too.
-    await page.getByRole("button", { name: "Open the chat", exact: true }).first().click();
+    // With the panel open the next one comes faster, and what is typed there stays too.
+    await page.getByRole("button", { name: /^Open the chat/ }).click();
     await panel().getByText("Is 5 pm fine?").waitFor();
     await panel().getByLabel("Write a message").fill("Yes, 5");
     await api.act("team", id, "message", { text: "Or 6 pm?" });

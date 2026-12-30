@@ -120,7 +120,7 @@ function caseView(c, side, x) {
     report: p.report?.found ? reportView(p.report) : null,
     messages: chatOf(c).map((m) => {
       const mine = m.authorRole === "partner" ? "partner" : "team";
-      return { at: ms(m.createdAt), who: mine === "team" && !team ? TEAM_NAME : m.authorName || (mine === "team" ? TEAM_NAME : row.partner), side: mine, text: m.body, ask: Boolean(m.ask) };
+      return { at: ms(m.createdAt), who: mine === "team" && !team ? TEAM_NAME : m.authorName || (mine === "team" ? TEAM_NAME : row.partner), side: mine, text: m.body };
     }),
     docs: docsFor(c, side).map((d) => ({ id: docId(d.key), name: d.name || "Document", kind: d.kind || "other", by: d.side === "team" && !team ? TEAM_NAME : d.by || row.partner, side: d.side, at: ms(d.at), ...(team ? { draft: Boolean(d.draft), see: partnerMaySee(d) } : {}) })),
     log,

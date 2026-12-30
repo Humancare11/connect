@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { countNew, keepSeen, openQuestion, readSeen } from "./chat.js";
+import { countNew, keepSeen, readSeen } from "./chat.js";
 import { atStart, docParts, fromCents, fullName, initials, inText, money, onlyAmount, shortName, toCents } from "./config.js";
 import { changed, EMPTY, faults, toServer } from "./newCaseForm.js";
 import { patientMessage } from "./message.js";
@@ -185,10 +185,9 @@ test("initials and short times", () => {
 });
 
 test("new chat messages: only from the other side, not above my own answer, and no storage is no problem", () => {
-  const m = (side, who, ask) => ({ side, who, ask }), ours = m("team", "Humancare"), mine = m("partner", "Meera");
+  const m = (side, who) => ({ side, who }), ours = m("team", "Humancare"), mine = m("partner", "Meera");
   const count = (list, seen = 0) => countNew(list, "partner", "Meera", seen);
   assert.deepEqual([count([]), count([ours, ours]), count([ours, ours], 1), count([ours, ours], 5)], [0, 2, 1, 0]);
   assert.deepEqual([count([ours, mine]), count([ours, mine, ours]), count([ours, m("partner", "Another person")])], [0, 1, 1]);
   assert.equal(readSeen({ id: "a" }, { id: "c" }), 0); keepSeen({ id: "a" }, { id: "c" }, 2);
-  assert.deepEqual([[], [m("team", "x", true)], [m("team", "x", true), mine], [ours]].map((messages) => openQuestion({ messages })), [false, true, false, false]);
 });

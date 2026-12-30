@@ -66,7 +66,7 @@ function OneCase(props) {
       <Link className="hp-button hp-backto" to={to.home}><Icon d="M19 12H5M11 6l-6 6 6 6" size={22} width={2.4} />Back to all cases</Link>
       <h1 className="hp-sr">{fullName(c)}, case {c.no}: {status(c, side).text}</h1>
       <div className={'hp-case' + (c.stage === 'cancelled' ? ' has-no-steps' : '')}>
-        <div className="hp-case-now"><Now key={box} c={c} onChat={() => setChat(true)} /></div>
+        <div className="hp-case-now"><Now key={box} c={c} /></div>
         <Steps c={c} />
         <Docs c={c} />
         <div className="hp-case-side"><Details c={c} />{team && <><Notes c={c} /><Story c={c} /></>}</div>

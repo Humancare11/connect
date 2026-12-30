@@ -218,7 +218,7 @@ describe("partner cases for our team, in a real browser", { skip: skip || false 
     assert.equal(c.portal.report.found, "A viral fever.");
   });
 
-  test("notes for the team, and a message that needs an answer", async () => {
+  test("notes for the team, and a message", async () => {
     const id = await api.make({ name: "Nina Notes" });
     await opened(`${LIST}/${id}`);
     await page.getByLabel("Write a note").fill("Call the hotel first");
@@ -226,7 +226,6 @@ describe("partner cases for our team, in a real browser", { skip: skip || false 
     await see("Call the hotel first");
     await page.getByRole("button", { name: /^Open the chat/ }).click();
     await page.getByLabel(/^Write to Sample Assistance/).fill("Which room?");
-    await page.getByLabel("I need an answer").check();
     await button("Send message").click();
     await page.locator(".hp-messages li", { hasText: "Which room?" }).waitFor();
     const theirs = JSON.stringify(await api.act("partner", id, "message", { text: "12" }));
