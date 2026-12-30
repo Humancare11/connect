@@ -59,7 +59,7 @@ export function Facts({ rows }) { return <dl className="hp-facts">{rows.filter((
 export function Progress({ names, done }) {
   return (<div>
     <p className="hp-stepnow" aria-hidden="true">{done >= names.length ? `All ${names.length} steps are done` : <>Step {done + 1} of {names.length}: <b>{names[done]}</b></>}</p>
-    <ol className="hp-steps" style={{ gridTemplateColumns: `repeat(${names.length}, 1fr)` }}>
+    <ol className="hp-steps" aria-label="Steps">
       {names.map((n, i) => <li key={n} className={i < done ? 'is-done' : i === done ? 'is-now' : ''} aria-current={i === done ? 'step' : undefined}><b>{i < done ? <svg viewBox="0 0 16 16" width="16" height="16" aria-label="Done"><path d="M3 8.5l3.2 3.2L13 5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg> : i + 1}</b><span>{n}</span></li>)}
     </ol></div>
   );
