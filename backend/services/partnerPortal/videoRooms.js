@@ -2,6 +2,7 @@
 // later. A room is made, extended and closed only by the existing Direct Video API. This file only reads: is the room
 // open, its link, its two PINs, and who is in it now. A case keeps only the id of its room, never a PIN.
 const DirectVideoRoom = require("../../models/DirectVideoRoom");
+const DirectRoomEvent = require("../../models/DirectRoomEvent");
 const { decryptPin } = require("../../utils/directPinCrypto");
 const { kindOf } = require("./services");
 const { videoEnabled } = require("./switches");
@@ -58,7 +59,35 @@ function whoIsIn(app, roomId) {
   return { doctor: roles.includes("doctor"), patient: roles.includes("patient") };
 }
 
+// When were the doctor and the patient in the room together for the first time? roomId -> Date, only for rooms where it
+// happened. It reads the events that the video call saves, so it also works when no page was open during the call. The
+// button "Leave call" is saved as seat_released, every other end as disconnected.
+const WAIT = 3 * HOUR; // after a server crash an end can be missing, so an older arrival alone does not count
+async function bothIn(ids, app) {
+  const events = await DirectRoomEvent.find({ roomId: { $in: ids }, type: { $in: ["joined", "disconnected", "seat_released"] }, role: { $in: ["doctor", "patient"] } })
+    .select("roomId guestId role type createdAt").sort({ roomId: 1, createdAt: 1, _id: 1 }).lean();
+  const found = new Map(), here = new Map(ids.map((id) => [id, {}]));
+  for (const e of events) {
+    if (found.has(e.roomId)) continue;
+    const room = here.get(e.roomId), other = room[e.role === "doctor" ? "patient" : "doctor"];
+    if (e.type === "joined") {
+      room[e.role] = { guest: e.guestId, at: e.createdAt };
+      // Two different people: one browser with both PINs is one person
+      if (other && other.guest !== e.guestId && e.createdAt - other.at < WAIT) found.set(e.roomId, e.createdAt);
+    } else if (room[e.role]?.guest === e.guestId) room[e.role] = null; // not when another device took the place
+  }
+  // Without events: who is connected now
+  const sockets = app?.get?.("directRoomSockets"), now = sockets instanceof Map ? [...sockets.values()] : [];
+  for (const id of ids) {
+    if (found.has(id)) continue;
+    const guests = (role) => now.filter((s) => String(s?.roomId) === id && s.role === role && s.guestId).map((s) => s.guestId);
+    const patients = guests("patient");
+    if (guests("doctor").some((d) => patients.some((x) => x !== d))) found.set(id, new Date());
+  }
+  return found;
+}
+
 const currentRoom = (p) => (p?.rooms || []).find((r) => !r.old);
 const roomIds = (p) => (p?.rooms || []).map((r) => r.roomId);
 
-module.exports = { ROOM_HOURS, FROM_HOURS, madeFrom, hasVideo, linkOf, roomsOf, whyNot, pinsOf, whoIsIn, currentRoom, roomIds, videoEnabled };
+module.exports = { ROOM_HOURS, FROM_HOURS, madeFrom, hasVideo, linkOf, roomsOf, whyNot, pinsOf, whoIsIn, bothIn, currentRoom, roomIds, videoEnabled };

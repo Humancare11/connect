@@ -45,7 +45,11 @@ async function viewOf(who, doc) {
   const c = doc.toObject();
   return caseView({ ...c, assignedDoctor: assigned }, who.side, { partner, invoice, rooms });
 }
-const getCase = async (who, id) => viewOf(who, await load(who, id));
+async function getCase(who, id, app) {
+  let doc = await load(who, id);
+  if (await startVisits([doc], app)) doc = await load(who, id);
+  return viewOf(who, doc);
+}
 
 // Saves only if nobody changed the case since it was read. `updatedAt` also covers the old pages.
 async function saveIfUnchanged(doc, before) {
@@ -70,6 +74,33 @@ async function change(who, id, run) {
     if (await saveIfUnchanged(doc, before)) return doc;
   }
   throw new FlowError(409, "busy", "Somebody else is changing this case. Please try again.");
+}
+
+// Booked video visits start by themselves when the doctor and the patient were in the room of the case together. True when
+// one of these cases has changed and must be read again. Whatever goes wrong here, the page opens as it is.
+const SYSTEM = { side: "team", name: "", role: "system" };
+async function startVisits(list, app) {
+  let changed = false;
+  const failed = (err) => console.error("[partner-portal] start failed:", err?.name, err?.code || "");
+  try {
+    const roomOf = (c) => videoRooms.currentRoom(c.portal)?.roomId;
+    const booked = new Map(list.filter((c) => stageOf(c) === "ready" && videoRooms.hasVideo(c) && roomOf(c)).map((c) => [roomOf(c), c._id]));
+    if (!booked.size) return false;
+    for (const [roomId, at] of await videoRooms.bothIn([...booked.keys()], app)) {
+      try {
+        await change(SYSTEM, booked.get(roomId), (d, { partner, invoice }) => {
+          if (roomOf(d) !== roomId) throw wrongStep(); // the link was changed just now
+          applyAction({ doc: d, invoice, partner, side: "team", me: SYSTEM, action: "start", docId, at });
+        });
+      } catch (err) {
+        if (!(err instanceof FlowError)) failed(err); // a FlowError: another page was faster
+      }
+      changed = true;
+    }
+  } catch (err) {
+    failed(err);
+  }
+  return changed;
 }
 
 async function act(who, id, action, data) {
@@ -140,10 +171,10 @@ async function liveIn(who, app, ids) {
 }
 
 // Team: every video visit that needs a link or has one, and old links that are still open.
-async function listLinks(who, { skip = 0, limit = 20 } = {}) {
+async function listLinks(who, { skip = 0, limit = 20 } = {}, app) {
   teamOnly(who);
   if (!videoRooms.videoEnabled()) throw videoOff();
-  const all = await readRows(who, { serviceType: { $nin: ["house-call", "in-clinic"] }, $or: [{ status: { $in: ["assigned", "in-progress"] } }, { "portal.rooms.roomId": { $type: "string" } }] });
+  const all = await readRows(who, { serviceType: { $nin: ["house-call", "in-clinic"] }, $or: [{ status: { $in: ["assigned", "in-progress"] } }, { "portal.rooms.roomId": { $type: "string" } }] }, app);
   const now = Date.now(), going = (r) => ["ready", "live"].includes(r.stage);
   // First what needs a person: links that do not work, old links to close, links to make. Then the next visit.
   const rank = (r) => (r.todo?.id === "spare" ? 0 : r.video.old.length ? 1 : r.todo?.id === "room" ? 2 : going(r) ? 3 : 4);
@@ -190,10 +221,12 @@ const ROW_FIELDS = {
 };
 
 // One small read per case, for the lists.
-async function readRows(who, more = {}) {
+async function readRows(who, more, app) {
   const match = who.side === "team" ? { ...NOT_WHITE_LABEL } : { partner: new mongoose.Types.ObjectId(String(who.partnerId)), ...NOT_WHITE_LABEL };
   // An aggregate: a slow find() would write the search words, which can be a patient's name, to the server log.
-  const found = await PartnerCase.aggregate([{ $match: { ...match, ...more } }, { $project: ROW_FIELDS }]);
+  const read = () => PartnerCase.aggregate([{ $match: { ...match, ...more } }, { $project: ROW_FIELDS }]);
+  let found = await read();
+  if (await startVisits(found, app)) found = await read();
   const [partners, invoices, doctors, rooms] = await Promise.all([
     byId(Partner, found.map((c) => c.partner), "companyName billingCurrency"),
     byId(ManualInvoice, found.map((c) => c.invoice), INVOICE_FIELDS),
@@ -211,8 +244,8 @@ async function readRows(who, more = {}) {
 
 // The rules for "to do" are in flow.js only, so the tabs, their numbers and the order are worked out here in the server
 // from one small read per case instead of being written a second time as a database query.
-async function listCases(who, { tab, q, skip = 0, limit = 30 } = {}) {
-  const rows = await readRows(who);
+async function listCases(who, { tab, q, skip = 0, limit = 30 } = {}, app) {
+  const rows = await readRows(who, {}, app);
 
   const words = cleanText(q, 80).toLowerCase().split(/\s+/).filter(Boolean);
   const text = (r) => `${r.patient.name || NO_NAME} ${r.no} ${r.ref} ${r.problem} ${r.place.city} ${r.place.state} ${r.place.country} ${serviceName(r.service)} ${who.side === "team" ? r.partner : ""}`.toLowerCase();

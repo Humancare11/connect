@@ -328,7 +328,18 @@ const ACTIONS = {
       log("Said the video link does not work");
     },
   },
-  start: { by: TEAM, from: ["ready"], run({ p, at, log, move }) { p.startedAt = at; log("The visit started"); move("live"); } },
+  // By our team, or by the system when both were in the video room (startVisits in cases.js). Then `at` is that moment, so
+  // the line goes to its place in the history.
+  start: {
+    by: TEAM, from: ["ready"],
+    run({ p, me, at, log, move }) {
+      const system = me.role === "system";
+      p.startedAt = at;
+      log(system ? "The visit started. The doctor and the patient are in the room" : "The visit started");
+      if (system) p.log = [...p.log].sort((x, y) => new Date(x.at) - new Date(y.at));
+      move("live");
+    },
+  },
   finish: { by: TEAM, from: ["live"], run({ p, at, log, move }) { p.finishedAt = at; p.spareAskedAt = undefined; log("The visit is finished"); move("report"); } },
   // Team: adds the report that the doctor sent. The partner does not see it before `release`. After the bill the step of
   // the case stays as it is, so a late report changes nothing about the bill.
