@@ -710,10 +710,9 @@ export default function DoctorAuthPage() {
         {/* ── REGISTER FORM ─────────────────────────────────── */}
         <div className="auth-form-box register-form-box">
           <form onSubmit={handleRegisterSubmit} className="register-form">
-            <RegisterHeading>Doctor Registration </RegisterHeading>
+            <RegisterHeading>Apply to Join as a Doctor</RegisterHeading>
             <p className="form-subtitle">
-              Join Humancare Connect as a healthcare professional
-            </p>
+Submit your application to join our global network. Our team reviews every application before approval.            </p>
 
             {googleEnabled && (
               <div className="social-links">
