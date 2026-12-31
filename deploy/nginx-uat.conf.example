@@ -29,8 +29,11 @@
 # ---- http {} context ---------------------------------------------------------------------------------------------
 # (e.g. put this file's `map` into /etc/nginx/conf.d/ and the `server` block into sites-available/)
 
-# 301 redirects. Matching is exact and case-sensitive ("/Blogs" is not "/blogs"), like Render.
-# BEGIN GENERATED FROM render.yaml (36 redirects)
+# 301 redirects. nginx `map` ignores upper/lower case for plain strings, so the uppercase variants must be `~^...$`
+# (case-sensitive): a plain "/Blogs /blogs;" also matches /blogs and redirects it to itself forever.
+# Some URLs are longer than the default bucket. This line must load before every other `map` ("directive is duplicate").
+map_hash_bucket_size 128;
+# BEGIN GENERATED FROM render.yaml (37 redirects)
 map $uri $hc_redirect {
     default "";
     /doctor-note-or-sick-notes                                                /doctors-note;
@@ -45,6 +48,7 @@ map $uri $hc_redirect {
     /chronic-care/neurology/chronic-migraine                                  /chronic-care/neurology/migraine;
     /mens-health/urology/mens-health/urology/urinary-tract-infection                              /mens-health/urology/urinary-tract-infection;
     /bladder-infection                                                        /mens-health/urology/urinary-tract-infection;
+    /urinary-tract-infection                                                  /mens-health/urology/urinary-tract-infection;
     /mens-health-men-health                                                   /mens-health/men-health;
     /weight-and-nurtrition                                                    /weight-and-nutrition;
     /weight-and-nurtrition/lifestyle-medicine                                 /weight-and-nutrition/lifestyle-medicine;
@@ -66,9 +70,9 @@ map $uri $hc_redirect {
     /export-medical-opinion                                                   /online-second-medical-opinion;
     /terms                                                                    /terms-of-service;
     /privacy                                                                  /privacy-policy;
-    /Blogs                                                                    /blogs;
-    /Specialties                                                              /specialties;
-    /mental-health/psychiatry/Ocd                                             /mental-health/psychiatry/ocd;
+    ~^/Blogs$                                                                 /blogs;
+    ~^/Specialties$                                                           /specialties;
+    ~^/mental-health/psychiatry/Ocd$                                          /mental-health/psychiatry/ocd;
 }
 # END GENERATED
 
@@ -101,6 +105,8 @@ server {
     expires -1;
 
     # 1) Retired URLs -> 301 (query string kept).
+    # Relative Location: behind a CDN nginx would otherwise send visitors to the origin host name.
+    absolute_redirect off;
     if ($hc_redirect) {
         return 301 $hc_redirect$is_args$args;
     }
