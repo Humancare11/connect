@@ -9,20 +9,21 @@
 //   /visit/new         Virtual visit steps       /records         Health records
 //   /visit/:id         My visit (status)         /visit-notes     Visit notes
 //   /complete/:id      Visit complete            /call/:id        the video visit (pages/VideoCall.jsx, full screen)
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { WhiteLabelProvider, useWhiteLabel } from "../../context/WhiteLabelContext";
 import { brandStyle } from "../../utils/whiteLabel/brand";
+import { detectHost } from "../../utils/whiteLabel/hostBridge";
 import "./design.css";
 import "./wlx.css";
 import "./wlx-desk.css";
 import "./wlx-home.css";
 import WhiteLabelAuthError from "./WhiteLabelAuthError";
 import WhiteLabelCall from "./WhiteLabelCall";
-import WlBoot from "./WlBoot";
 import WlComplete from "./WlComplete";
 import WlFlow from "./WlFlow";
 import WlHome from "./WlHome";
+import WlIcons from "./WlIcons";
 import WlNotes from "./WlNotes";
 import { Toast } from "./WlParts";
 import { NotifyContext, useDesktop } from "./wlShared";
@@ -31,9 +32,6 @@ import WlRecords from "./WlRecords";
 import WlStatus from "./WlStatus";
 import WlVisits from "./WlVisits";
 import { useWlNotifications } from "./useWlData";
-
-// How long the "Coverage confirmed" tick stays readable before Home appears.
-const BOOT_HOLD_MS = 700;
 
 const Page = ({ style, children }) => (
   <div className="wlx" style={style}>
@@ -77,7 +75,6 @@ function Shell() {
   const { pathname } = useLocation();
   const base = `/white-label/${slug}`;
   const section = pathname.slice(base.length).replace(/^\/+|\/+$/g, "").split("/")[0] || "home";
-  const [holding, setHolding] = useState(true);
 
   useEffect(() => {
     const previous = document.title;
@@ -89,19 +86,27 @@ function Shell() {
     return () => { document.title = previous; meta.remove(); };
   }, []);
 
-  useEffect(() => {
-    if (status !== "ready" || !holding) return undefined;
-    const timer = setTimeout(() => setHolding(false), BOOT_HOLD_MS);
-    return () => clearTimeout(timer);
-  }, [status, holding]);
-
   const style = brandStyle(branding?.brand);
 
   if (status === "error") {
     return <Page style={style}><WhiteLabelAuthError /></Page>;
   }
-  if (status === "loading" || holding) {
-    return <Page style={style}><WlBoot ready={status === "ready"} brand={branding?.brand} /></Page>;
+  if (status === "loading") {
+    if (detectHost() !== "none") {
+      return <Page style={style} />;
+    }
+    return (
+      <Page style={style}>
+        <div className="wl-loader" role="status" aria-live="polite" aria-label="Loading">
+          <div className="wl-loader-wrap">
+            <span className="wl-loader-ring" aria-hidden="true" />
+            <span className="wl-loader-icon" aria-hidden="true">
+              <WlIcons name="vid" />
+            </span>
+          </div>
+        </div>
+      </Page>
+    );
   }
   // The video consultation takes the whole screen, like the normal call page: no top bar or tab bar, and no .wlx
   // wrapper (its element rules would restyle the call page).

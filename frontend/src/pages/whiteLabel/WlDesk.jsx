@@ -16,14 +16,14 @@ export const DeskFoot = () => <p className="dk-foot">Virtual care by Humancare C
 export const DeskMain = ({ children }) => <main className="dk-wrap">{children}</main>;
 
 export function DeskNav() {
-  const { session, close: closeHost } = useWhiteLabel();
+  const { slug, session, close: closeHost } = useWhiteLabel();
   const base = useBase();
   const { pathname } = useLocation();
   const current = navSection(pathname, base);
   const partner = session?.partner?.name || "Humancare";
   const name = String(session?.user?.name || "").trim();
   // Inside a partner's website the host decides what closing means, as on the phone screen's Home bar.
-  const embedded = detectHost() !== "none";
+  const showHostClose = detectHost() !== "none" && slug !== "humancare";
   return (
     <header className="dk-top">
       <nav className="dk-nav" aria-label={`${partner} app`}>
@@ -41,7 +41,7 @@ export function DeskNav() {
             <span className="dk-name">{name}</span>
           </span>
         )}
-        {embedded && (
+        {showHostClose && (
           <button type="button" className="dk-ib" onClick={() => closeHost("user")} aria-label="Close virtual visit">
             ✕
           </button>

@@ -59,7 +59,7 @@ export default function WlHome() {
 
   return (
     <>
-      <Bar variant="home" />
+      <Bar variant="home" title="HUMANCARE WORLD WIDE" />
       <div className="view">
         <div className="pad">
           <p className="hi">

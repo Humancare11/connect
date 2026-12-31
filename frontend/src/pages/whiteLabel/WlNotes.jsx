@@ -49,7 +49,7 @@ export default function WlNotes() {
   }
   return (
     <>
-      <Bar variant="tab" title="Visit notes" />
+      <Bar variant="tab" title="Notes" />
       <div className="view">
         <div className="reuse">
           <Routes>

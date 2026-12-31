@@ -121,7 +121,7 @@ export default function WlRecords() {
   }
   return (
     <>
-      <Bar variant="tab" title="Health records" />
+      <Bar variant="tab" title="Records" />
       <div className="view">
         <div className="reuse">
           <RecordIcons.Provider value={WL_RECORD_ICONS}>

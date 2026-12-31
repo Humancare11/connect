@@ -37,14 +37,19 @@ body:has(.wlx.wlx-desk) { background: #f2f2f4; }
 .wlx.wlx-desk .dk-name { font-weight: 700; font-size: 14px; white-space: nowrap; }
 
 /* Bell: the drop-down under the menu, at the container's right edge */
-.wlx.wlx-desk .panel { position: fixed; left: auto; right: max(20px, calc((100vw - 1200px) / 2 + 20px)); top: 96px; width: 360px; max-width: calc(100vw - 40px); max-height: 70vh; overflow-y: auto; z-index: 30; padding: 0; background: #fff; border: 1px solid var(--line); border-radius: 24px; box-shadow: 0 24px 50px -24px rgba(0, 0, 0, 0.45); }
-.wlx.wlx-desk .panel h3 { padding: 16px 18px; border-bottom: 1px solid var(--line); font-size: 17px; }
-.wlx.wlx-desk .panel p { padding: 16px 18px; font-size: 14px; color: var(--mut); }
-.wlx.wlx-desk .panel ul { padding: 0; }
-.wlx.wlx-desk .panel a { display: block; padding: 13px 18px; border-top: 0; border-bottom: 1px solid var(--rule); font-size: 14px; text-decoration: none; }
-.wlx.wlx-desk .panel li:last-child a { border-bottom: 0; }
-.wlx.wlx-desk .panel li.new a { background: color-mix(in srgb, var(--bs) 55%, #fff); font-weight: 700; }
-.wlx.wlx-desk .panel small { display: block; color: var(--mut); font-weight: 500; font-size: 14px; }
+.wlx.wlx-desk .panel { position: fixed; left: auto; right: max(20px, calc((100vw - 1200px) / 2 + 20px)); top: 96px; width: 380px; max-width: calc(100vw - 40px); max-height: 70vh; overflow-y: auto; overscroll-behavior: contain; z-index: 30; padding: 0; background: #fff; border: 1px solid var(--line); border-radius: 20px; box-shadow: 0 24px 50px -24px rgba(0, 0, 0, 0.45); }
+.wlx.wlx-desk .panel .panel-head { padding: 14px 18px 12px; border-bottom: 1px solid var(--line); }
+.wlx.wlx-desk .panel h3 { padding: 0; border-bottom: 0; font-size: 16px; }
+.wlx.wlx-desk .panel .panel-empty { padding: 24px 18px; font-size: 14px; color: var(--mut); }
+.wlx.wlx-desk .panel ul { padding: 8px; }
+.wlx.wlx-desk .panel a { display: flex; align-items: flex-start; gap: 12px; padding: 12px; border: 1px solid var(--rule); border-radius: 14px; font-size: 14px; text-decoration: none; }
+.wlx.wlx-desk .panel li.new a { background: color-mix(in srgb, var(--bs) 55%, #fff); border-color: color-mix(in srgb, var(--b) 25%, #fff); }
+.wlx.wlx-desk .panel .panel-ic { width: 36px; height: 36px; border-radius: 12px; }
+.wlx.wlx-desk .panel .panel-ic svg { width: 18px; height: 18px; }
+.wlx.wlx-desk .panel .panel-body { gap: 3px; }
+.wlx.wlx-desk .panel .panel-row strong { font-size: 13px; line-height: normal; }
+.wlx.wlx-desk .panel .panel-msg { font-size: 13px; line-height: normal; display: block; -webkit-line-clamp: unset; overflow: visible; }
+.wlx.wlx-desk .panel small { display: block; color: var(--mut); font-weight: 500; font-size: 14px; line-height: normal; }
 
 /* ── Page, cards, buttons ── */
 .wlx.wlx-desk .dk-wrap { max-width: 1200px; margin: 0 auto; padding: 26px 20px 60px; }

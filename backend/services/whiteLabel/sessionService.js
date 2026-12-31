@@ -43,7 +43,15 @@ async function consumeToken(partnerId, jti, expiresAt) {
 // Finds or creates the patient. Facts the partner sent are kept up to date (the partner is the source of truth for
 // them); the user's own country/city are only filled when empty, because they mean "where I am now".
 async function upsertPatient({ partner, claims }) {
-  const policyFacts = { policyNumber: claims.policy.number, policyValidTo: claims.policy.validTo, lastSessionAt: new Date(), address: claims.address || "" };
+  const incomingNumber = claims.policy?.number || "";
+  const incomingValidTo = claims.policy?.validTo || "";
+  const incomingAddress = claims.address || "";
+  const policyFacts = {
+    policyNumber: incomingNumber,
+    policyValidTo: incomingValidTo,
+    lastSessionAt: new Date(),
+    address: incomingAddress,
+  };
 
   let user = await User.findOne({ partner: partner._id, externalId: claims.externalId });
   if (!user) {
@@ -85,7 +93,13 @@ async function upsertPatient({ partner, claims }) {
   if (!user.city && claims.city) user.city = claims.city;
   // The state means "where I am now", so a new session with a state replaces the old one.
   if (claims.state) user.state = claims.state;
-  user.whiteLabel = policyFacts;
+  const existingWl = user.whiteLabel || {};
+  user.whiteLabel = {
+    policyNumber: incomingNumber || existingWl.policyNumber || "",
+    policyValidTo: incomingValidTo || existingWl.policyValidTo || "",
+    lastSessionAt: new Date(),
+    address: incomingAddress || existingWl.address || "",
+  };
   await user.save();
   return user;
 }

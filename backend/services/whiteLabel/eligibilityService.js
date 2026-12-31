@@ -10,8 +10,9 @@ const { decryptPHI } = require("../../utils/phiCrypto");
 
 const CACHE_MAX = 5000;
 const cache = new Map(); // key -> expiresAt (ms)
+const NGROK_HOST_RE = /\.ngrok(?:-free)?\.(?:dev|app|io)$/i;
 
-const cacheKey = (partner, claims) => `${partner._id}:${claims.externalId}:${claims.policy.number}`;
+const cacheKey = (partner, claims) => `${partner._id}:${claims.externalId}:${claims.policy?.number || ""}`;
 
 function remember(key, ttlMs, now) {
   if (cache.size >= CACHE_MAX) {
@@ -30,6 +31,17 @@ function signatureHeaders(config, rawBody, now) {
   return { "X-Humancare-Timestamp": timestamp, "X-Humancare-Signature": `sha256=${mac}` };
 }
 
+function devNgrokHeaders(verifyUrl) {
+  if (process.env.NODE_ENV === "production") return {};
+  if (String(process.env.WL_NGROK_SKIP_BROWSER_WARNING || "").trim().toLowerCase() !== "true") return {};
+  try {
+    const { hostname } = new URL(verifyUrl);
+    return NGROK_HOST_RE.test(hostname) ? { "ngrok-skip-browser-warning": "true" } : {};
+  } catch {
+    return {};
+  }
+}
+
 // Resolves when the customer is covered. Throws policy_inactive (not covered) or policy_unverified (could not find out).
 async function assertEligible({ partner, config, claims }, { now = Date.now(), post = postJson } = {}) {
   if (config.eligibility.mode !== "verifyUrl") {
@@ -37,16 +49,21 @@ async function assertEligible({ partner, config, claims }, { now = Date.now(), p
     return;
   }
 
-  if (!claims.policy.number) throw fail("policy_inactive", 403);
+  if (!claims?.externalId) throw fail("policy_inactive", 403);
+  const policyNumber = claims.policy?.number || "";
   const key = cacheKey(partner, claims);
   if ((cache.get(key) || 0) > now) return;
 
-  const rawBody = JSON.stringify({ policyNumber: claims.policy.number, customerId: claims.externalId });
+  const body = policyNumber ? { customerId: claims.externalId, policyNumber } : { customerId: claims.externalId };
+  const rawBody = JSON.stringify(body);
   let reply;
   try {
     reply = await post(config.eligibility.verifyUrl, rawBody, {
       timeoutMs: config.eligibility.timeoutMs || 3000,
-      headers: signatureHeaders(config, rawBody, now),
+      headers: {
+        ...devNgrokHeaders(config.eligibility.verifyUrl),
+        ...signatureHeaders(config, rawBody, now),
+      },
     });
   } catch {
     throw fail("policy_unverified", 503);

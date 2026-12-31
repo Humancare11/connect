@@ -25,13 +25,55 @@ export function detectHost(win = browserWindow()) {
   return "none";
 }
 
+const PARENT_ORIGIN_KEY = "hc.wl.parentOrigin";
+
+function normalizeHttpOrigin(value) {
+  if (typeof value !== "string" || !value || value === "null") return "";
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return "";
+    return parsed.origin && parsed.origin !== "null" ? parsed.origin : "";
+  } catch {
+    return "";
+  }
+}
+
+function readCachedParentOrigin(win) {
+  try {
+    return normalizeHttpOrigin(win.sessionStorage?.getItem(PARENT_ORIGIN_KEY) || "");
+  } catch {
+    return "";
+  }
+}
+
+function writeCachedParentOrigin(win, origin) {
+  if (!origin) return;
+  try {
+    win.sessionStorage?.setItem(PARENT_ORIGIN_KEY, origin);
+  } catch {
+    /* storage blocked */
+  }
+}
+
 // The origin of the page that framed us, or "" when the browser will not say. Never "*": the messages are harmless
 // but there is no reason to hand them to a page we cannot name.
 export function parentOrigin(win = browserWindow(), doc = browserDocument()) {
+  const isFramed = Boolean(win.parent && win.parent !== win);
   try {
-    const ancestor = win.location?.ancestorOrigins?.[0];
-    if (ancestor) return ancestor;
-    if (doc.referrer) return new URL(doc.referrer).origin;
+    const ancestor = normalizeHttpOrigin(win.location?.ancestorOrigins?.[0]);
+    if (ancestor) {
+      if (isFramed) writeCachedParentOrigin(win, ancestor);
+      return ancestor;
+    }
+    const referrerOrigin = normalizeHttpOrigin(doc.referrer);
+    if (referrerOrigin && referrerOrigin !== normalizeHttpOrigin(win.location?.origin)) {
+      if (isFramed) writeCachedParentOrigin(win, referrerOrigin);
+      return referrerOrigin;
+    }
+    if (isFramed) {
+      const cached = readCachedParentOrigin(win);
+      if (cached) return cached;
+    }
   } catch {
     /* fall through */
   }
