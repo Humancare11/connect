@@ -56,6 +56,7 @@ const safeUser = (user) => ({
   patientId:       user.patientId,
   name:            user.name,
   email:           user.email,
+  alternateEmail:  user.alternateEmail || "",
   role:            user.role,
   mobile:          user.mobile,
   dob:             user.dob,
@@ -604,25 +605,36 @@ const savePatientDetails = async (req, res) => {
 
 const updateProfile = async (req, res) => {
   try {
-    const { name, email, mobile, dob, gender } = req.body;
+    const { name, alternateEmail, mobile, dob, gender } = req.body;
     const userId = req.user.id;
 
-    if (!name || !email || typeof name !== "string" || typeof email !== "string")
-      return res.status(400).json({ msg: "Name and email are required." });
+    if (!name || typeof name !== "string" || !name.trim())
+      return res.status(400).json({ msg: "Name is required." });
 
-    const current = await User.findById(userId).select("mobile dob gender country state city").lean();
+    const current = await User.findById(userId).select("email alternateEmail mobile dob gender country state city").lean();
     if (!current)
       return res.status(404).json({ msg: "User not found." });
 
-    const cleanEmail = email.toLowerCase().trim();
-
-    const existing = await User.findOne({ email: cleanEmail, _id: { $ne: userId } });
-    if (existing)
-      return res.status(400).json({ msg: "Email is already in use by another account." });
-
     // Only fields present in the request are written, so a partial update
     // can never blank data (including the IP-detected location).
-    const set = { name, email: cleanEmail };
+    // Registered `email` is intentionally never overwritten here.
+    const set = { name: name.trim() };
+
+    if (alternateEmail !== undefined) {
+      if (alternateEmail !== null && typeof alternateEmail !== "string") {
+        return res.status(400).json({ msg: "Alternate email must be a valid email address." });
+      }
+      const cleanAlt = String(alternateEmail ?? "").trim().toLowerCase();
+      if (cleanAlt) {
+        if (cleanAlt.length > 254 || !/^[^\s@<>(),;:"[\]\\]+@[^\s@<>(),;:"[\]\\]+\.[^\s@<>(),;:"[\]\\]+$/.test(cleanAlt)) {
+          return res.status(400).json({ msg: "Please enter a valid alternate email address." });
+        }
+        if (cleanAlt === cleanStr(current.email).toLowerCase()) {
+          return res.status(400).json({ msg: "Alternate email must be different from your registered email." });
+        }
+      }
+      set.alternateEmail = cleanAlt;
+    }
 
     // Date of birth is optional: blank clears it, a value must be valid.
     if (dob !== undefined) {
@@ -830,6 +842,28 @@ const googleAuthUser = async (req, res) => {
     let user = await User.findOne({ $or: [{ googleId }, { email }] });
     if (user) {
       if (user.role === "doctor") return res.status(403).json({ msg: "Please use the Doctor Login page." });
+      if (user.role !== "user") {
+        await recordActivity(req, {
+          action: "LOGIN_FAILED",
+          resource: "User",
+          userId: user._id,
+          userName: user.name,
+          userEmail: user.email,
+          userRole: user.role,
+          success: false,
+          details: { reason: "Wrong portal — staff using patient Google login" },
+        });
+        await recordSecurityEvent(req, {
+          type: "privilege_escalation",
+          severity: "high",
+          title: "Staff account used patient Google login portal",
+          userId: user._id,
+          userEmail: user.email,
+          userRole: user.role,
+          metadata: { portal: "patient" },
+        });
+        return res.status(403).json({ msg: "Please use the Admin login." });
+      }
       if (user.accountDisabled) {
         return res.status(403).json({ msg: "This account is disabled. Please contact support." });
       }
@@ -870,18 +904,21 @@ const googleAuthUser = async (req, res) => {
     // The signup is complete: its Incomplete Profiles record is kept, marked completed. Best-effort.
     await pendingRegistration.markPendingRegistrationCompleted(email, user._id);
     await recordConsent(req, user);
-    if (location.skipped) {
-      await recordActivity(req, {
-        action: "REGISTER",
-        resource: "User",
-        resourceId: user._id,
-        userId: user._id,
-        userName: user.name,
-        userEmail: user.email,
-        userRole: "user",
-        details: { signupMethod: "google", locationSkipped: true },
-      });
-    }
+    await recordActivity(req, {
+      action: "REGISTER",
+      resource: "User",
+      resourceId: user._id,
+      userId: user._id,
+      userName: user.name,
+      userEmail: user.email,
+      userRole: "user",
+      details: {
+        signupMethod: "google",
+        country: user.country,
+        state: user.state,
+        ...(location.skipped && { locationSkipped: true }),
+      },
+    });
     const session = await issueAuthCookies(res, user);
     const tokens = buildTokenPayload(user, session);
     // After the account exists; never awaited and never throws, so signup is unaffected.
@@ -889,6 +926,9 @@ const googleAuthUser = async (req, res) => {
     emitAdminVoiceAlert({ user });
     return res.status(201).json({ msg: "Registration successful.", user: safeUser(user), ...tokens });
   } catch (err) {
+    if (err?.code === 11000 && err?.keyPattern?.email) {
+      return res.status(409).json({ msg: "Email already registered." });
+    }
     console.error("googleAuthUser error:", err);
     return res.status(err.statusCode || 500).json({ msg: err.statusCode ? err.message : "Google Sign-In failed. Please try again." });
   }

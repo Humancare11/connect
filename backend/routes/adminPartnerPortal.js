@@ -2,12 +2,14 @@
 // its admin check, so every route here is admin and super admin only.
 const express = require("express");
 const { portalEnabled, videoEnabled, caseAdminEmailEnabled, doctorEmailEnabled } = require("../services/partnerPortal/switches");
+const { withAlerts } = require("../services/partnerPortal/alerts");
 const { markPaid, listBills } = require("../services/partnerPortal/bills");
 const { addCaseRoutes, handle } = require("../services/partnerPortal/http");
 const User = require("../models/User");
 const { listPartners, listLinks, liveIn } = require("../services/partnerPortal/cases");
 
 const router = express.Router();
+router.use(withAlerts);
 
 // GET /api/admin/partner-cases/portal/config - which pages to show. Never cached.
 router.get("/config", (req, res) => {

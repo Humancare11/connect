@@ -10,6 +10,7 @@ const { portalEnabled } = require("./switches");
 const { FlowError } = require("./flow");
 const cases = require("./cases");
 const bills = require("./bills");
+const { tell } = require("./alerts");
 
 // Every portal route except /config answers only while the dashboard is switched on.
 const onlyWhenOn = (req, res, next) => (portalEnabled() ? next() : res.status(404).json({ code: "portal_off", msg: "Not found." }));
@@ -43,6 +44,7 @@ function addCaseRoutes(router, whoOf) {
     if (created && who.side === "partner") {
       void notifyAdminPartnerCaseCreated({ partnerCase: doc, partnerId: who.partnerId });
       void emailAdminsPartnerCase({ partnerCase: doc });
+      tell(req.app, doc, ["new"]);
     }
   }));
 
@@ -50,11 +52,12 @@ function addCaseRoutes(router, whoOf) {
 
   router.post("/cases/:id/act", handle("act", async (req, res) => {
     const who = whoOf(req), action = String(req.body?.action || "");
-    const { doc, view } = action === "bill" ? await bills.sendBill(who, req.params.id, req.body?.data)
+    const { doc, view, news } = action === "bill" ? await bills.sendBill(who, req.params.id, req.body?.data)
       : action === "paid" ? await bills.markCasePaid(who, req.params.id)
         : ["room", "roomClosed", "roomLonger"].includes(action) ? await cases.roomAct(who, req.params.id, action, req.body?.data)
           : await cases.act(who, req.params.id, action, req.body?.data);
     res.json(view);
+    tell(req.app, doc, news);
     // The same in-app alerts as the old pages. Never throw, and one alert per case or message.
     if (who.side === "partner" && action === "cancel") void notifyAdminPartnerCaseActivity({ partnerCase: doc, partnerId: who.partnerId, action: "cancelled" });
     if (who.side === "partner" && action === "message") void notifyAdminPartnerCaseActivity({ partnerCase: doc, partnerId: who.partnerId, action: "message", messageId: doc.messages.at(-1)?._id });

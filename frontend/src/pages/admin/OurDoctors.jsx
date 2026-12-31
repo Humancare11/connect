@@ -43,12 +43,19 @@ export default function OurDoctors() {
       "";
     const email = d.email || d.doctorId?.email || "";
     const id = String(d.doctorId?.doctorId || "");
+    const phone = [d.countryCode, d.phoneNumber].filter(Boolean).join(" ").toLowerCase();
+    const phoneDigits = phone.replace(/\D/g, "");
     const q = search.trim().toLowerCase();
+    const qName = normalizeName(search);
+    const qDigits = q.replace(/\D/g, "");
     const matchSearch =
       !q ||
-      normalizeName(name).includes(normalizeName(q)) ||
+      (qName && normalizeName(name).includes(qName)) ||
+      name.toLowerCase().includes(q) ||
       email.toLowerCase().includes(q) ||
-      id.includes(q);
+      id.includes(q) ||
+      phone.includes(q) ||
+      Boolean(qDigits && phoneDigits.includes(qDigits));
     const matchFilter = filter === "all" || d.specialization === filter;
     return matchSearch && matchFilter;
   });
@@ -96,10 +103,20 @@ export default function OurDoctors() {
             </svg>
             <input
               aria-label="Search doctors"
-              placeholder="Search by name, email or Doctor ID…"
+              placeholder="Search by name, email, phone or Doctor ID…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
+            {search && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => setSearch("")}
+                style={{ background: "none", border: 0, padding: "0 2px", cursor: "pointer", color: "#64748b", fontSize: 16, lineHeight: 1 }}
+              >
+                ×
+              </button>
+            )}
           </div>
         </div>
 

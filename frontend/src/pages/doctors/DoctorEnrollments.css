@@ -489,10 +489,7 @@
 .de-root .de-control:disabled {
   background-color: #f4f6fa;
 }
-.de-root select.de-control {
-  appearance: auto;
-  padding-right: 8px;
-}
+
 /* Payout step: the "Choose a payment method" select takes the size of the wizard's section headings (.de-sectionlabel).
    Small screens keep the 16px of .de-control, which stops iOS from zooming in when the field is focused. */
 @media (min-width: 761px) {
@@ -560,6 +557,33 @@
   white-space: nowrap;
   padding-right: 26px;
 }
+.de-root .de-multi-trigger.de-multi-chips {
+  display: flex;
+  align-items: center;
+  min-height: 41px;
+  height: auto;
+  padding: 6px 32px 6px 10px;
+  white-space: normal;
+  overflow: visible;
+}
+.de-root .de-multi-chipwrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+}
+.de-root .de-multi-chipwrap .de-chip {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.de-root .de-multi-placeholder {
+  color: #607393;
+}
+.de-root .de-multi-invalid {
+  border-color: #bd2539;
+}
 .de-multi-trigger::after {
   content: "";
   position: absolute;
@@ -593,6 +617,8 @@
 .de-multi-list.de-sel-list {
   display: flex;
   flex-direction: column;
+  max-width: 100%;
+  box-sizing: border-box;
   padding: 0;
   overflow: hidden;
 }
@@ -632,7 +658,10 @@
   box-shadow: none;
   color: #253e67;
   font-size: 13px;
+  line-height: 1.35;
   text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
   cursor: pointer;
 }
 .de-root .de-sel-option.de-active {
@@ -949,6 +978,16 @@
   background: #fff;
   font-size: 13.333px;
   box-shadow: none;
+}
+.de-root select.de-control,
+.de-root .de-modal select {
+  appearance: none;
+  padding-right: 36px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8' fill='none'%3E%3Cpath d='M1 1.5L6 6.5L11 1.5' stroke='%23607393' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+  background-size: 12px 8px;
+  text-overflow: ellipsis;
 }
 .de-root .de-modal input[readonly] {
   background: #f4f6fa;
@@ -1480,13 +1519,16 @@
     align-items: center;
     justify-content: space-between;
     min-height: 44px;
-    margin: 14px 0 0;
+    margin: 18px 0 0;
     padding: 0 14px;
     border: 1px solid #d5e0ef;
     border-radius: 11px;
     background: #f8fafd;
     cursor: pointer;
     text-align: left;
+  }
+  .de-root .de-left .de-divider {
+    margin: 22px 0;
   }
   .de-explore-chevron {
     display: block;
@@ -1689,29 +1731,40 @@
     max-width: 150px;
     min-width: 0;
   }
-  /* Step indicator: one row of six, smaller */
+  /* Step indicator: six equal columns, wrapped cleanly */
   .de-navsteps {
-    flex-wrap: nowrap;
-    justify-content: flex-start;
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    align-items: start;
     gap: 6px;
-    overflow-x: auto;
-    scrollbar-width: none;
-    padding-bottom: 4px;
-  }
-  .de-navsteps::-webkit-scrollbar {
-    display: none;
+    overflow: visible;
+    padding: 6px 4px;
   }
   .de-root .de-navstep {
-    flex: 0 0 auto;
-    min-width: 62px;
-    font-size: 11px;
+    width: 100%;
+    min-width: 0;
+    padding: 4px 2px;
+    border-radius: 8px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    white-space: normal;
+    overflow-wrap: normal;
+    word-break: normal;
+    font-size: 10.5px;
     line-height: 1.2;
+  }
+  .de-root .de-navstep:focus-visible {
+    outline: 2px solid #1546b5;
+    outline-offset: 2px;
+    border-radius: 8px;
   }
   .de-navstep .de-n {
     width: 30px;
     height: 30px;
     font-size: 13px;
-    margin-bottom: 4px;
+    margin: 0 auto 4px;
   }
   .de-root .de-hours {
     gap: 6px;
@@ -1743,9 +1796,12 @@
     width: 12px;
     height: 12px;
   }
+  .de-navsteps {
+    gap: 4px;
+  }
   .de-root .de-navstep {
-    min-width: 56px;
-    font-size: 10.5px;
+    font-size: 9.5px;
+    line-height: 1.15;
   }
 }
 
@@ -2160,6 +2216,9 @@
     flex-direction: column;
     align-items: stretch;
   }
+  .de-root .de-savehint {
+    flex: none;
+  }
 }
 
 /* Licence documents: one row for each listed US state and country */
@@ -2289,4 +2348,34 @@
   min-height: 0;
   background: none;
   font-size: inherit;
+}
+
+/* Wizard steps 1–6 mobile footer: stacked full-width buttons without label clipping (excludes .de-clinic) */
+@media (max-width: 760px) {
+  .de-root .de-formcard:not(.de-clinic) .de-footbuttons {
+    flex-direction: column;
+    align-items: stretch;
+    flex-wrap: nowrap;
+    gap: 10px;
+  }
+  .de-root .de-formcard:not(.de-clinic) .de-footbuttons > .de-button,
+  .de-root .de-formcard:not(.de-clinic) .de-footbuttons > .de-button.de-blue {
+    flex: none;
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 10px 16px;
+    border-radius: 9px;
+    font-size: 14px;
+    line-height: 1.25;
+    text-align: center;
+    white-space: nowrap;
+    overflow-wrap: normal;
+    overflow: visible;
+    text-overflow: clip;
+  }
 }

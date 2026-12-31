@@ -547,6 +547,12 @@ h4 {
     box-shadow    var(--duration-base) var(--ease);
 }
 
+/* Page numbers are links (crawlable /blogs/page/N URLs); keep them identical to the buttons. */
+a.page-btn {
+  text-decoration: none;
+  line-height: normal;
+}
+
 .page-btn:hover:not(:disabled):not(.active) {
   background: var(--section);
   border-color: rgba(34, 58, 94, 0.2);

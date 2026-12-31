@@ -265,7 +265,8 @@ function UserProfile({ id }) {
 
       <div className="mu-grid mu-grid--profile">
         <Section title="Personal Information" className="mu-area-personal">
-          <Row label="Email ID" value={user.email} />
+          <Row label="Registered Email Address" value={user.email} />
+          <Row label="Alternate Email Address" value={user.alternateEmail} />
           <Row label="Phone No." value={user.mobile} />
           <Row label="DOB" value={user.dob} />
           <Row label="Gender" value={user.gender} />

@@ -10,6 +10,11 @@ import { createDirectRoom } from "../helpers/directRoomSeed.js";
 
 const ON = /^(1|true|on|yes)$/i.test(String(process.env.VITE_RTC_INCALL_PERMISSION_HELP ?? "").trim());
 
+// The fix-it steps are written for the browser in use (permissionHelp.js): desktop Chrome says
+// "Always allow", Chrome on Android says "Tap the lock icon". Check the ones this project shows.
+const steps = () =>
+  /Android/i.test(String(test.info().project.use?.userAgent || "")) ? /Tap the lock icon in the address bar/ : /Always allow/;
+
 // A fresh plain room per test: reusing one room makes the next test's handshake
 // race the previous test's seats, which stay reserved for the 60 s grace window.
 async function freshPlainRoom() {
@@ -83,7 +88,7 @@ test.describe("in-call permission help", () => {
 
       // Still blocked: clicking asks again, then shows the steps for this browser.
       await banner(guest).getByRole("button", { name: "Allow microphone and camera" }).click();
-      await expect(banner(guest).getByText(/Always allow/)).toBeVisible({ timeout: 15_000 });
+      await expect(banner(guest).getByText(steps())).toBeVisible({ timeout: 15_000 });
 
       // The user fixes the permission (no reload): the browser fires a permission
       // change / the page becomes visible again.
@@ -173,7 +178,7 @@ test.describe("in-call permission help", () => {
       await passGate(patient.page);
       await expect(banner(patient)).toBeVisible({ timeout: 30_000 });
       await banner(patient).getByRole("button", { name: "Allow microphone and camera" }).click();
-      await expect(banner(patient).getByText(/Always allow/)).toBeVisible({ timeout: 15_000 });
+      await expect(banner(patient).getByText(steps())).toBeVisible({ timeout: 15_000 });
       // Not instantly: only after the audio has been silent for a few seconds.
       const silent = doctor.page.getByTestId("peer-mic-tag");
       await expect(silent).toBeVisible({ timeout: 40_000 });
@@ -559,12 +564,12 @@ test.describe("in-call permission help", () => {
       await expect(banner(guest)).toBeVisible({ timeout: 40_000 });
       await expect(guest.page.getByTestId("permission-usermedia")).toHaveCount(0);
       // Steps are not shown before the browser has said no.
-      await expect(banner(guest).getByText(/Always allow/)).toHaveCount(0);
+      await expect(banner(guest).getByText(steps())).toHaveCount(0);
       await guest.page.evaluate(() => { window.__gumCalls = 0; const g = navigator.mediaDevices.getUserMedia; navigator.mediaDevices.getUserMedia = (c) => { window.__gumCalls += 1; return g(c); }; });
       await banner(guest).getByRole("button", { name: "Allow camera", exact: true }).click();
       await expect.poll(() => guest.page.evaluate(() => window.__gumCalls)).toBeGreaterThan(0);
       // Still denied: now the steps show.
-      await expect(banner(guest).getByText(/Always allow/)).toBeVisible({ timeout: 15_000 });
+      await expect(banner(guest).getByText(steps())).toBeVisible({ timeout: 15_000 });
     } finally {
       await host.context.close();
       await guest.context.close();

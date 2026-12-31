@@ -17,6 +17,8 @@ const userSchema = new mongoose.Schema(
 
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
 
+    alternateEmail: { type: String, default: "", lowercase: true, trim: true },
+
     password: { type: String, required: false, default: "" },
 
     googleId: { type: String, default: "" },

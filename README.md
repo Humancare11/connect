@@ -13,7 +13,6 @@ This file is the starting point for a new developer. For how to add code, read [
 | `backend/` | Node.js + Express API and Socket.IO server (CommonJS), MongoDB through Mongoose |
 | `frontend/` | React + Vite web app (ES modules), with server-side prerendering for public pages |
 | `e2e/` | Playwright end-to-end tests for video calls (starts its own local stack) |
-| `docs/` | Feature notes, reports, design references and test checklists |
 | `deploy/` | Nginx examples and deployment runbooks |
 
 ### Backend (`backend/`)
@@ -101,7 +100,7 @@ Frontend `VITE_*` values end up in the public bundle, so no secrets go there.
 | Frontend lint | `cd frontend && npm run lint` | |
 | Frontend unit tests | `cd frontend && npm test` | `node:test` files named `*.test.mjs` |
 | Frontend build | `cd frontend && npm run build:uat` (or `build`, `build:prod`) | Runs SEO and CSS checks, the SSR build, prerender and the sitemap |
-| Video call e2e | see [`e2e/README.md`](e2e/README.md) | |
+| Video call e2e | see the scripts in `e2e/package.json` | |
 
 The prerender step fetches blogs, doctor profiles and prices from the API. Set `PRERENDER_SKIP_API=1` to build
 static pages only (CI does this so it never calls a live API).

@@ -99,11 +99,13 @@
 
 .ash-nav {
   flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
   padding: 14px 12px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: #ffffff22 transparent;
 }
@@ -243,11 +245,23 @@
   left: -13px;
 }
 
-/* Sign out, at the very bottom under a thin divider. */
+/* Footer actions (Back to Super Admin when superadmin, and Sign out), at the very bottom under a thin divider. */
 .ash-foot {
   flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   padding: 10px 12px calc(12px + env(safe-area-inset-bottom, 0px));
   border-top: 1px solid #ffffff12;
+}
+.ash-back-superadmin {
+  color: #c4b5fd;
+  background: #6d28d926;
+}
+.ash-back-superadmin:hover,
+.ash-back-superadmin:focus-visible {
+  background: #6d28d947;
+  color: #f5f3ff;
 }
 .ash-signout {
   color: #fca5a5;

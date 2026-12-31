@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { Activity, ClipboardList, User, X } from "lucide-react";
 import api, { getUserAuthToken } from "../../api";
 import Modal from "../../components/ui/Modal";
 import { useConfirm } from "../../components/ui/ConfirmDialog";
@@ -15,12 +16,11 @@ const PAGE_SIZE = 20;
 const SEARCH_DELAY_MS = 300;
 
 const METHOD_LABELS = { email: "Email", google: "Google" };
-const STEP_LABELS = { typing: "Typing", otp: "OTP", profile: "Profile", completed: "Completed" };
+const STEP_LABELS = { typing: "Typing", otp: "OTP", profile: "Profile" };
 const STEP_DETAILS = {
   typing: "Filling in the register form (not sent yet)",
   otp: "Email OTP not verified",
   profile: "Profile not completed",
-  completed: "Account created",
 };
 const STEP_VALUES = Object.keys(STEP_LABELS);
 
@@ -240,9 +240,10 @@ export default function IncompleteProfiles() {
   const toggleAllOnPage = () => setSelected(allOnPageSelected ? new Set() : new Set(rowIds));
 
   const handleDelete = async (row) => {
+    const label = row.email || row.name || "this visitor";
     const ok = await askConfirm({
       title: "Delete pending signup",
-      message: `Delete the pending signup for "${row.email}"? This cannot be undone.`,
+      message: `Delete the pending signup for "${label}"? This cannot be undone.`,
       confirmText: "Delete",
       tone: "danger",
     });
@@ -317,9 +318,9 @@ export default function IncompleteProfiles() {
         <span className="adp-eyebrow">Admin Panel</span>
         <h1 className="adp-title">Incomplete Profiles</h1>
         <p className="adp-sub">
-          Every patient signup: register forms still being typed, email signups waiting for the OTP, Google
-          sign-ins that have not completed their profile, and signups whose account was created (Completed).
-          Email signups are unverified until completed: anyone can type any address.
+          Incomplete patient signups: register forms still being typed, email signups waiting for the OTP,
+          and Google sign-ins that have not completed their profile. Email signups are unverified until
+          completed: anyone can type any address.
         </p>
       </div>
 
@@ -361,7 +362,6 @@ export default function IncompleteProfiles() {
             <option value="typing">Typing</option>
             <option value="otp">OTP pending</option>
             <option value="profile">Profile pending</option>
-            <option value="completed">Completed</option>
           </select>
           <label className="adp-filter-range">
             <span className="ip-filter-label">From</span>
@@ -461,7 +461,7 @@ export default function IncompleteProfiles() {
                     <td className="ip-col-check">
                       <input
                         type="checkbox"
-                        aria-label={`Select ${row.email}`}
+                        aria-label={`Select ${row.email || row.name || "pending signup"}`}
                         checked={selected.has(row._id)}
                         onChange={() => toggleRow(row._id)}
                       />
@@ -470,17 +470,11 @@ export default function IncompleteProfiles() {
                       <div className="ip-who">
                         <div className="ip-name">{row.name || "—"}</div>
                         <div className="ip-email">
-                          {row.email}
-                          {row.pendingStep === "completed" ? (
-                            <span className="ip-tag ip-tag--completed" title="The account was created">
-                              Completed
+                          {row.email || "—"}
+                          {row.signupMethod === "email" && row.email && (
+                            <span className="ip-tag ip-tag--unverified" title="This email address has not been verified">
+                              Unverified
                             </span>
-                          ) : (
-                            row.signupMethod === "email" && (
-                              <span className="ip-tag ip-tag--unverified" title="This email address has not been verified">
-                                Unverified
-                              </span>
-                            )
                           )}
                           {row.alreadyRegistered && (
                             <span className="ip-tag ip-tag--registered" title="An account with this email now exists">
@@ -494,9 +488,6 @@ export default function IncompleteProfiles() {
                     <td data-label="Method">{METHOD_LABELS[row.signupMethod] || "—"}</td>
                     <td data-label="Step">
                       <span className={`ip-tag ip-tag--step-${row.pendingStep}`}>{STEP_LABELS[row.pendingStep] || "—"}</span>
-                      {row.pendingStep === "completed" && row.completedAt && (
-                        <div className="ip-completed-at">{formatDate(row.completedAt)}</div>
-                      )}
                     </td>
                     <td data-label="Location">{locationText(row) || "—"}</td>
                     <td data-label="Attempts" className="ip-num">{row.attemptCount || 0}</td>
@@ -570,51 +561,148 @@ export default function IncompleteProfiles() {
       <Modal
         open={Boolean(viewing)}
         onClose={() => setViewing(null)}
-        title="Pending signup"
-        actions={
-          <button type="button" className="adp-btn adp-btn--ghost" onClick={() => setViewing(null)}>
+        className="ip-modal"
+      >
+        <div className="ip-modal-header">
+          <div className="ip-modal-header-main">
+            <div className="ip-modal-title-row">
+              <h2 className="ip-modal-title">Pending Signup</h2>
+              {viewRow && (
+                <div className="ip-modal-badges">
+                  {viewRow.signupMethod === "email" && viewRow.email && (
+                    <span className="ip-tag ip-tag--unverified">Unverified</span>
+                  )}
+                  <span className={`ip-tag ip-tag--step-${viewRow.pendingStep}`}>
+                    {STEP_LABELS[viewRow.pendingStep] || "—"}
+                  </span>
+                </div>
+              )}
+            </div>
+            <p className="ip-modal-subtitle">Registration information and activity details.</p>
+          </div>
+          <button
+            type="button"
+            className="ip-modal-close"
+            aria-label="Close modal"
+            onClick={() => setViewing(null)}
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="ip-modal-body">
+          {viewing?.loading ? (
+            <div className="adp-loading">
+              <div className="adp-spinner" />
+            </div>
+          ) : viewRow ? (
+            <div className="ip-modal-sections">
+              {viewing.error && <p className="ip-detail-error">{viewing.error}</p>}
+
+              <section className="ip-section">
+                <h3 className="ip-section-heading">
+                  <User size={15} aria-hidden="true" />
+                  <span>Personal Information</span>
+                </h3>
+                <div className="ip-info-grid">
+                  <div className="ip-info-item">
+                    <span className="ip-info-label">Full Name</span>
+                    <span className="ip-info-value">{viewRow.name || "—"}</span>
+                  </div>
+                  <div className="ip-info-item">
+                    <span className="ip-info-label">Email Address</span>
+                    <span className="ip-info-value ip-info-value--break">{viewRow.email || "—"}</span>
+                  </div>
+                  <div className="ip-info-item">
+                    <span className="ip-info-label">Mobile Number</span>
+                    <span className="ip-info-value">{viewRow.mobile || "—"}</span>
+                  </div>
+                  <div className="ip-info-item">
+                    <span className="ip-info-label">Signup Method</span>
+                    <span className="ip-info-value">{METHOD_LABELS[viewRow.signupMethod] || "—"}</span>
+                  </div>
+                </div>
+              </section>
+
+              <section className="ip-section">
+                <h3 className="ip-section-heading">
+                  <ClipboardList size={15} aria-hidden="true" />
+                  <span>Registration Details</span>
+                </h3>
+                <div className="ip-info-grid">
+                  <div className="ip-info-item ip-info-item--wide">
+                    <span className="ip-info-label">Current Registration Step</span>
+                    <span className="ip-info-value ip-info-value--inline">
+                      <span className={`ip-tag ip-tag--step-${viewRow.pendingStep}`}>
+                        {STEP_LABELS[viewRow.pendingStep] || "—"}
+                      </span>
+                      <span>{STEP_DETAILS[viewRow.pendingStep] || "—"}</span>
+                    </span>
+                  </div>
+                  <div className="ip-info-item">
+                    <span className="ip-info-label">Country</span>
+                    <span className="ip-info-value">{viewRow.country || "—"}</span>
+                  </div>
+                  <div className="ip-info-item">
+                    <span className="ip-info-label">State / Province</span>
+                    <span className="ip-info-value">{viewRow.state || "—"}</span>
+                  </div>
+                  <div className="ip-info-item">
+                    <span className="ip-info-label">City</span>
+                    <span className="ip-info-value">{viewRow.city || "—"}</span>
+                  </div>
+                  <div className="ip-info-item">
+                    <span className="ip-info-label">Account Status</span>
+                    <span className="ip-info-value">
+                      {viewRow.alreadyRegistered
+                        ? "An account with this email now exists"
+                        : "No account yet"}
+                    </span>
+                  </div>
+                </div>
+              </section>
+
+              <section className="ip-section">
+                <h3 className="ip-section-heading">
+                  <Activity size={15} aria-hidden="true" />
+                  <span>Activity Information</span>
+                </h3>
+                <div className="ip-info-grid">
+                  <div className="ip-info-item">
+                    <span className="ip-info-label">Registration Attempts</span>
+                    <span className="ip-info-value ip-num-left">{String(viewRow.attemptCount || 0)}</span>
+                  </div>
+                  <div className="ip-info-item">
+                    <span className="ip-info-label">Created Date</span>
+                    <span className="ip-info-value">{formatDate(viewRow.createdAt)}</span>
+                  </div>
+                  <div className="ip-info-item">
+                    <span className="ip-info-label">Last Activity</span>
+                    <span className="ip-info-value">{formatDate(lastActivity(viewRow))}</span>
+                  </div>
+                  <div className="ip-info-item">
+                    <span className="ip-info-label">Platform / Browser</span>
+                    <span className="ip-info-value">
+                      {[viewRow.registrationPlatform, viewRow.registrationSubType, viewRow.registrationAppVersion]
+                        .filter(Boolean)
+                        .join(" · ") || "—"}
+                    </span>
+                  </div>
+                  <div className="ip-info-item ip-info-item--wide">
+                    <span className="ip-info-label">IP Address</span>
+                    <span className="ip-info-value ip-info-value--mono">{viewRow.registrationIp || "—"}</span>
+                  </div>
+                </div>
+              </section>
+            </div>
+          ) : null}
+        </div>
+
+        <div className="ip-modal-footer">
+          <button type="button" className="adp-btn ip-modal-close-btn" onClick={() => setViewing(null)}>
             Close
           </button>
-        }
-      >
-        {viewing?.loading ? (
-          <div className="adp-loading">
-            <div className="adp-spinner" />
-          </div>
-        ) : viewRow ? (
-          <div className="ip-detail">
-            {viewing.error && <p className="ip-detail-error">{viewing.error}</p>}
-            {[
-              ["Name", viewRow.name],
-              ["Email", `${viewRow.email}${viewRow.signupMethod === "email" && !viewRow.completed ? " (unverified)" : ""}`],
-              ["Mobile", viewRow.mobile],
-              ["Signup method", METHOD_LABELS[viewRow.signupMethod]],
-              ["Step", STEP_DETAILS[viewRow.pendingStep]],
-              ["Completed", viewRow.completedAt ? formatDate(viewRow.completedAt) : ""],
-              ["Country", viewRow.country],
-              ["State / Province", viewRow.state],
-              ["City", viewRow.city],
-              ["Attempts", String(viewRow.attemptCount || 0)],
-              ["Created", formatDate(viewRow.createdAt)],
-              ["Last activity", formatDate(lastActivity(viewRow))],
-              ["Platform", [viewRow.registrationPlatform, viewRow.registrationSubType, viewRow.registrationAppVersion].filter(Boolean).join(" · ")],
-              ["IP address", viewRow.registrationIp],
-              [
-                "Account",
-                viewRow.completed
-                  ? "Created through this signup"
-                  : viewRow.alreadyRegistered
-                    ? "An account with this email now exists"
-                    : "No account yet",
-              ],
-            ].map(([label, value]) => (
-              <div className="adp-detail-row" key={label}>
-                <span className="adp-detail-label">{label}</span>
-                <span className="adp-detail-value">{value || "—"}</span>
-              </div>
-            ))}
-          </div>
-        ) : null}
+        </div>
       </Modal>
     </div>
   );

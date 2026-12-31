@@ -42,11 +42,23 @@ export const websiteLabel = (value) => text(value).replace(/^https?:\/\//i, "").
 export const STATUS_LABELS = { new: "New", contacted: "Contacted", approved: "Approved", closed: "Closed" };
 export const statusLabel = (status) => STATUS_LABELS[status] || text(status) || "New";
 
-// Services as chips: the list on new records, the text of older ones split on commas, semicolons or lines.
+// Services as chips: resolves "Other" to customSpecialty when present, and splits older text records on commas/semicolons/lines.
 export function servicesOf(listing) {
   const l = listing || {};
-  if (Array.isArray(l.serviceList) && l.serviceList.length) return l.serviceList.map(text).filter(Boolean);
-  return text(l.services).split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean);
+  const raw = Array.isArray(l.serviceList) && l.serviceList.length
+    ? l.serviceList.map(text).filter(Boolean)
+    : text(l.services).split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean);
+  const custom = text(l.customSpecialty);
+  if (!custom) return raw;
+  const resolved = raw.map((s) => (s.toLowerCase() === "other" ? custom : s));
+  if (!resolved.some((s) => s.toLowerCase() === custom.toLowerCase())) resolved.push(custom);
+  const seen = new Set();
+  return resolved.filter((s) => {
+    const key = s.toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 export const phoneOf = (listing) => [text(listing?.phoneCode), text(listing?.phone)].filter(Boolean).join(" ");

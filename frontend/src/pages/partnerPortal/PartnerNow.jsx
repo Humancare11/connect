@@ -2,8 +2,8 @@
 import { useEffect, useState } from 'react';
 import { atStart, CONFIG, fromCents, inText, kind, money, onlyAmount, symbol, toBill, toCents } from './config.js';
 import { usePortal } from './context.js';
-import { FileField } from './Docs.jsx';
 import { fromText, patientMessage, useWhen, where } from './message.js';
+import PaidForm from './PaidForm.jsx';
 import { reportPdf } from './papers.js';
 import { Ask, Calm, Do, Facts, Field, PatientLink } from './parts.jsx';
 import { dateText, dayIn } from './places.js';
@@ -46,36 +46,19 @@ function Report({ c }) {
   const papers = c.docs.filter((d) => ['prescription', 'report'].includes(d.kind));
   return <><h2>The medical report is ready</h2><Facts rows={[['What the doctor found', c.report.found], ['What the doctor advised', c.report.advice], ['Medicines', c.report.medicines || (c.report.rx === 'none' ? 'No medicine was needed' : '')]]} /><div className="hp-line"><button type="button" className="hp-button is-big" onClick={() => download(reportPdf(c))}>Download the report</button>{papers.map((d) => <button type="button" key={d.id} className="hp-button is-plain is-big" onClick={() => openFile(c, d)}>{d.kind === 'prescription' ? 'Prescription' : 'Signed report'}</button>)}</div></>;
 }
-// "I have paid" only tells our team. The bill stays unpaid until they mark it as paid.
-function PaidForm({ c, onClose }) {
-  const { run, upload, now, me } = usePortal(), today = dayIn(now, me.zone);
-  const [date, setDate] = useState(''), [ref, setRef] = useState(''), [file, setFile] = useState(null), [tried, setTried] = useState(false);
-  const wrong = !date ? 'Choose the day of the payment' : date > today ? 'This day is in the future' : '';
-  const send = async () => {
-    setTried(true);
-    if (wrong) return;
-    const files = file ? await upload([file]) : [];
-    if (files && await run(c.id, 'saidPaid', { date, ref: ref.trim(), files }, 'Thank you. We check the payment')) onClose();
-  };
-  return (
-    <div className="hp-ask">
-      <div className="hp-form is-small"><Field label="Payment date" error={tried && wrong}><input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} /></Field><Field label="Payment reference" optional><input value={ref} onChange={(e) => setRef(e.target.value)} maxLength={60} /></Field><FileField label="Receipt (optional)" name={file?.name} onPick={setFile} /></div>
-      <div className="hp-line"><Do onDo={send}>Send to Humancare</Do><button type="button" className="hp-button is-plain" onClick={onClose}>Go back</button></div>
-    </div>
-  );
-}
 function Bill({ c }) {
-  const { openUrl, openFile, api } = usePortal(), [form, setForm] = useState(false);
+  const { openUrl, openFile, api, run } = usePortal(), [form, setForm] = useState(false);
   const b = c.bill, p = c.payment, said = p?.state === 'said', date = (ts) => ts && dateText(dayIn(ts, CONFIG.homeZone));
   const rows = said ? [['Payment date', dateText(p.date)], ['Payment reference', p.ref], ['Receipt', p.receipt && <button type="button" className="hp-link" onClick={() => openFile(c, p.receipt)}>{p.receipt.name}</button>]] : [b.paidAt ? ['Paid on', date(b.paidAt)] : ['Pay by', date(b.due)]];
-  const ask = b.canSay && !form;
+  const ask = b.canSay && !form, close = () => setForm(false);
+  const send = async (data) => { if (await run(c.id, 'saidPaid', data, 'Thank you. We check the payment')) close(); };
   return (
     <><h2>{b.paidAt ? 'The bill is paid' : said ? 'Waiting for us to confirm' : 'Please pay the bill'}</h2>
       {p?.state === 'no' && <p className="hp-warn">We did not get your payment: {p.answer}</p>}
       <Facts rows={[['Bill', b.no], ['Amount', <b className="hp-price">{money(b.amount, b.currency)}</b>], ...rows]} />
       {said && <p className="hp-calm">You told us that you paid. We check it, and then this bill shows “Paid”.</p>}
       <div className="hp-line"><Do className={'hp-button is-plain' + (b.paidAt || said ? '' : ' is-big')} onDo={() => openUrl(() => api.billUrl(b.id), 'The bill did not open. Try again.')}>Download the bill</Do>{ask && <button type="button" className="hp-button is-big" onClick={() => setForm(true)}>I have paid</button>}</div>
-      {b.canSay && form && <PaidForm c={c} onClose={() => setForm(false)} />}</>
+      {b.canSay && form && <PaidForm button="Send to Humancare" onSend={send} onClose={close} />}</>
   );
 }
 

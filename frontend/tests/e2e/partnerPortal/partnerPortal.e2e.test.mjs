@@ -252,15 +252,19 @@ describe("partner dashboard in a real browser", { skip: skip || false }, () => {
     assert.equal(await page.getByLabel("Full name").inputValue(), "");
   });
 
-  test("bills: view, download, no way to pay or to mark as paid, and Paid when our team says so", async () => {
+  test("bills: view, download, no way to pay online, and Paid when our team says so", async () => {
     const id = await api.make({ name: "David Brown", stage: "done" });
     const c = await api.act("team", id, "bill", { amount: 6550 });
     await api.ManualInvoice.create({ invoiceNumber: "OLD-7", partner: api.partner._id, clientName: "x", clientEmail: "x@x.example", amountCents: 1000, currency: "eur", pdfKey: "k", createdBy: api.ids.riya, items: [{ description: "Monthly fee", quantity: 1, rate: 10, amountCents: 1000 }] });
     await opened("/partner-dashboard/billing");
     await see("You still have to pay");
     await see("$65.50 and €10");
-    await see("Monthly fee");
-    assert.equal(await page.getByRole("button", { name: /pay|paid/i }).count(), 0);
+    const old = page.locator("tr", { hasText: "Monthly fee" }), david = page.locator("tr", { hasText: "David Brown" });
+    await old.getByText("No case", { exact: true }).waitFor();
+    await david.getByText(c.no, { exact: true }).waitFor();
+    assert.equal(await old.getByRole("button", { name: "Mark as paid" }).count(), 0); // without a case
+    assert.equal(await david.getByRole("button", { name: "Mark as paid" }).count(), 1);
+    for (const t of ["Pay by", c.bill.no]) assert.equal(await page.getByText(t, { exact: true }).count(), 0, t);
     await context.route("**://*.amazonaws.com/**", (r) => r.fulfill({ status: 200, contentType: "text/plain", body: "the bill" }));
     const [file] = await Promise.all([context.waitForEvent("page"), page.locator("tr", { hasText: "David Brown" }).getByRole("button", { name: "Download" }).click()]);
     await file.getByText("the bill").waitFor();
@@ -297,13 +301,47 @@ describe("partner dashboard in a real browser", { skip: skip || false }, () => {
     assert.equal((await api.ManualInvoice.findById(b.id).lean()).status, "due");
     await opened("/partner-dashboard/billing");
     await see("We are checking your payment of");
-    await page.locator("tr", { hasText: "Paula Paid" }).getByRole("link", { name: "Payment sent" }).click();
+    const paula = page.locator("tr", { hasText: "Paula Paid" });
+    await paula.getByText("Payment sent", { exact: true }).waitFor();
+    assert.equal(await paula.getByRole("button", { name: "Mark as paid" }).count(), 0);
+    await paula.getByRole("link", { name: "Paula Paid" }).click();
     await see("Waiting for us to confirm");
     await api.act("team", id, "notPaid", { text: "No payment with this number" });
     await page.reload();
     await see("We did not get your payment: No payment with this number");
     await see("Please pay the bill");
     await button("I have paid").waitFor();
+  });
+
+  test("bills: filters, select all of what is shown, and a failed save is tried again alone", async () => {
+    const ids = [];
+    for (const name of ["Zelda One", "Zelda Two", "Yann Three"]) { const id = await api.make({ name, stage: "done" }); await api.act("team", id, "bill", { amount: 5000 }); ids.push(id); }
+    const said = async (id) => (await api.PartnerCase.findById(id).lean()).portal.log.filter((l) => l.action === "saidPaid").length;
+    const rows = page.locator(".hp-bills tbody tr"), box = page.locator(".hp-table").getByRole("button", { name: "Select bills" }), win = page.getByRole("dialog");
+    await opened("/partner-dashboard/billing");
+    await box.press("Enter");
+    await page.getByRole("menuitem", { name: "Select one by one" }).waitFor();
+    await page.keyboard.press("Escape");
+    assert.equal(await box.evaluate((e) => e === document.activeElement), true);
+    await box.click();
+    await page.getByRole("menuitem", { name: "Select all" }).click();
+    await page.getByLabel("Find a bill").fill("zelda"); // hides the third one, so it must not be sent
+    await see("2 bills selected, $100");
+    assert.equal(await rows.getByRole("checkbox").count(), 0);
+    await page.locator(".hp-selected").getByRole("button", { name: "Mark as paid" }).click();
+    await win.getByText("Mark 2 bills as paid").waitFor();
+    await win.getByLabel("Payment date").fill("2026-01-05");
+    await page.route(`**/cases/${ids[0]}/act`, (r) => r.abort());
+    await win.getByRole("button", { name: "Mark as paid" }).click();
+    await win.getByText("1 bill is saved. 1 bill did not save. Please try again.").waitFor();
+    await page.unroute(`**/cases/${ids[0]}/act`);
+    await win.getByRole("button", { name: "Mark as paid" }).dblclick();
+    await win.waitFor({ state: "detached" });
+    assert.deepEqual(await Promise.all(ids.map(said)), [1, 1, 0]);
+    await page.getByLabel("Find a bill").fill("nobody");
+    await see("No bill matches these filters.");
+    await button("Clear").click();
+    await page.locator("tr", { hasText: "Yann Three" }).getByText("To pay", { exact: true }).waitFor();
   });
 
   test("no page had an error", () => assert.deepEqual(errors, []));

@@ -33,7 +33,7 @@ import ErrorBoundary from "./components/ui/ErrorBoundary";
 import PageH1 from "./components/ui/PageH1";
 import RouteFallback from "./components/ui/RouteFallback";
 import { HasMainContext } from "./components/ui/HasMainContext";
-import { TextWidget } from "@livechat/widget-react";
+import { CallPageMark, PrivacyReloadGate, PublicTextWidget } from "./analytics/PrivacyGuards";
 import LiveChatTracker from "./features/livechat/LiveChatTracker";
 import LiveChatWidgetLoader from "./features/livechat/LiveChatWidgetLoader";
 import { isTrackablePath as isPublicPagePath } from "./features/livechat/useVisitorTracker";
@@ -687,16 +687,16 @@ const InternalMedicine = lazy(
   () => import("./pages/Specialty/General&EverydayCare/InternalMedicine"),
 );
 const MenopauseCare = lazy(
-  () => import("./pages/Specialty/Women'sHealth/MenopauseCare"),
+  () => import("./pages/Specialty/WomensHealth/MenopauseCare"),
 );
 const WomenMentalHealth = lazy(
-  () => import("./pages/Specialty/Women'sHealth/WomenMentalHealth"),
+  () => import("./pages/Specialty/WomensHealth/WomenMentalHealth"),
 );
 const LactationConsulting = lazy(
-  () => import("./pages/Specialty/Women'sHealth/LactationConsulting"),
+  () => import("./pages/Specialty/WomensHealth/LactationConsulting"),
 );
 const ObstetricsGynaecology = lazy(
-  () => import("./pages/Specialty/Women'sHealth/ObstetricsGynaecology"),
+  () => import("./pages/Specialty/WomensHealth/ObstetricsGynaecology"),
 );
 
 // -------------------------Services Pages-------------------------
@@ -915,7 +915,6 @@ const Specialties = lazy(() => import("./pages/Specialties"));
 const Symptoms = lazy(() => import("./pages/Symptoms"));
 const Categories = lazy(() => import("./pages/Categories"));
 
-// const AppointmentBooking = lazy(() => import("./pages/AppointmentBookingold"));
 const AppointmentBookingForm = lazy(
   () => import("./pages/AppointmentBookingForm"),
 );
@@ -1312,10 +1311,9 @@ export function AppLayout() {
       <BookingSourceTracker />
       <CurrencyRouteWatcher />
       <SessionTimeoutManager />
-      {/* The Text widget is replaced by our own chat when VITE_LIVECHAT_ENABLED=true (removed for good in Phase 5). */}
-      {import.meta.env.VITE_LIVECHAT_ENABLED !== "true" && (
-        <TextWidget organizationId="d29e3595-c3ba-48b3-9229-3a4835984ec7" />
-      )}
+      {/* The Text widget: public pages only (src/analytics/gtm.js). It is replaced by our own chat when
+          VITE_LIVECHAT_ENABLED=true (removed for good in Phase 5). */}
+      <PublicTextWidget organizationId="d29e3595-c3ba-48b3-9229-3a4835984ec7" />
       <LiveChatTracker />
       <LiveChatWidgetLoader />
       <SiteCookieBanner />
@@ -1334,6 +1332,7 @@ export function AppLayout() {
                 />
                 <Route path="/medical-services" element={<Services />} />
                 <Route path="/blogs" element={<Blogs />} />
+                <Route path="/blogs/page/:page" element={<Blogs />} />
                 <Route path="/corporates" element={<Corporates />} />
                 <Route path="/contact-us" element={<Contact />} />
                 <Route path="/login" element={<Login />} />
@@ -2363,9 +2362,11 @@ export function AppLayout() {
                   element={
                     <>
                       <h1 className="sr-only">Video consultation</h1>
-                      <CallErrorBoundary>
-                        <VideoCall />
-                      </CallErrorBoundary>
+                      <CallPageMark>
+                        <CallErrorBoundary>
+                          <VideoCall />
+                        </CallErrorBoundary>
+                      </CallPageMark>
                     </>
                   }
                 />
@@ -2374,9 +2375,11 @@ export function AppLayout() {
                   element={
                     <>
                       <h1 className="sr-only">Video consultation</h1>
-                      <CallErrorBoundary>
-                        <DirectVideoCall />
-                      </CallErrorBoundary>
+                      <CallPageMark>
+                        <CallErrorBoundary>
+                          <DirectVideoCall />
+                        </CallErrorBoundary>
+                      </CallPageMark>
                     </>
                   }
                 />
@@ -3622,7 +3625,10 @@ export default function App() {
 
   return (
     <BrowserRouter>
-      <AppLayout />
+      {/* A move from a public page (Tag Manager loaded) to a private page reloads once, before the private page renders. */}
+      <PrivacyReloadGate>
+        <AppLayout />
+      </PrivacyReloadGate>
     </BrowserRouter>
   );
 }

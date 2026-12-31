@@ -191,6 +191,12 @@ function mountLiveChat({ app, io, validateAccessToken, env = process.env, ...opt
       const { toPublicVisitor } = require("./presence");
       if (type === "remove") adminNs.to("agents").emit("visitors:delta", { type, visitorId: record.visitorId });
       else adminNs.to("agents").emit("visitors:delta", { type, visitor: toPublicVisitor(record) });
+      // The "New visitor" voice on the admin phones, after the web is told (never delays or changes it).
+      try {
+        pushAlerts.handleVisitor?.(type, record)?.catch?.(() => {});
+      } catch {
+        /* a phone alert never affects the visitor list */
+      }
     },
   });
 
@@ -258,6 +264,8 @@ function mountLiveChat({ app, io, validateAccessToken, env = process.env, ...opt
   // Load the Email module now (startup), unless a test supplies its own mailer: its first load blocks for seconds.
   if (!options.sendMail) require("./followUpEmail").loadEmailModule();
   const followUp = createFollowUpMailer({ models, loadSettings, sendMail: options.sendMail, env });
+  // Phone alerts for the admin mobile app (no-op without Firebase config or registered phones). Tests inject their own.
+  const pushAlerts = options.pushAlerts || require("./pushAlerts").createPushAlerts();
   let announce = () => {}; // set below, once the agent service exists
   let agentSvc = null;
   // The pages the AI may link to: the site's own categories, specialties and conditions (cached), the static list as fallback.
@@ -277,7 +285,12 @@ function mountLiveChat({ app, io, validateAccessToken, env = process.env, ...opt
     presence,
     agents,
     emitToVisitor: (visitorId, event, payload) => visitorNs.to(`visitor:${visitorId}`).emit(event, payload),
-    emitToAgents: (event, payload) => adminNs.to("agents").emit(event, payload),
+    // The web dashboard gets the event first, exactly as before; the phone alert (admin mobile app) follows and can
+    // never delay or change it.
+    emitToAgents: (event, payload) => {
+      adminNs.to("agents").emit(event, payload);
+      pushAlerts.handle(event, payload).catch(() => {});
+    },
     emitToTrackers: (visitorId, event, payload) => visitorNs.to(`track:${visitorId}`).emit(event, payload),
     announce: (conv) => announce(conv),
     followUp,
@@ -332,7 +345,7 @@ function mountLiveChat({ app, io, validateAccessToken, env = process.env, ...opt
     const routes = require("../../routes/adminLiveChat");
     app.use(
       "/api/admin/livechat",
-      routes.create({ guard: options.guard || routes.DEFAULT_GUARD, presence, getSettings: options.getSettings, agent: agentSvc, files, settings: settingsSvc, stats: statsSvc, archive: archiveSvc, trash: trashSvc, review: reviewSvc, trashLimiter: options.trashLimiter, prices: livePrices })
+      routes.create({ guard: options.guard || routes.DEFAULT_GUARD, presence, getSettings: options.getSettings, agent: agentSvc, files, settings: settingsSvc, stats: statsSvc, archive: archiveSvc, trash: trashSvc, review: reviewSvc, pushAlerts, trashLimiter: options.trashLimiter, prices: livePrices })
     );
   }
 
@@ -370,6 +383,7 @@ function mountLiveChat({ app, io, validateAccessToken, env = process.env, ...opt
     followUp,
     ipBlock,
     abuse,
+    pushAlerts,
     shutdown() {
       clearInterval(followUpTimer);
       chat.shutdown();
