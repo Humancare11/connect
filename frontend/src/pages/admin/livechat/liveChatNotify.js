@@ -143,7 +143,7 @@ export function showBrowserNotification({ title, body, path, tag, requireInterac
   if (!notificationsSupported() || Notification.permission !== "granted") return;
   if (pageInFront()) return; // the toast is enough
   try {
-    const n = new Notification(title, { body, tag, renotify: Boolean(tag), requireInteraction, icon: "/favicon.svg", silent: true });
+    const n = new Notification(title, { body, tag, renotify: Boolean(tag), requireInteraction, icon: "/icon-192.png", silent: true });
     n.onclick = () => {
       window.focus();
       if (path) openLiveChat(path);
