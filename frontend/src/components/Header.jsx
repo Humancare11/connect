@@ -4,7 +4,9 @@ import "./header.css";
 import { Link, useLocation } from "react-router-dom";
 import { FaUserCircle } from "react-icons/fa";
 import logo from "../assets/NewLogo.webp";
+import logoSmall from "../assets/NewLogo-256.webp";
 import miniLogo from "../assets/logo-2.webp";
+import miniLogoSmall from "../assets/logo-2-128.webp?no-inline";
 import { useAuth } from "../context/AuthContext";
 import useModalA11y from "../hooks/useModalA11y";
 import {
@@ -285,6 +287,8 @@ export default function Header() {
           {/* LOGO */}
           <Link to="/" className={`logo ${isScrolled ? "scrolled" : ""}`}>
             <img
+              srcSet={`${logoSmall} 256w, ${logo} 400w`}
+              sizes="128px"
               src={logo}
               alt="Humancare Logo"
               className="logo-full"
@@ -294,6 +298,8 @@ export default function Header() {
               fetchPriority="low"
             />
             <img
+              srcSet={`${miniLogoSmall} 128w, ${miniLogo} 256w`}
+              sizes="64px"
               src={miniLogo}
               alt="Humancare Mini Logo"
               className="logo-mini"
