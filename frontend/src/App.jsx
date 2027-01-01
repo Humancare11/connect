@@ -16,6 +16,7 @@ import { CurrencyRouteWatcher } from "./context/CurrencyContext";
 import {
   Fragment,
   lazy,
+  createElement,
   Suspense,
   useEffect,
   useLayoutEffect,
@@ -63,6 +64,7 @@ const DirectVideoCall = lazy(() => import("./pages/DirectVideoCall"));
 import { useAdmin } from "./context/AdminContext";
 import { legacyAdminRedirects } from "./pages/admin/legacyRedirects";
 import { useAuth } from "./context/AuthContext";
+import { getPreloadedHome } from "./utils/preloadedHome";
 import { useEmployeeAdmin } from "./context/EmployeeAdminContext";
 import { usePartner } from "./context/PartnerContext";
 import useLenis from "./hooks/useLenis";
@@ -1256,6 +1258,9 @@ function SiteCookieBanner() {
   );
 }
 
+// Uses the Home code main.jsx loaded before hydration; otherwise (navigation from another page, prerendering) the lazy route.
+const HomeRoute = () => createElement(getPreloadedHome() ?? Home);
+
 export function AppLayout() {
   const location = useLocation();
 
@@ -1324,7 +1329,7 @@ export function AppLayout() {
           <HasMainContext.Provider value={MainWrap !== Fragment}>
             <ErrorBoundary resetKey={location.pathname}>
               <Routes>
-                <Route path="/" element={<Home />} />
+                <Route path="/" element={<HomeRoute />} />
                 {/* The Medical Q&A feature was removed. Keep old links working. */}
                 <Route
                   path="/ask-a-question"
