@@ -1,0 +1,475 @@
+{
+  "version": 1,
+  "runs": 5,
+  "steps": {
+    "join": {
+      "doctor": {
+        "required": [
+          "in <connect> []",
+          "in user-online [{\"role\":\"doctor\",\"token\":\"<redacted>\",\"userId\":\"<str>\"}]",
+          "in join-appointment-room [{\"appointmentId\":\"<str>\",\"capabilities\":[\"iceRestart\",\"peerRebuild\"],\"clientInfo\":[\"platform\"],\"role\":\"doctor\",\"token\":\"<redacted>\",\"userId\":\"<str>\"}]",
+          "out <ack> [{\"ok\":true}]",
+          "out appointment-chat-history [{\"appointmentId\":\"<str>\",\"messages\":[]}]",
+          "out peer-joined [{\"appointmentId\":\"<str>\",\"peerCapabilities\":{\"iceRestart\":true,\"peerRebuild\":true},\"resumedCall\":false}]",
+          "out camera-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false}]",
+          "in camera-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false}]",
+          "in media-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false,\"isMicOff\":false}]",
+          "out media-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false,\"isMicOff\":false}]",
+          "out video-offer [{\"appointmentId\":\"<str>\",\"offer\":{\"sdp\":\"<str>\",\"type\":\"offer\"},\"offerId\":\"<str>\"}]",
+          "in video-answer [{\"answer\":{\"sdp\":\"<str>\",\"type\":\"answer\"},\"appointmentId\":\"<str>\",\"offerId\":\"<str>\"}]",
+          "in call-connected [{\"appointmentId\":\"<str>\"}]"
+        ],
+        "optional": [],
+        "order": [
+          "in <connect> []",
+          "in user-online [{\"role\":\"doctor\",\"token\":\"<redacted>\",\"userId\":\"<str>\"}]",
+          "in join-appointment-room [{\"appointmentId\":\"<str>\",\"capabilities\":[\"iceRestart\",\"peerRebuild\"],\"clientInfo\":[\"platform\"],\"role\":\"doctor\",\"token\":\"<redacted>\",\"userId\":\"<str>\"}]",
+          "in camera-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false}]",
+          "in media-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false,\"isMicOff\":false}]",
+          "in video-answer [{\"answer\":{\"sdp\":\"<str>\",\"type\":\"answer\"},\"appointmentId\":\"<str>\",\"offerId\":\"<str>\"}]",
+          "in call-connected [{\"appointmentId\":\"<str>\"}]",
+          "out <ack> [{\"ok\":true}]",
+          "out appointment-chat-history [{\"appointmentId\":\"<str>\",\"messages\":[]}]",
+          "out peer-joined [{\"appointmentId\":\"<str>\",\"peerCapabilities\":{\"iceRestart\":true,\"peerRebuild\":true},\"resumedCall\":false}]",
+          "out camera-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false}]",
+          "out media-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false,\"isMicOff\":false}]",
+          "out video-offer [{\"appointmentId\":\"<str>\",\"offer\":{\"sdp\":\"<str>\",\"type\":\"offer\"},\"offerId\":\"<str>\"}]"
+        ]
+      },
+      "patient": {
+        "required": [
+          "in <connect> []",
+          "in user-online [{\"role\":\"user\",\"token\":\"<redacted>\",\"userId\":\"<str>\"}]",
+          "in join-appointment-room [{\"appointmentId\":\"<str>\",\"capabilities\":[\"iceRestart\",\"peerRebuild\"],\"clientInfo\":[\"platform\"],\"role\":\"user\",\"token\":\"<redacted>\",\"userId\":\"<str>\"}]",
+          "out <ack> [{\"ok\":true}]",
+          "out peer-joined [{\"appointmentId\":\"<str>\",\"peerCapabilities\":{\"iceRestart\":true,\"peerRebuild\":true},\"resumedCall\":false}]",
+          "out appointment-chat-history [{\"appointmentId\":\"<str>\",\"messages\":[]}]",
+          "in camera-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false}]",
+          "out camera-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false}]",
+          "out media-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false,\"isMicOff\":false}]",
+          "in media-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false,\"isMicOff\":false}]",
+          "in video-offer [{\"appointmentId\":\"<str>\",\"offer\":{\"sdp\":\"<str>\",\"type\":\"offer\"},\"offerId\":\"<str>\"}]",
+          "out video-answer [{\"answer\":{\"sdp\":\"<str>\",\"type\":\"answer\"},\"appointmentId\":\"<str>\",\"offerId\":\"<str>\"}]",
+          "in call-connected [{\"appointmentId\":\"<str>\"}]"
+        ],
+        "optional": [],
+        "order": [
+          "in <connect> []",
+          "in user-online [{\"role\":\"user\",\"token\":\"<redacted>\",\"userId\":\"<str>\"}]",
+          "in join-appointment-room [{\"appointmentId\":\"<str>\",\"capabilities\":[\"iceRestart\",\"peerRebuild\"],\"clientInfo\":[\"platform\"],\"role\":\"user\",\"token\":\"<redacted>\",\"userId\":\"<str>\"}]",
+          "in camera-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false}]",
+          "in media-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false,\"isMicOff\":false}]",
+          "in video-offer [{\"appointmentId\":\"<str>\",\"offer\":{\"sdp\":\"<str>\",\"type\":\"offer\"},\"offerId\":\"<str>\"}]",
+          "in call-connected [{\"appointmentId\":\"<str>\"}]",
+          "out <ack> [{\"ok\":true}]",
+          "out peer-joined [{\"appointmentId\":\"<str>\",\"peerCapabilities\":{\"iceRestart\":true,\"peerRebuild\":true},\"resumedCall\":false}]",
+          "out appointment-chat-history [{\"appointmentId\":\"<str>\",\"messages\":[]}]",
+          "out camera-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false}]",
+          "out media-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false,\"isMicOff\":false}]",
+          "out video-answer [{\"answer\":{\"sdp\":\"<str>\",\"type\":\"answer\"},\"appointmentId\":\"<str>\",\"offerId\":\"<str>\"}]"
+        ]
+      }
+    },
+    "mute": {
+      "doctor": {
+        "required": [
+          "in call-event [{\"appointmentId\":\"<str>\",\"checks\":[\"browser\",\"camera\",\"microphone\",\"udp\"],\"type\":\"precall_check\"}]",
+          "out media-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false,\"isMicOff\":true}]",
+          "out media-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false,\"isMicOff\":false}]"
+        ],
+        "optional": [],
+        "order": [
+          "in call-event [{\"appointmentId\":\"<str>\",\"checks\":[\"browser\",\"camera\",\"microphone\",\"udp\"],\"type\":\"precall_check\"}]",
+          "out media-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false,\"isMicOff\":true}]",
+          "out media-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false,\"isMicOff\":false}]"
+        ]
+      },
+      "patient": {
+        "required": [
+          "in media-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false,\"isMicOff\":true}]",
+          "in media-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false,\"isMicOff\":false}]",
+          "in call-event [{\"appointmentId\":\"<str>\",\"checks\":[\"browser\",\"camera\",\"microphone\",\"udp\"],\"type\":\"precall_check\"}]"
+        ],
+        "optional": [],
+        "order": [
+          "in media-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false,\"isMicOff\":true}]",
+          "in media-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false,\"isMicOff\":false}]",
+          "in call-event [{\"appointmentId\":\"<str>\",\"checks\":[\"browser\",\"camera\",\"microphone\",\"udp\"],\"type\":\"precall_check\"}]"
+        ]
+      }
+    },
+    "camera": {
+      "doctor": {
+        "required": [
+          "out media-state [{\"appointmentId\":\"<str>\",\"isCamOff\":true,\"isMicOff\":false}]",
+          "out media-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false,\"isMicOff\":false}]"
+        ],
+        "optional": [],
+        "order": [
+          "out media-state [{\"appointmentId\":\"<str>\",\"isCamOff\":true,\"isMicOff\":false}]",
+          "out media-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false,\"isMicOff\":false}]"
+        ]
+      },
+      "patient": {
+        "required": [
+          "in media-state [{\"appointmentId\":\"<str>\",\"isCamOff\":true,\"isMicOff\":false}]",
+          "in media-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false,\"isMicOff\":false}]"
+        ],
+        "optional": [],
+        "order": [
+          "in media-state [{\"appointmentId\":\"<str>\",\"isCamOff\":true,\"isMicOff\":false}]",
+          "in media-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false,\"isMicOff\":false}]"
+        ]
+      }
+    },
+    "chat": {
+      "doctor": {
+        "required": [
+          "in appointment-message [{\"appointmentId\":\"<str>\",\"senderId\":\"<str>\",\"senderName\":\"<str>\",\"text\":\"<str>\"}]",
+          "out appointment-message [{\"appointmentId\":\"<str>\",\"createdAt\":\"<str>\",\"fileName\":null,\"fileType\":null,\"fileUrl\":null,\"senderId\":\"<str>\",\"senderName\":\"<str>\",\"text\":\"<str>\"}]"
+        ],
+        "optional": [],
+        "order": [
+          "in appointment-message [{\"appointmentId\":\"<str>\",\"senderId\":\"<str>\",\"senderName\":\"<str>\",\"text\":\"<str>\"}]",
+          "out appointment-message [{\"appointmentId\":\"<str>\",\"createdAt\":\"<str>\",\"fileName\":null,\"fileType\":null,\"fileUrl\":null,\"senderId\":\"<str>\",\"senderName\":\"<str>\",\"text\":\"<str>\"}]"
+        ]
+      },
+      "patient": {
+        "required": [
+          "out appointment-message [{\"appointmentId\":\"<str>\",\"createdAt\":\"<str>\",\"fileName\":null,\"fileType\":null,\"fileUrl\":null,\"senderId\":\"<str>\",\"senderName\":\"<str>\",\"text\":\"<str>\"}]"
+        ],
+        "optional": [],
+        "order": [
+          "out appointment-message [{\"appointmentId\":\"<str>\",\"createdAt\":\"<str>\",\"fileName\":null,\"fileType\":null,\"fileUrl\":null,\"senderId\":\"<str>\",\"senderName\":\"<str>\",\"text\":\"<str>\"}]"
+        ]
+      }
+    },
+    "refresh": {
+      "doctor": {
+        "required": [
+          "out peer-socket-down [{\"appointmentId\":\"<str>\"}]",
+          "out peer-socket-up [{\"appointmentId\":\"<str>\"}]",
+          "out peer-joined [{\"appointmentId\":\"<str>\",\"peerCapabilities\":{\"iceRestart\":true,\"peerRebuild\":true},\"resumedCall\":true}]",
+          "out camera-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false}]",
+          "out media-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false,\"isMicOff\":false}]",
+          "out video-offer [{\"appointmentId\":\"<str>\",\"offer\":{\"sdp\":\"<str>\",\"type\":\"offer\"},\"offerId\":\"<str>\"}]",
+          "in call-event [{\"appointmentId\":\"<str>\",\"reason\":\"fingerprint_changed\",\"type\":\"pc_rebuild\"}]",
+          "in user-online [{\"role\":\"doctor\",\"token\":\"<redacted>\",\"userId\":\"<str>\"}]",
+          "in join-appointment-room [{\"appointmentId\":\"<str>\",\"capabilities\":[\"iceRestart\",\"peerRebuild\"],\"clientInfo\":[\"platform\"],\"role\":\"doctor\",\"token\":\"<redacted>\",\"userId\":\"<str>\"}]",
+          "out <ack> [{\"ok\":true}]",
+          "in video-answer [{\"answer\":{\"sdp\":\"<str>\",\"type\":\"answer\"},\"appointmentId\":\"<str>\",\"offerId\":\"<str>\"}]"
+        ],
+        "optional": [],
+        "order": [
+          "in call-event [{\"appointmentId\":\"<str>\",\"reason\":\"fingerprint_changed\",\"type\":\"pc_rebuild\"}]",
+          "in user-online [{\"role\":\"doctor\",\"token\":\"<redacted>\",\"userId\":\"<str>\"}]",
+          "in join-appointment-room [{\"appointmentId\":\"<str>\",\"capabilities\":[\"iceRestart\",\"peerRebuild\"],\"clientInfo\":[\"platform\"],\"role\":\"doctor\",\"token\":\"<redacted>\",\"userId\":\"<str>\"}]",
+          "in video-answer [{\"answer\":{\"sdp\":\"<str>\",\"type\":\"answer\"},\"appointmentId\":\"<str>\",\"offerId\":\"<str>\"}]",
+          "out peer-socket-down [{\"appointmentId\":\"<str>\"}]",
+          "out peer-socket-up [{\"appointmentId\":\"<str>\"}]",
+          "out peer-joined [{\"appointmentId\":\"<str>\",\"peerCapabilities\":{\"iceRestart\":true,\"peerRebuild\":true},\"resumedCall\":true}]",
+          "out camera-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false}]",
+          "out media-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false,\"isMicOff\":false}]",
+          "out video-offer [{\"appointmentId\":\"<str>\",\"offer\":{\"sdp\":\"<str>\",\"type\":\"offer\"},\"offerId\":\"<str>\"}]",
+          "out <ack> [{\"ok\":true}]"
+        ]
+      },
+      "patient": {
+        "required": [
+          "in <disconnect> [\"transport close\"]",
+          "in <connect> []",
+          "in user-online [{\"role\":\"user\",\"token\":\"<redacted>\",\"userId\":\"<str>\"}]",
+          "in join-appointment-room [{\"appointmentId\":\"<str>\",\"capabilities\":[\"iceRestart\",\"peerRebuild\"],\"clientInfo\":[\"platform\"],\"role\":\"user\",\"token\":\"<redacted>\",\"userId\":\"<str>\"}]",
+          "out <ack> [{\"ok\":true}]",
+          "out peer-joined [{\"appointmentId\":\"<str>\",\"peerCapabilities\":{\"iceRestart\":true,\"peerRebuild\":true},\"resumedCall\":true}]",
+          "out appointment-chat-history [{\"appointmentId\":\"<str>\",\"messages\":[{\"appointmentId\":\"<str>\",\"createdAt\":{},\"fileName\":null,\"fileType\":null,\"fileUrl\":null,\"senderId\":\"<str>\",\"senderName\":\"<str>\",\"senderRole\":\"doctor\",\"text\":\"<str>\"}]}]",
+          "in camera-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false}]",
+          "in media-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false,\"isMicOff\":false}]",
+          "in video-offer [{\"appointmentId\":\"<str>\",\"offer\":{\"sdp\":\"<str>\",\"type\":\"offer\"},\"offerId\":\"<str>\"}]",
+          "out video-answer [{\"answer\":{\"sdp\":\"<str>\",\"type\":\"answer\"},\"appointmentId\":\"<str>\",\"offerId\":\"<str>\"}]",
+          "in call-connected [{\"appointmentId\":\"<str>\"}]"
+        ],
+        "optional": [],
+        "order": [
+          "in <disconnect> [\"transport close\"]",
+          "in <connect> []",
+          "in user-online [{\"role\":\"user\",\"token\":\"<redacted>\",\"userId\":\"<str>\"}]",
+          "in join-appointment-room [{\"appointmentId\":\"<str>\",\"capabilities\":[\"iceRestart\",\"peerRebuild\"],\"clientInfo\":[\"platform\"],\"role\":\"user\",\"token\":\"<redacted>\",\"userId\":\"<str>\"}]",
+          "in camera-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false}]",
+          "in media-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false,\"isMicOff\":false}]",
+          "in video-offer [{\"appointmentId\":\"<str>\",\"offer\":{\"sdp\":\"<str>\",\"type\":\"offer\"},\"offerId\":\"<str>\"}]",
+          "in call-connected [{\"appointmentId\":\"<str>\"}]",
+          "out <ack> [{\"ok\":true}]",
+          "out peer-joined [{\"appointmentId\":\"<str>\",\"peerCapabilities\":{\"iceRestart\":true,\"peerRebuild\":true},\"resumedCall\":true}]",
+          "out appointment-chat-history [{\"appointmentId\":\"<str>\",\"messages\":[{\"appointmentId\":\"<str>\",\"createdAt\":{},\"fileName\":null,\"fileType\":null,\"fileUrl\":null,\"senderId\":\"<str>\",\"senderName\":\"<str>\",\"senderRole\":\"doctor\",\"text\":\"<str>\"}]}]",
+          "out video-answer [{\"answer\":{\"sdp\":\"<str>\",\"type\":\"answer\"},\"appointmentId\":\"<str>\",\"offerId\":\"<str>\"}]"
+        ]
+      }
+    },
+    "retry": {
+      "doctor": {
+        "required": [
+          "out video-offer [{\"appointmentId\":\"<str>\",\"offer\":{\"sdp\":\"<str>\",\"type\":\"offer\"},\"offerId\":\"<str>\"}]",
+          "in video-answer [{\"answer\":{\"sdp\":\"<str>\",\"type\":\"answer\"},\"appointmentId\":\"<str>\",\"offerId\":\"<str>\"}]",
+          "out ice-restart-request [{\"appointmentId\":\"<str>\"}]",
+          "out peer-joined [{\"appointmentId\":\"<str>\",\"peerCapabilities\":{\"iceRestart\":true,\"peerRebuild\":true},\"resumedCall\":true}]",
+          "in call-event [{\"appointmentId\":\"<str>\",\"reason\":\"fingerprint_changed\",\"type\":\"pc_rebuild\"}]",
+          "in user-online [{\"role\":\"doctor\",\"token\":\"<redacted>\",\"userId\":\"<str>\"}]",
+          "in join-appointment-room [{\"appointmentId\":\"<str>\",\"capabilities\":[\"iceRestart\",\"peerRebuild\"],\"clientInfo\":[\"platform\"],\"role\":\"doctor\",\"token\":\"<redacted>\",\"userId\":\"<str>\"}]",
+          "out <ack> [{\"ok\":true}]"
+        ],
+        "optional": [
+          "out camera-state [{\"appointmentId\":\"<str>\",\"isCamOff\":true}]",
+          "out media-state [{\"appointmentId\":\"<str>\",\"cameraBlocked\":true,\"isCamOff\":true,\"isMicOff\":true,\"micBlocked\":true}]",
+          "out camera-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false}]",
+          "out media-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false,\"isMicOff\":false}]"
+        ],
+        "order": [
+          "in video-answer [{\"answer\":{\"sdp\":\"<str>\",\"type\":\"answer\"},\"appointmentId\":\"<str>\",\"offerId\":\"<str>\"}]",
+          "in call-event [{\"appointmentId\":\"<str>\",\"reason\":\"fingerprint_changed\",\"type\":\"pc_rebuild\"}]",
+          "in user-online [{\"role\":\"doctor\",\"token\":\"<redacted>\",\"userId\":\"<str>\"}]",
+          "in join-appointment-room [{\"appointmentId\":\"<str>\",\"capabilities\":[\"iceRestart\",\"peerRebuild\"],\"clientInfo\":[\"platform\"],\"role\":\"doctor\",\"token\":\"<redacted>\",\"userId\":\"<str>\"}]",
+          "out video-offer [{\"appointmentId\":\"<str>\",\"offer\":{\"sdp\":\"<str>\",\"type\":\"offer\"},\"offerId\":\"<str>\"}]",
+          "out ice-restart-request [{\"appointmentId\":\"<str>\"}]",
+          "out peer-joined [{\"appointmentId\":\"<str>\",\"peerCapabilities\":{\"iceRestart\":true,\"peerRebuild\":true},\"resumedCall\":true}]",
+          "out <ack> [{\"ok\":true}]"
+        ]
+      },
+      "patient": {
+        "required": [
+          "in video-offer [{\"appointmentId\":\"<str>\",\"offer\":{\"sdp\":\"<str>\",\"type\":\"offer\"},\"offerId\":\"<str>\"}]",
+          "in call-event [{\"appointmentId\":\"<str>\",\"type\":\"ice_restart\"}]",
+          "out video-answer [{\"answer\":{\"sdp\":\"<str>\",\"type\":\"answer\"},\"appointmentId\":\"<str>\",\"offerId\":\"<str>\"}]",
+          "in call-event [{\"appointmentId\":\"<str>\",\"checks\":[\"browser\",\"camera\",\"microphone\",\"udp\"],\"type\":\"precall_check\"}]",
+          "in ice-restart-request [{\"appointmentId\":\"<str>\"}]",
+          "in call-event [{\"appointmentId\":\"<str>\",\"type\":\"manual_retry\"}]",
+          "in user-online [{\"role\":\"user\",\"token\":\"<redacted>\",\"userId\":\"<str>\"}]",
+          "in join-appointment-room [{\"appointmentId\":\"<str>\",\"capabilities\":[\"iceRestart\",\"peerRebuild\"],\"clientInfo\":[\"platform\"],\"role\":\"user\",\"token\":\"<redacted>\",\"userId\":\"<str>\"}]",
+          "out <ack> [{\"ok\":true}]",
+          "out peer-joined [{\"appointmentId\":\"<str>\",\"peerCapabilities\":{\"iceRestart\":true,\"peerRebuild\":true},\"resumedCall\":true}]"
+        ],
+        "optional": [
+          "in camera-state [{\"appointmentId\":\"<str>\",\"isCamOff\":true}]",
+          "in media-state [{\"appointmentId\":\"<str>\",\"cameraBlocked\":true,\"isCamOff\":true,\"isMicOff\":true,\"micBlocked\":true}]",
+          "in camera-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false}]",
+          "in media-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false,\"isMicOff\":false}]"
+        ],
+        "order": [
+          "in video-offer [{\"appointmentId\":\"<str>\",\"offer\":{\"sdp\":\"<str>\",\"type\":\"offer\"},\"offerId\":\"<str>\"}]",
+          "in call-event [{\"appointmentId\":\"<str>\",\"type\":\"ice_restart\"}]",
+          "in call-event [{\"appointmentId\":\"<str>\",\"checks\":[\"browser\",\"camera\",\"microphone\",\"udp\"],\"type\":\"precall_check\"}]",
+          "in ice-restart-request [{\"appointmentId\":\"<str>\"}]",
+          "in call-event [{\"appointmentId\":\"<str>\",\"type\":\"manual_retry\"}]",
+          "in user-online [{\"role\":\"user\",\"token\":\"<redacted>\",\"userId\":\"<str>\"}]",
+          "in join-appointment-room [{\"appointmentId\":\"<str>\",\"capabilities\":[\"iceRestart\",\"peerRebuild\"],\"clientInfo\":[\"platform\"],\"role\":\"user\",\"token\":\"<redacted>\",\"userId\":\"<str>\"}]",
+          "out video-answer [{\"answer\":{\"sdp\":\"<str>\",\"type\":\"answer\"},\"appointmentId\":\"<str>\",\"offerId\":\"<str>\"}]",
+          "out <ack> [{\"ok\":true}]",
+          "out peer-joined [{\"appointmentId\":\"<str>\",\"peerCapabilities\":{\"iceRestart\":true,\"peerRebuild\":true},\"resumedCall\":true}]"
+        ]
+      }
+    },
+    "leave": {
+      "doctor": {
+        "required": [
+          "out participant-left [{\"appointmentId\":\"<str>\",\"reason\":\"explicit\"}]"
+        ],
+        "optional": [],
+        "order": [
+          "out participant-left [{\"appointmentId\":\"<str>\",\"reason\":\"explicit\"}]"
+        ]
+      },
+      "patient": {
+        "required": [
+          "in leave-appointment-room [{\"appointmentId\":\"<str>\"}]",
+          "in user-online [{\"role\":\"user\",\"token\":\"<redacted>\",\"userId\":\"<str>\"}]"
+        ],
+        "optional": [],
+        "order": [
+          "in leave-appointment-room [{\"appointmentId\":\"<str>\"}]",
+          "in user-online [{\"role\":\"user\",\"token\":\"<redacted>\",\"userId\":\"<str>\"}]"
+        ]
+      }
+    },
+    "rejoin": {
+      "doctor": {
+        "required": [
+          "out peer-joined [{\"appointmentId\":\"<str>\",\"peerCapabilities\":{\"iceRestart\":true,\"peerRebuild\":true},\"resumedCall\":true}]",
+          "in call-event [{\"appointmentId\":\"<str>\",\"reason\":\"missing\",\"type\":\"pc_rebuild\"}]",
+          "out camera-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false}]",
+          "in user-online [{\"role\":\"doctor\",\"token\":\"<redacted>\",\"userId\":\"<str>\"}]",
+          "out media-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false,\"isMicOff\":false}]",
+          "in join-appointment-room [{\"appointmentId\":\"<str>\",\"capabilities\":[\"iceRestart\",\"peerRebuild\"],\"clientInfo\":[\"platform\"],\"role\":\"doctor\",\"token\":\"<redacted>\",\"userId\":\"<str>\"}]",
+          "in camera-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false}]",
+          "in media-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false,\"isMicOff\":false}]",
+          "out <ack> [{\"ok\":true}]",
+          "in request-peer-rebuild [{\"appointmentId\":\"<str>\"}]",
+          "out video-offer [{\"appointmentId\":\"<str>\",\"offer\":{\"sdp\":\"<str>\",\"type\":\"offer\"},\"offerId\":\"<str>\"}]",
+          "in video-answer [{\"answer\":{\"sdp\":\"<str>\",\"type\":\"answer\"},\"appointmentId\":\"<str>\",\"offerId\":\"<str>\"}]"
+        ],
+        "optional": [
+          "in camera-state [{\"appointmentId\":\"<str>\",\"isCamOff\":true}]",
+          "in media-state [{\"appointmentId\":\"<str>\",\"cameraBlocked\":true,\"isCamOff\":true,\"isMicOff\":true,\"micBlocked\":true}]"
+        ],
+        "order": [
+          "in call-event [{\"appointmentId\":\"<str>\",\"reason\":\"missing\",\"type\":\"pc_rebuild\"}]",
+          "in user-online [{\"role\":\"doctor\",\"token\":\"<redacted>\",\"userId\":\"<str>\"}]",
+          "in join-appointment-room [{\"appointmentId\":\"<str>\",\"capabilities\":[\"iceRestart\",\"peerRebuild\"],\"clientInfo\":[\"platform\"],\"role\":\"doctor\",\"token\":\"<redacted>\",\"userId\":\"<str>\"}]",
+          "in camera-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false}]",
+          "in media-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false,\"isMicOff\":false}]",
+          "in request-peer-rebuild [{\"appointmentId\":\"<str>\"}]",
+          "in video-answer [{\"answer\":{\"sdp\":\"<str>\",\"type\":\"answer\"},\"appointmentId\":\"<str>\",\"offerId\":\"<str>\"}]",
+          "out peer-joined [{\"appointmentId\":\"<str>\",\"peerCapabilities\":{\"iceRestart\":true,\"peerRebuild\":true},\"resumedCall\":true}]",
+          "out camera-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false}]",
+          "out media-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false,\"isMicOff\":false}]",
+          "out <ack> [{\"ok\":true}]",
+          "out video-offer [{\"appointmentId\":\"<str>\",\"offer\":{\"sdp\":\"<str>\",\"type\":\"offer\"},\"offerId\":\"<str>\"}]"
+        ]
+      },
+      "patient": {
+        "required": [
+          "in <disconnect> [\"transport close\"]",
+          "in <connect> []",
+          "in user-online [{\"role\":\"user\",\"token\":\"<redacted>\",\"userId\":\"<str>\"}]",
+          "in join-appointment-room [{\"appointmentId\":\"<str>\",\"capabilities\":[\"iceRestart\",\"peerRebuild\"],\"clientInfo\":[\"platform\"],\"role\":\"user\",\"token\":\"<redacted>\",\"userId\":\"<str>\"}]",
+          "out <ack> [{\"ok\":true}]",
+          "out peer-joined [{\"appointmentId\":\"<str>\",\"peerCapabilities\":{\"iceRestart\":true,\"peerRebuild\":true},\"resumedCall\":true}]",
+          "out appointment-chat-history [{\"appointmentId\":\"<str>\",\"messages\":[{\"appointmentId\":\"<str>\",\"createdAt\":{},\"fileName\":null,\"fileType\":null,\"fileUrl\":null,\"senderId\":\"<str>\",\"senderName\":\"<str>\",\"senderRole\":\"doctor\",\"text\":\"<str>\"}]}]",
+          "in camera-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false}]",
+          "in media-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false,\"isMicOff\":false}]",
+          "out camera-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false}]",
+          "out media-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false,\"isMicOff\":false}]",
+          "out request-peer-rebuild [{\"appointmentId\":\"<str>\"}]",
+          "in video-offer [{\"appointmentId\":\"<str>\",\"offer\":{\"sdp\":\"<str>\",\"type\":\"offer\"},\"offerId\":\"<str>\"}]",
+          "out video-answer [{\"answer\":{\"sdp\":\"<str>\",\"type\":\"answer\"},\"appointmentId\":\"<str>\",\"offerId\":\"<str>\"}]",
+          "in call-connected [{\"appointmentId\":\"<str>\"}]"
+        ],
+        "optional": [
+          "out camera-state [{\"appointmentId\":\"<str>\",\"isCamOff\":true}]",
+          "out media-state [{\"appointmentId\":\"<str>\",\"cameraBlocked\":true,\"isCamOff\":true,\"isMicOff\":true,\"micBlocked\":true}]"
+        ],
+        "order": [
+          "in <disconnect> [\"transport close\"]",
+          "in <connect> []",
+          "in user-online [{\"role\":\"user\",\"token\":\"<redacted>\",\"userId\":\"<str>\"}]",
+          "in join-appointment-room [{\"appointmentId\":\"<str>\",\"capabilities\":[\"iceRestart\",\"peerRebuild\"],\"clientInfo\":[\"platform\"],\"role\":\"user\",\"token\":\"<redacted>\",\"userId\":\"<str>\"}]",
+          "in camera-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false}]",
+          "in media-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false,\"isMicOff\":false}]",
+          "in video-offer [{\"appointmentId\":\"<str>\",\"offer\":{\"sdp\":\"<str>\",\"type\":\"offer\"},\"offerId\":\"<str>\"}]",
+          "in call-connected [{\"appointmentId\":\"<str>\"}]",
+          "out <ack> [{\"ok\":true}]",
+          "out peer-joined [{\"appointmentId\":\"<str>\",\"peerCapabilities\":{\"iceRestart\":true,\"peerRebuild\":true},\"resumedCall\":true}]",
+          "out appointment-chat-history [{\"appointmentId\":\"<str>\",\"messages\":[{\"appointmentId\":\"<str>\",\"createdAt\":{},\"fileName\":null,\"fileType\":null,\"fileUrl\":null,\"senderId\":\"<str>\",\"senderName\":\"<str>\",\"senderRole\":\"doctor\",\"text\":\"<str>\"}]}]",
+          "out camera-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false}]",
+          "out media-state [{\"appointmentId\":\"<str>\",\"isCamOff\":false,\"isMicOff\":false}]",
+          "out request-peer-rebuild [{\"appointmentId\":\"<str>\"}]",
+          "out video-answer [{\"answer\":{\"sdp\":\"<str>\",\"type\":\"answer\"},\"appointmentId\":\"<str>\",\"offerId\":\"<str>\"}]"
+        ]
+      }
+    },
+    "close": {
+      "doctor": {
+        "required": [
+          "out peer-socket-down [{\"appointmentId\":\"<str>\"}]",
+          "in ice-restart-request [{\"appointmentId\":\"<str>\"}]",
+          "out participant-left [{\"appointmentId\":\"<str>\",\"reason\":\"grace_expired\"}]"
+        ],
+        "optional": [],
+        "order": [
+          "in ice-restart-request [{\"appointmentId\":\"<str>\"}]",
+          "out peer-socket-down [{\"appointmentId\":\"<str>\"}]",
+          "out participant-left [{\"appointmentId\":\"<str>\",\"reason\":\"grace_expired\"}]"
+        ]
+      },
+      "patient": {
+        "required": [
+          "in <disconnect> [\"transport close\"]"
+        ],
+        "optional": [],
+        "order": [
+          "in <disconnect> [\"transport close\"]"
+        ]
+      }
+    }
+  },
+  "noisy": {
+    "doctor": [
+      "in video-telemetry [{\"appointmentId\":\"<str>\",\"details\":[\"camera\",\"labelsAvailable\",\"microphone\",\"speaker\"],\"event\":\"device_check\",\"role\":\"doctor\",\"timestamp\":\"<str>\"}]",
+      "in video-telemetry [{\"appointmentId\":\"<str>\",\"details\":[\"audioTracks\",\"videoTracks\"],\"event\":\"media_ready\",\"role\":\"doctor\",\"timestamp\":\"<str>\"}]",
+      "in video-telemetry [{\"appointmentId\":\"<str>\",\"details\":[\"socketId\"],\"event\":\"appointment_room_join_requested\",\"role\":\"doctor\",\"timestamp\":\"<str>\"}]",
+      "out active-users-count [\"<num>\"]",
+      "out ice-candidate [{\"appointmentId\":\"<str>\",\"candidate\":{\"candidate\":\"<str>\",\"sdpMLineIndex\":\"<num>\",\"sdpMid\":\"<str>\",\"usernameFragment\":\"<str>\"}}]",
+      "in video-telemetry [{\"appointmentId\":\"<str>\",\"details\":[\"streamCount\",\"tracks\"],\"event\":\"remote_track_received\",\"role\":\"doctor\",\"timestamp\":\"<str>\"}]",
+      "in video-telemetry [{\"appointmentId\":\"<str>\",\"details\":[\"address\",\"protocol\",\"type\"],\"event\":\"ice_candidate_received\",\"role\":\"doctor\",\"timestamp\":\"<str>\"}]",
+      "in video-telemetry [{\"appointmentId\":\"<str>\",\"details\":[\"address\",\"protocol\",\"type\"],\"event\":\"ice_candidate_gathered\",\"role\":\"doctor\",\"timestamp\":\"<str>\"}]",
+      "in ice-candidate [{\"appointmentId\":\"<str>\",\"candidate\":{\"candidate\":\"<str>\",\"sdpMLineIndex\":\"<num>\",\"sdpMid\":\"<str>\",\"usernameFragment\":\"<str>\"}}]",
+      "in video-telemetry [{\"appointmentId\":\"<str>\",\"details\":[],\"event\":\"ice_gathering_complete\",\"role\":\"doctor\",\"timestamp\":\"<str>\"}]",
+      "in video-telemetry [{\"appointmentId\":\"<str>\",\"details\":[\"id\",\"kind\"],\"event\":\"remote_track_unmuted\",\"role\":\"doctor\",\"timestamp\":\"<str>\"}]",
+      "in call-stats [{\"appointmentId\":\"<str>\",\"connectionState\":\"connected\",\"iceType\":\"host\",\"jitter\":\"<num>\",\"packetLoss\":\"<num>\",\"quality\":\"good\",\"reconnects\":\"<num>\",\"resolution\":\"1280x720\",\"rtt\":\"<num>\"}]",
+      "in call-stats [{\"appointmentId\":\"<str>\",\"bitrateKbps\":\"<num>\",\"connectionState\":\"connected\",\"iceType\":\"host\",\"jitter\":\"<num>\",\"outKbps\":\"<num>\",\"packetLoss\":\"<num>\",\"quality\":\"good\",\"reconnects\":\"<num>\",\"resolution\":\"1280x720\",\"rtt\":\"<num>\"}]",
+      "in video-telemetry [{\"appointmentId\":\"<str>\",\"details\":[\"reason\",\"resumedCall\"],\"event\":\"peer_rejoined_pc_rebuild\",\"role\":\"doctor\",\"timestamp\":\"<str>\"}]",
+      "in video-telemetry [{\"appointmentId\":\"<str>\",\"details\":[\"event\"],\"event\":\"rejoin_new_session_requested\",\"role\":\"doctor\",\"timestamp\":\"<str>\"}]",
+      "in video-telemetry [{\"appointmentId\":\"<str>\",\"details\":[\"connectionState\",\"state\"],\"event\":\"ice_connection_disconnected\",\"role\":\"doctor\",\"timestamp\":\"<str>\"}]",
+      "in video-telemetry [{\"appointmentId\":\"<str>\",\"details\":[\"iceConnectionState\",\"state\"],\"event\":\"peer_connection_unhealthy\",\"role\":\"doctor\",\"timestamp\":\"<str>\"}]",
+      "in video-telemetry [{\"appointmentId\":\"<str>\",\"details\":[\"attempts\",\"connectionState\",\"iceConnectionState\"],\"event\":\"ice_recovery_attempt\",\"role\":\"doctor\",\"timestamp\":\"<str>\"}]",
+      "in video-telemetry [{\"appointmentId\":\"<str>\",\"details\":[\"connectionState\",\"iceConnectionState\"],\"event\":\"ice_restart_requested_from_peer\",\"role\":\"doctor\",\"timestamp\":\"<str>\"}]",
+      "in video-telemetry [{\"appointmentId\":\"<str>\",\"details\":[\"attempts\",\"connectionState\",\"iceConnectionState\"],\"event\":\"ice_recovery_exhausted\",\"role\":\"doctor\",\"timestamp\":\"<str>\"}]",
+      "in video-telemetry [{\"appointmentId\":\"<str>\",\"details\":[\"bytesReceived\",\"bytesSent\",\"localCandidateType\",\"packetsLost\",\"packetsReceived\",\"packetsSent\",\"remoteCandidateType\",\"rtt\",\"selectedPairState\"],\"event\":\"webrtc_stats\",\"role\":\"doctor\",\"timestamp\":\"<str>\"}]",
+      "in call-stats [{\"appointmentId\":\"<str>\",\"connectionState\":\"connected\",\"iceType\":\"host\",\"jitter\":\"<num>\",\"outKbps\":\"<num>\",\"packetLoss\":\"<num>\",\"quality\":\"good\",\"reconnects\":\"<num>\",\"resolution\":\"1280x720\",\"rtt\":\"<num>\"}]",
+      "in call-event [{\"appointmentId\":\"<str>\",\"media\":[\"event\",\"kind\"],\"type\":\"media_health\"}]"
+    ],
+    "patient": [
+      "in video-telemetry [{\"appointmentId\":\"<str>\",\"details\":[\"camera\",\"labelsAvailable\",\"microphone\",\"speaker\"],\"event\":\"device_check\",\"role\":\"user\",\"timestamp\":\"<str>\"}]",
+      "in video-telemetry [{\"appointmentId\":\"<str>\",\"details\":[\"audioTracks\",\"videoTracks\"],\"event\":\"media_ready\",\"role\":\"user\",\"timestamp\":\"<str>\"}]",
+      "in video-telemetry [{\"appointmentId\":\"<str>\",\"details\":[\"socketId\"],\"event\":\"appointment_room_join_requested\",\"role\":\"user\",\"timestamp\":\"<str>\"}]",
+      "out active-users-count [\"<num>\"]",
+      "in video-telemetry [{\"appointmentId\":\"<str>\",\"details\":[\"address\",\"protocol\",\"type\"],\"event\":\"ice_candidate_gathered\",\"role\":\"user\",\"timestamp\":\"<str>\"}]",
+      "in ice-candidate [{\"appointmentId\":\"<str>\",\"candidate\":{\"candidate\":\"<str>\",\"sdpMLineIndex\":\"<num>\",\"sdpMid\":\"<str>\",\"usernameFragment\":\"<str>\"}}]",
+      "in video-telemetry [{\"appointmentId\":\"<str>\",\"details\":[\"streamCount\",\"tracks\"],\"event\":\"remote_track_received\",\"role\":\"user\",\"timestamp\":\"<str>\"}]",
+      "in video-telemetry [{\"appointmentId\":\"<str>\",\"details\":[\"offerId\",\"signalingState\",\"timestamp\"],\"event\":\"answer_accepted\",\"role\":\"user\",\"timestamp\":\"<str>\"}]",
+      "out ice-candidate [{\"appointmentId\":\"<str>\",\"candidate\":{\"candidate\":\"<str>\",\"sdpMLineIndex\":\"<num>\",\"sdpMid\":\"<str>\",\"usernameFragment\":\"<str>\"}}]",
+      "in video-telemetry [{\"appointmentId\":\"<str>\",\"details\":[\"address\",\"protocol\",\"type\"],\"event\":\"ice_candidate_received\",\"role\":\"user\",\"timestamp\":\"<str>\"}]",
+      "in video-telemetry [{\"appointmentId\":\"<str>\",\"details\":[],\"event\":\"ice_gathering_complete\",\"role\":\"user\",\"timestamp\":\"<str>\"}]",
+      "in video-telemetry [{\"appointmentId\":\"<str>\",\"details\":[\"id\",\"kind\"],\"event\":\"remote_track_unmuted\",\"role\":\"user\",\"timestamp\":\"<str>\"}]",
+      "in call-stats [{\"appointmentId\":\"<str>\",\"connectionState\":\"connected\",\"iceType\":\"host\",\"jitter\":\"<num>\",\"packetLoss\":\"<num>\",\"quality\":\"good\",\"reconnects\":\"<num>\",\"resolution\":\"1280x720\",\"rtt\":\"<num>\"}]",
+      "in video-telemetry [{\"appointmentId\":\"<str>\",\"details\":[\"connectionState\",\"state\"],\"event\":\"ice_connection_disconnected\",\"role\":\"user\",\"timestamp\":\"<str>\"}]",
+      "in video-telemetry [{\"appointmentId\":\"<str>\",\"details\":[\"iceConnectionState\",\"state\"],\"event\":\"peer_connection_unhealthy\",\"role\":\"user\",\"timestamp\":\"<str>\"}]",
+      "in video-telemetry [{\"appointmentId\":\"<str>\",\"details\":[\"attempts\",\"connectionState\",\"iceConnectionState\"],\"event\":\"ice_recovery_attempt\",\"role\":\"user\",\"timestamp\":\"<str>\"}]",
+      "in video-telemetry [{\"appointmentId\":\"<str>\",\"details\":[\"signalingState\"],\"event\":\"ice_restart_offer_sent\",\"role\":\"user\",\"timestamp\":\"<str>\"}]",
+      "in video-telemetry [{\"appointmentId\":\"<str>\",\"details\":[\"attempts\",\"connectionState\",\"iceConnectionState\"],\"event\":\"ice_recovery_exhausted\",\"role\":\"user\",\"timestamp\":\"<str>\"}]",
+      "in video-telemetry [{\"appointmentId\":\"<str>\",\"details\":[\"connectionState\",\"iceConnectionState\"],\"event\":\"ice_restart_requested_from_peer\",\"role\":\"user\",\"timestamp\":\"<str>\"}]",
+      "in call-stats [{\"appointmentId\":\"<str>\",\"connectionState\":\"connected\",\"final\":true,\"iceType\":\"host\",\"jitter\":\"<num>\",\"packetLoss\":\"<num>\",\"quality\":\"good\",\"reconnects\":\"<num>\",\"resolution\":\"1280x720\",\"rtt\":\"<num>\"}]",
+      "in call-event [{\"appointmentId\":\"<str>\",\"media\":[\"event\",\"kind\"],\"type\":\"media_health\"}]"
+    ]
+  },
+  "timers": {
+    "join: patient's first video-offer after it hears peer-joined": {
+      "min": 312,
+      "max": 321
+    },
+    "call-stats interval, doctor": {
+      "min": 30001,
+      "max": 30018
+    },
+    "call-stats interval, patient": {
+      "min": 20164,
+      "max": 22132
+    },
+    "refresh: doctor hears peer-socket-down after the patient's socket drops": {
+      "min": 1,
+      "max": 1
+    },
+    "retry: patient's first ice-restart-request after the Retry tap": {
+      "min": 131,
+      "max": 178
+    },
+    "leave: doctor hears participant-left after the patient leaves": {
+      "min": 0,
+      "max": 2
+    },
+    "close: doctor hears participant-left after the patient's tab closes": {
+      "min": 30001,
+      "max": 30001
+    }
+  },
+  "notes": "Recorded from uat 16eb28d5 with the uat flags (5 runs merged). media_health call-event added to the repeated events by hand: seen in 1 of 9 check runs, as the patient's tab closes."
+}
