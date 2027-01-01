@@ -129,7 +129,7 @@ main:has(> .hero) {
   line-height: 1.1;
   letter-spacing: -1.5px;
   margin-bottom: 22px;
-  animation: fadeUp 0.7s 0.1s var(--ease) both;
+  /* No fade-in: the heading is the largest text, so it must be visible in the first paint (LCP). */
 }
 
 .hero-left p {
