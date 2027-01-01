@@ -615,6 +615,7 @@ export default function HomePage() {
   // Declared with useRef so it can reference itself without circular deps
   const tickRef = useRef(null);
 
+  // eslint-disable-next-line react-hooks/immutability -- a ref on purpose: the running animation frame always calls the newest tick
   tickRef.current = () => {
     if (pausedRef.current) return;
 
@@ -689,74 +690,8 @@ export default function HomePage() {
     };
   }, [updateVisuals]);
 
-  // ── GSAP scroll-pinned section refs ──────────────────────────────────────
-  const wrapperRef = useRef(null);
-  const headerRef = useRef(null);
-  const featuresRef = useRef([]);
-  const btnRef = useRef(null);
+  // Hero card: watched to pause the step carousel and to load the video (the hero fades in with CSS only, see home.css)
   const rightRef = useRef(null);
-
-  useEffect(() => {
-    let ctx;
-    let cancelled = false;
-
-    // Use requestIdleCallback to defer non-critical animations until after paint
-    const idleCallback =
-      window.requestIdleCallback || ((cb) => setTimeout(cb, 1));
-
-    idleCallback(() => {
-      import("gsap").then(({ default: gsap }) => {
-        if (cancelled) return;
-
-        ctx = gsap.context(() => {
-          const tl = gsap.timeline();
-
-          tl.fromTo(
-            headerRef.current,
-            { opacity: 0, y: 60 },
-            { opacity: 1, y: 0, duration: 1.2 },
-          );
-          tl.fromTo(
-            featuresRef.current[0],
-            { opacity: 0, x: -70 },
-            { opacity: 1, x: 0, duration: 0.8 },
-            "+=0.2",
-          );
-          tl.fromTo(
-            featuresRef.current[1],
-            { opacity: 0, x: -70 },
-            { opacity: 1, x: 0, duration: 0.8 },
-            "+=0.1",
-          );
-          tl.fromTo(
-            featuresRef.current[2],
-            { opacity: 0, x: -70 },
-            { opacity: 1, x: 0, duration: 0.8 },
-            "+=0.1",
-          );
-          tl.fromTo(
-            btnRef.current,
-            { opacity: 0, y: 30 },
-            { opacity: 1, y: 0, duration: 0.7 },
-            "+=0.1",
-          );
-          tl.fromTo(
-            rightRef.current,
-            { opacity: 0, y: 80, scale: 0.95 },
-            { opacity: 1, y: 0, scale: 1, duration: 1.2, ease: "power3.out" },
-            "+=0.3",
-          );
-          // Reduced motion: jump straight to the end state (content stays visible, nothing animates).
-          if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) tl.progress(1);
-        }, wrapperRef);
-      });
-    });
-
-    return () => {
-      cancelled = true;
-      ctx?.revert();
-    };
-  }, []);
 
   // ── Testimonials parallax ─────────────────────────────────────────────────
   const testimonialsRef = useRef(null);
@@ -805,7 +740,7 @@ export default function HomePage() {
       {/* ════════ HERO ═══════════════════════════════════════════════════════ */}
       <section className="hero">
         {/* ── LEFT ── */}
-        <div className="hero-left" ref={headerRef}>
+        <div className="hero-left">
           <div className="hero-badge">
             <div className="badge-pulse" />
             Available 24/7
@@ -827,7 +762,7 @@ export default function HomePage() {
             and secure healthcare platform makes it easy, convenient, and
             available to access quality digital healthcare.
           </p>
-          <div className="trust" ref={btnRef}>
+          <div className="trust">
             <span className="trust-chip">
               <svg
                 width="12"
