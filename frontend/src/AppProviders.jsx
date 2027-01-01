@@ -1,7 +1,5 @@
 // The provider tree shared by the browser entry (main.jsx) and the prerender entry
 // (entry-server.jsx), so the server renders exactly what the client hydrates.
-import { GoogleOAuthProvider } from "@react-oauth/google";
-import { GOOGLE_CLIENT_ID, googleEnabled } from "./utils/googleAuth";
 import { AuthProvider } from "./context/AuthContext";
 import { DoctorAuthProvider } from "./context/DoctorAuthContext";
 import { AdminProvider } from "./context/AdminContext";
@@ -23,32 +21,24 @@ const queryClient = new QueryClient({
   },
 });
 
-// Google sign-in needs its provider only when the build has a client id; without one the app renders without it (the login pages
-// hide the Google button, see utils/googleAuth.js).
-function GoogleScope({ children }) {
-  return googleEnabled ? <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID}>{children}</GoogleOAuthProvider> : children;
-}
-
 export default function AppProviders({ children }) {
   return (
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
         <ConfirmProvider>
-          <GoogleScope>
-            <AuthProvider>
-              <DoctorAuthProvider>
-                <AdminProvider>
-                  <EmployeeAdminProvider>
-                    <PartnerProvider>
-                      <CurrencyProvider>
-                        <PricingProvider>{children}</PricingProvider>
-                      </CurrencyProvider>
-                    </PartnerProvider>
-                  </EmployeeAdminProvider>
-                </AdminProvider>
-              </DoctorAuthProvider>
-            </AuthProvider>
-          </GoogleScope>
+          <AuthProvider>
+            <DoctorAuthProvider>
+              <AdminProvider>
+                <EmployeeAdminProvider>
+                  <PartnerProvider>
+                    <CurrencyProvider>
+                      <PricingProvider>{children}</PricingProvider>
+                    </CurrencyProvider>
+                  </PartnerProvider>
+                </EmployeeAdminProvider>
+              </AdminProvider>
+            </DoctorAuthProvider>
+          </AuthProvider>
         </ConfirmProvider>
       </ToastProvider>
     </QueryClientProvider>
