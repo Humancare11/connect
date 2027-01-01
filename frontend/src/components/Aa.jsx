@@ -8,15 +8,23 @@ import {
   useSpring,
 } from "framer-motion";
 
-// categories
-import cat1 from "../assets/HomeImageCategories/child-family-care-services.webp";
-import cat2 from "../assets/HomeImageCategories/chronic-care-expert-medical-opinion.webp";
-import cat3 from "../assets/HomeImageCategories/eye-ear-bone-specialty-care.webp";
-import cat4 from "../assets/HomeImageCategories/general-everyday-healthcare-services.webp";
-import cat5 from "../assets/HomeImageCategories/mens-health-wellness-services.webp";
-import cat6 from "../assets/HomeImageCategories/womens-healthcare-services.webp";
-import cat7 from "../assets/HomeImageCategories/sexual-health-treatment-services.webp";
-import cat8 from "../assets/HomeImageCategories/mental-health-counseling-services.webp";
+// categories: small copies for these cards (shown at most 345px wide); the category pages use the full-size images
+import cat1 from "../assets/HomeImageCategories/cards/child-family-care-services-700.webp";
+import cat1Small from "../assets/HomeImageCategories/cards/child-family-care-services-400.webp";
+import cat2 from "../assets/HomeImageCategories/cards/chronic-care-expert-medical-opinion-700.webp";
+import cat2Small from "../assets/HomeImageCategories/cards/chronic-care-expert-medical-opinion-400.webp";
+import cat3 from "../assets/HomeImageCategories/cards/eye-ear-bone-specialty-care-700.webp";
+import cat3Small from "../assets/HomeImageCategories/cards/eye-ear-bone-specialty-care-400.webp";
+import cat4 from "../assets/HomeImageCategories/cards/general-everyday-healthcare-services-700.webp";
+import cat4Small from "../assets/HomeImageCategories/cards/general-everyday-healthcare-services-400.webp";
+import cat5 from "../assets/HomeImageCategories/cards/mens-health-wellness-services-700.webp";
+import cat5Small from "../assets/HomeImageCategories/cards/mens-health-wellness-services-400.webp";
+import cat6 from "../assets/HomeImageCategories/cards/womens-healthcare-services-700.webp";
+import cat6Small from "../assets/HomeImageCategories/cards/womens-healthcare-services-400.webp";
+import cat7 from "../assets/HomeImageCategories/cards/sexual-health-treatment-services-700.webp";
+import cat7Small from "../assets/HomeImageCategories/cards/sexual-health-treatment-services-400.webp";
+import cat8 from "../assets/HomeImageCategories/cards/mental-health-counseling-services-700.webp";
+import cat8Small from "../assets/HomeImageCategories/cards/mental-health-counseling-services-400.webp";
 
 // specialties
 import sp1 from "../assets/HeroImageSpecialities/adolescent-medicine-healthcare-services.webp";
@@ -92,6 +100,7 @@ export default function SpecialtiesSection() {
   const categories = [
     {
       img: cat1,
+      imgSmall: cat1Small,
       name: "Child & Family Care",
       alt: "Child and Family Care healthcare services for children and families",
       specialties: "2 Specialties",
@@ -100,6 +109,7 @@ export default function SpecialtiesSection() {
     },
     {
       img: cat2,
+      imgSmall: cat2Small,
       name: "Chronic Care ",
       alt: "Specialized chronic disease management and expert medical consultation services",
       specialties: "5 Specialties",
@@ -108,6 +118,7 @@ export default function SpecialtiesSection() {
     },
     {
       img: cat3,
+      imgSmall: cat3Small,
       name: "Eye Ear Bone",
       alt: "Eye care, ENT, and orthopedic healthcare services",
       specialties: "3 Specialties",
@@ -116,6 +127,7 @@ export default function SpecialtiesSection() {
     },
     {
       img: cat4,
+      imgSmall: cat4Small,
       name: "General Everyday Care",
       alt: "Primary care and everyday healthcare services",
       specialties: "3 Specialties",
@@ -124,6 +136,7 @@ export default function SpecialtiesSection() {
     },
     {
       img: cat5,
+      imgSmall: cat5Small,
       name: "Men Health",
       alt: "Men's health services including preventive care, wellness, and treatment",
       specialties: "2 Specialties",
@@ -132,6 +145,7 @@ export default function SpecialtiesSection() {
     },
     {
       img: cat6,
+      imgSmall: cat6Small,
       name: "Women Health",
       alt: "Women's healthcare services including wellness, reproductive, and preventive care",
       specialties: "4 Specialties",
@@ -140,6 +154,7 @@ export default function SpecialtiesSection() {
     },
     {
       img: cat7,
+      imgSmall: cat7Small,
       name: "Sexual Health",
       alt: "Confidential sexual health services, STI care, and reproductive health support",
       specialties: "1 Specialties",
@@ -148,6 +163,7 @@ export default function SpecialtiesSection() {
     },
     {
       img: cat8,
+      imgSmall: cat8Small,
       name: "Mental Health",
       alt: "Mental health counseling, therapy, and emotional wellness support services",
       specialties: "3 Specialties",
@@ -352,6 +368,8 @@ export default function SpecialtiesSection() {
                 {/* Background image */}
                 <div className="aa-card-img">
                   <img decoding="async"
+                    srcSet={item.imgSmall ? `${item.imgSmall} 400w, ${item.img} 700w` : undefined}
+                    sizes={item.imgSmall ? "(max-width: 599px) 45vw, 350px" : undefined}
                     src={item.img}
                     alt={item.alt || item.name}
                     title={item.name}
