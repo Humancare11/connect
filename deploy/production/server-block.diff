@@ -1,0 +1,6 @@
+     expires $hc_expires;
++    # Old URLs -> 301. absolute_redirect off: without it nginx sends visitors to https://origin.humancareconnect.co/...
++    absolute_redirect off;
++    if ($hc_redirect) { return 301 $hc_redirect$is_args$args; }
++    # Hashed build files: cache for a year. No `always`, so a missing file (404) is never cached.
++    add_header Cache-Control $hc_asset_cache;

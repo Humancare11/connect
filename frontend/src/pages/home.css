@@ -49,6 +49,11 @@ h4 {
    HERO SECTION
 ══════════════════════════════════════════════ */
 
+/* Keep the hero's top margin inside <main>, so the page does not jump while it loads (CLS) */
+main:has(> .hero) {
+  display: flow-root;
+}
+
 /* ── Container ── */
 .hero {
   position: relative;

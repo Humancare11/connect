@@ -4,6 +4,7 @@ import { HelmetProvider } from "react-helmet-async";
 import { installSecureConsole } from "./utils/secureConsole";
 import { installChunkReload } from "./utils/chunkReload";
 import { reportEmailClick } from "./utils/emailClickReport";
+import { preloadHome } from "./utils/preloadedHome";
 
 // Must run before anything else can call console.error/warn with a raw
 // Axios error object (see utils/secureConsole.js for why).
@@ -53,7 +54,14 @@ const hydratable =
 
 if (hydratable) {
   readPrerenderData();
-  hydrateRoot(rootElement, app);
+  const hydrate = () => hydrateRoot(rootElement, app);
+  // Home: load the page's code first, so React does not replace the page with the loading screen (utils/preloadedHome.js).
+  // The prerendered HTML already preloads this file.
+  if (normalizePath(window.location.pathname) === "/") {
+    preloadHome(() => import("./pages/Home")).then(hydrate);
+  } else {
+    hydrate();
+  }
 } else {
   if (rootElement.hasAttribute("data-prerendered")) {
     rootElement.replaceChildren();
