@@ -3,6 +3,7 @@ import "./telemedicine.css";
 import "./BlogArticle.css";
 import { blogImageSrc } from "../../api/blogApi";
 import { prepareBlogHtml, formatBlogDate, prepareFaqAnswer, usableFaqs } from "../../utils/blogContent";
+import FAQ from "../../components/FAQ/FAQ";
 
 // Generic article template for blogs created in the Super Admin panel. It reuses
 // the existing article classes from telemedicine.css (hero, progress bar, sticky
@@ -16,8 +17,6 @@ export default function BlogArticle({ blog, preview = false }) {
   const [scrollPct, setScrollPct] = useState(0);
   const [activeSection, setActiveSection] = useState("");
   const tocCardRef = useRef(null);
-
-  const [openFaq, setOpenFaq] = useState(null);
 
   const { html, toc: headingToc } = useMemo(() => prepareBlogHtml(blog.content), [blog.content]);
   const faqs = useMemo(() => usableFaqs(blog.faqs), [blog.faqs]);
@@ -222,36 +221,24 @@ export default function BlogArticle({ blog, preview = false }) {
             <article className="content-col blog-richtext">
               <div id="articleBody" dangerouslySetInnerHTML={{ __html: html }} />
 
-              {faqs.length > 0 && (
-                <section id="faq" className="faq-section">
-                  <h2>Frequently asked questions</h2>
-                  {faqs.map((item, idx) => (
-                    <details
-                      key={`${idx}-${item.question}`}
-                      className="faq-item"
-                      open={openFaq === idx}
-                      onToggle={(e) => {
-                        // Only one open at a time. A card that React just closed
-                        // fires its own toggle: it must not clear the new one.
-                        if (e.currentTarget.open) setOpenFaq(idx);
-                        else setOpenFaq((cur) => (cur === idx ? null : cur));
-                      }}
-                    >
-                      <summary className="faq-q">
-                        <span className="faq-num" aria-hidden="true">{idx + 1}</span>
-                        <span className="faq-q-text">{item.question}</span>
-                        <svg className="chev" width="18" height="18" viewBox="0 0 24 24" fill="none">
-                          <path d="M6 9l6 6 6-6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                        </svg>
-                      </summary>
-                      <div className="faq-a" dangerouslySetInnerHTML={{ __html: prepareFaqAnswer(item.answer) }} />
-                    </details>
-                  ))}
-                </section>
-              )}
             </article>
           </div>
         </div>
+        {faqs.length > 0 && (
+          <div id="faq" className="blog-common-faq">
+            <FAQ
+              badge="FAQ"
+              title="Frequently Asked Questions"
+              description="Everything you need to know about our virtual healthcare services, online doctors, and platform security."
+              sections={[{
+                items: faqs.map((item) => ({
+                  question: item.question,
+                  answerHtml: prepareFaqAnswer(item.answer),
+                })),
+              }]}
+            />
+          </div>
+        )}
       </div>
     </div>
   );

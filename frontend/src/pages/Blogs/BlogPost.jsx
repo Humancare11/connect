@@ -117,7 +117,7 @@ export default function BlogPost() {
           name: String(f.question).trim(),
           acceptedAnswer: { "@type": "Answer", text: faqAnswerText(f.answer) },
         })),
-      }).replace(/</g, "\u003c")
+      }).replace(/</g, "\\u003c")
     : "";
 
   return (

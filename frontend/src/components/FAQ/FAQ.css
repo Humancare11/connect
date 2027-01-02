@@ -318,6 +318,11 @@ a.faq__stat-link:hover, button.faq__stat-link:hover {
   transform: translateY(0);
 }
 
+.faq__answer > div > :first-child { margin-top: 0; }
+.faq__answer > div > :last-child { margin-bottom: 0; }
+.faq__answer ul,
+.faq__answer ol { padding-left: 22px; }
+
 /* ---------------------- Bottom CTA ---------------------- */
 .faq__cta {
   grid-column: 1 / -1;

@@ -40,6 +40,7 @@ export const NOINDEX_PREFIXES = [
 
 export const NOINDEX_EXACT = [
   "/login",
+  "/blogs-2",
   "/book-appointment",
   "/doctor-login",
   "/adminauth",

@@ -1328,6 +1328,8 @@ export function AppLayout() {
                 />
                 <Route path="/medical-services" element={<Services />} />
                 <Route path="/blogs" element={<Blogs />} />
+                {/* Keep the alternate blog listing URL out of the generic /:slug post route. */}
+                <Route path="/blogs-2" element={<Blogs />} />
                 <Route path="/corporates" element={<Corporates />} />
                 <Route path="/contact-us" element={<Contact />} />
                 <Route path="/login" element={<Login />} />

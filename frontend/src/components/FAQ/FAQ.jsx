@@ -28,10 +28,11 @@ export default function FAQ({
   initialLimit = 4,
 }) {
   const [isExpanded, setIsExpanded] = useState(false);
+  const usableSections = sections.filter((section) => Array.isArray(section?.items) && section.items.length > 0);
 
   // Assign global indices to questions to filter by initialLimit
   let globalIndex = 0;
-  const sectionsWithGlobalIndices = sections.map((section) => {
+  const sectionsWithGlobalIndices = usableSections.map((section) => {
     const items = section.items.map((item) => {
       const idx = globalIndex;
       globalIndex++;
@@ -187,10 +188,10 @@ function FAQSection({ section, initialLimit, isExpanded }) {
       style={{ overflow: "hidden" }}
       className={`faq__group${isSectionExtra && !isExpanded ? " faq__group--collapsed-extra" : ""}`}
     >
-      <p className="faq__group-title">
+      {section.title && <p className="faq__group-title">
         <span className="faq__group-marker" aria-hidden="true" />
         {section.title}
-      </p>
+      </p>}
 
       <ul className="faq__accordion">
         {section.items.map((item, i) => {
@@ -246,7 +247,9 @@ function FAQSection({ section, initialLimit, isExpanded }) {
                 style={{ gridTemplateRows: isOpen ? "1fr" : "0fr" }}
               >
                 <div className="faq__panel-inner">
-                  <p className="faq__answer">{item.answer}</p>
+                  <div className="faq__answer">
+                    {item.answerHtml ? <div dangerouslySetInnerHTML={{ __html: item.answerHtml }} /> : item.answer}
+                  </div>
                 </div>
               </div>
             </motion.li>
