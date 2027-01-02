@@ -17,9 +17,9 @@ test("Google is enabled only by a non-empty client id", () => {
   for (const id of ["", "   ", undefined, null]) assert.equal(isGoogleEnabled(id), false, String(id));
 });
 
-test("the library hooks are imported in one place only (the guarded hook); no page calls them directly", () => {
+test("the library is imported in two places only (the guarded hook and the provider wrapper); no page calls it directly", () => {
   const importers = sources.filter((f) => /from "@react-oauth\/google"/.test(fs.readFileSync(f, "utf8"))).map((f) => path.relative(SRC, f).replace(/\\/g, "/"));
-  assert.deepEqual(importers.sort(), ["AppProviders.jsx", "hooks/useGoogleSignIn.js"]);
+  assert.deepEqual(importers.sort(), ["components/GoogleScope.jsx", "hooks/useGoogleSignIn.js"]);
 });
 
 test("the guarded hook is the real hook only when there is a client id, and does nothing otherwise", () => {
@@ -28,9 +28,24 @@ test("the guarded hook is the real hook only when there is a client id, and does
   assert.ok(/const startNothing = \(\) => \(\) => \{\};/.test(hook));
 });
 
-test("the provider is added only with a client id, and the rest of the tree is the same either way (EmployeeAdmin included)", () => {
+test("the provider is added only with a client id", () => {
+  assert.ok(read("components", "GoogleScope.jsx").includes("googleEnabled ? <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID}>"));
+});
+
+test("only the two login pages use the provider, so Google's script is not downloaded on any other page", () => {
+  const users = sources.filter((f) => /<GoogleScope>/.test(fs.readFileSync(f, "utf8"))).map((f) => path.relative(SRC, f).replace(/\\/g, "/"));
+  assert.deepEqual(users.sort(), ["pages/Login.jsx", "pages/doctors/DoctorLogin.jsx"]);
+  for (const [file, name] of [[["pages", "Login.jsx"], "AuthPage"], [["pages", "doctors", "DoctorLogin.jsx"], "DoctorAuthPage"]]) {
+    const src = read(...file).replace(/\r\n/g, "\n");
+    const outer = src.slice(src.indexOf(`export default function ${name}() {`), src.indexOf(`function ${name}Content() {`));
+    assert.match(outer, new RegExp(`<GoogleScope>\\s*<${name}Content />\\s*</GoogleScope>`), `${file.join("/")}: the page content, which calls the hook, sits inside the provider`);
+    assert.equal(/useGoogleSignIn\(/.test(outer), false, "the hook throws outside the provider");
+  }
+});
+
+test("the app's provider tree is one tree, with or without Google (EmployeeAdmin included)", () => {
   const src = read("AppProviders.jsx");
-  assert.ok(src.includes("googleEnabled ? <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID}>"));
+  assert.equal(/Google/.test(src), false);
   assert.equal((src.match(/<EmployeeAdminProvider>/g) || []).length, 1, "one tree, not two that can differ");
   assert.equal((src.match(/<PartnerProvider>/g) || []).length, 1);
 });

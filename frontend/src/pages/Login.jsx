@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { safeInternalPath } from "../utils/callReturn";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useGoogleSignIn } from "../hooks/useGoogleSignIn";
+import GoogleScope from "../components/GoogleScope";
 import { googleEnabled } from "../utils/googleAuth";
 import "./Login.css";
 
@@ -300,7 +301,16 @@ function FlowCard({ icon, title, subtitle, formError, onBack, children }) {
 }
 
 /* ─── Main auth component ────────────────────────────────────── */
+// Google's script loads only while a login page is open (see GoogleScope).
 export default function AuthPage() {
+  return (
+    <GoogleScope>
+      <AuthPageContent />
+    </GoogleScope>
+  );
+}
+
+function AuthPageContent() {
   const { login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
